@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -433,4 +434,15 @@ it("keeps the Sokosumi calendar's null sync and revives a synced one", async () 
 
   expect(result.data[0]?.sync).toBeNull();
   expect(result.data[1]?.sync?.syncedAt).toEqual(new Date(meta.timestamp));
+});
+
+it("types the author of a Mailbox note as null once the account is deleted", () => {
+  const types = readFileSync(
+    new URL("./generated/types.gen.ts", import.meta.url),
+    "utf8",
+  );
+  const note = /export type MailboxThreadNote = \{[\s\S]*?\n\};/.exec(
+    types,
+  )?.[0];
+  expect(note).toContain("author: MailboxAssignee | null;");
 });

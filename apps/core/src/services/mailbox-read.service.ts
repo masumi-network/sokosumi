@@ -40,6 +40,7 @@ import {
   type MailboxDeliveryProblem,
 } from "@/lib/mailbox/config";
 import { threadReplies } from "@/lib/mailbox/reply-draft";
+import { shownName } from "@/lib/mailbox/shown-name";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { htmlToText } from "@/soko-bot-runner/local-tools";
 import {
@@ -47,6 +48,10 @@ import {
   mailboxComposePauses,
   mailboxEmailDelivery,
 } from "./mailbox-delivery.service";
+import {
+  listMailboxThreadNotes,
+  type MailboxThreadNote,
+} from "./mailbox-note.service";
 import {
   type MailboxThreadState,
   mailboxThreadStates,
@@ -570,6 +575,8 @@ export interface MailboxThreadEmailPage extends MailboxThreadState {
    * the thread done through. Null when it has none.
    */
   doneThrough: string | null;
+  /** Written between this page's first email and the next page's; the first page has all earlier ones too, the last all later ones. */
+  notes: MailboxThreadNote[];
 }
 
 interface ProviderEmailPage {
@@ -584,6 +591,8 @@ interface ProviderEmailPage {
     | "unread"
   >[];
   nextCursor: string | null;
+  /** When the next page's first email came. Missing on the last page. */
+  nextStartsAt?: string;
 }
 
 /** How long a sent reply is looked for in Resend's list, and how often. */
@@ -665,14 +674,15 @@ export async function readMailboxThread(
       {
         inboxId: mailbox.resendInboxId,
         threadId,
-        limit: THREAD_EMAIL_PAGE,
+        // One more than a page shows, to know where the next one starts.
+        limit: THREAD_EMAIL_PAGE + 1,
         ...(cursor ? { after: cursor } : {}),
       },
       patience,
     );
     const emails: ProviderEmailPage["emails"] = [];
     let bytes = 0;
-    for (const message of result.data) {
+    for (const message of result.data.slice(0, THREAD_EMAIL_PAGE)) {
       const email = boundedEmail(message);
       bytes += Buffer.byteLength(JSON.stringify(email));
       if (emails.length > 0 && bytes > THREAD_PAGE_BYTES) break;
@@ -681,7 +691,11 @@ export async function readMailboxThread(
     const last = emails.at(-1);
     if (!last) return null;
     const more = result.has_more || emails.length < result.data.length;
-    return { emails, nextCursor: more ? last.id : null };
+    return {
+      emails,
+      nextCursor: more ? last.id : null,
+      nextStartsAt: result.data[emails.length]?.received_at,
+    };
   };
   const [replies, readUntil] = await Promise.all([
     threadReplies(
@@ -715,7 +729,8 @@ export async function readMailboxThread(
     throw error;
   }
   if (!page) return null;
-  const [rows, unread, states] = await Promise.all([
+  const pageStart = cursor ? Date.parse(page.emails[0]?.receivedAt ?? "") : 0;
+  const [rows, unread, states, notes] = await Promise.all([
     prisma.mailboxEmail.findMany({
       where: {
         mailboxId: mailbox.id,
@@ -753,6 +768,11 @@ export async function readMailboxThread(
       ? unreadThreads(userId, mailbox.id, [threadId])
       : null,
     mailboxThreadStates(mailbox.id, [threadId]),
+    // Read beside the cached page, so no note is ever in Redis.
+    listMailboxThreadNotes({ mailboxId: mailbox.id, threadId }, userId, {
+      from: new Date(pageStart),
+      before: page.nextStartsAt ? new Date(page.nextStartsAt) : undefined,
+    }),
   ]);
   const newestUnread = unread?.get(threadId);
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
@@ -765,6 +785,10 @@ export async function readMailboxThread(
       readUntil !== null &&
       row.receivedAt > readUntil
     );
+  };
+  const senderName = (emailId: string) => {
+    const sender = recorded.get(emailId)?.sentBy;
+    return sender ? shownName(sender.name) : null;
   };
   const messageable = (emailId: string) => {
     const sender = recorded.get(emailId)?.sentBy;
@@ -800,13 +824,12 @@ export async function readMailboxThread(
   const missing = replies.filter(
     ({ emailId }) => emailId === null || !recorded.has(emailId),
   );
-  const pageStart = cursor ? Date.parse(page.emails[0]?.receivedAt ?? "") : 0;
   return {
     emails: page.emails
       .map((email) => ({
         ...email,
         guard: recorded.get(email.id)?.guard ?? null,
-        sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
+        sentByName: senderName(email.id),
         ...mailboxEmailDelivery(mailbox.id, email, recorded.get(email.id)),
         sentByUserId: messageable(email.id),
         unread: isUnread(email.id),
@@ -829,7 +852,7 @@ export async function readMailboxThread(
             return [
               {
                 id: reply.id,
-                sentByName: reply.sentByName,
+                sentByName: shownName(reply.sentByName),
                 sentAt: reply.sentAt.toISOString(),
                 confirmed,
                 forward: reply.forward,
@@ -846,6 +869,7 @@ export async function readMailboxThread(
         ? (received.toSorted((a, b) => b.at.getTime() - a.at.getTime())[0]
             ?.id ?? null)
         : null,
+    notes,
     ...(states.get(threadId) ?? OPEN_THREAD),
   };
 }

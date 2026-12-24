@@ -132,6 +132,15 @@ async function fixture() {
       assignedAt: new Date(),
     },
   });
+  await prisma.mailboxThreadNote.create({
+    data: {
+      id: randomUUID(),
+      mailboxId: id,
+      resendThreadId: "thread",
+      authorUserId: user.id,
+      text: "Internal",
+    },
+  });
   /** A second Mailbox with the same person's rows: cleanup must not reach it. */
   const neighbor = async () => {
     const other = `support-${suffix}@cmo.test`;
@@ -162,6 +171,9 @@ async function fixture() {
         threads: {
           create: { resendThreadId: "thread", doneThrough: new Date() },
         },
+        notes: {
+          create: { id: randomUUID(), resendThreadId: "thread", text: "Other" },
+        },
       },
     });
     onTestFinished(async () => {
@@ -171,13 +183,20 @@ async function fixture() {
       expect(
         await prisma.mailbox.findUniqueOrThrow({
           where: { id: mailbox.id },
-          include: { members: true, emails: true, reads: true, threads: true },
+          include: {
+            members: true,
+            emails: true,
+            reads: true,
+            threads: true,
+            notes: true,
+          },
         }),
       ).toMatchObject({
         members: [{ userId: user.id }],
         emails: [{ resendEmailId: "other" }],
         reads: [{ userId: user.id }],
         threads: [{ resendThreadId: "thread" }],
+        notes: [{ text: "Other" }],
       });
   };
   return {
@@ -197,7 +216,13 @@ async function fixture() {
     row: () =>
       prisma.mailbox.findUniqueOrThrow({
         where: { id },
-        include: { members: true, emails: true, reads: true, threads: true },
+        include: {
+          members: true,
+          emails: true,
+          reads: true,
+          threads: true,
+          notes: true,
+        },
       }),
   };
 }
@@ -242,6 +267,8 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       members: [],
       emails: [],
       reads: [],
+      threads: [],
+      notes: [],
       registrationReason: `Pilot\nClosing, with inbox ${mailbox.inboxId}, by ${mailbox.userId}: Pilot over`,
     });
     const input = {
@@ -405,7 +432,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
     expect(await mailbox.row()).toMatchObject({ displayName: "Sales" });
   });
 
-  it("on a disconnect removes roster and read state and keeps the emails", async () => {
+  it("on a disconnect removes roster, read state, thread state and notes and keeps the emails", async () => {
     const mailbox = await fixture();
     const untouched = await mailbox.neighbor();
     await disconnectMailbox(
@@ -416,6 +443,8 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       state: "CLOSED",
       members: [],
       reads: [],
+      threads: [],
+      notes: [],
       emails: [{ mailboxId: mailbox.id }],
     });
     await untouched();
@@ -510,7 +539,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
         `mailbox-sent:${mailbox.id}`,
         `mailbox-views:${mailbox.id}`,
         `mailbox-thread-index:v4:${mailbox.id}`,
-        `mailbox-thread:v5:${mailbox.id}:thread`,
+        `mailbox-thread:v6:${mailbox.id}:thread`,
       );
       expect(await mailbox.row()).toMatchObject({ state: "CLOSED" });
     },

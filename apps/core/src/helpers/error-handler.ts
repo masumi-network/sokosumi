@@ -26,7 +26,7 @@ const PG_CHECKOUT_TIMEOUT_MESSAGES = [
   "Connection terminated due to connection timeout",
 ];
 
-function isPoolCheckoutTimeout(error: Error): boolean {
+export function isPoolCheckoutTimeout(error: Error): boolean {
   if (
     PG_CHECKOUT_TIMEOUT_MESSAGES.includes(error.message) ||
     (error.cause instanceof Error &&

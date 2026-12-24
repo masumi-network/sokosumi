@@ -1874,7 +1874,7 @@ model FundraisingPortfolioCompany {
 // Shared team Mailboxes on cmo.xyz (ADR 0098, docs/features/mailboxes).
 // Resend keeps the mail; these rows keep the inbox mapping, the roster and
 // one slim row per email. Core stores no subject, body, outside address or
-// file.
+// file of an email; the text of internal notes is its only content.
 
 /// One address, kept as a tombstone after closing so it is never reused. A
 /// disconnect (`mailbox-disconnect.service.ts`) also ends CLOSED, but frees the
@@ -1915,6 +1915,7 @@ model Mailbox {
   emails    MailboxEmail[]
   reads     MailboxThreadReadState[]
   threads   MailboxThread[]
+  notes     MailboxThreadNote[]
 
   @@index([workspaceId, state])
   @@index([createdByUserId])
@@ -2059,6 +2060,27 @@ model MailboxThread {
   @@index([mailboxId, resendThreadId, doneThrough], map: "mailbox_thread_unread_idx")
   @@index([assigneeUserId, mailboxId])
   @@map("mailbox_thread")
+}
+
+
+/// An internal note on a thread, for the people who read the Mailbox. It never
+/// goes to Resend: no send code reads this table (`mailbox-note.test.ts`).
+model MailboxThreadNote {
+  /// Made by the browser, one per draft: a repeated save keeps one note.
+  id             String   @id @db.Uuid
+  mailboxId      String   @db.Uuid
+  resendThreadId String
+  /// Null once the account is deleted.
+  authorUserId   String?
+  text           String
+  createdAt      DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  author  User?   @relation("MailboxThreadNoteAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
+
+  @@index([mailboxId, resendThreadId, createdAt])
+  @@index([authorUserId])
+  @@map("mailbox_thread_note")
 }
 
 /// A Project's Marketing strategy, one row per version (ADR 0062). A write
@@ -9807,6 +9829,7 @@ model User {
   mailboxEmailsSent       MailboxEmail[]          @relation("MailboxEmailSentBy")
   mailboxThreadReads      MailboxThreadReadState[] @relation("MailboxThreadReader")
   mailboxThreadsAssigned  MailboxThread[]         @relation("MailboxThreadAssignee")
+  mailboxThreadNotes      MailboxThreadNote[]     @relation("MailboxThreadNoteAuthor")
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 

@@ -222,6 +222,19 @@ export const mailboxEmailHtmlSchema = z
   })
   .openapi("MailboxEmailHtml");
 
+export const mailboxThreadNoteSchema = z
+  .object({
+    id: z.string(),
+    // Not `.nullable()`: the generated type would leave null out.
+    author: z
+      .union([mailboxAssigneeSchema, z.null()])
+      .describe("Null once their account is deleted."),
+    text: z.string().describe("Plain text."),
+    createdAt: z.iso.datetime(),
+    mine: z.boolean().describe("The caller wrote it."),
+  })
+  .openapi("MailboxThreadNote");
+
 export const mailboxThreadSchema = z
   .object({
     emails: z.array(mailboxThreadEmailSchema),
@@ -257,6 +270,12 @@ export const mailboxThreadSchema = z
       .nullable()
       .describe(
         "The id of the newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.",
+      ),
+    notes: z
+      .array(mailboxThreadNoteSchema)
+      .optional()
+      .describe(
+        "Internal notes, oldest first, never sent to anyone. Each is on one page: the one whose emails it falls between, the first when it is older than all, the last when it is newer.",
       ),
     ...threadStateShape,
   })
@@ -310,6 +329,25 @@ export const postMailboxThreadReadSchema = z
       .describe("The unreadThrough of the thread as it was shown."),
   })
   .openapi("PostMailboxThreadRead");
+
+export const mailboxThreadNoteParamsSchema = mailboxThreadParamsSchema.extend({
+  noteId: z.uuid().openapi({ param: { name: "noteId", in: "path" } }),
+});
+
+export const postMailboxThreadNoteSchema = z
+  .strictObject({
+    id: z
+      .uuid()
+      .describe("One per draft: repeating the request saves it once."),
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2_000)
+      // PostgreSQL cannot store it.
+      .refine((text) => !text.includes("\0"), "No null characters"),
+  })
+  .openapi("PostMailboxThreadNote");
 
 const userIdSchema = z.string().min(1).max(200);
 

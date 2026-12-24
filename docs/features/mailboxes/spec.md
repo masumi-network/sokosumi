@@ -1,12 +1,12 @@
 # Mailboxes: spec
 
-Status: live. A **Mailbox** is a shared team email address on `cmo.xyz` that belongs to an Organization workspace. Its people read it, and some reply from it or write new emails. Resend keeps the mail, as for Cuso ([ADR 0094](../../adr/0094-cuso-email-threads-live-in-resend-inboxes.md)); Core keeps the address-to-inbox mapping, the roster, slim per-email rows, read state, and who each thread is assigned to and whether it is done. Cuso's inbox and his **Email threads** are separate. Decisions: [ADR 0098](../../adr/0098-mailboxes-are-resend-inboxes-with-a-core-roster.md). Built in [tickets/](./tickets/). New emails: [compose plan](./compose-plan.md). Migration recovery: [migration.md](./migration.md).
+Status: live. A **Mailbox** is a shared team email address on `cmo.xyz` that belongs to an Organization workspace. Its people read it, and some reply from it or write new emails. Resend keeps the mail, as for Cuso ([ADR 0094](../../adr/0094-cuso-email-threads-live-in-resend-inboxes.md)); Core keeps the address-to-inbox mapping, the roster, slim per-email rows, read state, who each thread is assigned to and whether it is done, and the team's internal notes. Cuso's inbox and his **Email threads** are separate. Decisions: [ADR 0098](../../adr/0098-mailboxes-are-resend-inboxes-with-a-core-roster.md). Built in [tickets/](./tickets/). New emails: [compose plan](./compose-plan.md). Migration recovery: [migration.md](./migration.md).
 
 ## Owner decisions
 
 1. Shared team Mailboxes first; personal ones later. Gmail and Outlook through Soko Bot stay separate.
 2. Domain `cmo.xyz`, same Resend team and API key as `cuso@cmo.xyz`. There is no email allowlist: access is the roster or a Mailbox shared with everyone. Unset `MAILBOX_DOMAIN` turns the feature off.
-3. Resend is the message store. Core stores no subject, body, outside address or file.
+3. Resend is the message store. Core stores no subject, body, outside address or file of an email. Internal notes are the one text Core keeps (decision 15).
 4. Access is a per-Mailbox roster with **read** or **read and reply**, or sharing with every verified Organization member.
 5. A simple mail view, not chat messages.
 6. No Soko Bot access in v1. Later it is opt-in and read-only, a shared bot never sends from a Mailbox, and a turn without a role is a guest.
@@ -19,17 +19,18 @@ Status: live. A **Mailbox** is a shared team email address on `cmo.xyz` that bel
 12. People who may reply may also write to anyone, without a consent step (2026-12-23).
 13. A forward sends all original files, unscanned, and the form names each one. It is refused when a file is of a type the page does not offer for download (2026-12-24).
 14. A thread can be assigned to one person who may reply, and marked done. The inbox hides done threads. Done clears the unread badge for everyone until new mail arrives. Replying changes neither (2026-12-24).
+15. People who may reply can write internal notes on a thread. Everyone who may read the Mailbox reads them. An author deletes their own; nobody edits one (2026-12-24).
 
 Unread state has its own decisions in [ticket 08](./tickets/08-unread-state-and-badges.md).
 
 ## Who can do what
 
-| Who                                                                                 | Can                                                                                    |
-| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Platform admin (`/admin/mailboxes`; own session, not impersonating, verified email) | Create, connect, disconnect and close Mailboxes                                        |
-| Operator (`apps/core/scripts/mailbox-register.mts`)                                 | Connect an inbox; release an unfinished create                                         |
-| Organization owner or admin                                                         | Change the roster and sharing. Not read, unless on the roster or the Mailbox is shared |
-| Roster member, or any verified member of a shared Mailbox                           | Read; with **read and reply** (sharing gives it) reply, assign, mark done and reopen   |
+| Who                                                                                 | Can                                                                                                        |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Platform admin (`/admin/mailboxes`; own session, not impersonating, verified email) | Create, connect, disconnect and close Mailboxes                                                            |
+| Operator (`apps/core/scripts/mailbox-register.mts`)                                 | Connect an inbox; release an unfinished create                                                             |
+| Organization owner or admin                                                         | Change the roster and sharing. Not read, unless on the roster or the Mailbox is shared                     |
+| Roster member, or any verified member of a shared Mailbox                           | Read; with **read and reply** (sharing gives it) reply, assign, mark done, reopen and write internal notes |
 
 A person **reads** only when all hold: their own browser session (no impersonation), `MAILBOX_DOMAIN`, a verified email, the Mailbox is live (`ACTIVE`, Workspace not deleted) and in their active Workspace, a `Member` row in its Organization, and a roster row or `sharedWithEveryone`. Nothing is cached. Personal workspaces have no Mailboxes.
 
@@ -53,17 +54,17 @@ A person **reads** only when all hold: their own browser session (no impersonati
 | T13 | Mail survives closing or deletion.                                  | Close deletes the inbox, the email, read and thread rows, and the cached threads; cached reply targets expire on their own within 10 minutes. Resend keeps received mail for a period it does not document, and the close confirm says so. A deleted Workspace ends access at once. Routing can treat its Mailbox as live for up to a minute, but the write rechecks the row and records nothing. Its Mailboxes wait for an admin to close or disconnect.                                                                                                                                         |
 | T14 | Spam from `cmo.xyz`.                                                | Replies only answer inbound mail; 30 per person and 60 per Mailbox an hour. New emails may go to anyone (owner decision): 10 an hour and 20 a day per person, 30 a day per Mailbox, 100 a day in total, counted per recipient and with people added to a reply, at most 10 recipients per email, forwards included, the switch `MAILBOX_COMPOSE_ENABLED`, and a pause after spam reports or failed addresses. Every email records who sent it.                                                                                                                                                    |
 | T15 | Cuso breaks, or a flood disables the shared webhook.                | Cuso's inbox id is matched first. The Mailbox handler answers 5xx only when Postgres fails, while a send holds the Mailbox for over 5 seconds, while a renamed inbox cannot be read from Resend, or for two minutes on a delivery event whose email Core may not have saved yet.                                                                                                                                                                                                                                                                                                                  |
-| T16 | Mail content in logs or error reports.                              | Ids, outcomes, limit names, statuses and error classes only. No Sentry bodies; session replay blocks Mailbox pages.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| T16 | Mail content in logs or error reports.                              | Ids, outcomes, limit names, statuses and error classes only. No Sentry bodies; session replay blocks Mailbox pages. Internal notes follow the same rule.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## 2. How it works
 
 ### Data
 
-Six shared-schema tables, described in `packages/database/prisma/mailbox.prisma`: `mailbox`, `mailbox_member`, `mailbox_email` (one row per email Core checked or sent; an unsent reply's draft state too; `kind` is `forward` for a forward sent from the app), `mailbox_email_recipient` (per email and recipient, whether it was delivered or failed), `mailbox_thread_read_state` (per person) and `mailbox_thread` (assignee and done, the same for everyone). A Workspace has at most 3 Mailboxes that are not `CLOSED` (Q3).
+Seven shared-schema tables, described in `packages/database/prisma/mailbox.prisma`: `mailbox`, `mailbox_member`, `mailbox_email` (one row per email Core checked or sent; an unsent reply's draft state too; `kind` is `forward` for a forward sent from the app), `mailbox_email_recipient` (per email and recipient, whether it was delivered or failed), `mailbox_thread_read_state` (per person), `mailbox_thread` (assignee and done, the same for everyone) and `mailbox_thread_note` (internal notes). A Workspace has at most 3 Mailboxes that are not `CLOSED` (Q3).
 
 ### API
 
-`/v1/mailboxes`: availability, list, threads (`view=open|mine|done`), thread, assign or mark done (`PATCH …/threads/{threadId}`), who can be assigned (`assignees`), mark read, an email's formatted HTML, attachment download, reply target, reply, forward (`…/emails/{emailId}/forward`), new email (`emails`), roster (`members`) and `PATCH { sharedWithEveryone }`. `/v1/admin/mailboxes`: list, free inboxes, check, connect, create, disconnect, close. Reply and new email take JSON, or `multipart/form-data` with the JSON in `message` and up to 5 `files`. All `no-store`, off the CLI and MCP.
+`/v1/mailboxes`: availability, list, threads (`view=open|mine|done`), thread, assign or mark done (`PATCH …/threads/{threadId}`), who can be assigned (`assignees`), internal notes (`POST …/threads/{threadId}/notes`, `DELETE …/notes/{noteId}`; the thread lists them), mark read, an email's formatted HTML, attachment download, reply target, reply, forward (`…/emails/{emailId}/forward`), new email (`emails`), roster (`members`) and `PATCH { sharedWithEveryone }`. `/v1/admin/mailboxes`: list, free inboxes, check, connect, create, disconnect, close. Reply and new email take JSON, or `multipart/form-data` with the JSON in `message` and up to 5 `files`. All `no-store`, off the CLI and MCP.
 
 ### Webhook routing
 
@@ -85,8 +86,8 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 - **Connect** takes an inbox that exists in Resend (T6a).
 - **Create**: a `PROVISIONING` row claims the address, then Core asks Resend once. An address Resend already has is refused; connect it instead. A lost answer, or a new inbox that fails the checks, leaves the claim: nobody can read it, and an operator releases it with `mailbox-register.mts --reconcile <mailboxId> --reason "<why>"`, then connects the inbox if there is one. Core never deletes an inbox here.
-- **Disconnect** ends access at once, deletes the roster, read state, assignees and done marks, and frees address and inbox. Core keeps the email rows and the closed Mailbox row as the audit record; cached content ages out within 10 minutes. Resend keeps both inbox and mail.
-- **Close** is final: access ends, then the Resend inbox, the email, read and thread rows and the cached threads are deleted. Cached reply targets expire on their own within 10 minutes. If a step fails the Mailbox stays `CLOSING`, unreadable, until an admin closes it again.
+- **Disconnect** ends access at once, deletes the roster, read state, assignees, done marks and internal notes, and frees address and inbox. Core keeps the email rows and the closed Mailbox row as the audit record; cached content ages out within 10 minutes. Resend keeps both inbox and mail.
+- **Close** is final: access ends, then the Resend inbox, the email, read, thread and note rows and the cached threads are deleted. Cached reply targets expire on their own within 10 minutes. If a step fails the Mailbox stays `CLOSING`, unreadable, until an admin closes it again.
 
 `/sync/mailboxes` (every 5 minutes) only warns about unfinished creates and closes. It never creates, adopts or deletes.
 
@@ -134,6 +135,16 @@ Unread counts only mail newer than `doneThrough`, for everyone. Reopening by han
 
 `GET …/threads?view=` takes `open`, `mine` (assigned to the caller, done or not) and `done`; without it the list holds all threads. Resend cannot filter by Core's state, so Core reads pages of 100 and stops at 20 matches or after 3 pages. An answer can therefore be short or empty and still have a next cursor. The three views share one cached first page; state is added after the cache, so a change shows on the next load.
 
+### Internal notes
+
+Built in Core; the page does not show them yet. A note is plain text of 1 to 2,000 characters that stays in Core. No code that sends mail can load one: `mailbox-note.test.ts` lists every file that may touch them, and a reply, forward or new email is tested to carry none.
+
+Everyone who reads the thread gets its notes, with the author's name and `mine`. Only those who may reply add one, and only its author deletes it, for good. A deleted account leaves its notes without a name. A note changes nothing else: not unread, done, assignee, the reply target or the thread's place in the list. Nobody is notified.
+
+The client picks the note's id, so a repeated save returns the first one. The same id on another thread or by another person is a 404. A thread holds 100 notes; beyond that a save is a 422. Names of authors and senders are cut at 128 characters, and an author's picture is left out when its address is over 1,000 characters, as an inline image is. With these caps a page stays below Vercel's response limit.
+
+Notes come with the thread's pages, by time. Each is on exactly one page: from the time of the page's first email up to the next page's first one. The first page also has earlier notes, the last all later ones. They are read beside the cached page and never put in Redis. Disconnect and close delete them.
+
 ### UI
 
 A Mailboxes navigation section for people with a Mailbox to open or manage: thread list, thread, reply, new email, and roster and sharing for managers. Each list names a Mailbox by its display name and address, or by the address alone when no name is set or it only repeats it. Unread threads are bold with a dot, each Mailbox has a count and the section a dot. Above the list stand New email and the tabs Inbox (open threads), Mine (assigned to the reader, done or not), Done and Sent; readers have no Mine, and Sent needs `canCompose`. Where the page has room, the list stays beside the thread or the new email and keeps its tab, page and scroll; otherwise one shows at a time. A thread's address carries the tab and page it was opened from, for "All threads". Beside a page loaded by its address the list shows the Inbox. The thread's header names the assignee and, for those who may reply, changes it and marks the thread done or reopens it. [Which action lives where](actions.md) lists every action, the planned ones too. Pages refresh on window focus and when the Mailbox's polled unread count goes up.
@@ -163,10 +174,12 @@ Every received email that no loop guard caught has a reply icon in its header, o
 - An unconfirmed reply does not settle from the thread list. An unconfirmed new email shows nowhere; its sender is warned at the next one. A crash during a send can leave an unsent draft in Resend.
 - A failed email is named in its thread, not in the Sent list. Gmail reports few spam complaints, so the pause misses some. A failure is lost if Core still does not know its email after two minutes. A failed address counts once for the pause, also when several emails to it fail; three bad addresses on one email pause. An unconfirmed email that did go out reads "Sent in Resend" until its sender repeats it.
 - Core buffers one Resend page (up to 50 emails) before cutting it; bound this before general traffic. `htmlToText` is quadratic on hostile HTML, so input is cut to 100,000 characters.
+- Emails that share one time across a page break: a note of that very moment shows on the later page.
+- Within 10 minutes of the release with notes, a page cached before it can also show notes of the pages after it.
 
 ## Out of scope
 
-Personal Mailboxes; changing `To` on a reply, address suggestions, choosing the files of a forward, forwarding a whole thread or our own emails, rich text, adding files to a forward, attaching from Drive, downloading files we sent, saved drafts, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; push or email notifications, search, labels, notifying an assignee; remote or `cid:` images; malware scanning; the Apple app.
+Personal Mailboxes; changing `To` on a reply, address suggestions, choosing the files of a forward, forwarding a whole thread or our own emails, rich text, adding files to a forward, attaching from Drive, downloading files we sent, saved drafts, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; push or email notifications, search, labels, notifying an assignee, editing an internal note, mentions or files in one, deleting someone else's; remote or `cid:` images; malware scanning; the Apple app.
 
 ## Unverified against real Resend
 

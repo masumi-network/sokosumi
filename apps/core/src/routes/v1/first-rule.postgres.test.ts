@@ -616,6 +616,7 @@ const NAMED_AS_GENERIC = [
   "memberId",
   "mentionId",
   "messageId",
+  "noteId",
   "noticeId",
   "occurrenceId",
   "parentMessageId",

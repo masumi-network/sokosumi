@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   slot: vi.fn(),
   composeCap: vi.fn(),
+  createDraft: vi.fn(),
   sendDraft: vi.fn(),
 }));
 
@@ -47,7 +48,7 @@ vi.mock("resend", async () =>
     forward: mocks.forward,
     getInboxThreadMessage: async () => ({ direction: "inbound" }),
     listInboxThreadMessages: mocks.list,
-    createDraft: async () => ({ id: "draft-1" }),
+    createDraft: mocks.createDraft,
     sendDraft: mocks.sendDraft,
     deleteDraft: async () => ({}),
   }),
@@ -242,6 +243,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     mocks.slot.mockReset().mockResolvedValue(true);
     mocks.composeCap.mockReset().mockResolvedValue(null);
     mocks.replyFromMailbox.mockReset().mockResolvedValue({ id: "sent-1" });
+    mocks.createDraft.mockReset().mockResolvedValue({ id: "draft-1" });
     mocks.sendDraft.mockReset().mockResolvedValue({ id: "sent-1" });
     mocks.forward.mockReset().mockResolvedValue({ id: "forward-1" });
   });
@@ -284,6 +286,35 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     await ending;
     await expect(fixture.send()).rejects.toMatchObject({ status: 404 });
     expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no internal note of the thread in a reply, a reply to all, a forward or a new email", async () => {
+    const { user, mailbox, send, compose, forward } = await replyFixture();
+    await prisma.mailboxThreadNote.create({
+      data: {
+        id: randomUUID(),
+        mailboxId: mailbox.id,
+        resendThreadId: "thread-1",
+        authorUserId: user.id,
+        text: "INTERNAL-NOTE",
+      },
+    });
+    mocks.replyFromMailbox
+      .mockResolvedValueOnce({ id: "sent-reply" })
+      .mockResolvedValueOnce({ id: "sent-reply-all" });
+    await send();
+    await send(undefined, ANN, undefined, undefined, { cc: [BOB] });
+    await forward();
+    await compose();
+    const { replyFromMailbox, forward: forwarded, createDraft } = mocks;
+    expect(replyFromMailbox).toHaveBeenCalledTimes(2);
+    expect(forwarded).toHaveBeenCalledOnce();
+    expect(createDraft).toHaveBeenCalledOnce();
+    const sent = JSON.stringify(
+      Object.values(mocks).map((mock) => mock.mock.calls),
+    );
+    expect(sent).toContain(BOB);
+    expect(sent).not.toContain("INTERNAL-NOTE");
   });
 
   it("notes a failure that comes while the email is still being saved", async () => {

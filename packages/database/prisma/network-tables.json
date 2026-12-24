@@ -193,6 +193,7 @@
     "MailboxEmailRecipient": "mailbox_email_recipient",
     "MailboxMember": "mailbox_member",
     "MailboxThread": "mailbox_thread",
+    "MailboxThreadNote": "mailbox_thread_note",
     "MailboxThreadReadState": "mailbox_thread_read_state",
     "MarketingStrategy": "marketing_strategy",
     "MarketingStrategyFile": "marketing_strategy_file",

@@ -1,5 +1,5 @@
 /**
- * Who has a thread and whether it is done, through the routes on a real
+ * Who has a thread, whether it is done and its internal notes, through the routes on a real
  * PostgreSQL with a fake Resend.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/services/mailbox-thread.postgres.test.ts
  */
@@ -98,7 +98,6 @@ vi.mock("resend", async () =>
       return {
         has_more: rows.length > from + limit,
         data: rows.slice(from, from + limit).map((row) => ({
-          ...row,
           from: "ann@customer.test",
           to: [],
           cc: [],
@@ -106,6 +105,7 @@ vi.mock("resend", async () =>
           subject: "Hi",
           text: "Hi",
           html: null,
+          ...row,
         })),
       };
     },
@@ -325,9 +325,20 @@ async function fixture() {
       });
     const thread = (cursor = "") =>
       get(`/${mailboxId}/threads/one${cursor && `?cursor=${cursor}`}`);
+    const notesPath = `/${mailboxId}/threads/one/notes`;
     return {
       thread,
       patch,
+      notes: async (cursor?: string) =>
+        (await thread(cursor)).notes.map(({ text }: { text: string }) => text),
+      note: async (text: string, id: string = randomUUID()) =>
+        await app.request(notesPath, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id, text }),
+        }),
+      deleteNote: async (id: string) =>
+        (await app.request(`${notesPath}/${id}`, { method: "DELETE" })).status,
       /** What the thread and the list both say. */
       async state() {
         const { assignee, done } = await thread();
@@ -391,6 +402,37 @@ async function during<T>(
   if (!changing) throw new Error("The transaction ran");
   return await changing;
 }
+
+/** Each holds the locks its service takes: the Mailbox, then the row. */
+const ending: [
+  string,
+  (f: Fixture, id: string) => Parameters<typeof during>[0],
+][] = [
+  [
+    "is removed",
+    (f, userId) => async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM shared."mailbox" WHERE "id" = ${f.sales}::uuid FOR NO KEY UPDATE`;
+      await tx.mailboxMember.deleteMany({ where: { userId } });
+    },
+  ],
+  [
+    "is lowered to reading",
+    (f, userId) => async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM shared."mailbox" WHERE "id" = ${f.sales}::uuid FOR NO KEY UPDATE`;
+      await tx.mailboxMember.updateMany({
+        where: { userId },
+        data: { access: "read" },
+      });
+    },
+  ],
+  [
+    "leaves the Organization",
+    (f, userId) => (tx) =>
+      tx.member.deleteMany({
+        where: { userId, organizationId: f.organization.id },
+      }),
+  ],
+];
 
 describe.skipIf(!enabled)("Mailbox thread state", () => {
   it.each<[string, boolean, (f: Fixture, ann: string) => Promise<unknown>]>([
@@ -683,36 +725,6 @@ describe.skipIf(!enabled)("Mailbox thread state", () => {
     expect(await as(ann).state()).toEqual({ assignee: "Ben", done: true });
   });
 
-  /** Each holds the locks its service takes: the Mailbox, then the row. */
-  const ending: [
-    string,
-    (f: Fixture, id: string) => Parameters<typeof during>[0],
-  ][] = [
-    [
-      "is removed",
-      (f, userId) => async (tx) => {
-        await tx.$executeRaw`SELECT 1 FROM shared."mailbox" WHERE "id" = ${f.sales}::uuid FOR NO KEY UPDATE`;
-        await tx.mailboxMember.deleteMany({ where: { userId } });
-      },
-    ],
-    [
-      "is lowered to reading",
-      (f, userId) => async (tx) => {
-        await tx.$executeRaw`SELECT 1 FROM shared."mailbox" WHERE "id" = ${f.sales}::uuid FOR NO KEY UPDATE`;
-        await tx.mailboxMember.updateMany({
-          where: { userId },
-          data: { access: "read" },
-        });
-      },
-    ],
-    [
-      "leaves the Organization",
-      (f, userId) => (tx) =>
-        tx.member.deleteMany({
-          where: { userId, organizationId: f.organization.id },
-        }),
-    ],
-  ];
   it.each(ending)(
     "assigns nobody who %s at the same time",
     async (_case, end) => {
@@ -838,5 +850,262 @@ describe.skipIf(!enabled)("Mailbox thread state", () => {
     await as(ann).done();
     await prisma.user.delete({ where: { id: ben } });
     expect(await as(ann).state()).toEqual({ assignee: null, done: true });
+  });
+});
+
+describe.skipIf(!enabled)("Mailbox internal notes", () => {
+  const status = async (response: Promise<Response>) => (await response).status;
+
+  it("are read by everyone who reads the Mailbox, written by who may reply and deleted by their author", async () => {
+    const { sales, person, manager, mail, as } = await fixture();
+    const [ann, ben, reader, outsider] = [
+      await person("Ann"),
+      await person("Ben"),
+      await person("Reader", "read"),
+      await person("Outsider", null),
+    ];
+    await mail(1);
+    const id = randomUUID();
+    const saved = await as(ann).note("Call them first", id);
+    expect(saved.status).toBe(201);
+    const note = {
+      id,
+      author: { id: ann, name: "Ann", image: null },
+      text: "Call them first",
+      createdAt: expect.any(String),
+    };
+    expect((await saved.json()).data).toEqual({ ...note, mine: true });
+    expect(await as(ann).thread()).toMatchObject({
+      notes: [{ ...note, mine: true }],
+    });
+    for (const other of [ben, reader])
+      expect(await as(other).thread()).toMatchObject({
+        notes: [{ ...note, mine: false }],
+      });
+
+    expect(await status(as(reader).note("No"))).toBe(403);
+    expect(await as(reader).deleteNote(id)).toBe(403);
+    expect(await status(as(outsider).note("No"))).toBe(404);
+    expect(await as(outsider).deleteNote(id)).toBe(404);
+    expect(await as(ben).deleteNote(id)).toBe(404);
+
+    // Their note stays when the author loses access, out of their reach.
+    const admin = await manager();
+    await admin.set(ann, "read");
+    expect(await as(ann).deleteNote(id)).toBe(403);
+    await admin.remove(ann);
+    expect(await as(ann).deleteNote(id)).toBe(404);
+    expect(await as(ben).notes()).toEqual(["Call them first"]);
+    await admin.set(ann, "reply");
+    expect(await as(ann).deleteNote(id)).toBe(204);
+    expect(await as(ann).deleteNote(id)).toBe(404);
+    expect(
+      await prisma.mailboxThreadNote.count({ where: { mailboxId: sales } }),
+    ).toBe(0);
+  });
+
+  it("keeps one thread id apart in two Mailboxes", async () => {
+    const { press, person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    await mail(1);
+    await mail(1, { mailbox: "press" });
+    const id = randomUUID();
+    await as(ann).note("For sales", id);
+    expect(await as(ann, press).notes()).toEqual([]);
+    expect(await status(as(ann, press).note("For press", id))).toBe(404);
+    expect(await as(ann, press).deleteNote(id)).toBe(404);
+    expect(await as(ann).notes()).toEqual(["For sales"]);
+  });
+
+  it("saves a repeated note once, and gives nobody else the note of an id", async () => {
+    const { person, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await mail(1);
+    const id = randomUUID();
+    const both = await Promise.all([
+      as(ann).note("Once", id),
+      as(ann).note("Once", id),
+    ]);
+    expect(both.map((response) => response.status)).toEqual([201, 201]);
+    const refusal = await as(ben).note("Mine", id);
+    expect(refusal.status).toBe(404);
+    expect(await refusal.text()).not.toContain("Once");
+    expect(await as(ben).notes()).toEqual(["Once"]);
+  });
+
+  it.each(ending)(
+    "saves and deletes nothing for a caller who %s at the same time",
+    async (_case, end) => {
+      const f = await fixture();
+      const [ann, ben] = [await f.person("Ann"), await f.person("Ben")];
+      await f.mail(1);
+      expect(
+        await during(end(f, ann), () => status(f.as(ann).note("Late"))),
+      ).toBe(404);
+      const id = randomUUID();
+      await f.as(ben).note("Kept", id);
+      expect(await during(end(f, ben), () => f.as(ben).deleteNote(id))).toBe(
+        404,
+      );
+      expect(
+        await prisma.mailboxThreadNote.findMany({
+          where: { mailboxId: f.sales },
+          select: { text: true },
+        }),
+      ).toEqual([{ text: "Kept" }]);
+    },
+  );
+
+  it("saves nothing in a Mailbox whose close it waited for", async () => {
+    const { sales, person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    await mail(1);
+    expect(
+      await during(
+        (tx) =>
+          tx.mailbox.update({
+            where: { id: sales },
+            data: { state: "CLOSING" },
+          }),
+        () => status(as(ann).note("Late")),
+      ),
+    ).toBe(404);
+    expect(
+      await prisma.mailboxThreadNote.count({ where: { mailboxId: sales } }),
+    ).toBe(0);
+  });
+
+  it("changes nothing else about the thread, and outlives its author's account", async () => {
+    const { sales, person, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await mail(1);
+    await as(ann).note("Before");
+    expect(
+      await prisma.mailboxThread.count({ where: { mailboxId: sales } }),
+    ).toBe(0);
+    expect(await as(ben).unread()).toBe(1);
+    await as(ben).assign(ben);
+    await as(ben).done();
+    await as(ann).note("After");
+    expect(await as(ben).state()).toEqual({ assignee: "Ben", done: true });
+    expect(await as(ben).unread()).toBe(0);
+
+    await prisma.user.delete({ where: { id: ann } });
+    expect(await as(ben).thread()).toMatchObject({
+      notes: [
+        { author: null, text: "Before", mine: false },
+        { author: null, text: "After", mine: false },
+      ],
+    });
+  });
+
+  /** Notes already on the sales thread. */
+  const store = (
+    mailboxId: string,
+    notes: { text: string; at?: Date; authorUserId?: string }[],
+  ) =>
+    prisma.mailboxThreadNote.createMany({
+      data: notes.map(({ text, at: createdAt = new Date(), authorUserId }) => ({
+        ...(authorUserId ? { authorUserId } : {}),
+        id: randomUUID(),
+        mailboxId,
+        resendThreadId: "one",
+        text,
+        createdAt,
+      })),
+    });
+
+  it("shows each note on exactly one page", async () => {
+    const { sales, press, person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    const emails: string[] = [];
+    for (let hours = 1; hours <= 51; hours += 1) emails.push(await mail(hours));
+    // As `mail` gives them: Resend's time is a second earlier.
+    const second = at(51).getTime() - 1_000;
+    await store(sales, [
+      { text: "before all", at: at(0) },
+      { text: "between", at: at(10) },
+      { text: "just before page two", at: new Date(second - 1) },
+      { text: "with page two", at: new Date(second) },
+      { text: "after all", at: at(60) },
+    ]);
+    await store(press, [{ text: "another Mailbox", at: at(10) }]);
+    expect(await as(ann).notes()).toEqual([
+      "before all",
+      "between",
+      "just before page two",
+    ]);
+    expect(await as(ann).notes(emails[49])).toEqual([
+      "with page two",
+      "after all",
+    ]);
+  });
+
+  it("holds 100 notes, also when someone else is saving the last, and still repeats a saved one", async () => {
+    const { sales, person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    await mail(1);
+    await store(
+      sales,
+      Array.from({ length: 98 }, () => ({ text: "Hi" })),
+    );
+    const id = randomUUID();
+    expect(await status(as(ann).note("Mine", id))).toBe(201);
+    expect(
+      await during(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mailbox-note:${sales}:one`}::TEXT, 0))`;
+          await tx.mailboxThreadNote.create({
+            data: {
+              id: randomUUID(),
+              mailboxId: sales,
+              resendThreadId: "one",
+              text: "The last",
+            },
+          });
+        },
+        () => status(as(ann).note("One too many")),
+      ),
+    ).toBe(422);
+    expect(await status(as(ann).note("Mine", id))).toBe(201);
+    expect(await as(ann).notes()).toHaveLength(100);
+  });
+
+  it("stays under Vercel's response limit with 100 full notes, long names and the largest email", async () => {
+    const { sales, person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    // The worst case for JSON: each control character takes six bytes.
+    const huge = "\u0001".repeat(110_000);
+    await prisma.user.update({
+      where: { id: ann },
+      data: { name: huge, image: `data:image/png;base64,${huge}` },
+    });
+    const id = await mail(1, { direction: "outbound" });
+    await prisma.mailboxEmail.updateMany({
+      where: { mailboxId: sales, resendEmailId: id },
+      data: { sentByUserId: ann },
+    });
+    const many = Array.from({ length: 60 }, () => huge);
+    Object.assign(resend.emails.at(-1) ?? {}, {
+      from: huge,
+      subject: huge,
+      text: huge,
+      to: many,
+      cc: many,
+      reply_to: many,
+    });
+    await store(
+      sales,
+      Array.from({ length: 100 }, () => ({
+        text: huge.slice(0, 2_000),
+        authorUserId: ann,
+      })),
+    );
+    const thread = await as(ann).thread();
+    const name = huge.slice(0, 128);
+    expect(thread.emails).toMatchObject([{ id, sentByName: name }]);
+    expect(thread.notes).toHaveLength(100);
+    expect(thread.notes[0].author).toEqual({ id: ann, name, image: null });
+    expect(Buffer.byteLength(JSON.stringify(thread))).toBeLessThan(4_500_000);
   });
 });

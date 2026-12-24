@@ -10,6 +10,8 @@ import mountAssigneesGet from "./[id]/assignees/get";
 import mountAttachmentGet from "./[id]/threads/[threadId]/emails/[emailId]/attachments/[attachmentId]/get";
 import mountEmailHtmlGet from "./[id]/threads/[threadId]/emails/[emailId]/html/get";
 import mountThreadGet from "./[id]/threads/[threadId]/get";
+import mountNoteDelete from "./[id]/threads/[threadId]/notes/[noteId]/delete";
+import mountNotePost from "./[id]/threads/[threadId]/notes/post";
 import mountThreadPatch from "./[id]/threads/[threadId]/patch";
 import mountReadPost from "./[id]/threads/[threadId]/read/post";
 import mountThreadsGet from "./[id]/threads/get";
@@ -47,6 +49,9 @@ const mocks = vi.hoisted(() => ({
   assignees: vi.fn(),
   setDone: vi.fn(),
   assign: vi.fn(),
+  notes: vi.fn(),
+  saveNote: vi.fn(),
+  deleteNote: vi.fn(),
   getInbox: vi.fn(),
   listInboxThreads: vi.fn(),
   listInboxThreadMessages: vi.fn(),
@@ -121,6 +126,11 @@ vi.mock("@/services/mailbox-thread.service", async (importOriginal) => ({
   listMailboxAssignees: mocks.assignees,
   setMailboxThreadDone: mocks.setDone,
   assignMailboxThread: mocks.assign,
+}));
+vi.mock("@/services/mailbox-note.service", () => ({
+  listMailboxThreadNotes: mocks.notes,
+  saveMailboxThreadNote: mocks.saveNote,
+  deleteMailboxThreadNote: mocks.deleteNote,
 }));
 vi.mock("resend", async () =>
   (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
@@ -197,6 +207,8 @@ function createApp(
   mountAttachmentGet(app);
   mountReadPost(app);
   mountThreadPatch(app);
+  mountNotePost(app);
+  mountNoteDelete(app);
   mountAssigneesGet(app);
   return app;
 }
@@ -277,6 +289,7 @@ beforeEach(() => {
   mocks.unreadThreads.mockResolvedValue(new Map());
   mocks.readUntil.mockResolvedValue(null);
   mocks.threadStates.mockResolvedValue(new Map());
+  mocks.notes.mockResolvedValue([]);
   mocks.mailboxEmailFindFirst.mockResolvedValue(null);
   mocks.takeSlot.mockResolvedValue(true);
   mocks.getInbox.mockResolvedValue({ id: INBOX_ID });
@@ -751,22 +764,29 @@ describe("Mailbox threads", () => {
     expect(mocks.listInboxThreadMessages).not.toHaveBeenCalled();
   });
 
-  it("treats a thread cached by an earlier release as a miss", async () => {
-    mocks.cache.set(
-      `mailbox-thread:${MAILBOX_ID}:thread-1`,
-      JSON.stringify({
-        at: Date.now(),
-        value: { emails: [{ id: "email-old", text: "x".repeat(5_000_000) }] },
-      }),
-    );
-    const response = await createApp(session).request(
-      `/${MAILBOX_ID}/threads/thread-1`,
-    );
-    expect(response.status).toBe(200);
-    expect(
-      (await response.json()).data.emails.map((e: { id: string }) => e.id),
-    ).toEqual(["email-a"]);
-  });
+  it.each([
+    "mailbox-thread",
+    // Without the next page's start, a note would show on both pages.
+    "mailbox-thread:v5",
+  ])(
+    "treats a thread cached by an earlier release as a miss (%s)",
+    async (key) => {
+      mocks.cache.set(
+        `${key}:${MAILBOX_ID}:thread-1`,
+        JSON.stringify({
+          at: Date.now(),
+          value: { emails: [{ id: "email-old", text: "x".repeat(5_000_000) }] },
+        }),
+      );
+      const response = await createApp(session).request(
+        `/${MAILBOX_ID}/threads/thread-1`,
+      );
+      expect(response.status).toBe(200);
+      expect(
+        (await response.json()).data.emails.map((e: { id: string }) => e.id),
+      ).toEqual(["email-a"]);
+    },
+  );
 
   it.each(["", "?folder=sent"])(
     "says the inbox was deleted in Resend, asking again each time (%s)",
@@ -1087,10 +1107,10 @@ describe("Mailbox reads: bounds and failures", () => {
       key.includes(MAILBOX_ID),
     );
     expect(cachedPages).toHaveLength(20);
-    expect(mocks.cache.has(`mailbox-thread:v5:${MAILBOX_ID}:thread-24`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v6:${MAILBOX_ID}:thread-24`)).toBe(
       true,
     );
-    expect(mocks.cache.has(`mailbox-thread:v5:${MAILBOX_ID}:thread-0`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v6:${MAILBOX_ID}:thread-0`)).toBe(
       false,
     );
   });
@@ -1947,5 +1967,105 @@ describe("Mailbox thread state", () => {
   it.each(refused)("does not exist for a %s", async (_kind, auth) => {
     mayReply();
     expect(await attempts(auth)).toEqual([404, 404, 404]);
+  });
+});
+
+describe("Mailbox internal notes", () => {
+  const NOTE_ID = "0f8f4a5e-7a0c-4f0e-9a55-3f3f0f6f2c11";
+  const PATH = `/${MAILBOX_ID}/threads/thread-1/notes`;
+  const note = {
+    id: NOTE_ID,
+    author: { id: USER_ID, name: "Ann", image: null },
+    text: "Call them first",
+    createdAt: "2026-12-20T11:00:00.000Z",
+    mine: true,
+  };
+  const save = (body: unknown, auth: AuthenticationContext = session) =>
+    createApp(auth).request(PATH, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const remove = (auth: AuthenticationContext = session) =>
+    createApp(auth).request(`${PATH}/${NOTE_ID}`, { method: "DELETE" });
+  const attempts = async (auth?: AuthenticationContext) => [
+    (await save({ id: NOTE_ID, text: "Hi" }, auth)).status,
+    (await remove(auth)).status,
+  ];
+  beforeEach(() => {
+    rosterLookup(USER_ID, [], [MAILBOX_ID]);
+    mocks.mailboxEmailFindFirst.mockResolvedValue({ id: "row" });
+    mocks.saveNote.mockResolvedValue(note);
+  });
+
+  it("saves and deletes, never stored", async () => {
+    const thread = { mailboxId: MAILBOX_ID, threadId: "thread-1" };
+    const caller = expect.objectContaining({ userId: USER_ID });
+    const saved = await save({ id: NOTE_ID, text: "  Call them first\n" });
+    expect(saved.status).toBe(201);
+    expect(saved.headers.get("cache-control")).toBe("private, no-store");
+    expect((await saved.json()).data).toEqual(note);
+    expect(mocks.saveNote).toHaveBeenCalledExactlyOnceWith(caller, thread, {
+      id: NOTE_ID,
+      text: "Call them first",
+    });
+    const deleted = await remove();
+    expect(deleted.status).toBe(204);
+    expect(deleted.headers.get("cache-control")).toBe("private, no-store");
+    expect(mocks.deleteNote).toHaveBeenCalledExactlyOnceWith(
+      caller,
+      thread,
+      NOTE_ID,
+    );
+  });
+
+  it("come fresh with a cached thread and never enter the cache", async () => {
+    const thread = async () =>
+      (
+        await (
+          await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
+        ).json()
+      ).data;
+    expect(await thread()).toMatchObject({ notes: [] });
+    mocks.notes.mockResolvedValue([note]);
+    expect(await thread()).toMatchObject({ notes: [note] });
+    expect(mocks.listInboxThreadMessages).toHaveBeenCalledOnce();
+    expect(JSON.stringify([...mocks.cache])).not.toContain(note.text);
+  });
+
+  it("refuses an empty or too long text, a null character and an id that is no UUID", async () => {
+    for (const body of [
+      { id: NOTE_ID, text: " \n" },
+      { id: NOTE_ID, text: "a".repeat(2_001) },
+      { id: NOTE_ID, text: "a\0b" },
+      { id: "1", text: "Hi" },
+    ])
+      expect((await save(body)).status).toBe(422);
+    expect(mocks.saveNote).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for a thread neither Core nor Resend has", async () => {
+    mocks.mailboxEmailFindFirst.mockResolvedValue(null);
+    mocks.listInboxThreadMessages.mockRejectedValue(
+      Object.assign(new Error("Not found"), { statusCode: 404 }),
+    );
+    expect((await save({ id: NOTE_ID, text: "Hi" })).status).toBe(404);
+    expect(mocks.saveNote).not.toHaveBeenCalled();
+  });
+
+  it("is written only by people who may reply: 403 for readers, 404 for a manager without access", async () => {
+    rosterLookup(USER_ID);
+    expect(await attempts()).toEqual([403, 403]);
+    mocks.person.mockResolvedValue(person("admin"));
+    rosterLookup(USER_ID, [OTHER_MAILBOX_ID]);
+    expect(await attempts()).toEqual([404, 404]);
+    expect(mocks.saveNote).not.toHaveBeenCalled();
+    expect(mocks.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it.each(refused)("does not exist for a %s", async (_kind, auth) => {
+    expect(await attempts(auth)).toEqual([404, 404]);
+    expect(mocks.saveNote).not.toHaveBeenCalled();
+    expect(mocks.deleteNote).not.toHaveBeenCalled();
   });
 });

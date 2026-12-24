@@ -10,6 +10,8 @@ import mountForwardPost from "./[id]/threads/[threadId]/emails/[emailId]/forward
 import mountEmailHtmlGet from "./[id]/threads/[threadId]/emails/[emailId]/html/get.js";
 import mountReplyTargetGet from "./[id]/threads/[threadId]/emails/[emailId]/reply-target/get.js";
 import mountThreadGet from "./[id]/threads/[threadId]/get.js";
+import mountNoteDelete from "./[id]/threads/[threadId]/notes/[noteId]/delete.js";
+import mountNotePost from "./[id]/threads/[threadId]/notes/post.js";
 import mountThreadPatch from "./[id]/threads/[threadId]/patch.js";
 import mountReadPost from "./[id]/threads/[threadId]/read/post.js";
 import mountReplyPost from "./[id]/threads/[threadId]/reply/post.js";
@@ -31,6 +33,8 @@ mountForwardPost(app);
 mountEmailPost(app);
 mountReadPost(app);
 mountThreadPatch(app);
+mountNotePost(app);
+mountNoteDelete(app);
 mountAssigneesGet(app);
 mountPatch(app);
 mountMembersGet(app);
