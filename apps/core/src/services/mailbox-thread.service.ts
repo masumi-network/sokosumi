@@ -121,21 +121,16 @@ export async function unassignLostRepliers(
  * the Mailbox: whatever is ending one is waited for, the next is held off, in
  * `lockRoster`'s order. Then decides again who may reply, in a statement that
  * sees what the locks waited for, and hands over those of the two who may.
- * 404 when the caller is not one of them. The thread's row, created when
- * missing, is locked last, so changes of one thread come one after the other.
+ * 404 when the caller is not one of them.
  */
-async function changeThread(
+export function asMailboxReplier<T>(
   caller: MailboxCaller,
-  { mailboxId, threadId }: { mailboxId: string; threadId: string },
-  write: (
-    tx: Prisma.TransactionClient,
-    where: Prisma.MailboxThreadWhereUniqueInput,
-    since: Map<string, Date>,
-  ) => Promise<void>,
+  mailboxId: string,
+  write: (tx: Prisma.TransactionClient, since: Map<string, Date>) => Promise<T>,
   userId = caller.userId,
-): Promise<void> {
+): Promise<T> {
   const userIds = [...new Set([caller.userId, userId])];
-  await retriedTransaction(async (tx) => {
+  return retriedTransaction(async (tx) => {
     await tx.$executeRaw`
       SELECT 1 FROM ${sharedTable("user")}
       WHERE "id" = ANY(${userIds}::text[])
@@ -160,21 +155,45 @@ async function changeThread(
     `;
     const since = new Map(repliers.map((row) => [row.id, row.since]));
     if (!since.has(caller.userId)) throw notFound("Not Found");
-    await tx.mailboxThread.createMany({
-      data: { mailboxId, resendThreadId: threadId },
-      skipDuplicates: true,
-    });
-    await tx.$executeRaw`
-      SELECT 1 FROM ${sharedTable("mailbox_thread")}
-      WHERE "mailboxId" = ${mailboxId}::uuid AND "resendThreadId" = ${threadId}
-      FOR UPDATE
-    `;
-    await write(
-      tx,
-      { mailboxId_resendThreadId: { mailboxId, resendThreadId: threadId } },
-      since,
-    );
+    return write(tx, since);
   }, CONFLICT);
+}
+
+/**
+ * {@link asMailboxReplier} for a change of the thread's row, created when
+ * missing and locked last: changes of one thread come one after the other.
+ */
+async function changeThread(
+  caller: MailboxCaller,
+  { mailboxId, threadId }: { mailboxId: string; threadId: string },
+  write: (
+    tx: Prisma.TransactionClient,
+    where: Prisma.MailboxThreadWhereUniqueInput,
+    since: Map<string, Date>,
+  ) => Promise<void>,
+  userId?: string,
+): Promise<void> {
+  await asMailboxReplier(
+    caller,
+    mailboxId,
+    async (tx, since) => {
+      await tx.mailboxThread.createMany({
+        data: { mailboxId, resendThreadId: threadId },
+        skipDuplicates: true,
+      });
+      await tx.$executeRaw`
+        SELECT 1 FROM ${sharedTable("mailbox_thread")}
+        WHERE "mailboxId" = ${mailboxId}::uuid AND "resendThreadId" = ${threadId}
+        FOR UPDATE
+      `;
+      await write(
+        tx,
+        { mailboxId_resendThreadId: { mailboxId, resendThreadId: threadId } },
+        since,
+      );
+    },
+    userId,
+  );
 }
 
 /** Marks the thread done through a time Core looked up, never the client's, or open with null. */

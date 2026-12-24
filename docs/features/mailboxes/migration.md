@@ -87,3 +87,13 @@ DROP TABLE IF EXISTS shared."mailbox_thread";
 ```
 
 Code from before it ignores the table, so roll back the application, not the schema. While that code runs, done threads look open and count as unread again, and a Mailbox it closes or disconnects keeps its rows, which hold only ids and times.
+
+## Internal notes
+
+`20261224213843_mailbox_thread_note` creates the empty table `mailbox_thread_note` with its indexes. Its foreign keys lock `mailbox` and `user` for a catalog change, for which each waits at most 5 seconds. After a failure, undo it, mark it rolled back and deploy again:
+
+```sql
+DROP TABLE IF EXISTS shared."mailbox_thread_note";
+```
+
+Once people have written notes, dropping the table destroys them. Code from before it ignores the table, so roll back the application, not the schema. While that code runs, a Mailbox it closes or disconnects keeps its notes, which are text people wrote: delete the rows of `CLOSED` Mailboxes afterwards.

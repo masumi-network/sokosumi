@@ -30,6 +30,8 @@ An email has one reply and one forward at most, each with its own draft. Asking 
 
 ## Planned, not built and not shown
 
+Core already saves, lists and deletes internal notes ([spec](./spec.md#internal-notes)); only the page is missing.
+
 | Action        | In the list                                                      | In the thread                                                                                    | Wide and narrow | Who                           |
 | ------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------- | ----------------------------- |
 | Internal note | –                                                                | Reply bar, beside Reply all and Forward; the note is a card between the emails, in its own color | Same            | Who may reply                 |

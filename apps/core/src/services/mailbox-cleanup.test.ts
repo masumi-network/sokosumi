@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 const CLEANUP = {
   MailboxMember: { close: "delete", disconnect: "delete" },
   MailboxThread: { close: "delete", disconnect: "delete" },
+  MailboxThreadNote: { close: "delete", disconnect: "delete" },
   MailboxThreadReadState: { close: "delete", disconnect: "delete" },
   // A disconnect keeps the email rows as the audit record (spec, Disconnect).
   MailboxEmail: { close: "delete", disconnect: "keep" },

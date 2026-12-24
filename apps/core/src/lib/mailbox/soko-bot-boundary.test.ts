@@ -15,7 +15,7 @@ const SOKO_BOT_SOURCES = [
 
 /** The Mailbox module: its access, reads, handler and Resend helpers. */
 const MAILBOX_IMPORT =
-  /from\s+["'][^"']*(lib\/mailbox\/|clients\/mailbox-resend\.client|mailbox-(read|inbound|register|roster)\.service|routes\/v1\/mailboxes)|\b(listInboxThreadMessages|getMailboxReceivedEmail|readMailboxRawEmail|listInboxThreads|getInboxThreadMessage|streamReceivedEmailAttachment)\b/;
+  /from\s+["'][^"']*(lib\/mailbox\/|clients\/mailbox-resend\.client|services\/mailbox-|\.\/mailbox-|routes\/v1\/mailboxes)|\b(mailboxThreadNote|mailbox_thread_note|listInboxThreadMessages|getMailboxReceivedEmail|readMailboxRawEmail|listInboxThreads|getInboxThreadMessage|streamReceivedEmailAttachment)\b/;
 
 describe("Mailbox and Soko Bot", () => {
   it("no Soko Bot module reaches Mailbox content, tools or context (ADR 0098)", () => {

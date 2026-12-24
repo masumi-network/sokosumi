@@ -8477,6 +8477,10 @@ export type MailboxThread = {
      * The id of the newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.
      */
     doneThrough: string | null;
+    /**
+     * Internal notes, oldest first, never sent to anyone. Each is on one page: the one whose emails it falls between, the first when it is older than all, the last when it is newer.
+     */
+    notes?: Array<MailboxThreadNote>;
     assignee: MailboxAssignee;
     /**
      * Marked done, and no mail was received since; else it is open.
@@ -8557,6 +8561,20 @@ export type MailboxThreadEmail = {
      * Some field of the email was too long and is cut.
      */
     truncated: boolean;
+};
+
+export type MailboxThreadNote = {
+    id: string;
+    author: MailboxAssignee & unknown;
+    /**
+     * Plain text.
+     */
+    text: string;
+    createdAt: Date;
+    /**
+     * The caller wrote it.
+     */
+    mine: boolean;
 };
 
 export type MailboxEmailHtml = {
@@ -8749,6 +8767,14 @@ export type PatchMailboxThread = {
      * The doneThrough of the thread as it was shown, to mark it done; null opens it again.
      */
     doneThrough: string | null;
+};
+
+export type PostMailboxThreadNote = {
+    /**
+     * One per draft: repeating the request saves it once.
+     */
+    id: string;
+    text: string;
 };
 
 export type PatchMailbox = {
@@ -67561,6 +67587,227 @@ export type PostMailboxesByIdThreadsByThreadIdReadResponses = {
 };
 
 export type PostMailboxesByIdThreadsByThreadIdReadResponse = PostMailboxesByIdThreadsByThreadIdReadResponses[keyof PostMailboxesByIdThreadsByThreadIdReadResponses];
+
+export type PostMailboxesByIdThreadsByThreadIdNotesData = {
+    body: PostMailboxThreadNote;
+    path: {
+        id: string;
+        threadId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/notes';
+};
+
+export type PostMailboxesByIdThreadsByThreadIdNotesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostMailboxesByIdThreadsByThreadIdNotesError = PostMailboxesByIdThreadsByThreadIdNotesErrors[keyof PostMailboxesByIdThreadsByThreadIdNotesErrors];
+
+export type PostMailboxesByIdThreadsByThreadIdNotesResponses = {
+    /**
+     * Saved
+     */
+    201: {
+        data: MailboxThreadNote;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostMailboxesByIdThreadsByThreadIdNotesResponse = PostMailboxesByIdThreadsByThreadIdNotesResponses[keyof PostMailboxesByIdThreadsByThreadIdNotesResponses];
+
+export type DeleteMailboxesByIdThreadsByThreadIdNotesByNoteIdData = {
+    body?: never;
+    path: {
+        id: string;
+        threadId: string;
+        noteId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/notes/{noteId}';
+};
+
+export type DeleteMailboxesByIdThreadsByThreadIdNotesByNoteIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteMailboxesByIdThreadsByThreadIdNotesByNoteIdError = DeleteMailboxesByIdThreadsByThreadIdNotesByNoteIdErrors[keyof DeleteMailboxesByIdThreadsByThreadIdNotesByNoteIdErrors];
+
+export type DeleteMailboxesByIdThreadsByThreadIdNotesByNoteIdResponses = {
+    /**
+     * Deleted
+     */
+    204: void;
+};
+
+export type DeleteMailboxesByIdThreadsByThreadIdNotesByNoteIdResponse = DeleteMailboxesByIdThreadsByThreadIdNotesByNoteIdResponses[keyof DeleteMailboxesByIdThreadsByThreadIdNotesByNoteIdResponses];
 
 export type GetMailboxesByIdAssigneesData = {
     body?: never;

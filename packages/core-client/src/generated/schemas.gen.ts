@@ -31364,6 +31364,13 @@ export const MailboxThreadSchema = {
             ],
             description: 'The id of the newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.'
         },
+        notes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxThreadNote'
+            },
+            description: 'Internal notes, oldest first, never sent to anyone. Each is on one page: the one whose emails it falls between, the first when it is older than all, the last when it is newer.'
+        },
         assignee: {
             $ref: '#/components/schemas/MailboxAssignee'
         },
@@ -31589,6 +31596,44 @@ export const MailboxThreadEmailSchema = {
         'attachmentsLeftOut',
         'forwardFiles',
         'truncated'
+    ]
+} as const;
+
+export const MailboxThreadNoteSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        author: {
+            allOf: [
+                {
+                    $ref: '#/components/schemas/MailboxAssignee'
+                },
+                {
+                    description: 'Null once their account is deleted.'
+                }
+            ]
+        },
+        text: {
+            type: 'string',
+            description: 'Plain text.'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        mine: {
+            type: 'boolean',
+            description: 'The caller wrote it.'
+        }
+    },
+    required: [
+        'id',
+        'author',
+        'text',
+        'createdAt',
+        'mine'
     ]
 } as const;
 
@@ -32084,6 +32129,27 @@ export const PatchMailboxThreadSchema = {
             additionalProperties: false
         }
     ]
+} as const;
+
+export const PostMailboxThreadNoteSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One per draft: repeating the request saves it once.'
+        },
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 10000
+        }
+    },
+    required: [
+        'id',
+        'text'
+    ],
+    additionalProperties: false
 } as const;
 
 export const PatchMailboxSchema = {
