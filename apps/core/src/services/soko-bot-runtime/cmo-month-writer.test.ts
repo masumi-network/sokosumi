@@ -144,6 +144,7 @@ import { X_SINGLE_POST_GUIDE } from "@/services/cmo-post-formats";
 import { feedImageDirection } from "@/services/cmo-visual-mix";
 import {
   clipTalkingVoice,
+  cmoBriefFirstCommentUrl,
   cmoChunkPrompt,
   cmoChunkProof,
   cmoCompactChannelSkill,
@@ -6359,5 +6360,189 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     } finally {
       envSpy.mockRestore();
     }
+  });
+
+  function newsShareSetup(provider: string) {
+    const post = piece(`${provider}-news`, {
+      channel: provider,
+      format: "post",
+      angle: "news_share",
+      title: "UiPath self-hosted agents",
+      brief:
+        "NEWS: UiPath shipped agents in every self-hosted option. Put the source URL in the first comment: https://www.uipath.com/newsroom/automation-suite.",
+      claim: "UiPath Automation Suite 2.2610 adds agents to self-hosted.",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "version-1",
+      approvedAtMs: Date.now() - 60_000,
+      entryIds: [post.id],
+      postRevisions: {},
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "version-1" },
+        strategy: { ...strategy, calendar: [post] },
+        pending: [post],
+        failedMedia: new Set<string>(),
+      })
+      .mockResolvedValue({
+        version: { id: "version-1" },
+        strategy: { ...strategy, calendar: [post] },
+        pending: [],
+        failedMedia: new Set<string>(),
+      });
+    m.getSocialPost.mockResolvedValue({
+      id: post.id,
+      provider,
+      revision: 1,
+      marketingStrategyId: "version-1",
+      planning: { format: "post" },
+      socialConnection: { subscriptionType: null },
+    });
+    return post;
+  }
+
+  function writerReplies(firstComments: readonly (string | null)[]) {
+    const draft =
+      "UiPath now ships agents in every self-hosted Automation Suite option. Deciding what an agent may change is still your call.";
+    const prompts: string[] = [];
+    m.generateText.mockImplementation(async ({ prompt, telemetry }) => {
+      if (telemetry?.functionId === "cmo-post-humanizer")
+        return { output: { posts: [] } };
+      const id = /- (\S+-news) /.exec(prompt)?.[1] ?? "";
+      const firstComment = firstComments[prompts.length] ?? null;
+      prompts.push(prompt);
+      return { output: { pieces: [written(id, { draft, firstComment })] } };
+    });
+    return prompts;
+  }
+
+  const savedPosts = (tools: ReturnType<typeof runtime>) =>
+    tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post")
+      .map((call) => call.input);
+
+  it("saves the brief's source URL as the first comment when the writer leaves it out", async () => {
+    const post = newsShareSetup("linkedin");
+    writerReplies([null]);
+    const tools = runtime();
+
+    await writeCmoMonthPieces(tools as never, input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v38" },
+    } as never);
+
+    expect(savedPosts(tools)).toEqual([
+      expect.objectContaining({
+        postId: post.id,
+        firstComment: "https://www.uipath.com/newsroom/automation-suite",
+      }),
+    ]);
+  });
+
+  it("sends a first comment without the brief's source URL back to the writer", async () => {
+    const post = newsShareSetup("facebook");
+    const prompts = writerReplies([
+      "Source below.",
+      "https://www.uipath.com/newsroom/automation-suite",
+    ]);
+    const tools = runtime();
+
+    await writeCmoMonthPieces(tools as never, input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v38" },
+    } as never);
+
+    expect(prompts[1]).toContain(
+      "set firstComment to https://www.uipath.com/newsroom/automation-suite",
+    );
+    expect(savedPosts(tools)).toEqual([
+      expect.objectContaining({
+        postId: post.id,
+        firstComment: "https://www.uipath.com/newsroom/automation-suite",
+      }),
+    ]);
+  });
+});
+
+describe("cmoBriefFirstCommentUrl", () => {
+  const brief =
+    "NEWS: Bittensor rebuilt its Discord. Source: https://taodaily.io/bittensor-discord/ Put this source URL in firstComment.";
+
+  it("reads the first URL from a brief that asks for it in the first comment", () => {
+    for (const provider of ["x", "LinkedIn", "facebook"]) {
+      expect(cmoBriefFirstCommentUrl({ provider, brief, isOffer: false })).toBe(
+        "https://taodaily.io/bittensor-discord/",
+      );
+    }
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "x",
+        brief:
+          "Put the exact source URL in firstComment: https://sipo.tokyo/a.",
+        isOffer: false,
+      }),
+    ).toBe("https://sipo.tokyo/a");
+  });
+
+  it("skips the brand's own site when it comes before the source", () => {
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "linkedin",
+        brief:
+          "Tie it to https://www.daxeon.bot/features. Put the source URL in firstComment: https://taodaily.io/story.",
+        isOffer: false,
+        brandWebsiteUrl: "https://daxeon.bot",
+      }),
+    ).toBe("https://taodaily.io/story");
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "x",
+        brief: "See https://blog.daxeon.bot/post. Put it in the first comment.",
+        isOffer: false,
+        brandWebsiteUrl: "https://www.daxeon.bot/",
+      }),
+    ).toBeNull();
+  });
+
+  it("picks the URL nearest the first-comment instruction and drops trailing punctuation", () => {
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "facebook",
+        brief:
+          "Background: https://other.example/a, https://other.example/b. Source: https://news.example/c! Put this source URL in firstComment. Compare with https://far.example/d later in the month.",
+        isOffer: false,
+      }),
+    ).toBe("https://news.example/c");
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "x",
+        brief:
+          "Context https://old.example/x. Put the exact source URL in firstComment: https://news.example/y?ref=1;",
+        isOffer: false,
+      }),
+    ).toBe("https://news.example/y?ref=1");
+  });
+
+  it("returns null for offers, networks without first comments, and briefs that do not ask", () => {
+    expect(
+      cmoBriefFirstCommentUrl({ provider: "x", brief, isOffer: true }),
+    ).toBeNull();
+    expect(
+      cmoBriefFirstCommentUrl({ provider: "tiktok", brief, isOffer: false }),
+    ).toBeNull();
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "linkedin",
+        brief: "React to https://example.com/news in the post.",
+        isOffer: false,
+      }),
+    ).toBeNull();
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "linkedin",
+        brief: "Put the source URL in the first comment.",
+        isOffer: false,
+      }),
+    ).toBeNull();
   });
 });

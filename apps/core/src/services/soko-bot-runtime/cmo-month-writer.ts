@@ -40,6 +40,7 @@ import {
   type SocialPostProvider,
   socialPostFirstCommentLimit,
   socialPostProviderLabel,
+  socialPostSupportsFirstComment,
   socialPostTextLength,
   socialPostTextLimit,
   TALKING_VIDEO_SCRIPT_MAX_LENGTH,
@@ -572,6 +573,81 @@ function isSocialPostProvider(value: string): value is SocialPostProvider {
   return value in SOCIAL_POST_TEXT_LIMITS;
 }
 
+const BRIEF_FIRST_COMMENT = /first\s*comment/i;
+const BRIEF_URLS = /https?:\/\/[^\s<>"'()]+/gi;
+
+function urlHost(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The source URL a brief asks to carry in the first comment (news shares,
+ * named studies), on networks that can post one: the link nearest the
+ * instruction in its own sentence, else the last link before it ("Source:
+ * <url>. Put this source URL in firstComment."), never the brand's own site.
+ * Offers get Core's approved destination instead.
+ */
+export function cmoBriefFirstCommentUrl(input: {
+  provider: string;
+  brief: string | null | undefined;
+  isOffer: boolean;
+  brandWebsiteUrl?: string | null;
+}): string | null {
+  const provider = input.provider.trim().toLowerCase();
+  const instruction = input.brief
+    ? BRIEF_FIRST_COMMENT.exec(input.brief)
+    : null;
+  if (
+    input.isOffer ||
+    !isSocialPostProvider(provider) ||
+    !socialPostSupportsFirstComment(provider) ||
+    !input.brief ||
+    !instruction
+  ) {
+    return null;
+  }
+  const brief = input.brief;
+  const urls = [...brief.matchAll(BRIEF_URLS)].map((match) => {
+    const url = match[0].replace(/[.,;:!?]+$/, "");
+    return { url, start: match.index, end: match.index + url.length };
+  });
+  let masked = brief;
+  for (const { start, end } of urls) {
+    masked =
+      masked.slice(0, start) + "u".repeat(end - start) + masked.slice(end);
+  }
+  const boundaries = [...masked.matchAll(/[.!?](?=\s|$)/g)].map(
+    (match) => match.index,
+  );
+  const at = instruction.index;
+  const sentenceStart = Math.max(-1, ...boundaries.filter((i) => i < at)) + 1;
+  const sentenceEnd = Math.min(
+    brief.length,
+    ...boundaries.filter((i) => i >= at + instruction[0].length),
+  );
+  const brandHost = urlHost(input.brandWebsiteUrl);
+  const sources = urls.filter(({ url }) => {
+    const host = urlHost(url);
+    return (
+      host !== null &&
+      !(brandHost && (host === brandHost || host.endsWith(`.${brandHost}`)))
+    );
+  });
+  const inSentence = sources
+    .filter(({ start, end }) => start >= sentenceStart && end <= sentenceEnd)
+    .sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at));
+  return (
+    inSentence[0]?.url ??
+    sources.filter(({ end }) => end <= sentenceStart).at(-1)?.url ??
+    null
+  );
+}
+
 /**
  * Pure deterministic copy checks run before calling `child("update_social_post")`
  * so internal writer draft issues route straight into the in-writer repair round
@@ -583,6 +659,8 @@ function cmoWriterDraftPreflightProblems(input: {
   draft: string;
   headline?: string | null;
   firstComment: string | null;
+  /** Source URL the brief asks for in the first comment. */
+  requiredFirstCommentUrl?: string | null;
   threadTexts?: readonly string[];
   neverSay?: readonly string[];
   subscriptionType?: string | null;
@@ -664,6 +742,14 @@ function cmoWriterDraftPreflightProblems(input: {
     ) {
       problems.push(
         "this X reply/thread post needs a non-empty firstComment carrying the follow-up point or link",
+      );
+    }
+    if (
+      input.requiredFirstCommentUrl &&
+      !input.firstComment?.includes(input.requiredFirstCommentUrl)
+    ) {
+      problems.push(
+        `The brief asks for the source link in the first comment: set firstComment to ${input.requiredFirstCommentUrl}`,
       );
     }
     const formatting = socialPostFormattingError(normalizedProvider, {
@@ -3101,7 +3187,12 @@ export async function writeCmoMonthPieces(
                         editorial.destinations,
                         post.firstComment,
                       )
-                    : null);
+                    : cmoBriefFirstCommentUrl({
+                        provider: postProvider,
+                        brief: piece.brief,
+                        isOffer,
+                        brandWebsiteUrl: cuso.websiteUrl ?? null,
+                      }));
                 if (isOffer && !seedFirstComment) return;
                 const captionLimit =
                   postProvider === "x" && !postThreadTexts.length
@@ -3208,7 +3299,7 @@ export async function writeCmoMonthPieces(
                     draft: harnessed.caption,
                     firstComment: isOffer
                       ? written.firstComment
-                      : (harnessed.firstComment ?? seedFirstComment),
+                      : harnessed.firstComment?.trim() || seedFirstComment,
                   });
                   recentXLines.push(harnessed.caption);
                 }
@@ -3230,9 +3321,6 @@ export async function writeCmoMonthPieces(
             if (droppedOnDeadlineIds.has(piece.id)) continue;
             const harnessed = harnessedTextById.get(piece.id);
             const draft = harnessed?.draft ?? rawDraft;
-            const writtenFirstComment = harnessed
-              ? harnessed.firstComment
-              : written.firstComment?.trim() || null;
             try {
               const fetchedPost = prefetchedPosts[index]!;
               if (!fetchedPost.ok) throw fetchedPost.error;
@@ -3251,6 +3339,18 @@ export async function writeCmoMonthPieces(
                 typeof post.provider === "string"
                   ? post.provider
                   : piece.channel;
+              const briefFirstCommentUrl = cmoBriefFirstCommentUrl({
+                provider: postProvider,
+                brief: piece.brief,
+                isOffer: offers.has(piece.id),
+                brandWebsiteUrl: cuso.websiteUrl ?? null,
+              });
+              const writtenFirstComment =
+                (harnessed
+                  ? harnessed.firstComment
+                  : written.firstComment?.trim()) ||
+                briefFirstCommentUrl ||
+                null;
               const effectiveFirstComment =
                 writtenFirstComment ?? (post.firstComment?.trim() || null);
               const postThreadTexts = Array.isArray(post.threadParts)
@@ -3266,6 +3366,7 @@ export async function writeCmoMonthPieces(
                 draft,
                 headline: written.headline ?? piece.headline ?? null,
                 firstComment: effectiveFirstComment,
+                requiredFirstCommentUrl: briefFirstCommentUrl,
                 threadTexts: postThreadTexts,
                 neverSay: brand.voiceNeverSay,
                 subscriptionType:
