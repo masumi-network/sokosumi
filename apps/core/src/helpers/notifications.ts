@@ -34,7 +34,6 @@ import {
   scheduleNotificationPublish,
 } from "@/helpers/notification-publish-queue";
 import { readNotificationRowJson } from "@/helpers/notification-row-json";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { seoTaskResultHint } from "@/helpers/seo-task-notification";
 import { publishNotificationEvent } from "@/lib/ably/publish";
 import prisma from "@/lib/db/prisma";
@@ -573,61 +572,56 @@ export async function createNotification(
     }
   }
 
-  try {
-    const seoResult =
-      input.workspaceId &&
-      input.kind === NotificationKind.TASK &&
-      input.messageKey === TASK_COMPLETED_MESSAGE_KEY
-        ? await seoTaskResultHint(client, input.workspaceId, input.referenceId)
-        : undefined;
-    const storedMetadata =
-      seoResult === undefined ? metadata : { ...metadata, seoResult };
-    const messageParams = seoResult
-      ? { ...input.messageParams, seoResult: true }
-      : input.messageParams;
-    const notification = await client.notification.create({
-      data: {
-        ...uniqueKey,
-        ...(input.network && { network: input.network }),
-        ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
-        messageParams: JSON.stringify(messageParams),
-        metadata:
-          storedMetadata == null ? null : JSON.stringify(storedMetadata),
-        inApp: delivery.inApp,
-        ...notificationPublishFields(delivery),
-      },
-    });
-
-    // Nothing to render and nothing to interrupt with: the publish would be an
-    // Ably message no client acts on.
-    if (delivery.inApp || delivery.osBanner) {
-      scheduleNotificationPublish(notification.id);
-    }
-
-    // Scheduled rather than awaited: the write may be inside the caller's
-    // transaction, and the email waits for it to commit (SOK-1090).
-    if (delivery.email) {
-      waitUntil(
-        runAsBackgroundWork(() => dispatchNotificationEmail(notification)),
-      );
-    }
-
-    return { notification, created: true };
-  } catch (error) {
-    if (!isPrismaUniqueViolation(error)) {
-      throw error;
-    }
-
-    const notification = await client.notification.findFirst({
+  const seoResult =
+    input.workspaceId &&
+    input.kind === NotificationKind.TASK &&
+    input.messageKey === TASK_COMPLETED_MESSAGE_KEY
+      ? await seoTaskResultHint(client, input.workspaceId, input.referenceId)
+      : undefined;
+  const storedMetadata =
+    seoResult === undefined ? metadata : { ...metadata, seoResult };
+  const messageParams = seoResult
+    ? { ...input.messageParams, seoResult: true }
+    : input.messageParams;
+  const data = {
+    ...uniqueKey,
+    ...(input.network && { network: input.network }),
+    ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+    messageParams: JSON.stringify(messageParams),
+    metadata: storedMetadata == null ? null : JSON.stringify(storedMetadata),
+    inApp: delivery.inApp,
+    ...notificationPublishFields(delivery),
+  };
+  // Skipped, not caught: a unique violation aborts the caller's transaction,
+  // and every later statement in it, the read below included, fails (25P02).
+  let [notification] = await client.notification.createManyAndReturn({
+    data: [data],
+    skipDuplicates: true,
+  });
+  if (!notification) {
+    const existing = await client.notification.findFirst({
       where: { ...uniqueKey, network: input.network ?? null },
     });
-
-    if (!notification) {
-      throw error;
-    }
-
-    return { notification, created: false };
+    if (existing) return { notification: existing, created: false };
+    // Another Network's row holds the key, so this throws the unique
+    // violation, unless that row is gone by now.
+    notification = await client.notification.create({ data });
   }
+
+  // Nothing to render and nothing to interrupt with: the publish would be an
+  // Ably message no client acts on.
+  if (delivery.inApp || delivery.osBanner) {
+    scheduleNotificationPublish(notification.id);
+  }
+
+  // Scheduled rather than awaited: the write may be inside the caller's
+  // transaction, and the email waits for it to commit (SOK-1090).
+  if (delivery.email) {
+    const created = notification;
+    waitUntil(runAsBackgroundWork(() => dispatchNotificationEmail(created)));
+  }
+
+  return { notification, created: true };
 }
 
 /**

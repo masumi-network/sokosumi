@@ -5934,7 +5934,7 @@
           "values": ["user-one-time-single", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 4>",
             "user-one-time-single",
@@ -5993,7 +5993,7 @@
         "a2fe134308dcb8baf52c93006f6b9efb44eedcd17a6601cbf7e8d4927d408198",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780"
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],
@@ -6141,7 +6141,7 @@
           "values": ["user-one-time-single", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 1>",
             "user-one-time-single",
@@ -6206,7 +6206,7 @@
         "a2fe134308dcb8baf52c93006f6b9efb44eedcd17a6601cbf7e8d4927d408198",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780",
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "ef4e8a4287c12178952011bd880a30e1fbd328927f810a04c3c2e83cef8e2f70"
       ],
       "expires": [],
@@ -6446,7 +6446,7 @@
           "values": ["user-one-time-race", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 6>",
             "user-one-time-race",
@@ -6532,7 +6532,7 @@
         "a2fe134308dcb8baf52c93006f6b9efb44eedcd17a6601cbf7e8d4927d408198",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780"
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],
@@ -6788,7 +6788,7 @@
           "values": ["user-project-tagged-single", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 4>",
             "user-project-tagged-single",
@@ -6852,7 +6852,7 @@
         "6a769448e9bb72884babdbaaa3a7a1de45742c2adb2cc5d13a2360b6438ca6e0",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780"
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],
@@ -7038,7 +7038,7 @@
           "values": ["user-project-tagged-single", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 1>",
             "user-project-tagged-single",
@@ -7108,7 +7108,7 @@
         "6a769448e9bb72884babdbaaa3a7a1de45742c2adb2cc5d13a2360b6438ca6e0",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780",
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "ef4e8a4287c12178952011bd880a30e1fbd328927f810a04c3c2e83cef8e2f70"
       ],
       "expires": [],
@@ -7416,7 +7416,7 @@
           "values": ["user-project-tagged-race", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 6>",
             "user-project-tagged-race",
@@ -7510,7 +7510,7 @@
         "6a769448e9bb72884babdbaaa3a7a1de45742c2adb2cc5d13a2360b6438ca6e0",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780"
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],
@@ -7761,7 +7761,7 @@
           "values": ["user-mixed", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 6>",
             "user-mixed",
@@ -7822,7 +7822,7 @@
         "a2fe134308dcb8baf52c93006f6b9efb44eedcd17a6601cbf7e8d4927d408198",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780"
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68"
       ],
       "expires": [1801000000000, 1735948800000],
       "bucketMatchesTransaction": [true, true],
@@ -8287,7 +8287,7 @@
           "values": ["user-admin-pay-false", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 4>",
             "user-admin-pay-false",
@@ -8367,7 +8367,7 @@
         "a2fe134308dcb8baf52c93006f6b9efb44eedcd17a6601cbf7e8d4927d408198",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780",
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "551e1dc69037c69d165aa488f667ca35bb51c645c818acc58bd07c30d2c3bb20"
       ],
       "expires": [1735948800000],
@@ -8520,7 +8520,7 @@
           "values": ["user-admin-pay-false", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 1>",
             "user-admin-pay-false",
@@ -8606,7 +8606,7 @@
         "a2fe134308dcb8baf52c93006f6b9efb44eedcd17a6601cbf7e8d4927d408198",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780",
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "ef4e8a4287c12178952011bd880a30e1fbd328927f810a04c3c2e83cef8e2f70",
         "551e1dc69037c69d165aa488f667ca35bb51c645c818acc58bd07c30d2c3bb20"
       ],
@@ -8890,7 +8890,7 @@
           "values": ["user-admin-pay-true", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 4>",
             "user-admin-pay-true",
@@ -8976,7 +8976,7 @@
         "6a769448e9bb72884babdbaaa3a7a1de45742c2adb2cc5d13a2360b6438ca6e0",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780",
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "e4829eb9c8745bfbeb3bbc0c1de9510ad9c38d8da5907c3b5606c2a64700dbcf"
       ],
       "expires": [1735948800000],
@@ -9171,7 +9171,7 @@
           "values": ["user-admin-pay-true", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 1>",
             "user-admin-pay-true",
@@ -9263,7 +9263,7 @@
         "6a769448e9bb72884babdbaaa3a7a1de45742c2adb2cc5d13a2360b6438ca6e0",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780",
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "ef4e8a4287c12178952011bd880a30e1fbd328927f810a04c3c2e83cef8e2f70",
         "e4829eb9c8745bfbeb3bbc0c1de9510ad9c38d8da5907c3b5606c2a64700dbcf"
       ],
@@ -9514,7 +9514,7 @@
           "values": ["user-admin-issue", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 4>",
             "user-admin-issue",
@@ -9595,7 +9595,7 @@
         "a2fe134308dcb8baf52c93006f6b9efb44eedcd17a6601cbf7e8d4927d408198",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780",
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "551e1dc69037c69d165aa488f667ca35bb51c645c818acc58bd07c30d2c3bb20"
       ],
       "expires": [1735948800000],
@@ -10617,7 +10617,7 @@
           "values": ["user-project-empty", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 4>",
             "user-project-empty",
@@ -10681,7 +10681,7 @@
         "6a769448e9bb72884babdbaaa3a7a1de45742c2adb2cc5d13a2360b6438ca6e0",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780"
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],
@@ -10937,7 +10937,7 @@
           "values": ["user-project-null", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 4>",
             "user-project-null",
@@ -11001,7 +11001,7 @@
         "6a769448e9bb72884babdbaaa3a7a1de45742c2adb2cc5d13a2360b6438ca6e0",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780"
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],
@@ -12242,7 +12242,7 @@
           "values": ["user-mixed-replay", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 4>",
             "user-mixed-replay",
@@ -12301,7 +12301,7 @@
         "a2fe134308dcb8baf52c93006f6b9efb44eedcd17a6601cbf7e8d4927d408198",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780"
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68"
       ],
       "expires": [1735948800000],
       "bucketMatchesTransaction": [true],
@@ -12489,7 +12489,7 @@
           "values": ["user-mixed-replay", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 3>",
             "user-mixed-replay",
@@ -12557,7 +12557,7 @@
         "a2fe134308dcb8baf52c93006f6b9efb44eedcd17a6601cbf7e8d4927d408198",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780",
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "ef4e8a4287c12178952011bd880a30e1fbd328927f810a04c3c2e83cef8e2f70"
       ],
       "expires": [1801000000000],
@@ -12819,7 +12819,7 @@
           "values": ["user-admin-free", "0"]
         },
         {
-          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
+          "sql": "INSERT INTO \"shared\".\"notification\" (\"id\",\"userId\",\"kind\",\"referenceId\",\"eventId\",\"messageKey\",\"messageParams\",\"metadata\",\"isRead\",\"createdAt\",\"inApp\") VALUES ($1,$2,CAST($3::text AS \"shared\".\"NotificationKind\"),$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"userId\", \"shared\".\"notification\".\"workspaceId\", \"shared\".\"notification\".\"organizationId\", \"shared\".\"notification\".\"kind\"::text, \"shared\".\"notification\".\"referenceId\", \"shared\".\"notification\".\"eventId\", \"shared\".\"notification\".\"messageKey\", \"shared\".\"notification\".\"messageParams\", \"shared\".\"notification\".\"metadata\", \"shared\".\"notification\".\"isRead\", \"shared\".\"notification\".\"readAt\", \"shared\".\"notification\".\"createdAt\", \"shared\".\"notification\".\"network\", \"shared\".\"notification\".\"inApp\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\", \"shared\".\"notification\".\"publishId\", \"shared\".\"notification\".\"publishPush\", \"shared\".\"notification\".\"publishCreated\", \"shared\".\"notification\".\"publishQueuedAt\", \"shared\".\"notification\".\"publishNextAttemptAt\"",
           "values": [
             "<id 4>",
             "user-admin-free",
@@ -12905,7 +12905,7 @@
         "6a769448e9bb72884babdbaaa3a7a1de45742c2adb2cc5d13a2360b6438ca6e0",
         "4650abe38af4216bc59461c890403051c1f29567e02de5ddfcc758da4c8682e7",
         "cf4c6891f271c93c7019c5a6e5ab2b87a1322321fc0b46c4c74c813db795d0a8",
-        "4fb416f738a3e4b7dd8bb7c085706013a4046747b911e29d749222c66c62e780",
+        "f615fef46a8f0a571bab854b13ec766035ddecfbf2f19474e9f06f6796fbcf68",
         "e4829eb9c8745bfbeb3bbc0c1de9510ad9c38d8da5907c3b5606c2a64700dbcf"
       ],
       "expires": [1735948800000],
