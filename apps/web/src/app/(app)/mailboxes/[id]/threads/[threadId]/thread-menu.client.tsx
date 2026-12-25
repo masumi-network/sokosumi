@@ -97,13 +97,17 @@ export function ThreadMenu({
         return;
       }
       const { from } = moved.value;
-      // A repeat after an unconfirmed move finds the thread there already.
-      const before = from && from !== to ? from : (folder ?? "inbox");
       leave();
-      toast.success(t(`Moved.${to}`), {
-        duration: UNDO_MS,
-        action: { label: t("undo"), onClick: () => undo(before) },
-      });
+      toast.success(
+        t(`Moved.${to}`),
+        // The page's own folder can be old, so only Core's answer is undone.
+        from && from !== to
+          ? {
+              duration: UNDO_MS,
+              action: { label: t("undo"), onClick: () => undo(from) },
+            }
+          : undefined,
+      );
     });
   }
 

@@ -130,18 +130,14 @@ describe("ThreadMenu", () => {
     ).toEqual(items);
   });
 
-  it.each<[Folder, string | null, string]>([
-    [null, "inbox", "inbox"],
+  it.each<[Folder, string]>([
+    [null, "inbox"],
     // Moved by someone else since the page was shown.
-    [null, "trash", "trash"],
-    ["spam", "inbox", "inbox"],
-    // Core does not know, or the move is a repeat.
-    ["spam", null, "spam"],
-    [null, null, "inbox"],
-    ["spam", "archive", "spam"],
+    [null, "trash"],
+    ["spam", "inbox"],
   ])(
-    "archives, leaves for the list, and Undo of a thread shown in %s that was in %s moves it to %s",
-    async (folder, from, before) => {
+    "archives, leaves for the list, and Undo of a thread shown in %s moves it back to %s",
+    async (folder, from) => {
       move.mockResolvedValue({ ok: true, value: { from } });
       const user = await openMenu(folder);
       await user.click(screen.getByRole("menuitem", { name: "archive" }));
@@ -157,12 +153,36 @@ describe("ThreadMenu", () => {
       const [message, { action }] = toastSuccess.mock.calls[0] ?? [];
       expect([message, action.label]).toEqual(["Moved.archive", "undo"]);
       await action.onClick();
-      expect(move).toHaveBeenLastCalledWith({ ...thread, folder: before });
+      expect(move).toHaveBeenLastCalledWith({ ...thread, folder: from });
       expect(calls).toEqual([...left, "refresh", "counts"]);
 
       move.mockRejectedValue(new Error("offline"));
       await action.onClick();
       expect(toastError).toHaveBeenCalledExactlyOnceWith("moveFailed");
+    },
+  );
+
+  it.each<[string, Folder, string | null]>([
+    ["was there already", "trash", "archive"],
+    ["was in a folder Core does not know", "trash", null],
+    ["was in a folder Core does not know", null, null],
+  ])(
+    "says it moved, without Undo, when the thread %s (shown in %s)",
+    async (_case, folder, from) => {
+      move.mockResolvedValue({ ok: true, value: { from } });
+      const user = await openMenu(folder);
+      await user.click(screen.getByRole("menuitem", { name: "archive" }));
+      await waitFor(() =>
+        expect(toastSuccess).toHaveBeenCalledExactlyOnceWith(
+          "Moved.archive",
+          undefined,
+        ),
+      );
+      expect(calls).toEqual([
+        "push /mailboxes/mb-1?view=mine",
+        "refresh",
+        "counts",
+      ]);
     },
   );
 
