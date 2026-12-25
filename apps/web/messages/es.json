@@ -18870,11 +18870,37 @@
         "unreadable": "No se envió: un archivo ya no se puede leer. Quítalo y vuelve a adjuntarlo.",
         "refused": "No se envió: se rechazaron los archivos o una dirección."
       },
+      "Note": {
+        "name": "Nota interna",
+        "hint": "Solo la ven las personas con acceso a este buzón. Nunca se envía.",
+        "label": "Tu nota",
+        "save": "Guardar nota",
+        "cancel": "Cancelar",
+        "saved": "Nota guardada.",
+        "full": "Este hilo no admite más notas. Tu texto se conserva para que puedas copiarlo.",
+        "gone": "Ya no puedes añadir notas a este hilo. Tu texto se conserva para que puedas copiarlo.",
+        "failed": "No se confirmó que se guardara. Tu texto se conserva. Inténtalo de nuevo: el mismo texto se guarda una sola vez.",
+        "deletedAccount": "Cuenta eliminada",
+        "delete": "Eliminar",
+        "deleteFailed": "No se pudo eliminar la nota, o ya no existe.",
+        "Discard": {
+          "title": "¿Descartar esta nota?",
+          "description": "Perderás el texto.",
+          "keep": "Seguir escribiendo",
+          "confirm": "Descartar"
+        },
+        "Delete": {
+          "title": "¿Eliminar esta nota?",
+          "description": "Desaparecerá para todos de forma definitiva.",
+          "keep": "Conservar nota",
+          "confirm": "Eliminar nota"
+        }
+      },
       "Forward": {
         "open": "Reenviar",
         "to": "Para",
-        "note": "Nota (opcional)",
-        "noteHint": "El correo original va debajo de tu nota.",
+        "note": "Mensaje (opcional)",
+        "noteHint": "El correo original va debajo de tu mensaje.",
         "files": "Estos archivos también se envían. Nadie los ha analizado:",
         "send": "Reenviar correo",
         "sendAgain": "Reintentar",
@@ -18887,14 +18913,14 @@
         "recipientInvalid": "No se puede usar {count, plural, =0 {una de estas direcciones} other {{addresses}}}. Revisa cómo está escrita o quítala. Escribe las direcciones sin nombre. No se puede añadir a Cuso.",
         "draftChanged": "Puede que una versión anterior de este reenvío ya haya salido. Pregunta a los destinatarios. Para enviar otra cosa, cancela y vuelve a reenviar el correo.",
         "unresolved": "{kind, select, forward {Un reenvío anterior tuyo en este hilo no se confirmó} other {Una respuesta anterior tuya en este hilo no se confirmó}} y puede que ya haya salido. Compruébalo primero y reenvía este correo solo si todavía quieres hacerlo.",
-        "paused": "Los correos nuevos de este buzón están en pausa por ahora, también los reenvíos. Tu nota se queda aquí para que puedas copiarla.",
-        "busy": "Hay demasiados correos nuevos en este momento. Tu nota se conserva. Inténtalo más tarde.",
+        "paused": "Los correos nuevos de este buzón están en pausa por ahora, también los reenvíos. Tu mensaje se queda aquí para que puedas copiarlo.",
+        "busy": "Hay demasiados correos nuevos en este momento. Tu mensaje se conserva. Inténtalo más tarde.",
         "gone": "Ya no puedes reenviar desde este buzón, o el correo ya no existe.",
-        "invalid": "Una de las direcciones es incorrecta o la nota es demasiado larga.",
+        "invalid": "Una de las direcciones es incorrecta o el mensaje es demasiado largo.",
         "unconfirmed": "No se confirmó el envío. Inténtalo de nuevo sin cambiar nada: no se enviará dos veces.",
         "Discard": {
           "title": "¿Descartar este reenvío?",
-          "description": "Perderás las direcciones y tu nota.",
+          "description": "Perderás las direcciones y tu mensaje.",
           "keep": "Seguir escribiendo",
           "confirm": "Descartar"
         }

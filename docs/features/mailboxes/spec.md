@@ -109,7 +109,7 @@ A reply and a new email can carry files (limits in T9). They travel inside the s
 
 ### Forwards
 
-Every received email can be forwarded, also automatic mail that takes no reply, such as an invoice. Our own emails cannot. It goes to one or more `To` addresses with optional `Cc` and `Bcc`, 10 in all, never Cuso and never the Mailbox itself, with an optional plain-text note. Resend writes the subject, quotes the email and attaches its files. It offers no way to leave a file out, so the form lists every name, also of files the page does not offer for download, and there is no Send when a type is not allowed; Core checks this again. If Resend refuses the forward, nothing is sent and the form says so; the answer does not tell files and addresses apart.
+Every received email can be forwarded, also automatic mail that takes no reply, such as an invoice. Our own emails cannot. It goes to one or more `To` addresses with optional `Cc` and `Bcc`, 10 in all, never Cuso and never the Mailbox itself, with an optional plain-text message. Resend writes the subject, quotes the email and attaches its files. It offers no way to leave a file out, so the form lists every name, also of files the page does not offer for download, and there is no Send when a type is not allowed; Core checks this again. If Resend refuses the forward, nothing is sent and the form says so; the answer does not tell files and addresses apart.
 
 A forward needs `MAILBOX_COMPOSE_ENABLED`, counts toward the limits of new emails and stops while they are paused. It sends once like a reply, and in its thread an unconfirmed forward and an unconfirmed reply each ask before the person's next one. A forward sent past an unconfirmed reply leaves that reply unconfirmed, so it still warns the others. The row's `kind` keeps a forward from counting as an answer in the warning above and lets the texts say "forward". One made in Resend has no kind and still warns.
 
@@ -137,13 +137,15 @@ Unread counts only mail newer than `doneThrough`, for everyone. Reopening by han
 
 ### Internal notes
 
-Built in Core; the page does not show them yet. A note is plain text of 1 to 2,000 characters that stays in Core. No code that sends mail can load one: `mailbox-note.test.ts` lists every file that may touch them, and a reply, forward or new email is tested to carry none.
+A note is plain text of 1 to 2,000 characters that stays in Core. No code that sends mail can load one: `mailbox-note.test.ts` lists every file that may touch them, and a reply, forward or new email is tested to carry none.
 
 Everyone who reads the thread gets its notes, with the author's name and `mine`. Only those who may reply add one, and only its author deletes it, for good. A deleted account leaves its notes without a name. A note changes nothing else: not unread, done, assignee, the reply target or the thread's place in the list. Nobody is notified.
 
 The client picks the note's id, so a repeated save returns the first one. The same id on another thread or by another person is a 404. A thread holds 100 notes; beyond that a save is a 422. Names of authors and senders are cut at 128 characters, and an author's picture is left out when its address is over 1,000 characters, as an inline image is. With these caps a page stays below Vercel's response limit.
 
 Notes come with the thread's pages, by time. Each is on exactly one page: from the time of the page's first email up to the next page's first one. The first page also has earlier notes, the last all later ones. They are read beside the cached page and never put in Redis. Disconnect and close delete them.
+
+On the page each note is a yellow card between the emails, before the first email that came later, with the words "Internal note", its author and time. It is never quoted, folded or listed to a reply. "Internal note" in the reply bar opens one form per thread, below the reply and forward forms; its first line says that only the team sees it and nothing is sent. A refused or failed save keeps the text. A repeated save keeps the note's id until the text changes. Closing a form with text, and deleting a note, ask first. A page of an older Core, which sends no notes, offers none.
 
 ### UI
 
@@ -194,7 +196,7 @@ Tests use a fake Resend. Not checked live:
   - An email with good and bad addresses gives events whose `to` names only the addresses they are about, `Cc` and `Bcc` ones included. Resend documents one per event. An event that names several is noted for none and logged as `ambiguous`, so if `to` names every recipient instead, such an email shows neither a failure nor Delivered and never pauses.
   - The thread read lists the `bcc` of a sent email (else a failed `Bcc` address is not named, and Delivered does not wait for it).
 - For forwards (known only from the SDK types and public docs):
-  - Resend sends every original file, quotes the email below the note and writes the subject "Fwd: …".
+  - Resend sends every original file, quotes the email below the message and writes the subject "Fwd: …".
   - More than 10 files, more than 25 MB in one or 40 MB in all, or a blocked type answers 422 and sends nothing.
   - Whether a forward lands in the thread it came from, and whether its sent event carries the id the request returned (else it shows as "Sent in Resend" and warns like an answer).
   - The `Idempotency-Key` makes a repeated forward send once, as for a reply.

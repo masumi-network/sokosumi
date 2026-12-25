@@ -7,6 +7,7 @@ import {
   connectAdminMailbox as coreConnectAdminMailbox,
   createAdminMailbox as coreCreateAdminMailbox,
   deleteMailboxesByIdMembersByUserId as coreDeleteMailboxesByIdMembersByUserId,
+  deleteMailboxesByIdThreadsByThreadIdNotesByNoteId as coreDeleteMailboxThreadNote,
   disconnectAdminMailbox as coreDisconnectAdminMailbox,
   getMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtml as coreGetMailboxEmailHtml,
   getMailboxes as coreGetMailboxes,
@@ -23,6 +24,7 @@ import {
   postMailboxesByIdEmails as corePostMailboxEmail,
   postMailboxesByIdThreadsByThreadIdEmailsByEmailIdForward as corePostMailboxForward,
   postMailboxesByIdThreadsByThreadIdReply as corePostMailboxReply,
+  postMailboxesByIdThreadsByThreadIdNotes as corePostMailboxThreadNote,
   postMailboxesByIdThreadsByThreadIdRead as corePostMailboxThreadRead,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
   type MailboxMember,
@@ -30,6 +32,7 @@ import {
   type PostMailboxEmail,
   type PostMailboxForward,
   type PostMailboxReply,
+  type PostMailboxThreadNote,
 } from "@sokosumi/core-client";
 import { executeCoreOperation, type GetCoreClient } from "./core.request";
 
@@ -208,6 +211,35 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to mark the thread read",
+      );
+    },
+    postMailboxThreadNote(
+      id: string,
+      threadId: string,
+      body: PostMailboxThreadNote,
+    ) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePostMailboxThreadNote({
+            client,
+            path: { id, threadId },
+            body,
+            cache: "no-store",
+          }),
+        "Failed to save the internal note",
+      );
+    },
+    deleteMailboxThreadNote(id: string, threadId: string, noteId: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreDeleteMailboxThreadNote({
+            client,
+            path: { id, threadId, noteId },
+            cache: "no-store",
+          }),
+        "Failed to delete the internal note",
       );
     },
     getMailboxReplyTarget(id: string, threadId: string, emailId: string) {

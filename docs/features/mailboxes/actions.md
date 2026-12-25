@@ -8,8 +8,9 @@ Every action has one place. Check this table before adding one. "Wide" means the
 - **List row**: state only (unread, caution, done, assignee). The row is one link, so it holds no buttons.
 - **Thread header**: what concerns the whole thread. Subject, assignee, Done or Reopen. Wide: it stays in view while the emails scroll. Narrow: it is at the top, below "All threads".
 - **Email header**: what answers that email. A reply icon and a ⋮ menu, both with a spoken name that says whose email it is. They only choose the email; the form opens at the end of the thread.
-- **End of the thread**: every reply and forward form, after the last email and above the reply bar, in the order of the emails. An open form never moves. Its first line says which email it is about: sender and time. Never a floating window. Nothing while it is closed.
-- **Reply bar**: at the end of the thread, one slim box "Reply to <name>…" with labelled buttons beside it. It answers the newest received email that takes a reply, also when our own or automatic emails follow it. It stays while forms are open. Only on the last page of a long thread.
+- **End of the thread**: every reply and forward form, after the last email and above the reply bar, in the order of the emails, then the internal note form. An open form never moves. The first line of a reply or forward says which email it is about: sender and time. Never a floating window. Nothing while it is closed.
+- **Reply bar**: at the end of the thread, one slim box "Reply to <name>…" with labelled buttons beside it. It answers the newest received email that takes a reply, also when our own or automatic emails follow it. It stays while forms are open. Only on the last page of a long thread. A thread nobody can answer, such as one with only our own emails, still has it with Internal note alone.
+- **Between the emails**: internal notes, each a yellow card at its time, with the words "Internal note", its author and its time.
 
 An email has one reply and one forward at most, each with its own draft. Asking opens the form, scrolls to it and puts the focus in it; asking again goes to the open form and keeps its text. The button that was pressed shows the loading. A form that closes gives the focus back to the button that opened it.
 
@@ -22,6 +23,8 @@ An email has one reply and one forward at most, each with its own draft. Asking 
 | Reply               | –                          | Reply bar: the box. Header of each received email no loop guard caught: the icon     | Same                                                       | Who may reply                                                          |
 | Reply all           | –                          | Reply bar: button. Email header: ⋮ menu. In an open reply, only when it adds someone | Same                                                       | Who may reply, with `canCompose`                                       |
 | Forward             | –                          | Reply bar: button. Header of every received email: ⋮ menu                            | Same                                                       | Who may reply, with `canCompose`                                       |
+| Internal note       | –                          | Reply bar: button, last. The note is a card between the emails                       | Same                                                       | Who may reply. Readers see the cards                                   |
+| Delete a note       | –                          | On the card, with a confirmation                                                     | Same                                                       | Its author, while they may reply                                       |
 | Attach files        | –                          | In the reply form (and the new email form)                                           | Same                                                       | Who may reply, with `canAttach`                                        |
 | Assign              | Assignee's name on the row | Thread header                                                                        | Same                                                       | Who may reply. Readers see the name                                    |
 | Done, Reopen        | "Done" on the row in Mine  | Thread header; Done only on the last page, once the thread has a received email      | Same                                                       | Who may reply. Readers see the state                                   |
@@ -30,17 +33,14 @@ An email has one reply and one forward at most, each with its own draft. Asking 
 
 ## Planned, not built and not shown
 
-Core already saves, lists and deletes internal notes ([spec](./spec.md#internal-notes)); only the page is missing.
-
-| Action        | In the list                                                      | In the thread                                                                                    | Wide and narrow | Who                           |
-| ------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------- | ----------------------------- |
-| Internal note | –                                                                | Reply bar, beside Reply all and Forward; the note is a card between the emails, in its own color | Same            | Who may reply                 |
-| Search        | A field between the tabs and the rows                            | –                                                                                                | Same            | Everyone                      |
-| Archive       | –                                                                | Thread header, in a "More" menu after Done                                                       | Same            | Who may reply                 |
-| Delete        | –                                                                | Same menu, last, with a confirmation                                                             | Same            | To decide                     |
-| Spam          | –                                                                | Same menu                                                                                        | Same            | Who may reply                 |
-| Mark unread   | –                                                                | Same menu                                                                                        | Same            | Everyone, each for themselves |
-| Saved drafts  | "Draft" on the row; drafts of new emails in a tab after Sent     | The form opens again where it was left                                                           | Same            | Who wrote it                  |
-| Notifications | One switch per Mailbox, above the list beside the Mailbox's name | –                                                                                                | Same            | Everyone, each for themselves |
+| Action        | In the list                                                      | In the thread                              | Wide and narrow | Who                           |
+| ------------- | ---------------------------------------------------------------- | ------------------------------------------ | --------------- | ----------------------------- |
+| Search        | A field between the tabs and the rows                            | –                                          | Same            | Everyone                      |
+| Archive       | –                                                                | Thread header, in a "More" menu after Done | Same            | Who may reply                 |
+| Delete        | –                                                                | Same menu, last, with a confirmation       | Same            | To decide                     |
+| Spam          | –                                                                | Same menu                                  | Same            | Who may reply                 |
+| Mark unread   | –                                                                | Same menu                                  | Same            | Everyone, each for themselves |
+| Saved drafts  | "Draft" on the row; drafts of new emails in a tab after Sent     | The form opens again where it was left     | Same            | Who wrote it                  |
+| Notifications | One switch per Mailbox, above the list beside the Mailbox's name | –                                          | Same            | Everyone, each for themselves |
 
 Acting on several threads at once is not planned. It would need a checkbox before the row's link and a bar in place of the tabs.

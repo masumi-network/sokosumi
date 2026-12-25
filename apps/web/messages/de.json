@@ -18870,11 +18870,37 @@
         "unreadable": "Nicht gesendet: Eine Datei ist nicht mehr lesbar. Entferne sie und hänge sie neu an.",
         "refused": "Nicht gesendet: Die Dateien oder eine Adresse wurden abgelehnt."
       },
+      "Note": {
+        "name": "Interne Notiz",
+        "hint": "Nur Personen mit Zugriff auf dieses Postfach sehen das. Es wird nie gesendet.",
+        "label": "Deine Notiz",
+        "save": "Notiz speichern",
+        "cancel": "Abbrechen",
+        "saved": "Notiz gespeichert.",
+        "full": "Dieser Thread kann keine weiteren Notizen aufnehmen. Dein Text bleibt erhalten, damit du ihn kopieren kannst.",
+        "gone": "Du kannst in diesem Thread keine Notizen mehr hinzufügen. Dein Text bleibt erhalten, damit du ihn kopieren kannst.",
+        "failed": "Das Speichern wurde nicht bestätigt. Dein Text bleibt erhalten. Versuche es erneut: Derselbe Text wird nur einmal gespeichert.",
+        "deletedAccount": "Gelöschtes Konto",
+        "delete": "Löschen",
+        "deleteFailed": "Die Notiz konnte nicht gelöscht werden, oder sie ist schon weg.",
+        "Discard": {
+          "title": "Diese Notiz verwerfen?",
+          "description": "Dein Text geht verloren.",
+          "keep": "Weiterschreiben",
+          "confirm": "Verwerfen"
+        },
+        "Delete": {
+          "title": "Diese Notiz löschen?",
+          "description": "Sie ist dann für alle endgültig weg.",
+          "keep": "Notiz behalten",
+          "confirm": "Notiz löschen"
+        }
+      },
       "Forward": {
         "open": "Weiterleiten",
         "to": "An",
-        "note": "Notiz (optional)",
-        "noteHint": "Die ursprüngliche E-Mail steht unter deiner Notiz.",
+        "note": "Nachricht (optional)",
+        "noteHint": "Die ursprüngliche E-Mail steht unter deiner Nachricht.",
         "files": "Diese Dateien gehen mit raus. Niemand hat sie geprüft:",
         "send": "E-Mail weiterleiten",
         "sendAgain": "Erneut versuchen",
@@ -18887,14 +18913,14 @@
         "recipientInvalid": "{count, plural, =0 {Eine dieser Adressen} other {{addresses}}} kann nicht verwendet werden. Prüfe die Schreibweise oder entferne die Adresse. Gib Adressen ohne Namen ein. Cuso kann nicht hinzugefügt werden.",
         "draftChanged": "Eine frühere Fassung dieser Weiterleitung ist vielleicht schon raus. Frag bei den Empfängern nach. Um etwas anderes zu senden, brich ab und leite die E-Mail neu weiter.",
         "unresolved": "Eine frühere {kind, select, forward {Weiterleitung} other {Antwort}} von dir in diesem Thread wurde nicht bestätigt und ist vielleicht schon raus. Prüfe das zuerst und leite diese E-Mail nur weiter, wenn du es noch willst.",
-        "paused": "Neue E-Mails aus diesem Postfach sind gerade pausiert, auch Weiterleitungen. Deine Notiz bleibt hier stehen, damit du sie kopieren kannst.",
-        "busy": "Gerade gibt es zu viele neue E-Mails. Deine Notiz bleibt erhalten. Versuche es später erneut.",
+        "paused": "Neue E-Mails aus diesem Postfach sind gerade pausiert, auch Weiterleitungen. Deine Nachricht bleibt hier stehen, damit du sie kopieren kannst.",
+        "busy": "Gerade gibt es zu viele neue E-Mails. Deine Nachricht bleibt erhalten. Versuche es später erneut.",
         "gone": "Du kannst aus diesem Postfach nichts mehr weiterleiten, oder die E-Mail ist nicht mehr da.",
-        "invalid": "Eine der Adressen ist falsch, oder die Notiz ist zu lang.",
+        "invalid": "Eine der Adressen ist falsch, oder die Nachricht ist zu lang.",
         "unconfirmed": "Das Senden wurde nicht bestätigt. Versuche es unverändert erneut: Die E-Mail geht nicht doppelt raus.",
         "Discard": {
           "title": "Diese Weiterleitung verwerfen?",
-          "description": "Die Adressen und deine Notiz gehen verloren.",
+          "description": "Die Adressen und deine Nachricht gehen verloren.",
           "keep": "Weiterschreiben",
           "confirm": "Verwerfen"
         }

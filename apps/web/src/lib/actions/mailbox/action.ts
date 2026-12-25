@@ -219,6 +219,56 @@ export const changeMailboxThreadAction = withSession<
   return toActionResult(ok({ changed: true }));
 });
 
+const noteSchema = emailSchema
+  .omit({ emailId: true })
+  .extend({ noteId: z.uuid() });
+const newNoteSchema = noteSchema.extend({
+  text: z.string().trim().min(1).max(2_000),
+});
+
+/** Saves an internal note, which is never sent. The same id saves it once. */
+export const saveMailboxNoteAction = withSession<
+  AuthenticatedRequest & z.infer<typeof newNoteSchema>,
+  ActionResultDto<{ saved: true }, ActionError & { status?: number }>
+>(async (params) => {
+  const parsed = newNoteSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId, noteId, text } = parsed.data;
+  try {
+    await mailboxService.saveNote(mailboxId, threadId, { id: noteId, text });
+  } catch (error) {
+    return toActionResult(
+      err({
+        ...toCoreApiActionError(error),
+        ...(error instanceof CoreApiRequestError && { status: error.status }),
+      }),
+    );
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ saved: true }));
+});
+
+/** Deletes the person's own internal note for good. */
+export const deleteMailboxNoteAction = withSession<
+  AuthenticatedRequest & z.infer<typeof noteSchema>,
+  ActionResultDto<{ deleted: true }, ActionError>
+>(async (params) => {
+  const parsed = noteSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId, noteId } = parsed.data;
+  try {
+    await mailboxService.deleteNote(mailboxId, threadId, noteId);
+  } catch (error) {
+    // It may be gone already, for example deleted in another tab.
+    revalidatePath("/mailboxes", "layout");
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ deleted: true }));
+});
+
 type MailboxEmailRequest = AuthenticatedRequest & z.infer<typeof emailSchema>;
 
 /** The email's untrusted HTML; the caller cleans and sandboxes it. */

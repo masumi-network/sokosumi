@@ -13,6 +13,7 @@ import type {
   PostMailboxEmail,
   PostMailboxForward,
   PostMailboxReply,
+  PostMailboxThreadNote,
 } from "@sokosumi/core-client";
 import { cache } from "react";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
@@ -169,6 +170,22 @@ export const mailboxService = {
     change: PatchMailboxThread,
   ): Promise<void> {
     await coreClient.patchMailboxThread(id, threadId, change);
+  },
+
+  async saveNote(
+    id: string,
+    threadId: string,
+    note: PostMailboxThreadNote,
+  ): Promise<void> {
+    await coreClient.postMailboxThreadNote(id, threadId, note);
+  },
+
+  async deleteNote(
+    id: string,
+    threadId: string,
+    noteId: string,
+  ): Promise<void> {
+    await coreClient.deleteMailboxThreadNote(id, threadId, noteId);
   },
 
   /** `through` is the `unreadThrough` of the thread as it was shown. */
