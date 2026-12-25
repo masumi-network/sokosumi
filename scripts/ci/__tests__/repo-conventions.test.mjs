@@ -464,10 +464,11 @@ function raw204BodyCalls(text) {
 // Forms Prisma 8 drops (docs/agents/core-data-access.md#prisma-8). Matched by
 // syntax, so a filter built under a computed key is left to review.
 const PRISMA_SOURCE =
-  /^(?:apps\/core\/(?:src|scripts)|packages\/database\/src|scripts)\//;
+  /^(?:(?:apps\/core|packages\/database)\/(?:src|scripts)|scripts)\//;
 const TEST_SOURCE =
   /\.(?:test|fixture)\.[cm]?[jt]sx?$|\/(?:__tests__|__fixtures__|test|test-fixtures)\//;
-const LIST_FILTERS = new Set(["has", "hasSome", "hasEvery", "isEmpty"]);
+// Not `isEmpty`: it is an ordinary flag name, so syntax cannot tell it apart.
+const LIST_FILTERS = new Set(["has", "hasSome", "hasEvery"]);
 const JSON_ONLY_FILTER =
   /^(?:string|array)_(?:contains|starts_with|ends_with)$/;
 // The keys of `relation: { ... }` in a write; elsewhere `set` and `upsert` are
@@ -494,29 +495,45 @@ function prisma8Forms(text) {
       else if (name === "$queryRawTyped") found.push("typedSql");
       else if (/^\$(?:queryRaw|executeRaw)Unsafe$/.test(name)) {
         found.push("rawUnsafe");
-      } else if (name === "skip" && node.expression.getText() === "Prisma") {
+      } else if (
+        name === "skip" &&
+        /^Prisma(?:Raw)?$/.test(node.expression.getText())
+      ) {
         found.push("Prisma.skip");
       }
     }
     if (ts.isObjectLiteralExpression(node)) {
       const keys = [];
+      // A method or function member makes a Map-like object, not a query.
+      let hasMethod = false;
       for (const property of node.properties) {
         const name = property.name?.text;
         if (name === undefined) continue;
-        keys.push(name);
-        const value = property.initializer;
-        // A method or function is a Map-like object, not a query argument.
-        if (!value || ts.isFunctionLike(value)) continue;
-        if (name === "relationLoadStrategy" || name === "omit") {
-          found.push(name);
-        } else if (LIST_FILTERS.has(name)) {
-          found.push("listFilter");
-        }
+        if (
+          ts.isShorthandPropertyAssignment(property) ||
+          (ts.isPropertyAssignment(property) &&
+            !ts.isFunctionLike(property.initializer))
+        ) {
+          keys.push(name);
+          if (name === "relationLoadStrategy" || name === "omit") {
+            found.push(name);
+          }
+        } else hasMethod = true;
       }
-      if (
-        ts.isPropertyAssignment(node.parent) &&
-        keys.every((key) => RELATION_WRITES.has(key))
+      // `field: { ... }`, also behind a condition.
+      let value = node;
+      while (
+        ts.isConditionalExpression(value.parent) ||
+        ts.isParenthesizedExpression(value.parent)
       ) {
+        value = value.parent;
+      }
+      const isFieldValue =
+        !hasMethod && ts.isPropertyAssignment(value.parent) && keys.length > 0;
+      if (isFieldValue && keys.every((key) => LIST_FILTERS.has(key))) {
+        found.push(...keys.map(() => "listFilter"));
+      }
+      if (isFieldValue && keys.every((key) => RELATION_WRITES.has(key))) {
         for (const key of keys) {
           if (key === "upsert" || key === "set") {
             found.push("nestedUpsertOrSet");
@@ -882,6 +899,22 @@ describe("repo conventions", () => {
         route({ path: "/a" }); cache.set("a", 1); new URLSearchParams().has("a");
         type Filter = { array_contains?: unknown[] };
         save({ name, upsert: true }); grade({ row: { id, set: "lab" } });
+      `),
+      [],
+    );
+    assert.deepEqual(
+      prisma8Forms(`
+        find({ omit }); find({ where: { tags: { has } } });
+        find({ where: { tags: ids ? { hasSome } : undefined } });
+        find({ x: PrismaRaw.skip });
+      `).sort(),
+      ["Prisma.skip", "listFilter", "listFilter", "omit"],
+    );
+    assert.deepEqual(
+      prisma8Forms(`
+        view({ items, isEmpty: items.length === 0 });
+        view({ state: { isEmpty: true } });
+        make({ store: { set(key) {} }, other: { set: () => 1, has: (k) => k } });
       `),
       [],
     );

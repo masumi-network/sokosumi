@@ -99,7 +99,7 @@ Prisma 8 drops some forms we can still write on Prisma 7, so their number only g
 - nested relation `upsert` or `set`
 - `omit` (list the fields with `select`)
 - `$queryRawUnsafe`, `$executeRawUnsafe` (use tagged `$queryRaw`)
-- JSON path filters and list filters (`has`, `hasSome`, `hasEvery`, `isEmpty`)
+- JSON path filters and list filters (`has`, `hasSome`, `hasEvery`; `isEmpty` is not checked, as ordinary objects use the name)
 - `view` blocks and implicit many-to-many relations
 
 Existing uses are counted per file in `prisma8` in `scripts/ci/convention-baseline.json`; lower the count when you remove one. If nothing else works, or a use only moves to another file, add it to `prisma8Exceptions` there as `"<form>": { "<file>": { "count": 1, "reason": "…" } }`.
