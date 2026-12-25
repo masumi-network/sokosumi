@@ -17,7 +17,7 @@ import { describe, test } from "vitest";
 // Conventions that used to live only as prose in docs/agents and .cursor/rules.
 // Each case names the rule it replaces.
 // CI runs this file in the required Biome job (and Test CLI) with
-// EFFECT_BASELINE_BASE_REF set, so convention-baseline.json can only shrink (prisma8Exceptions aside).
+// EFFECT_BASELINE_BASE_REF set, so convention-baseline.json can only shrink (the *Exceptions keys aside).
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BASELINE_FILE = "scripts/ci/convention-baseline.json";
@@ -591,6 +591,55 @@ function prisma8SchemaForms(schemas) {
   return found;
 }
 
+// Prisma queries written in place: `<client>.<model>.<method>` and raw SQL, for
+// any client name. Matched by syntax, so a destructured or bracket-read model
+// delegate is left to review.
+const QUERY_METHODS = new Set(
+  "aggregate count create createMany createManyAndReturn delete deleteMany findFirst findFirstOrThrow findMany findUnique findUniqueOrThrow groupBy update updateMany updateManyAndReturn upsert".split(
+    " ",
+  ),
+);
+const RAW_QUERY = /^\$(?:queryRaw|executeRaw)(?:Unsafe|Typed)?$/;
+
+function directQueries(text, models) {
+  const source = ts.createSourceFile(
+    "route.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  let count = 0;
+  const visit = (node) => {
+    if (ts.isPropertyAccessExpression(node)) {
+      const name = node.name.text;
+      if (
+        RAW_QUERY.test(name) ||
+        (QUERY_METHODS.has(name) &&
+          ts.isPropertyAccessExpression(node.expression) &&
+          models.has(node.expression.name.text))
+      ) {
+        count += 1;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return count;
+}
+
+// The shrink-only baseline plus its exceptions, each of which states a reason.
+function withExceptions(baseline, exceptions, label) {
+  const allowed = { ...baseline };
+  for (const [file, exception] of Object.entries(exceptions)) {
+    assert.ok(
+      exception.reason?.trim(),
+      `${BASELINE_FILE}: ${label} ${file} needs a reason.`,
+    );
+    allowed[file] = (allowed[file] ?? 0) + exception.count;
+  }
+  return allowed;
+}
+
 describe("repo conventions", () => {
   test("registry dependencies are pinned to an exact version", () => {
     const manifests = tracked("package.json", "*/package.json");
@@ -960,16 +1009,13 @@ describe("repo conventions", () => {
 
     // Allowed: the shrink-only baseline plus the exceptions, each with a reason.
     const { prisma8, prisma8Exceptions } = JSON.parse(read(BASELINE_FILE));
-    const allowed = structuredClone(prisma8);
+    const allowed = { ...prisma8 };
     for (const [form, byFile] of Object.entries(prisma8Exceptions)) {
-      for (const [file, exception] of Object.entries(byFile)) {
-        assert.ok(
-          exception.reason?.trim(),
-          `${BASELINE_FILE}: prisma8Exceptions ${form} ${file} needs a reason.`,
-        );
-        allowed[form] ??= {};
-        allowed[form][file] = (allowed[form][file] ?? 0) + exception.count;
-      }
+      allowed[form] = withExceptions(
+        allowed[form],
+        byFile,
+        `prisma8Exceptions ${form}`,
+      );
     }
     assert.deepEqual(
       counts,
@@ -978,10 +1024,72 @@ describe("repo conventions", () => {
     );
   });
 
-  test("convention baselines only shrink", () => {
-    const { reexports, prisma8, prisma8Exceptions, ...baseline } = JSON.parse(
+  test("Core routes gain no direct database query", () => {
+    const models = new Set(["task", "user"]);
+    assert.equal(
+      directQueries(
+        `
+          prisma.task.findMany(); tx.user.update({}); scope.networkDb.task.count();
+          prisma.$queryRaw<Row[]>\`select 1\`; tx.$executeRaw(sql);
+        `,
+        models,
+      ),
+      5,
+    );
+    assert.equal(
+      directQueries(
+        `
+          composio.connections.delete(id); cache.task.get(id); taskService.update(id);
+          prisma.$transaction(run); // prisma.task.findMany()
+        `,
+        models,
+      ),
+      0,
+    );
+
+    // Prisma names a model's delegate with its first letter lowercased.
+    const schemaModels = new Set(
+      tracked("packages/database/prisma/*.prisma").flatMap((file) =>
+        [...(read(file) ?? "").matchAll(/^(?:model|view)\s+(\w+)/gm)].map(
+          ([, name]) => name[0].toLowerCase() + name.slice(1),
+        ),
+      ),
+    );
+    const routes = tracked("apps/core/src/routes").filter(
+      (file) => SOURCE_FILE.test(file) && !TEST_SOURCE.test(file),
+    );
+    assert.ok(
+      routes.length > 100 && schemaModels.size > 100,
+      "routes or models not found",
+    );
+    const counts = {};
+    for (const file of routes) {
+      const count = directQueries(read(file) ?? "", schemaModels);
+      if (count) counts[file] = count;
+    }
+    const { routeQueries, routeQueryExceptions } = JSON.parse(
       read(BASELINE_FILE),
     );
+    assert.deepEqual(
+      counts,
+      withExceptions(
+        routeQueries,
+        routeQueryExceptions,
+        "routeQueryExceptions",
+      ),
+      `Put a new query in a service module (apps/core/src/services/) and call it from the route (docs/agents/architecture.md#database-access). When you remove one from a route, lower its count in ${BASELINE_FILE}. A query that only moves between route files goes in routeQueryExceptions with a count and a reason.`,
+    );
+  });
+
+  test("convention baselines only shrink", () => {
+    const {
+      reexports,
+      prisma8,
+      prisma8Exceptions,
+      routeQueries,
+      routeQueryExceptions,
+      ...baseline
+    } = JSON.parse(read(BASELINE_FILE));
     const { sites, rejected, locations } = exemptions(
       WORKSPACE_SOURCES.map(({ file }) => file),
     );
@@ -1037,7 +1145,15 @@ describe("repo conventions", () => {
         `${BASELINE_FILE}: re-exports in ${file} grew to ${count} against ${baseRef}. It may only shrink.`,
       );
     }
-    // Absent only on a base that predates this rule.
+    // A rule's key is absent only on a base that predates the rule.
+    if (previous.routeQueries) {
+      for (const [file, count] of Object.entries(routeQueries)) {
+        assert.ok(
+          count <= (previous.routeQueries[file] ?? 0),
+          `${BASELINE_FILE}: routeQueries in ${file} grew to ${count} against ${baseRef}. It may only shrink.`,
+        );
+      }
+    }
     if (!previous.prisma8) return;
     for (const [form, byFile] of Object.entries(prisma8)) {
       for (const [file, count] of Object.entries(byFile)) {
