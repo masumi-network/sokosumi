@@ -104,6 +104,7 @@ import {
   jwtKeyStoreOptions,
   narrowRegisteredOAuthClientScopes,
   oauthRefreshTokenOptions,
+  requireLoopbackConsent,
   revokeUserOAuthTokens,
   signsInToCmo,
 } from "./auth-oauth-provider";
@@ -507,7 +508,10 @@ export const auth = betterAuth({
       }
 
       await ensureCmoCliOAuthClient(ctx, cmoMcpResources);
-      return applyOAuthClientPolicy(ctx, mcpResource, cmoMcpResources);
+      return (
+        applyOAuthClientPolicy(ctx, mcpResource, cmoMcpResources) ??
+        (await requireLoopbackConsent(ctx))
+      );
     }),
     after: createAuthMiddleware(async (ctx) => {
       if (

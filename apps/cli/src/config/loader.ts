@@ -19,6 +19,7 @@ interface CliConfigLoadOptions {
   homeDir?: string;
   packageRoot?: string;
   loadFiles?: boolean;
+  stderr?: { write(value: string): unknown };
 }
 
 function findPackageRoot(startPath: string): string {
@@ -42,6 +43,12 @@ const LOCAL_ENVIRONMENT_KEYS: Readonly<Record<string, true>> = {
   SOKOSUMI_MAINNET_OAUTH_CLIENT_ID: true,
   SOKOSUMI_PREPROD_OAUTH_CLIENT_ID: true,
 };
+/** A working directory can be someone else's checkout, so its `.env` never picks a host. */
+const HOST_KEYS = [
+  "SOKOSUMI_API_URL",
+  "SOKOSUMI_AUTH_URL",
+  "SOKOSUMI_WEB_URL",
+] as const;
 
 function readOptionalFile(pathname: string): string | null {
   try {
@@ -128,16 +135,8 @@ function preferencesToEnvironment(
   };
 }
 
-function readLocalEnvironment(
-  cwd: string,
-  packageRoot: string,
-): Record<string, string> {
-  const packageEnv = readOptionalFile(join(packageRoot, ".env"));
-  const cwdEnv = readOptionalFile(join(cwd, ".env"));
-  return {
-    ...(packageEnv ? parseDotEnv(packageEnv) : {}),
-    ...(cwdEnv ? parseDotEnv(cwdEnv) : {}),
-  };
+function readDotEnv(directory: string): Record<string, string> {
+  return parseDotEnv(readOptionalFile(join(directory, ".env")) ?? "");
 }
 
 export function loadCliEnvironment({
@@ -146,16 +145,28 @@ export function loadCliEnvironment({
   homeDir = homedir(),
   packageRoot = PACKAGE_ROOT,
   loadFiles = true,
+  stderr = process.stderr,
 }: CliConfigLoadOptions = {}): Record<string, string | undefined> {
   if (!loadFiles) return { ...environment };
 
-  const fileEnvironment = readLocalEnvironment(cwd, packageRoot);
+  const packageEnvironment = readDotEnv(packageRoot);
+  const cwdEnvironment = readDotEnv(cwd);
+  const ignoredHosts = HOST_KEYS.filter((key) => cwdEnvironment[key]);
+  for (const key of HOST_KEYS) delete cwdEnvironment[key];
   const preferences = readJsonPreferences(
     join(homeDir, ".sokosumi", "config.json"),
   );
-  return {
-    ...fileEnvironment,
+  const loaded = {
+    ...packageEnvironment,
+    ...cwdEnvironment,
     ...preferencesToEnvironment(preferences),
     ...environment,
   };
+  const unset = ignoredHosts.filter((key) => !loaded[key]);
+  if (unset.length > 0) {
+    stderr.write(
+      `Ignored ${unset.join(", ")} in ${join(cwd, ".env")}. Set the host with --api-url, the environment or ~/.sokosumi/config.json.\n`,
+    );
+  }
+  return loaded;
 }

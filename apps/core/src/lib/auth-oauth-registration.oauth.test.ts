@@ -23,6 +23,7 @@ import {
   applyOAuthClientPolicy,
   clientRegistrationOptions,
   markSelfRegisteredClient,
+  requireLoopbackConsent,
 } from "./auth-oauth-provider";
 
 type Row = Record<string, unknown>;
@@ -73,8 +74,10 @@ function createAuth(options: { rateLimit?: boolean } = {}) {
     ],
     // Core's own hook steps (`src/lib/auth.ts`), in Core's order.
     hooks: {
-      before: createAuthMiddleware(async (ctx) =>
-        applyOAuthClientPolicy(ctx, MCP),
+      before: createAuthMiddleware(
+        async (ctx) =>
+          applyOAuthClientPolicy(ctx, MCP) ??
+          (await requireLoopbackConsent(ctx)),
       ),
       after: createAuthMiddleware(async (ctx) => afterAuthRequest(ctx)),
     },
@@ -556,5 +559,116 @@ describe("Web's create-client", () => {
     );
 
     expect(token.scope.split(" ")).toContain(OAUTH_SCOPE_CORE_API);
+  });
+});
+
+describe("consent for a public client on a loopback redirect", () => {
+  const CLI_REDIRECT = "http://127.0.0.1:53682/oauth/callback";
+  const API_SCOPE = `${OAUTH_SCOPE_OPENID} ${OAUTH_SCOPE_CORE_API} ${OAUTH_SCOPE_OFFLINE_ACCESS}`;
+
+  function insertClient(overrides: Row = {}) {
+    store.oauthClient.push({
+      id: "cli",
+      clientId: "cli-client",
+      name: "CLI",
+      redirectUris: [CLI_REDIRECT],
+      scopes: API_SCOPE.split(" "),
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+      tokenEndpointAuthMethod: "none",
+      applicationType: "native",
+      public: true,
+      requirePKCE: true,
+      disabled: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...overrides,
+    });
+  }
+
+  /** Where authorize sends the signed-in user, without answering consent. */
+  async function destination(
+    options: {
+      method?: "GET" | "POST";
+      clientId?: string;
+      redirectUri?: string;
+      scope?: string;
+      prompt?: string[];
+    } = {},
+  ) {
+    const params = new URLSearchParams({
+      client_id: options.clientId ?? "cli-client",
+      redirect_uri: options.redirectUri ?? CLI_REDIRECT,
+      response_type: "code",
+      scope: options.scope ?? API_SCOPE,
+      state: "client-state",
+      code_challenge: createHash("sha256")
+        .update(CODE_VERIFIER)
+        .digest("base64url"),
+      code_challenge_method: "S256",
+    });
+    for (const prompt of options.prompt ?? []) params.append("prompt", prompt);
+    const headers = {
+      cookie,
+      origin: WEB,
+      accept: "text/html",
+      "sec-fetch-mode": "navigate",
+    };
+    const url = `${CORE}/auth/oauth2/authorize`;
+    const response = await auth.handler(
+      options.method === "POST"
+        ? new Request(url, { method: "POST", headers, body: params })
+        : new Request(`${url}?${params}`, { headers }),
+    );
+    const location = new URL(response.headers.get("location") ?? "", CORE);
+    if (location.href.startsWith(`${WEB}/oauth/consent`)) return "consent";
+    return location.searchParams.get("code") ? "code" : "error";
+  }
+
+  const accept = (clientId: string, redirectUri: string, scope: string) =>
+    authorize({ clientId, redirectUri, scope });
+
+  it("asks again after the user consented", async () => {
+    insertClient();
+    const first = await accept("cli-client", CLI_REDIRECT, API_SCOPE);
+    expect(first.code).toBeTruthy();
+    expect(store.oauthConsent).toHaveLength(1);
+
+    expect(await destination()).toBe("consent");
+    expect(await destination({ method: "POST" })).toBe("consent");
+    expect(await destination({ prompt: ["login", "login"] })).toBe("consent");
+    expect(await destination({ prompt: ["none"] })).toBe("error");
+  });
+
+  it("asks even when the client row skips consent", async () => {
+    insertClient({ skipConsent: true });
+
+    expect(await destination()).toBe("consent");
+  });
+
+  it.each([
+    [
+      "a confidential client",
+      { tokenEndpointAuthMethod: "client_secret_post", public: false },
+      CLI_REDIRECT,
+    ],
+    [
+      "a public client on an https redirect",
+      { redirectUris: [WEB_REDIRECT] },
+      WEB_REDIRECT,
+    ],
+  ])("keeps the remembered consent of %s", async (_label, row, redirectUri) => {
+    insertClient(row);
+    await accept("cli-client", redirectUri, API_SCOPE);
+
+    expect(await destination({ redirectUri })).toBe("code");
+  });
+
+  it("keeps the remembered consent of an MCP client", async () => {
+    const clientId = await registerMcpClient();
+    const mcp = { clientId, redirectUri: LOOPBACK_REDIRECT, scope: MCP_SCOPE };
+    await authorize(mcp);
+
+    expect(await destination(mcp)).toBe("code");
   });
 });

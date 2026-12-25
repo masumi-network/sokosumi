@@ -1,5 +1,6 @@
 import { setTimeout } from "node:timers/promises";
 import { hasRequestState } from "@better-auth/core/context";
+import { isLoopbackHost } from "@better-auth/core/utils/host";
 import {
   getOAuthProviderState,
   type OAuthOptions,
@@ -316,6 +317,50 @@ export function applyOAuthClientPolicy(
         resources,
       },
     },
+  };
+}
+
+/**
+ * Before hook for `/oauth2/authorize`: a public client that returns to a
+ * loopback address asks for consent on every authorization, whatever `prompt`
+ * it sends. A loopback redirect cannot prove which program receives the code
+ * (RFC 8252 section 8.6, ADR 0046), so an earlier consent does not answer for
+ * a later request. MCP clients keep the provider's remembered consent.
+ */
+export async function requireLoopbackConsent(
+  ctx: GenericEndpointContext,
+): Promise<{ context: Record<string, unknown> } | undefined> {
+  if (ctx.path !== "/oauth2/authorize") return;
+  // The provider reads a POST authorize from its body and ignores the query.
+  const source = ctx.method === "POST" ? "body" : "query";
+  const params: unknown = ctx[source];
+  if (
+    !isRecord(params) ||
+    typeof params.client_id !== "string" ||
+    typeof params.redirect_uri !== "string"
+  ) {
+    return;
+  }
+  const redirect = URL.parse(params.redirect_uri);
+  if (!redirect || !isLoopbackHost(redirect.host)) return;
+
+  const client = await ctx.context.adapter.findOne<{
+    tokenEndpointAuthMethod?: string | null;
+    scopes?: string[] | null;
+  }>({
+    model: "oauthClient",
+    where: [{ field: "clientId", value: params.client_id }],
+  });
+  if (
+    client?.tokenEndpointAuthMethod !== "none" ||
+    client.scopes?.includes(OAUTH_SCOPE_MCP) ||
+    client.scopes?.includes(OAUTH_SCOPE_CMO_MCP)
+  ) {
+    return;
+  }
+  const prompts = new Set([...readScopeList(params.prompt), "consent"]);
+  return {
+    context: { [source]: { ...params, prompt: [...prompts].join(" ") } },
   };
 }
 

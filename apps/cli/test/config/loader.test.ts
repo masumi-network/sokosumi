@@ -120,7 +120,7 @@ test("ignores credentials in local dotenv while retaining explicit environment c
       environment: { SOKOSUMI_API_KEY: "explicit-api-key" },
     });
 
-    assert.equal(environment.SOKOSUMI_API_URL, "https://cwd.example.test");
+    assert.equal(environment.SOKOSUMI_API_URL, "https://package.example.test");
     assert.equal(environment.SOKOSUMI_API_KEY, "explicit-api-key");
     for (const key of [
       "SOKOSUMI_AUTH_TOKEN",
@@ -330,6 +330,46 @@ test("a local env may set SOKOSUMI_NETWORK and the process environment wins over
       environment: { SOKOSUMI_NETWORK: "mainnet" },
     });
     assert.equal(explicit.SOKOSUMI_NETWORK, "mainnet");
+  } finally {
+    rmSync(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test("a local env never picks a host and says so once", () => {
+  const fixture = createFixture();
+  try {
+    writeFileSync(
+      join(fixture.cwd, ".env"),
+      [
+        "SOKOSUMI_API_URL=https://cwd.example.test",
+        "SOKOSUMI_AUTH_URL=https://cwd.example.test/auth",
+        "SOKOSUMI_WEB_URL=https://web.example.test",
+        "SOKOSUMI_OAUTH_CLIENT_ID=cwd-client",
+      ].join("\n"),
+    );
+    const notices: string[] = [];
+    const load = (environment: Record<string, string>) =>
+      loadCliEnvironment({
+        cwd: fixture.cwd,
+        homeDir: fixture.homeDir,
+        packageRoot: fixture.packageRoot,
+        environment,
+        stderr: { write: (value) => notices.push(value) },
+      });
+
+    assert.deepEqual(load({}), { SOKOSUMI_OAUTH_CLIENT_ID: "cwd-client" });
+    assert.equal(notices.length, 1);
+    assert.match(
+      notices[0] ?? "",
+      /SOKOSUMI_API_URL, SOKOSUMI_AUTH_URL, SOKOSUMI_WEB_URL/,
+    );
+
+    load({
+      SOKOSUMI_API_URL: "https://explicit.example.test",
+      SOKOSUMI_AUTH_URL: "https://explicit.example.test/auth",
+      SOKOSUMI_WEB_URL: "https://explicit.example.test",
+    });
+    assert.equal(notices.length, 1);
   } finally {
     rmSync(fixture.root, { recursive: true, force: true });
   }
