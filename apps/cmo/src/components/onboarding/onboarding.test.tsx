@@ -209,7 +209,7 @@ describe("Site while Cuso reads", () => {
     expect(html).not.toContain("working-why");
   });
 
-  it("shows the read live without a preview card and says questions come when it lands", () => {
+  it("shows the read live without a preview card and says how to come back", () => {
     const html = site(reading());
     expect(html).toContain("Reading acme.io.");
     expect(html).toContain("Cuso is reading");
@@ -223,7 +223,7 @@ describe("Site while Cuso reads", () => {
     expect(html).not.toContain("What I found so far");
     expect(html).not.toContain("ob-found-list");
     expect(html).not.toContain("ob-skeleton");
-    expect(html).toContain("questions come when the read lands");
+    expect(html).toContain("This usually takes about 7 minutes.");
     expect(html).not.toContain("Quick read");
     expect(html).not.toContain("See your brand");
   });
@@ -252,7 +252,7 @@ describe("Site while Cuso reads", () => {
     expect(html).not.toContain("What I found so far");
     expect(html).not.toContain("All 19 sections are in.");
     expect(html).not.toContain("ob-skeleton");
-    expect(html).not.toContain("questions come when the read lands");
+    expect(html).not.toContain("This usually takes about 7 minutes.");
   });
 
   it("keeps the research checklist forward-only between competitor calls and advances once sections are saved", () => {

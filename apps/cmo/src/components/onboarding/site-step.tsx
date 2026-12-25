@@ -270,7 +270,7 @@ export function SiteStep({
             ? "Thanks. I'm finishing the read."
             : composing !== null
               ? `Now I'm putting your ${composing} sections together: your promise, your voice and the questions I still have.`
-              : "My questions come when the read lands."}
+              : "This usually takes about 7 minutes. You can close this page, I keep reading. Come back to app.cmo.xyz and sign in with the same account."}
         </p>
       )}
     </section>
