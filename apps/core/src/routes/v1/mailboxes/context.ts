@@ -93,9 +93,10 @@ export async function readThroughMailbox<T>(
 
 /** Someone who may save, take over or discard drafts; 404 while composing is off. */
 export async function requireDraftMailbox(c: MailboxContext, id: string) {
-  const writer = await requireReadableMailbox(c, id, "reply");
+  noStore(c);
+  // First, so a reader's 403 does not tell that drafts exist.
   if (!getEnv().MAILBOX_COMPOSE_ENABLED) throw notFound("Not Found");
-  return writer;
+  return requireReadableMailbox(c, id, "reply");
 }
 
 /** Threads with sent mail only show to those who may write new emails, as the sent folder does. */

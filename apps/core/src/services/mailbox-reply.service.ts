@@ -352,7 +352,7 @@ export async function prepareSavedDraft(
     );
     if (!replaceFiles)
       requireSendableFiles(
-        draft.attachments.map(({ filename, size }) => ({
+        (draft.attachments ?? []).map(({ filename, size }) => ({
           name: filename,
           size,
         })),

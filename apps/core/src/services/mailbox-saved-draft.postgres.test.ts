@@ -477,6 +477,39 @@ describe.skipIf(!enabled)("Saved Mailbox drafts against PostgreSQL", () => {
     expect(resend.drafts.size).toBe(1);
   });
 
+  it("lets nobody take over a reply whose create got no answer", async () => {
+    const { mia, leo, rows } = await draftFixture();
+    const id = randomUUID();
+    resend.after.mockRejectedValueOnce(resend.failure(null));
+    await expect(mia.save(id, 0, "Unseen")).rejects.toMatchObject({
+      status: 503,
+    });
+    expectCoreLog("warn", "A Mailbox draft was not confirmed");
+    await expect(leo.takeOver(id)).rejects.toMatchObject({ status: 409 });
+    expect(await rows()).toMatchObject([
+      { editorUserId: mia.userId, revision: 1 },
+    ]);
+    expect([...resend.drafts.values()]).toMatchObject([{ text: "Unseen" }]);
+  });
+
+  it("marks a draft written in Resend cut when its HTML is too long to read", async () => {
+    const { mia, open } = await draftFixture();
+    const id = randomUUID();
+    await mia.save(id, 0, "One");
+    const [draft] = resend.drafts.values();
+    if (!draft) throw new Error("The save makes a draft");
+    // Little text in much markup: only the HTML is over its limit.
+    Object.assign(draft, {
+      text: null,
+      html: `<p>Start</p>${"<i></i>".repeat(20_000)}<p>End</p>`,
+    });
+    const opened = await open(id);
+    expect(opened).toMatchObject({ truncated: true });
+    expect(opened?.text).toContain("Start");
+    expect(opened?.text).not.toContain("End");
+    await expect(mia.takeOver(id)).rejects.toMatchObject({ status: 422 });
+  });
+
   it("refuses the old version after an update without an answer", async () => {
     const { mia } = await draftFixture();
     const id = randomUUID();

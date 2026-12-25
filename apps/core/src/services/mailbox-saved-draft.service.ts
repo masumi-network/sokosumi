@@ -7,7 +7,7 @@ import {
   type ResendDraft,
   updateMailboxDraft,
 } from "@/clients/mailbox-resend.client";
-import { unprocessableEntity } from "@/helpers/error";
+import { conflict, unprocessableEntity } from "@/helpers/error";
 import type { MailboxCaller } from "@/lib/mailbox/access";
 import {
   type MailboxFile,
@@ -41,6 +41,8 @@ const CLICK: Patience = { waitSeconds: 2 };
 
 /** The longest text a save takes. */
 const DRAFT_TEXT_CHARS = 50_000;
+/** The most HTML of a draft written in Resend that is made into text. */
+const DRAFT_HTML_CHARS = 100_000;
 
 interface DraftMailbox {
   id: string;
@@ -86,7 +88,8 @@ function withContent(
   row: SavedDraftRow,
   draft: ResendDraft | null,
 ): MailboxSavedDraft {
-  const text = draft?.text || htmlToText(draft?.html ?? "");
+  const html = draft?.text ? "" : (draft?.html ?? "");
+  const text = draft?.text || htmlToText(html.slice(0, DRAFT_HTML_CHARS));
   return {
     ...savedDraftInfo(row),
     threadId: row.resendThreadId,
@@ -95,7 +98,7 @@ function withContent(
     bcc: draft?.bcc ?? [],
     subject: draft?.subject ?? "",
     text: text.slice(0, DRAFT_TEXT_CHARS).toWellFormed(),
-    truncated: text.length > DRAFT_TEXT_CHARS,
+    truncated: text.length > DRAFT_TEXT_CHARS || html.length > DRAFT_HTML_CHARS,
     formatted: Boolean(draft?.html),
     files: (draft?.attachments ?? []).map(({ filename, size }) => ({
       name: filename,
@@ -361,6 +364,11 @@ export function takeOverMailboxDraft(
     const row = await findSavedDraft(mailbox.id, { id });
     if (!row) throw savedDraftGone();
     const { resendDraftId } = row;
+    // The email's draft in Resend can hold text nobody saw here; the next save would overwrite it.
+    if (row.repliedEmailId && !resendDraftId)
+      throw conflict(
+        "This draft was not confirmed yet. Its writer can save it again, or you can discard it",
+      );
     const draft = resendDraftId
       ? await readSavedDraft(mailbox.id, id, () =>
           getMailboxDraft(idsOf(mailbox, resendDraftId), CLICK),

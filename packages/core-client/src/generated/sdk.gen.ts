@@ -4016,7 +4016,7 @@ export const putMailboxesByIdDraftsByDraftId = <ThrowOnError extends boolean = f
 });
 
 /**
- * Become the draft's writer and get its content with a new revision. Whoever wrote it before gets 409 on their next save, and may take it back. 422 when it is too long or has files that cannot be sent, which only a draft written in Resend can. 404 with kind mailbox_saved_draft_gone once it was sent or discarded. Only for people who reply from the Mailbox; readers get 403. 404 while MAILBOX_COMPOSE_ENABLED is off. 429 with Retry-After while it is being saved or sent.
+ * Become the draft's writer and get its content with a new revision. Whoever wrote it before gets 409 on their next save, and may take it back. 409 for a reply whose first save was never confirmed: its writer saves it again, or anyone discards it. 422 when it is too long or has files that cannot be sent, which only a draft written in Resend can. 404 with kind mailbox_saved_draft_gone once it was sent or discarded. Only for people who reply from the Mailbox; readers get 403. 404 while MAILBOX_COMPOSE_ENABLED is off. 429 with Retry-After while it is being saved or sent.
  */
 export const postMailboxesByIdDraftsByDraftIdTakeOver = <ThrowOnError extends boolean = false>(options: Options<PostMailboxesByIdDraftsByDraftIdTakeOverData, ThrowOnError>): RequestResult<PostMailboxesByIdDraftsByDraftIdTakeOverResponses, PostMailboxesByIdDraftsByDraftIdTakeOverErrors, ThrowOnError> => (options.client ?? client).post<PostMailboxesByIdDraftsByDraftIdTakeOverResponses, PostMailboxesByIdDraftsByDraftIdTakeOverErrors, ThrowOnError>({
     responseTransformer: postMailboxesByIdDraftsByDraftIdTakeOverResponseTransformer,

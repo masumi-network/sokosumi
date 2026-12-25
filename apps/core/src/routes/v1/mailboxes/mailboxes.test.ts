@@ -2568,6 +2568,9 @@ describe("Mailbox saved drafts", () => {
     mocks.env.MAILBOX_COMPOSE_ENABLED = false;
     onTestFinished(() => void (mocks.env.MAILBOX_COMPOSE_ENABLED = true));
     expect(await statuses()).toEqual([404, 404, 404, 404]);
+    // Nor for a member who only reads.
+    rosterLookup(USER_ID);
+    expect(await statuses()).toEqual([404, 404, 404, 404]);
     nothingWritten();
   });
 
