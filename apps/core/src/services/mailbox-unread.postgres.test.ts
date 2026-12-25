@@ -430,6 +430,34 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     expect(await as(ann).counts()).toEqual({ sales: 0, press: 1 });
   });
 
+  it("marks a thread unread whatever the same id holds in another Mailbox, or another thread", async () => {
+    const { sales, press, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    await mail(2, { mailboxId: press });
+    await as(ann).open("one", sales);
+    await as(ann).open("one", press);
+    await prisma.mailboxThread.createMany({
+      data: [
+        { mailboxId: press, resendThreadId: "one", doneThrough: at(9) },
+        { mailboxId: sales, resendThreadId: "two", doneThrough: at(9) },
+      ],
+    });
+    expect(await as(ann).markUnread("one", sales)).toBe(true);
+    expect(await as(ann).emails("one", sales)).toEqual([true]);
+    expect(
+      await prisma.mailboxThreadReadState.findMany({
+        where: { userId: ann, mailboxId: press },
+        select: { lastReadAt: true },
+      }),
+    ).toEqual([{ lastReadAt: at(2) }]);
+
+    await mail(3, { thread: "three", direction: "outbound" });
+    await mail(3, { thread: "three", mailboxId: press });
+    expect(await as(ann).markUnread("three", sales)).toBe(false);
+  });
+
   it("stays read through a teammate's reply and mail the loop guards caught", async () => {
     const { person, onRoster, mail, as } = await fixture();
     const ann = await person();

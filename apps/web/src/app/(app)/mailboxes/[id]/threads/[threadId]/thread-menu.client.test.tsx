@@ -40,6 +40,7 @@ async function clickMarkUnread() {
   );
   await user.click(screen.getByRole("button", { name: "more" }));
   await user.click(await screen.findByRole("menuitem", { name: "markUnread" }));
+  return user;
 }
 
 describe("ThreadMenu", () => {
@@ -62,6 +63,21 @@ describe("ThreadMenu", () => {
       mailboxId: "mb-1",
       threadId: "th-1",
     });
+  });
+
+  it("asks once, also when the keyboard opens the menu again meanwhile", async () => {
+    const answer = Promise.withResolvers<{ ok: boolean }>();
+    markUnread.mockReturnValue(answer.promise);
+    const user = await clickMarkUnread();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /more/ })).toHaveFocus(),
+    );
+    await user.keyboard("{Enter}");
+    await screen.findByRole("menuitem", { name: "markUnread" });
+    await user.keyboard("{Enter}");
+    answer.resolve({ ok: true });
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(markUnread).toHaveBeenCalledOnce();
   });
 
   it.each([

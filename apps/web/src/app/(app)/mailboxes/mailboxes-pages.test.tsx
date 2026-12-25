@@ -532,8 +532,8 @@ describe("Mailbox pages", () => {
     service.thread.mockResolvedValue(page);
     const { unmount } = render(await MailboxThreadPage(threadProps()));
     expect(screen.queryByTestId("state")).toBeNull();
-    unmount();
     expect(screen.queryByText(/^menu /)).toBeNull();
+    unmount();
     const state = { assignee: null, done: false, doneThrough: "e1" };
     service.thread.mockResolvedValue({
       ...page,

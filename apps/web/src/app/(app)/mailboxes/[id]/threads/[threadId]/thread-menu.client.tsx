@@ -63,7 +63,8 @@ export function ThreadMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={markUnread}>
+        {/* The keyboard still opens the menu of a loading button. */}
+        <DropdownMenuItem disabled={isPending} onSelect={markUnread}>
           <Mail aria-hidden />
           {t("markUnread")}
         </DropdownMenuItem>
