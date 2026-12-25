@@ -175,17 +175,17 @@ export function asMailboxReplier<T>(
  * {@link asMailboxReplier} for a change of the thread's row, created when
  * missing and locked last: changes of one thread come one after the other.
  */
-async function changeThread(
+async function changeThread<T>(
   caller: MailboxCaller,
   { mailboxId, threadId }: { mailboxId: string; threadId: string },
   write: (
     tx: Prisma.TransactionClient,
     where: Prisma.MailboxThreadWhereUniqueInput,
     since: Map<string, Date>,
-  ) => Promise<void>,
+  ) => Promise<T>,
   userId?: string,
-): Promise<void> {
-  await asMailboxReplier(
+): Promise<T> {
+  return asMailboxReplier(
     caller,
     mailboxId,
     async (tx, since) => {
@@ -198,7 +198,7 @@ async function changeThread(
         WHERE "mailboxId" = ${mailboxId}::uuid AND "resendThreadId" = ${threadId}
         FOR UPDATE
       `;
-      await write(
+      return write(
         tx,
         { mailboxId_resendThreadId: { mailboxId, resendThreadId: threadId } },
         since,
@@ -221,7 +221,8 @@ export async function setMailboxThreadDone(
 
 /**
  * Assigns the thread, unless someone changed the assignee the caller was
- * shown. Repeating a change that is already in place does nothing.
+ * shown. Repeating a change that is already in place does nothing and returns
+ * null; otherwise who had it before and since when the new assignee has it.
  */
 export async function assignMailboxThread(
   caller: MailboxCaller,
@@ -230,9 +231,9 @@ export async function assignMailboxThread(
     assigneeUserId: string | null;
     expectedAssigneeUserId: string | null;
   },
-): Promise<void> {
+): Promise<{ previousUserId: string | null; assignedAt: Date | null } | null> {
   const { assigneeUserId, expectedAssigneeUserId } = change;
-  await changeThread(
+  return changeThread(
     caller,
     thread,
     async (tx, where, since) => {
@@ -244,7 +245,7 @@ export async function assignMailboxThread(
           AND d."resendThreadId" = ${thread.threadId}
       `;
       const currentId = current?.id ?? null;
-      if (currentId === assigneeUserId) return;
+      if (currentId === assigneeUserId) return null;
       if (currentId !== expectedAssigneeUserId)
         throw conflict("Someone else changed who has this thread", {
           kind: CORE_API_ERROR_KINDS.MAILBOX_ASSIGNEE_CHANGED,
@@ -253,16 +254,15 @@ export async function assignMailboxThread(
       const start = assigneeUserId && since.get(assigneeUserId);
       if (assigneeUserId && !start)
         throw unprocessableEntity("They cannot reply from this Mailbox");
+      // The access may have begun by a clock slightly ahead of this one.
+      const assignedAt = start
+        ? new Date(Math.max(Date.now(), start.getTime()))
+        : null;
       await tx.mailboxThread.update({
         where,
-        data: {
-          assigneeUserId,
-          // The access may have begun by a clock slightly ahead of this one.
-          assignedAt: start
-            ? new Date(Math.max(Date.now(), start.getTime()))
-            : null,
-        },
+        data: { assigneeUserId, assignedAt },
       });
+      return { previousUserId: currentId, assignedAt };
     },
     assigneeUserId ?? undefined,
   );

@@ -9836,6 +9836,8 @@
         "kindTaskUpdateHint": "Alles andere, was eine Aufgabe meldet, zum Beispiel fehlgeschlagen oder abgebrochen. Für dich gibt es nichts zu tun.",
         "kindProjectUpdate": "Projekt-Updates",
         "kindProjectUpdateHint": "Ein Projekt wurde geschlossen oder benötigt einen weiteren Schließversuch.",
+        "kindMailboxAttention": "Zuweisungen und Notizen in Postfächern",
+        "kindMailboxAttentionHint": "Jemand weist dir einen E-Mail-Verlauf zu oder ergänzt eine interne Notiz in einem Verlauf, an dem du arbeitest. Nur Zuweisungen kommen auch per E-Mail.",
         "kindChatRoomMessage": "Jede Nachricht in deinen Räumen",
         "kindChatRoomMessageHint": "Jeder Beitrag in einem Raum, in dem du bist. Standardmäßig aus.",
         "kindChatMention": "Erwähnungen",
@@ -19392,6 +19394,10 @@
       "Project": {
         "closed": "{projectName} ist jetzt geschlossen",
         "closeFailed": "{projectName} konnte nicht vollständig geschlossen werden"
+      },
+      "Mailbox": {
+        "assigned": "{actorName} hat dir einen Verlauf in {mailboxName} zugewiesen",
+        "noteAdded": "{actorName} hat eine Notiz zu einem Verlauf in {mailboxName} hinzugefügt"
       },
       "Chat": {
         "mentioned": "{authorName} hat dich in {roomName} erwähnt",

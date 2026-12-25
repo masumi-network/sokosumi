@@ -148,6 +148,17 @@ async function fixture() {
       text: "Internal",
     },
   });
+  await prisma.notification.create({
+    data: {
+      userId: user.id,
+      workspaceId: workspace.id,
+      kind: "MAILBOX",
+      referenceId: `${id}:thread`,
+      eventId: id,
+      messageKey: "Notifications.Mailbox.noteAdded",
+      messageParams: "{}",
+    },
+  });
   await prisma.mailboxSavedDraft.create({
     data: { id: randomUUID(), mailboxId: id, revision: 1 },
   });
@@ -223,6 +234,7 @@ async function fixture() {
         env,
         recheck,
       ),
+    alerts: () => prisma.notification.count({ where: { eventId: id } }),
     row: () =>
       prisma.mailbox.findUniqueOrThrow({
         where: { id },
@@ -259,6 +271,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
         sharedWithEveryone: false,
         members: [],
       });
+      expect(await mailbox.alerts()).toBe(0);
       expect(await mailbox.record()).toBe(false);
     });
 
@@ -455,6 +468,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       notes: [],
       emails: [{ mailboxId: mailbox.id }],
     });
+    expect(await mailbox.alerts()).toBe(0);
     await untouched();
   });
 

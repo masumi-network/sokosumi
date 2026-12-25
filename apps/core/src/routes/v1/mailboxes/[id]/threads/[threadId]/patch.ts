@@ -1,5 +1,6 @@
 import { createRoute } from "@hono/zod-openapi";
 
+import { afterResponse } from "@/helpers/after-response";
 import { notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { empty, ok } from "@/helpers/response";
@@ -11,6 +12,10 @@ import {
   patchMailboxThreadSchema,
 } from "@/schemas/mailbox.schema";
 import { moveMailboxThread } from "@/services/mailbox-folder.service";
+import {
+  clearMailboxNotifications,
+  notifyMailboxAssigned,
+} from "@/services/mailbox-notification.service";
 import {
   mailboxHasThread,
   receivedEmailTime,
@@ -75,9 +80,22 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     if (doneThrough && !doneAt)
       throw unprocessableEntity("The thread received no such email");
     const thread = { mailboxId: mailbox.id, threadId };
-    if ("doneThrough" in change)
+    if ("doneThrough" in change) {
       await setMailboxThreadDone(caller, thread, doneAt || null);
-    else await assignMailboxThread(caller, thread, change);
+      if (doneAt) afterResponse(() => clearMailboxNotifications(thread, null));
+      return empty(c);
+    }
+    const assigned = await assignMailboxThread(caller, thread, change);
+    if (assigned) {
+      const { previousUserId, assignedAt } = assigned;
+      const userId = change.assigneeUserId;
+      if (previousUserId)
+        afterResponse(() => clearMailboxNotifications(thread, previousUserId));
+      if (userId && assignedAt)
+        afterResponse(() =>
+          notifyMailboxAssigned(caller, thread, { userId, assignedAt }),
+        );
+    }
     return empty(c);
   });
 }

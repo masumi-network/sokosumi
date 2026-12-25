@@ -48,6 +48,8 @@ vi.mock("@/lib/db/prisma", () => {
         run({
           mailbox: { update: mocks.mailboxUpdate },
           mailboxMember,
+          // Whose alerts go is tested against PostgreSQL.
+          notification: { findMany: async () => [] },
           $queryRaw: mocks.queryRaw,
           $executeRaw: mocks.executeRaw,
         }),

@@ -35,6 +35,8 @@ describe("Mailbox internal notes", () => {
       "services/mailbox-close.service.ts",
       "services/mailbox-disconnect.service.ts",
       "services/mailbox-note.service.ts",
+      // Reads who wrote a note, never its text.
+      "services/mailbox-notification.service.ts",
       "services/mailbox-read.service.ts",
     ]);
   });

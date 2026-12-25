@@ -22,6 +22,7 @@ import {
 import {
   toUserPreferencesResponse,
   USER_PREFERENCES_SELECT,
+  userPreferencesQuerySchema,
 } from "./preferences-select.js";
 
 const params = z.object({
@@ -91,6 +92,7 @@ const route = createRoute({
   tags: ["Users"],
   request: {
     params,
+    query: userPreferencesQuerySchema,
     body: {
       content: {
         "application/json": {
@@ -191,6 +193,6 @@ export default function mount(app: OpenAPIHonoWithAuth<UserRouteVariables>) {
       });
     });
 
-    return ok(c, toUserPreferencesResponse(preferences));
+    return ok(c, toUserPreferencesResponse(preferences, c.req.valid("query")));
   });
 }

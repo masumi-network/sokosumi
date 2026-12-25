@@ -4,6 +4,7 @@ import {
   CHAT_MENTION_MESSAGE_KEY,
   CHAT_ROOM_MESSAGE_MESSAGE_KEY,
   COWORKER_ACCESS_PENDING_MESSAGE_KEY,
+  MAILBOX_ASSIGNED_MESSAGE_KEY,
   type NotificationCategory,
   VENDOR_GRANT_PENDING_MESSAGE_KEY,
 } from "@sokosumi/utils";
@@ -63,6 +64,7 @@ const EMAIL_DELAY_MS: Partial<Record<NotificationCategory, number>> = {
   TASK_UPDATE: 30 * MINUTE_MS,
   PROJECT_UPDATE: 10 * MINUTE_MS,
   SYSTEM: 5 * MINUTE_MS,
+  MAILBOX_ATTENTION: 10 * MINUTE_MS,
 };
 
 /** The delay for a category, or null when the category sends no email at the event. */
@@ -166,7 +168,7 @@ const CHAT_EMAIL_KEYS: ReadonlySet<string> = new Set([
 /**
  * The email to send for this notification, or null when it has none.
  *
- * Null for a chat key nobody mapped. Every task key reaches a template: the
+ * Null for a chat key nobody mapped, and for a Mailbox note. Every task key reaches a template: the
  * ones the attention list names, and the rest as an update, so a key added
  * later still reaches the reader who asked to hear about changes (SOK-1142).
  */
@@ -195,6 +197,7 @@ export async function buildNotificationEmail(
     renderChatDirectMessageEmail,
     renderChatMentionEmail,
     renderChatRoomMessageEmail,
+    renderMailboxAssignedEmail,
     renderProjectUpdateEmail,
     renderTaskAttentionEmail,
     renderTaskCompletedEmail,
@@ -288,6 +291,17 @@ export async function buildNotificationEmail(
             input.messageKey === "Notifications.Project.closed"
               ? "closed"
               : "closeFailed",
+        }),
+      );
+
+    // The only Mailbox email: an internal note reaches the default and sends none.
+    case MAILBOX_ASSIGNED_MESSAGE_KEY:
+      return withRecipient(
+        input,
+        await renderMailboxAssignedEmail({
+          ...shared,
+          assignedBy: readString(params, "actorName"),
+          mailboxName: readString(params, "mailboxName"),
         }),
       );
 

@@ -179,13 +179,21 @@ Everyone who reads a thread can mark it unread, for themselves only. Resend is n
 
 A note is plain text of 1 to 2,000 characters that stays in Core. No code that sends mail can load one: `mailbox-note.test.ts` lists every file that may touch them, and a reply, forward or new email is tested to carry none.
 
-Everyone who reads the thread gets its notes, with the author's name and `mine`. Only those who may reply add one, and only its author deletes it, for good. A deleted account leaves its notes without a name. A note changes nothing else: not unread, done, assignee, the reply target or the thread's place in the list. Nobody is notified.
+Everyone who reads the thread gets its notes, with the author's name and `mine`. Only those who may reply add one, and only its author deletes it, for good. A deleted account leaves its notes without a name. A note changes nothing else: not unread, done, assignee, the reply target or the thread's place in the list. It [alerts](#alerts) the assignee and earlier authors.
 
 The client picks the note's id, so a repeated save returns the first one. The same id on another thread or by another person is a 404. A thread holds 100 notes; beyond that a save is a 422. Names of authors and senders are cut at 128 characters, and an author's picture is left out when its address is over 1,000 characters, as an inline image is. With these caps a page stays below Vercel's response limit.
 
 Notes come with the thread's pages, by time. Each is on exactly one page: from the time of the page's first email up to the next page's first one. The first page also has earlier notes, the last all later ones. They are read beside the cached page and never put in Redis. Disconnect and close delete them.
 
 On the page each note is a yellow card between the emails, before the first email that came later, with the words "Internal note", its author and time. It is never quoted, folded or listed to a reply. "Internal note" in the reply bar opens one form per thread, below the reply and forward forms; its first line says that only the team sees it and nothing is sent. A refused or failed save keeps the text. A repeated save keeps the note's id until the text changes. Closing a form with text, and deleting a note, ask first. A page of an older Core, which sends no notes, offers none.
+
+### Alerts
+
+Assigning a thread to someone else alerts them. A new note alerts the assignee and everyone who wrote an earlier note, except its author. An alert names the teammate and the Mailbox, never a subject, a sender, an address or the note's text, since it also goes out as push and email. It opens the thread.
+
+Both share one row in the notification settings, `MAILBOX_ATTENTION`: in the app on, push off, email on. Email goes out for assignments only. There is no reminder a day later. Core leaves the category out of `/users/{id}/preferences` unless the client sends `includeMailbox=true`, because installed Apple apps cannot read a category they do not know.
+
+Opening the last page of the thread marks the person's alerts about it read, also when its mail was read before: `unreadThrough` is then the newest email shown. Reassigning clears the old assignee's; done, spam and trash clear everyone's. Who loses access to the Mailbox loses its alerts in the same change. New mail alerts nobody yet.
 
 ### Search
 
@@ -242,7 +250,7 @@ Every received email that no loop guard caught has a reply icon in its header, o
 
 ## Out of scope
 
-Personal Mailboxes; changing `To` on a reply, address suggestions, choosing the files of a forward, forwarding a whole thread or our own emails, rich text, adding files to a forward, attaching from Drive, downloading files we sent, saved drafts and their list in Web, saving a forward, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; push or email notifications, search in notes or across Mailboxes, search filters, labels, notifying an assignee, editing an internal note, mentions or files in one, deleting someone else's; remote or `cid:` images; malware scanning; the Apple app.
+Personal Mailboxes; changing `To` on a reply, address suggestions, choosing the files of a forward, forwarding a whole thread or our own emails, rich text, adding files to a forward, attaching from Drive, downloading files we sent, saved drafts and their list in Web, saving a forward, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; alerts about new mail, search in notes or across Mailboxes, search filters, labels, editing an internal note, mentions or files in one, deleting someone else's; remote or `cid:` images; malware scanning; the Apple app.
 
 ## Unverified against real Resend
 

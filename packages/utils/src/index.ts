@@ -408,6 +408,12 @@ export {
   type MailboxFilesProblem,
   mailboxFilesProblem,
 } from "./mailbox-files.js";
+export {
+  MAILBOX_ASSIGNED_MESSAGE_KEY,
+  MAILBOX_NOTE_ADDED_MESSAGE_KEY,
+  mailboxNotificationPath,
+  mailboxNotificationReference,
+} from "./mailbox-notification-message-keys.js";
 export { MARKDOWN_FENCED_BLOCK_REGEX } from "./markdown-fenced-block.js";
 export {
   escapeMarkdownLinkUrl,
@@ -473,6 +479,7 @@ export {
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EMAIL_CATEGORIES,
+  NOTIFICATION_MAILBOX_CATEGORIES,
   type NotificationCategory,
   type NotificationChannel,
   notificationDefault,

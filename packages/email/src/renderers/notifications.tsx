@@ -8,6 +8,7 @@ import type {
   ChatDirectMessageEmailProps,
   ChatMentionEmailProps,
   ChatRoomMessageEmailProps,
+  MailboxAssignedEmailProps,
   ProjectUpdateEmailProps,
   RenderedEmail,
   TaskAttentionEmailProps,
@@ -352,6 +353,38 @@ export function renderAccessRequestEmail({
       body: t(`${scope}.${request}.body`, values),
       button: t(`${scope}.button`),
       subject: t(`${scope}.${request}.subject`, values),
+      title: t(`${scope}.title`),
+    },
+  });
+}
+
+/** A teammate handed the reader a Mailbox thread. It names no subject and no sender. */
+export function renderMailboxAssignedEmail({
+  actionUrl,
+  assignedBy,
+  locale,
+  mailboxName,
+  recipientName,
+  settingsUrl,
+}: MailboxAssignedEmailProps): Promise<RenderedEmail> {
+  const { locale: lang, rich, t } = createEmailTranslator(locale);
+  const scope = `${EVENT_SCOPE}.mailboxAssigned`;
+  const values = {
+    assignedBy: nameOr(t, assignedBy, "fallbackAuthorName"),
+    mailboxName: nameOr(t, mailboxName, "fallbackMailboxName"),
+  };
+
+  return renderEventEmail({
+    lang,
+    rich,
+    settingsUrl,
+    actionUrl,
+    recipientName,
+    t,
+    words: {
+      body: t(`${scope}.body`, values),
+      button: t(`${scope}.button`),
+      subject: t(`${scope}.subject`, values),
       title: t(`${scope}.title`),
     },
   });

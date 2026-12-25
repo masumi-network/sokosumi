@@ -31431,7 +31431,7 @@ export const MailboxThreadSchema = {
                 'null'
             ],
             format: 'date-time',
-            description: 'Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.'
+            description: 'Up to where the caller has unread mail in this thread, no later than the newest email shown, or the newest email shown when only an alert about the thread is unread; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.'
         },
         doneThrough: {
             type: [
@@ -33517,7 +33517,8 @@ export const NotificationPreferenceSchema = {
                 'BILLING_ATTENTION',
                 'BILLING_UPDATE',
                 'SYSTEM',
-                'FOLLOW_UP'
+                'FOLLOW_UP',
+                'MAILBOX_ATTENTION'
             ],
             description: 'What the notification is about',
             example: 'CHAT_MENTION'
@@ -76928,7 +76929,8 @@ export const NotificationKindSchema = {
         'BILLING',
         'SYSTEM',
         'CHAT',
-        'PROJECT'
+        'PROJECT',
+        'MAILBOX'
     ],
     description: 'Notification source domain',
     example: 'TASK'

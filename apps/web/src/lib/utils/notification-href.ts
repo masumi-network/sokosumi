@@ -3,6 +3,7 @@ import {
   BILLING_CUSO_LOW_CREDITS_MESSAGE_KEY,
   BILLING_PAYMENT_FAILED_MESSAGE_KEY,
   BILLING_SUBSCRIPTION_ENDING_MESSAGE_KEY,
+  mailboxNotificationPath,
   SEO_ADMIN_CRITICAL_MESSAGE_KEY,
   taskNotificationHref,
 } from "@sokosumi/utils";
@@ -181,6 +182,9 @@ export function getNotificationHref(
         ? "/billing?tab=subscription"
         : "/billing?tab=credits";
     }
+
+    case "MAILBOX":
+      return mailboxNotificationPath(notification.referenceId) ?? "/mailboxes";
 
     default: {
       const _exhaustive: never = notification.kind;

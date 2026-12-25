@@ -10,6 +10,7 @@ import {
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EMAIL_CATEGORIES,
+  NOTIFICATION_MAILBOX_CATEGORIES,
   type NotificationCategory,
   type NotificationChannel,
   notificationDefault,
@@ -198,6 +199,9 @@ export function toNotificationCategory(
       return "PROJECT_UPDATE";
     case "SYSTEM":
       return "SYSTEM";
+    // Every Mailbox key, so one nobody mapped cannot push by default.
+    case "MAILBOX":
+      return "MAILBOX_ATTENTION";
     case "CHAT":
       if (messageKey === CHAT_MENTION_MESSAGE_KEY) {
         return "CHAT_MENTION";
@@ -300,11 +304,18 @@ export interface NotificationMatrixCell {
  * this is what stops it drawing eight switches that control nothing. A stored
  * `EMAIL` row for such a category, which the preferences route does not refuse,
  * is dropped here along with the cell, because nothing would read it.
+ *
+ * The Mailbox rows are there only for a client that asks for them
+ * (`NOTIFICATION_MAILBOX_CATEGORIES`).
  */
 export function resolveNotificationMatrix(
   preferences: readonly StoredNotificationPreference[],
+  { includeMailbox = false }: { includeMailbox?: boolean } = {},
 ): NotificationMatrixCell[] {
-  return NOTIFICATION_CATEGORIES.flatMap((category) =>
+  return NOTIFICATION_CATEGORIES.filter(
+    (category) =>
+      includeMailbox || !NOTIFICATION_MAILBOX_CATEGORIES.includes(category),
+  ).flatMap((category) =>
     NOTIFICATION_CHANNELS.filter(
       (channel) =>
         channel !== "EMAIL" || NOTIFICATION_EMAIL_CATEGORIES.includes(category),

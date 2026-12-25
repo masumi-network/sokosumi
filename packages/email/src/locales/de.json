@@ -75,7 +75,8 @@
       "fallbackRoomName": "einer Unterhaltung",
       "fallbackTaskName": "Deine Aufgabe",
       "fallbackCoworkerName": "ein Coworker",
-      "fallbackProjectName": "Dein Projekt"
+      "fallbackProjectName": "Dein Projekt",
+      "fallbackMailboxName": "deinem Postfach"
     },
     "event": {
       "footer": "Du erhältst diese E-Mail, weil diese Benachrichtigung in <settings>deinen Benachrichtigungseinstellungen</settings> aktiviert ist.",
@@ -192,6 +193,12 @@
           "subject": "Sokosumi - {projectName} konnte nicht vollständig geschlossen werden",
           "body": "{projectName} konnte auch nach mehreren Versuchen nicht vollständig geschlossen werden. Öffne das Projekt, um das Problem zu prüfen und das Schließen erneut zu versuchen."
         }
+      },
+      "mailboxAssigned": {
+        "button": "Verlauf öffnen",
+        "title": "Verlauf dir zugewiesen",
+        "subject": "Sokosumi - {assignedBy} hat dir einen Verlauf in {mailboxName} zugewiesen",
+        "body": "{assignedBy} hat dir einen Verlauf in {mailboxName} zugewiesen."
       }
     },
     "followUp": {

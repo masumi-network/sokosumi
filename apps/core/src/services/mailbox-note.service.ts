@@ -102,25 +102,26 @@ export async function listMailboxThreadNotes(
 }
 
 /**
- * Saves a note once per id: a repeat returns the saved one. An id used for
+ * Saves a note once per id: a repeat returns the saved one, not `isNew`. An id used for
  * another thread or by someone else is 404 and says nothing about that note.
  */
 export function saveMailboxThreadNote(
   caller: MailboxCaller,
   { mailboxId, threadId }: NoteThread,
   { id, text }: { id: string; text: string },
-): Promise<MailboxThreadNote> {
+): Promise<{ note: MailboxThreadNote; isNew: boolean }> {
   return asMailboxReplier(caller, mailboxId, async (tx) => {
     // One save per thread at a time, or two could both take the last place.
     const key = `mailbox-note:${mailboxId}:${threadId}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}::TEXT, 0))`;
+    let isNew = false;
     if (!(await tx.mailboxThreadNote.count({ where: { id } }))) {
       const held = await tx.mailboxThreadNote.count({
         where: { mailboxId, resendThreadId: threadId },
       });
       if (held >= MAX_NOTES)
         throw unprocessableEntity("This thread cannot hold more notes");
-      await tx.mailboxThreadNote.createMany({
+      const { count } = await tx.mailboxThreadNote.createMany({
         data: {
           id,
           mailboxId,
@@ -131,6 +132,7 @@ export function saveMailboxThreadNote(
         // The same id saved on another thread at the same time.
         skipDuplicates: true,
       });
+      isNew = count > 0;
     }
     const saved = await tx.mailboxThreadNote.findFirst({
       where: {
@@ -142,7 +144,7 @@ export function saveMailboxThreadNote(
       select: NOTE_SELECT,
     });
     if (!saved) throw notFound("Not Found");
-    return toNote(saved, caller.userId);
+    return { note: toNote(saved, caller.userId), isNew };
   }).catch((error: unknown) => {
     throw withoutNoteText(error);
   });

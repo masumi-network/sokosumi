@@ -1,3 +1,5 @@
+import { z } from "@hono/zod-openapi";
+
 import {
   resolveNotificationMatrix,
   type StoredNotificationPreference,
@@ -22,6 +24,15 @@ export const USER_PREFERENCES_SELECT = {
   },
 } as const;
 
+/** Shared by the read and the write, so both answer with the same rows. */
+export const userPreferencesQuerySchema = z.object({
+  includeMailbox: z.enum(["true", "false"]).optional().openapi({
+    description:
+      "Include the Mailbox categories (MAILBOX_ATTENTION) in notificationPreferences. Left out by default, because installed clients refuse a category they do not know.",
+    example: "true",
+  }),
+});
+
 interface UserPreferencesRow {
   marketingOptIn: boolean;
   notificationsOptIn: boolean;
@@ -37,7 +48,10 @@ interface UserPreferencesRow {
  * The stored rows are only the choices the reader made, so the matrix is
  * resolved here: a client renders every cell without knowing the defaults.
  */
-export function toUserPreferencesResponse(user: UserPreferencesRow) {
+export function toUserPreferencesResponse(
+  user: UserPreferencesRow,
+  { includeMailbox }: z.infer<typeof userPreferencesQuerySchema>,
+) {
   return userPreferencesResponseSchema.parse({
     marketingOptIn: user.marketingOptIn,
     notificationsOptIn: user.notificationsOptIn,
@@ -49,6 +63,7 @@ export function toUserPreferencesResponse(user: UserPreferencesRow) {
     tagDirectMessages: user.tagDirectMessages,
     notificationPreferences: resolveNotificationMatrix(
       user.notificationPreferences,
+      { includeMailbox: includeMailbox === "true" },
     ),
   });
 }

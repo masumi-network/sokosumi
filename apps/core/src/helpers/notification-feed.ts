@@ -27,7 +27,7 @@ import {
   type Network,
   networksThatAreOn,
 } from "@/lib/network";
-import type { AuthenticationContext } from "@/middleware/auth";
+import { type AuthenticationContext, isPersonSession } from "@/middleware/auth";
 
 const BROWSER_ONLY_KIND_FILTER = [
   ...BROWSER_ONLY_NOTIFICATION_KINDS,
@@ -76,6 +76,20 @@ function visibleNotificationNetworks(
 }
 
 /**
+ * Mailbox routes answer only the person at the keyboard, so their alerts do
+ * too: never an API key, an OAuth client or an admin acting as the person.
+ */
+export function canReadMailboxNotifications(
+  authContext?: AuthenticationContext,
+): boolean {
+  return (
+    authContext !== undefined &&
+    isPersonSession(authContext) &&
+    !authContext.impersonatedBy
+  );
+}
+
+/**
  * Prisma filter for the in-app notification feed (list, unread count,
  * mark-all-read).
  *
@@ -88,6 +102,7 @@ function visibleNotificationNetworks(
  * for CHAT returns the mentions and room messages and nothing else.
  * `authContext` folds the caller's Preprod access in the active Workspace into
  * the query predicate; Preprod rows stay out without it or while Preprod is off.
+ * Mailbox rows stay out without a caller `canReadMailboxNotifications` allows.
  */
 export function notificationFeedWhere(
   requestedKinds?: readonly NotificationKind[],
@@ -97,7 +112,14 @@ export function notificationFeedWhere(
   const feedWhere: Prisma.NotificationWhereInput = {
     inApp: true,
     OR: [
-      { kind: { notIn: BROWSER_ONLY_KIND_FILTER }, ...visibleNetworks },
+      {
+        kind: {
+          notIn: canReadMailboxNotifications(authContext)
+            ? BROWSER_ONLY_KIND_FILTER
+            : [...BROWSER_ONLY_KIND_FILTER, NotificationKind.MAILBOX],
+        },
+        ...visibleNetworks,
+      },
       { ...BROWSER_ONLY_KIND_FEED_EXCEPTION, ...visibleNetworks },
     ],
   };

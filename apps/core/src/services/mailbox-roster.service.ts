@@ -7,6 +7,7 @@ import { createCoreLogger } from "@/lib/evlog";
 import { type MailboxCaller, mayManageMailboxes } from "@/lib/mailbox/access";
 import { MAILBOX_STATE, type MailboxAccess } from "@/lib/mailbox/config";
 
+import { deleteLostMailboxNotifications } from "./mailbox-notification.service";
 import { unassignLostRepliers } from "./mailbox-thread.service";
 
 const CONFLICT = "The Mailbox roster changed at the same time. Try again.";
@@ -146,6 +147,7 @@ export async function setMailboxMember(
       select: { id: true },
     });
     await unassignLostRepliers(tx, mailboxId);
+    await deleteLostMailboxNotifications(tx, mailboxId);
     return tx.mailboxMember.findUniqueOrThrow({ where, select: memberSelect });
   }, CONFLICT);
   logRosterChange(caller, mailboxId, userId, access);
@@ -164,6 +166,7 @@ export async function removeMailboxMember(
       where: { mailboxId, userId },
     });
     await unassignLostRepliers(tx, mailboxId);
+    await deleteLostMailboxNotifications(tx, mailboxId);
     return removed;
   }, CONFLICT);
   if (count > 0) logRosterChange(caller, mailboxId, userId, null);
@@ -183,6 +186,7 @@ export async function setMailboxSharedWithEveryone(
       select: { id: true },
     });
     await unassignLostRepliers(tx, mailboxId);
+    await deleteLostMailboxNotifications(tx, mailboxId);
   }, CONFLICT);
   createCoreLogger({
     operation: "mailbox_roster",

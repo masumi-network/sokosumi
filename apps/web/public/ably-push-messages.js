@@ -97,6 +97,10 @@ globalThis.MESSAGES = {
     "Notifications.Project.closed": "{projectName} is now closed",
     "Notifications.Project.closeFailed":
       "{projectName} could not finish closing",
+    "Notifications.Mailbox.assigned":
+      "{actorName} assigned you a thread in {mailboxName}",
+    "Notifications.Mailbox.noteAdded":
+      "{actorName} added a note to a thread in {mailboxName}",
     "Notifications.Chat.mentioned": "{authorName} mentioned you in {roomName}",
     "Notifications.Chat.mentionedDirect":
       "{authorName} mentioned you in a direct message",
@@ -197,6 +201,10 @@ globalThis.MESSAGES = {
     "Notifications.Project.closed": "{projectName} ist jetzt geschlossen",
     "Notifications.Project.closeFailed":
       "{projectName} konnte nicht vollständig geschlossen werden",
+    "Notifications.Mailbox.assigned":
+      "{actorName} hat dir einen Verlauf in {mailboxName} zugewiesen",
+    "Notifications.Mailbox.noteAdded":
+      "{actorName} hat eine Notiz zu einem Verlauf in {mailboxName} hinzugefügt",
     "Notifications.Chat.mentioned":
       "{authorName} hat dich in {roomName} erwähnt",
     "Notifications.Chat.mentionedDirect":
@@ -298,6 +306,10 @@ globalThis.MESSAGES = {
     "Notifications.Project.closed": "{projectName} ya está cerrado",
     "Notifications.Project.closeFailed":
       "{projectName} no pudo terminar de cerrarse",
+    "Notifications.Mailbox.assigned":
+      "{actorName} te asignó un hilo en {mailboxName}",
+    "Notifications.Mailbox.noteAdded":
+      "{actorName} añadió una nota a un hilo en {mailboxName}",
     "Notifications.Chat.mentioned": "{authorName} te mencionó en {roomName}",
     "Notifications.Chat.mentionedDirect":
       "{authorName} te mencionó en un mensaje directo",

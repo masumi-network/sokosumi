@@ -75,7 +75,8 @@
       "fallbackRoomName": "una conversación",
       "fallbackTaskName": "Tu tarea",
       "fallbackCoworkerName": "un coworker",
-      "fallbackProjectName": "Tu proyecto"
+      "fallbackProjectName": "Tu proyecto",
+      "fallbackMailboxName": "tu buzón"
     },
     "event": {
       "footer": "Recibes este correo porque esta notificación está activada en <settings>tus preferencias de notificaciones</settings>.",
@@ -192,6 +193,12 @@
           "subject": "Sokosumi - No se pudo completar el cierre de {projectName}",
           "body": "No se pudo completar el cierre de {projectName} tras varios intentos. Abre el proyecto para revisar el problema y volver a intentar cerrarlo."
         }
+      },
+      "mailboxAssigned": {
+        "button": "Abrir hilo",
+        "title": "Hilo asignado a ti",
+        "subject": "Sokosumi - {assignedBy} te asignó un hilo en {mailboxName}",
+        "body": "{assignedBy} te asignó un hilo en {mailboxName}."
       }
     },
     "followUp": {

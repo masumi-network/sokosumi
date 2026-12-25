@@ -254,6 +254,7 @@ describe("toNotificationCategory", () => {
       SYSTEM: "SYSTEM",
       CHAT: "CHAT_MENTION",
       BILLING: "BILLING_UPDATE",
+      MAILBOX: "MAILBOX_ATTENTION",
     };
 
     for (const kind of Object.values(NotificationKind)) {
@@ -554,9 +555,12 @@ describe("resolveNotificationDelivery email gate", () => {
   });
 });
 
+/** Every row, for a client that asks for the Mailbox ones too. */
+const ALL = { includeMailbox: true };
+
 describe("resolveNotificationMatrix email column", () => {
   it("offers an email cell only where an email is sent", () => {
-    const emailCells = resolveNotificationMatrix([]).filter(
+    const emailCells = resolveNotificationMatrix([], ALL).filter(
       (cell) => cell.channel === "EMAIL",
     );
 
@@ -571,7 +575,7 @@ describe("resolveNotificationMatrix email column", () => {
    * notice a category quietly changing its mind.
    */
   it("offers every email cell on except the chat ones, which wait to be asked", () => {
-    const emailCells = resolveNotificationMatrix([]).filter(
+    const emailCells = resolveNotificationMatrix([], ALL).filter(
       (cell) => cell.channel === "EMAIL",
     );
 
@@ -590,13 +594,14 @@ describe("resolveNotificationMatrix email column", () => {
       BILLING_ATTENTION: true,
       SYSTEM: true,
       FOLLOW_UP: true,
+      MAILBOX_ATTENTION: true,
     });
   });
 });
 
 describe("resolveNotificationMatrix", () => {
   it("answers for every cell, so the reader sees a complete matrix", () => {
-    const matrix = resolveNotificationMatrix([]);
+    const matrix = resolveNotificationMatrix([], ALL);
 
     // Two channels for every category, and the email channel only for the
     // categories that send email. Written as the sum rather than as a number,
@@ -627,7 +632,7 @@ describe("resolveNotificationMatrix", () => {
    */
   it("leaves every row off the device until the reader asks", () => {
     expect(
-      resolveNotificationMatrix([]).filter(
+      resolveNotificationMatrix([], ALL).filter(
         (cell) => cell.channel === "OS_BANNER" && cell.enabled,
       ),
     ).toEqual([]);
@@ -689,11 +694,18 @@ describe("resolveNotificationMatrix", () => {
    * categories and left every reader's stored rows behind.
    */
   it("drops a stored row that names nothing this build knows", () => {
-    const matrix = resolveNotificationMatrix([
-      { category: "PIGEON", channel: "IN_APP", enabled: false },
-      { category: "JOB_ATTENTION", channel: "IN_APP", enabled: false },
-      { category: "TASK_ATTENTION", channel: "CARRIER_PIGEON", enabled: false },
-    ]);
+    const matrix = resolveNotificationMatrix(
+      [
+        { category: "PIGEON", channel: "IN_APP", enabled: false },
+        { category: "JOB_ATTENTION", channel: "IN_APP", enabled: false },
+        {
+          category: "TASK_ATTENTION",
+          channel: "CARRIER_PIGEON",
+          enabled: false,
+        },
+      ],
+      ALL,
+    );
 
     // The three names, held as strings so the comparison compiles: the cells
     // are typed on the lists this build knows, and `===` against a name that

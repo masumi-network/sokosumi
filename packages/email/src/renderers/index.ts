@@ -43,6 +43,7 @@ export {
   renderChatDirectMessageEmail,
   renderChatMentionEmail,
   renderChatRoomMessageEmail,
+  renderMailboxAssignedEmail,
   renderProjectUpdateEmail,
   renderTaskAttentionEmail,
   renderTaskCompletedEmail,

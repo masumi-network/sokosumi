@@ -295,7 +295,7 @@ export const mailboxThreadSchema = z
       .datetime()
       .nullable()
       .describe(
-        "Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.",
+        "Up to where the caller has unread mail in this thread, no later than the newest email shown, or the newest email shown when only an alert about the thread is unread; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.",
       ),
     doneThrough: z
       .string()

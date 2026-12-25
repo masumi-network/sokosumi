@@ -15,6 +15,9 @@ import { executeCoreOperation } from "./core.request";
 /** Core resolves `me` to the authenticated session user. */
 const CURRENT_USER_PATH_ID = "me";
 
+/** Core leaves the Mailbox categories out unless a client says it knows them. */
+const PREFERENCES_QUERY = { includeMailbox: "true" } as const;
+
 let preferencesGeneratedClient: ReturnType<typeof createClient> | undefined;
 
 /**
@@ -40,6 +43,7 @@ export const preferencesBrowserClient = {
         getUsersByIdPreferences({
           client,
           path: { id: CURRENT_USER_PATH_ID },
+          query: PREFERENCES_QUERY,
           cache: "no-store",
         }),
       "Failed to read user preferences",
@@ -61,6 +65,7 @@ export const preferencesBrowserClient = {
         patchUsersByIdPreferences({
           client,
           path: { id: CURRENT_USER_PATH_ID },
+          query: PREFERENCES_QUERY,
           body,
         }),
       "Failed to update user preferences",

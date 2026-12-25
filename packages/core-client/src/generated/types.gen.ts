@@ -8498,7 +8498,7 @@ export type MailboxThread = {
      */
     nextCursor: string | null;
     /**
-     * Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.
+     * Up to where the caller has unread mail in this thread, no later than the newest email shown, or the newest email shown when only an alert about the thread is unread; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.
      */
     unreadThrough: Date | null;
     /**
@@ -9197,7 +9197,7 @@ export type NotificationPreference = {
     /**
      * What the notification is about
      */
-    category: 'TASK_ATTENTION' | 'TASK_COMPLETED' | 'TASK_UPDATE' | 'PROJECT_UPDATE' | 'CHAT_ROOM_MESSAGE' | 'CHAT_MENTION' | 'CHAT_DIRECT_MESSAGE' | 'BILLING_ATTENTION' | 'BILLING_UPDATE' | 'SYSTEM' | 'FOLLOW_UP';
+    category: 'TASK_ATTENTION' | 'TASK_COMPLETED' | 'TASK_UPDATE' | 'PROJECT_UPDATE' | 'CHAT_ROOM_MESSAGE' | 'CHAT_MENTION' | 'CHAT_DIRECT_MESSAGE' | 'BILLING_ATTENTION' | 'BILLING_UPDATE' | 'SYSTEM' | 'FOLLOW_UP' | 'MAILBOX_ATTENTION';
     /**
      * Where it is delivered: in the app, as an OS banner (which also needs pushOptIn), or by email (offered only on the categories that mail)
      */
@@ -18441,7 +18441,8 @@ export const NotificationKind = {
     BILLING: 'BILLING',
     SYSTEM: 'SYSTEM',
     CHAT: 'CHAT',
-    PROJECT: 'PROJECT'
+    PROJECT: 'PROJECT',
+    MAILBOX: 'MAILBOX'
 } as const;
 
 /**
@@ -70444,7 +70445,12 @@ export type GetUsersByIdPreferencesData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Include the Mailbox categories (MAILBOX_ATTENTION) in notificationPreferences. Left out by default, because installed clients refuse a category they do not know.
+         */
+        includeMailbox?: 'true' | 'false';
+    };
     url: '/users/{id}/preferences';
 };
 
@@ -70542,7 +70548,7 @@ export type GetUsersByIdPreferencesResponses = {
              */
             tagDirectMessages?: boolean;
             /**
-             * Every cell of the notification preference matrix, with defaults already applied
+             * Every cell of the notification preference matrix, with defaults already applied. The Mailbox categories are left out unless includeMailbox=true
              */
             notificationPreferences: Array<NotificationPreference>;
         };
@@ -70585,7 +70591,12 @@ export type PatchUsersByIdPreferencesData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Include the Mailbox categories (MAILBOX_ATTENTION) in notificationPreferences. Left out by default, because installed clients refuse a category they do not know.
+         */
+        includeMailbox?: 'true' | 'false';
+    };
     url: '/users/{id}/preferences';
 };
 
@@ -70683,7 +70694,7 @@ export type PatchUsersByIdPreferencesResponses = {
              */
             tagDirectMessages?: boolean;
             /**
-             * Every cell of the notification preference matrix, with defaults already applied
+             * Every cell of the notification preference matrix, with defaults already applied. The Mailbox categories are left out unless includeMailbox=true
              */
             notificationPreferences: Array<NotificationPreference>;
         };

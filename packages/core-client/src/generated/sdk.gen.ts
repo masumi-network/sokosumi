@@ -4034,7 +4034,7 @@ export const postMailboxesByIdDraftsByDraftIdTakeOver = <ThrowOnError extends bo
 });
 
 /**
- * Mark a Mailbox thread read for the caller only, up to the unreadThrough they were shown; later mail makes it unread again. Idempotent and never moves back; a thread without recorded mail changes nothing. Only for people who read the Mailbox; anything else is 404. Database-only.
+ * Mark a Mailbox thread read for the caller only, up to the unreadThrough they were shown; later mail makes it unread again. Also reads the caller's alerts about the thread. Idempotent and never moves back; a thread without recorded mail changes nothing. Only for people who read the Mailbox; anything else is 404. Database-only.
  */
 export const postMailboxesByIdThreadsByThreadIdRead = <ThrowOnError extends boolean = false>(options: Options<PostMailboxesByIdThreadsByThreadIdReadData, ThrowOnError>): RequestResult<PostMailboxesByIdThreadsByThreadIdReadResponses, PostMailboxesByIdThreadsByThreadIdReadErrors, ThrowOnError> => (options.client ?? client).post<PostMailboxesByIdThreadsByThreadIdReadResponses, PostMailboxesByIdThreadsByThreadIdReadErrors, ThrowOnError>({
     url: '/mailboxes/{id}/threads/{threadId}/read',
