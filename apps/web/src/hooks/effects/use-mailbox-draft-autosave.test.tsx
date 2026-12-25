@@ -131,6 +131,28 @@ describe("useMailboxDraftAutosave", () => {
     });
   });
 
+  it("removes the kept files when asked during a running save", async () => {
+    const { result, type } = form(opened);
+    const running = Promise.withResolvers<unknown>();
+    save.mockReturnValueOnce(running.promise);
+    type("Hi Ann");
+    await wait(3_000);
+    // The second save stays open, so only the first has ended.
+    save.mockReturnValueOnce(new Promise(() => {}));
+    await act(async () => result.current.removeKeptFiles());
+    expect(save).toHaveBeenCalledOnce();
+    await act(async () =>
+      running.resolve({ ok: true, value: { revision: 8 } }),
+    );
+    expect(result.current).toMatchObject({ keptFiles: [], hasUnsaved: true });
+    expect(save.mock.calls[1]?.[1]).toEqual({
+      id: "d1",
+      revision: 8,
+      replaceFiles: true,
+      files: [],
+    });
+  });
+
   it("tries again by itself, and adopts a save it had no answer to", async () => {
     const { result, type } = form(opened);
     save.mockRejectedValueOnce(new Error("offline"));

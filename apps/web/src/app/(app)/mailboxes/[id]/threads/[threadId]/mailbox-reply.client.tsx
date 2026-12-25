@@ -244,6 +244,9 @@ export function MailboxReply({
   const [isSending, setIsSending] = useState(false);
   const [sent, setSent] = useState<{ emailId: string; text: string }[]>([]);
   const [isDiscarding, setIsDiscarding] = useState(false);
+  const [isLoadingDraft, setIsLoadingDraft] = useState(false);
+  /** Closing, once the draft is saved: no send or new text until then. */
+  const [isKeeping, setIsKeeping] = useState(false);
   const [forward, setForward] = useState<"closed" | "open" | "blocked">(
     "closed",
   );
@@ -296,7 +299,8 @@ export function MailboxReply({
     }
     if (!draft) return handleOpen(ask);
     show(replyForm, () => {
-      if (ask.action === "replyAll" && !isSending) setDraft(toEveryone(draft));
+      if (ask.action === "replyAll" && !isSending && !isKeeping)
+        setDraft(toEveryone(draft));
     });
     focusText(replyForm);
   });
@@ -376,8 +380,13 @@ export function MailboxReply({
 
   /** Closes the form and keeps its draft; open when that did not work. */
   async function handleKeep() {
-    if (await autosave.flush()) return handleCloseAndRefresh();
-    toast.error(tDraft("closeFailed"));
+    setIsKeeping(true);
+    try {
+      if (await autosave.flush()) return handleCloseAndRefresh();
+      toast.error(tDraft("closeFailed"));
+    } finally {
+      setIsKeeping(false);
+    }
   }
 
   function handleClose() {
@@ -414,7 +423,7 @@ export function MailboxReply({
 
   async function handleSend() {
     if (!draft?.next || isSending || !draft.text.trim()) return;
-    if (autosave.conflict) return;
+    if (autosave.conflict || isKeeping) return;
     if (recipientCount(draft) > MAX_RECIPIENTS) return;
     setIsSending(true);
     setNotice(null);
@@ -561,9 +570,12 @@ export function MailboxReply({
             <Button
               type="button"
               size="sm"
-              onClick={({ currentTarget: control }) => {
-                if (!isOpening.current)
-                  void handleOpen({ action: "reply", control });
+              loading={isLoadingDraft}
+              onClick={async ({ currentTarget: control }) => {
+                if (isOpening.current) return;
+                setIsLoadingDraft(true);
+                await handleOpen({ action: "reply", control });
+                setIsLoadingDraft(false);
               }}
             >
               {tDraft("open")}
@@ -606,7 +618,7 @@ export function MailboxReply({
     // No longer this form's to save or delete, only to read.
     const isLost = autosave.conflict !== null;
     const isLocal = isLost || Boolean(current.isTextLocked);
-    const isLocked = isLocal || !next;
+    const isLocked = isLocal || !next || isKeeping;
     const isDirty =
       autosave.isSaved ||
       text.trim() !== "" ||
@@ -647,7 +659,9 @@ export function MailboxReply({
                   next === "sendAnyway" ? undefined : "Meta+Enter Control+Enter"
                 }
                 disabled={
-                  !text.trim() || recipientCount(current) > MAX_RECIPIENTS
+                  isKeeping ||
+                  !text.trim() ||
+                  recipientCount(current) > MAX_RECIPIENTS
                 }
               >
                 {t(next)}
@@ -656,11 +670,12 @@ export function MailboxReply({
           }
           cancel={
             <>
-              {isKept && !isLocked ? (
+              {isKept && (isKeeping || !isLocked) ? (
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
+                  loading={isKeeping}
                   onClick={() => void handleKeep()}
                 >
                   {tDraft("close")}
@@ -670,6 +685,7 @@ export function MailboxReply({
                 type="button"
                 size="sm"
                 variant="ghost"
+                disabled={isKeeping}
                 onClick={() =>
                   isDirty ? setIsDiscarding(true) : handleClose()
                 }

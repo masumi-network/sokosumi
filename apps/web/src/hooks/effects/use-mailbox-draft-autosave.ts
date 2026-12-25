@@ -152,7 +152,8 @@ export function useMailboxDraftAutosave({
       update({
         revision: result.value.revision,
         key: keyOf(fields),
-        files: before.kept.length === 0 ? files : before.files,
+        // Not `before.files`: the kept ones may have been removed meanwhile.
+        files: before.kept.length === 0 ? files : current.current.files,
         isUnconfirmed: false,
         status: "saved",
       });

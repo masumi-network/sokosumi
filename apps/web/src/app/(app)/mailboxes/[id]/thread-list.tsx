@@ -14,10 +14,7 @@ import {
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
-import {
-  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-  SEGMENTED_TABS_LIST_CLASS_NAME,
-} from "@/components/ui/tabs-classes";
+import { SEGMENTED_TAB_TRIGGER_CLASS_NAME } from "@/components/ui/tabs-classes";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { mailDateLabel } from "../mail-date-label";
@@ -31,6 +28,7 @@ import {
 import { MailboxFolders } from "./mailbox-folders.client";
 import { MailboxSearchForm } from "./mailbox-search-form.client";
 import { ThreadLink } from "./thread-link.client";
+import { ViewTabs } from "./view-tabs.client";
 
 const VIEW_LABEL = {
   open: "inbox",
@@ -140,12 +138,7 @@ export async function ThreadList({
           aria-label={t("views")}
           className="flex shrink-0 items-center gap-1"
         >
-          <div
-            className={cn(
-              SEGMENTED_TABS_LIST_CLASS_NAME,
-              "app-scrollbar min-w-0 flex-1 overflow-x-auto",
-            )}
-          >
+          <ViewTabs shown={search ? null : view}>
             {views.map((option) => (
               <Link
                 key={option}
@@ -160,7 +153,7 @@ export async function ThreadList({
                 {t(VIEW_LABEL[option])}
               </Link>
             ))}
-          </div>
+          </ViewTabs>
           <MailboxFolders
             label={t("folders")}
             folders={MAILBOX_FOLDERS.map((folder) => ({

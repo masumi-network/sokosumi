@@ -8,9 +8,10 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { Activity, startTransition } from "react";
+import { Activity, type ComponentProps, startTransition } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { createFormats } from "@/i18n/time-format";
 import en from "@/messages/en.json";
 
 const mocks = vi.hoisted(() => ({
@@ -74,9 +75,15 @@ function tree(
   listedIds = ["e1"],
   canCopy = false,
   mode: "visible" | "hidden" = "visible",
+  savedDraft?: ComponentProps<typeof MailboxReply>["savedDraft"],
 ) {
   return (
-    <NextIntlClientProvider locale="en" messages={en}>
+    <NextIntlClientProvider
+      locale="en"
+      messages={en}
+      formats={createFormats("h23")}
+      timeZone="UTC"
+    >
       <Activity mode={mode}>
         <EmailActionsProvider>
           <MailboxReply
@@ -88,6 +95,7 @@ function tree(
             canCopy={canCopy}
             canAttach
             listedIds={listedIds}
+            savedDraft={savedDraft}
           />
           <ReplyBar
             emailId={emailId}
@@ -553,6 +561,38 @@ describe("MailboxReply", () => {
       await user.click(button(draftCopy.close));
       expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
       expect(screen.getByText(draftCopy.notSaved)).toBeInTheDocument();
+    });
+
+    it("sends nothing while Close is still saving", async () => {
+      const user = await open([ANN], ANN, {}, true);
+      const text = await screen.findByLabelText(copy.label);
+      await user.type(text, "Hi");
+      const saving = Promise.withResolvers<unknown>();
+      mocks.save.mockReturnValueOnce(saving.promise);
+      await user.click(button(draftCopy.close));
+      expect(button(draftCopy.close)).toHaveAttribute("aria-busy", "true");
+      expect(sendButton()).toBeDisabled();
+      expect(button(draftCopy.Discard.confirm)).toBeDisabled();
+      await user.type(text, " lost{Control>}{Enter}{/Control}");
+      expect(text).toHaveValue("Hi");
+      await act(async () => saving.reject(new Error("offline")));
+      expect(mocks.send).not.toHaveBeenCalled();
+      expect(sendButton()).toBeEnabled();
+      expect(button(draftCopy.close)).not.toHaveAttribute("aria-busy");
+    });
+
+    it("loads once on Open draft", async () => {
+      const target = Promise.withResolvers<unknown>();
+      mocks.target.mockReturnValue(target.promise);
+      const user = userEvent.setup();
+      render(tree("e1", ["e1"], true, "visible", saved));
+      await user.click(button(draftCopy.open));
+      expect(button(draftCopy.open)).toHaveAttribute("aria-busy", "true");
+      await user.click(button(draftCopy.open));
+      expect(mocks.target).toHaveBeenCalledOnce();
+      await act(async () => target.resolve(null));
+      expect(button(draftCopy.open)).not.toHaveAttribute("aria-busy");
+      expect(screen.getByRole("alert")).toHaveTextContent(copy.targetFailed);
     });
 
     it("shows someone else's draft, to take over or discard", async () => {

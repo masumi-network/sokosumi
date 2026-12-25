@@ -426,6 +426,25 @@ describe("MailboxCompose", () => {
       expect(mocks.push).toHaveBeenCalledWith("/mailboxes/mb?folder=drafts");
     });
 
+    it("sends nothing while Close is still saving", async () => {
+      const user = show(saved);
+      const text = screen.getByLabelText(copy.message);
+      await user.type(text, "!");
+      const saving = Promise.withResolvers<unknown>();
+      mocks.save.mockReturnValueOnce(saving.promise);
+      await user.click(button(draftCopy.close));
+      expect(button(draftCopy.close)).toHaveAttribute("aria-busy", "true");
+      expect(button(copy.send)).toBeDisabled();
+      expect(button(copy.discard)).toBeDisabled();
+      await user.type(text, " lost{Control>}{Enter}{/Control}");
+      expect(text).toHaveValue("Hi Ann!");
+      await act(async () => saving.reject(new Error("offline")));
+      expect(mocks.send).not.toHaveBeenCalled();
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(button(copy.send)).toBeEnabled();
+      expect(button(draftCopy.close)).not.toHaveAttribute("aria-busy");
+    });
+
     it("asks before formatting is lost", async () => {
       const user = show({ ...saved, formatted: true });
       expect(screen.getByText(draftCopy.formatted)).toBeInTheDocument();

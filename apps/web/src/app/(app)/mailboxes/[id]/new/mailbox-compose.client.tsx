@@ -159,6 +159,8 @@ function ComposeForm({
   });
   const attached = useEmailFiles();
   const [isDiscarding, setIsDiscarding] = useState(false);
+  /** Closing, once the draft is saved: no send or new text until then. */
+  const [isKeeping, setIsKeeping] = useState(false);
 
   const to = addressesOf(lists.to);
   const count = Object.values(lists).flatMap(addressesOf).length;
@@ -252,7 +254,7 @@ function ComposeForm({
   // No longer this form's to save or delete, only to read.
   const isLost = autosave.conflict !== null;
   const isLocal = isLost || isSending;
-  const isLocked = isLocal;
+  const isLocked = isLocal || isKeeping;
   const canDiscard = hasContent || autosave.isSaved;
 
   const leave = (list?: "drafts") =>
@@ -260,7 +262,9 @@ function ComposeForm({
 
   /** Leaves the email and keeps its draft; stays when that did not work. */
   async function handleKeep() {
-    if (!(await autosave.flush())) {
+    setIsKeeping(true);
+    const isSaved = await autosave.flush().finally(() => setIsKeeping(false));
+    if (!isSaved) {
       toast.error(tDraft("closeFailed"));
       return;
     }
@@ -275,7 +279,7 @@ function ComposeForm({
   }
 
   function handleSend() {
-    if (!isPending && !isLost && isComplete) void send();
+    if (!isPending && !isKeeping && !isLost && isComplete) void send();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
@@ -326,7 +330,7 @@ function ComposeForm({
                   next === "sendAnyway" ? undefined : "Meta+Enter Control+Enter"
                 }
                 loading={isPending}
-                disabled={!isComplete}
+                disabled={!isComplete || isKeeping}
               >
                 {t(next)}
               </Button>
@@ -334,10 +338,11 @@ function ComposeForm({
           }
           cancel={
             <>
-              {canDiscard && !isLocked ? (
+              {canDiscard && (isKeeping || !isLocked) ? (
                 <Button
                   type="button"
                   variant="ghost"
+                  loading={isKeeping}
                   onClick={() => void handleKeep()}
                 >
                   {tDraft("close")}
@@ -346,7 +351,7 @@ function ComposeForm({
               <Button
                 type="button"
                 variant="ghost"
-                disabled={isPending}
+                disabled={isPending || isKeeping}
                 onClick={() => (canDiscard ? setIsDiscarding(true) : leave())}
               >
                 {t("discard")}
