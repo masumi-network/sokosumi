@@ -522,6 +522,73 @@ describe("SEO audit first run", () => {
     expect(body).not.toHaveProperty("fullAuditPrice.markets");
   });
 
+  it("keeps newsletter signup separate from purchases through setup, review and launch", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const action = vi.mocked(mutateSeo);
+    action.mockReset().mockResolvedValue({ ok: true, value: null });
+    network(workspace, {
+      connection: (provider) => ({
+        provider,
+        name: provider,
+        status: "not_connected",
+        source: "none",
+      }),
+      brief: { revision: 0, pages: [], followUps: [], priorities: [] },
+      suggestion: { primaryLocale: "de", action: "buy", role: "product" },
+    });
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    const picker = (name = "Add secondary goal") =>
+      setup.findByRole("combobox", { name });
+    await user.click(await picker());
+    expect(screen.queryByRole("option", { name: "Buy" })).toBeNull();
+    await user.click(await screen.findByRole("option", { name: "Read" }));
+    await user.click(
+      await setup.findByRole("combobox", { name: /goal.*Buy/i }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Read" }));
+    expect(await picker()).toBeVisible();
+    await user.click(
+      await setup.findByRole("combobox", { name: /goal.*Read/i }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Buy" }));
+    await user.click(await picker());
+    await user.click(
+      await screen.findByRole("option", { name: "Newsletter signup" }),
+    );
+    await user.click(await picker("Secondary · Newsletter signup"));
+    await user.click(
+      await screen.findByRole("option", { name: "Remove secondary goal" }),
+    );
+    await user.click(await picker());
+    await user.click(
+      await screen.findByRole("option", { name: "Newsletter signup" }),
+    );
+    await user.click(
+      setup.getByRole("button", { name: copy.setup.skipGoogle }),
+    );
+    await user.click(
+      await setup.findByRole("button", { name: copy.setup.goal.reviewBrief }),
+    );
+    const editor = within(await screen.findByRole("dialog"));
+    expect(
+      editor.getByRole("combobox", { name: "Secondary goal" }),
+    ).toHaveTextContent("Newsletter signup");
+    await user.click(editor.getByRole("button", { name: copy.cancel }));
+    await user.click(
+      await setup.findByRole("button", { name: "Run full audit" }),
+    );
+    const review = within(await screen.findByRole("dialog"));
+    expect(review.getByText("Secondary · Newsletter signup")).toBeVisible();
+    await user.click(review.getByRole("button", { name: "Run full audit" }));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+    expect(action.mock.calls[0][0].command).toMatchObject({
+      kind: "request_analysis",
+      body: { setupGoal: { action: "buy", secondaryAction: "newsletter" } },
+    });
+  });
+
   it("asks for Google before offering the first audit, then permits an explicit skip", async () => {
     const workspace = seoTestWorkspace();
     network(workspace, {

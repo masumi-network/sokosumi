@@ -13,6 +13,7 @@ import {
 import { SEO_BRIEF_ACTIONS, SEO_BRIEF_PAGE_LIMIT } from "./seo-brief-model";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import { SeoMarketPreview } from "./seo-market-preview";
+import { SeoSecondaryGoal } from "./seo-secondary-goal";
 import { SeoGoalHeadline, SeoSetupStatus } from "./seo-setup-review";
 import type { useSeoSetupGoal } from "./use-seo-setup-goal";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -90,7 +91,7 @@ export function SeoSetupGoal({
           size="sm"
           variant="link"
           className="h-auto justify-self-start px-0 whitespace-normal text-start"
-          onClick={() => model.setDialog("brief")}
+          onClick={goal.editBrief}
         >
           {t("setup.goal.reviewBrief")}
         </Button>
@@ -139,6 +140,9 @@ export function SeoSetupGoal({
                   ]}
                 />
               </SeoField>
+              {goal.chooseSecondary && (
+                <SeoSecondaryGoal page={goal} onChange={goal.chooseSecondary} />
+              )}
               {goal.changed ? (
                 <p role="status" className="text-muted-foreground text-sm">
                   {t(

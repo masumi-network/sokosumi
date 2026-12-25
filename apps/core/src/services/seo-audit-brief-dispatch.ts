@@ -17,6 +17,7 @@ export type PublicPageGoals = {
     url: string;
     role?: NonNullable<PageGoal["role"]>;
     action?: NonNullable<PageGoal["action"]>;
+    secondaryAction?: PageGoal["secondaryAction"];
   }[];
 };
 
@@ -42,6 +43,7 @@ export function publicPageGoals(
         url: p.url,
         ...(goal.role ? { role: goal.role } : {}),
         ...(goal.action ? { action: goal.action } : {}),
+        ...(goal.secondaryAction && { secondaryAction: goal.secondaryAction }),
       };
     });
   return { pages };

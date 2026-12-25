@@ -6,7 +6,13 @@ import {
   seoLandingEventSchema,
   seoOutcomeWindow,
 } from "./seo-landing-outcomes.schema";
-import { SEO_MAX_PAGES, seoBriefAction, seoIdSchema } from "./seo-page.schema";
+import {
+  SEO_MAX_PAGES,
+  seoBriefAction,
+  seoIdSchema,
+  seoSecondaryAction,
+  validSeoActions,
+} from "./seo-page.schema";
 
 export const seoBriefObjective = z.enum(["sales", "traffic", "support"]);
 export const seoBriefPageRole = z.enum([
@@ -61,14 +67,20 @@ export const seoBriefSuggestionSchema = z
 const text = (max: number) => z.string().trim().min(1).max(max).nullable();
 const shortTextLimit = 300;
 const constraintsLimit = 600;
-const page = z.strictObject({
-  pageId: seoIdSchema,
-  role: seoBriefPageRole.nullable(),
-  job: text(shortTextLimit),
-  action: seoBriefAction.nullable(),
-  completionEvent: seoLandingEventSchema.optional(),
-  indexIntent: z.enum(["index", "exclude", "unknown"]),
-});
+const page = z
+  .strictObject({
+    pageId: seoIdSchema,
+    role: seoBriefPageRole.nullable(),
+    job: text(shortTextLimit),
+    action: seoBriefAction.nullable(),
+    secondaryAction: seoSecondaryAction.optional(),
+    completionEvent: seoLandingEventSchema.optional(),
+    indexIntent: z.enum(["index", "exclude", "unknown"]),
+  })
+  .refine(
+    validSeoActions,
+    "Choose a different primary goal before adding a secondary goal",
+  );
 
 export const seoBriefContent = z.strictObject({
   objective: seoBriefObjective.nullable(),

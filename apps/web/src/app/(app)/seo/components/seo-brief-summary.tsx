@@ -191,6 +191,15 @@ export function SeoBriefDetails({
                 <bdi className="text-muted-foreground wrap-anywhere">
                   {page.url.replace(/^https:\/\//, "")}
                 </bdi>
+                {goal.secondaryAction && (
+                  <span className="basis-full text-muted-foreground">
+                    {t("brief.secondary", {
+                      goal: t(
+                        `brief.actions.${goal.secondaryAction.replaceAll(" ", "_")}`,
+                      ),
+                    })}
+                  </span>
+                )}
               </div>
             </div>
           ))}
