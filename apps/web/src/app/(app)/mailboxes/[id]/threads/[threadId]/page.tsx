@@ -241,7 +241,7 @@ export default async function MailboxThreadPage({
           <div className={noteCardClass}>
             <div
               tabIndex={-1}
-              className="flex flex-wrap items-baseline gap-x-3 text-sm outline-none md:flex-nowrap"
+              className="focus-visible:ring-ring flex flex-wrap items-baseline gap-x-3 rounded text-sm outline-none focus-visible:ring-2 md:flex-nowrap"
             >
               <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
                 <span className="font-medium">{t("Note.name")}</span>
@@ -367,7 +367,7 @@ export default async function MailboxThreadPage({
                   {/* Takes the focus when the thread opens here. */}
                   <div
                     tabIndex={-1}
-                    className="flex flex-col gap-1 text-sm outline-none"
+                    className="focus-visible:ring-ring flex flex-col gap-1 rounded text-sm outline-none focus-visible:ring-2"
                   >
                     <div className="flex flex-wrap items-baseline gap-x-3 md:flex-nowrap">
                       <span className="sr-only">
