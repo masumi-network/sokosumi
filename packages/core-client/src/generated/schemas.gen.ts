@@ -31257,6 +31257,19 @@ export const MailboxThreadSummarySchema = {
         done: {
             type: 'boolean',
             description: 'Marked done, and no mail was received since; else it is open.'
+        },
+        folder: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'archive',
+                'spam',
+                'trash',
+                null
+            ],
+            description: 'Where the thread was moved; null in the inbox and for one with sent mail only.'
         }
     },
     required: [
@@ -31269,7 +31282,8 @@ export const MailboxThreadSummarySchema = {
         'caution',
         'unread',
         'assignee',
-        'done'
+        'done',
+        'folder'
     ]
 } as const;
 
@@ -31366,7 +31380,7 @@ export const MailboxThreadSchema = {
         },
         canMarkUnread: {
             type: 'boolean',
-            description: 'The unread route has an effect: the thread is not done and has received mail from after the caller\'s access began.'
+            description: 'The unread route has an effect: the thread is neither done nor moved to another folder, and has received mail from after the caller\'s access began.'
         },
         notes: {
             type: 'array',
@@ -31381,6 +31395,19 @@ export const MailboxThreadSchema = {
         done: {
             type: 'boolean',
             description: 'Marked done, and no mail was received since; else it is open.'
+        },
+        folder: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'archive',
+                'spam',
+                'trash',
+                null
+            ],
+            description: 'Where the thread was moved; null in the inbox and for one with sent mail only.'
         }
     },
     required: [
@@ -31391,7 +31418,8 @@ export const MailboxThreadSchema = {
         'doneThrough',
         'canMarkUnread',
         'assignee',
-        'done'
+        'done',
+        'folder'
     ]
 } as const;
 
@@ -32131,6 +32159,25 @@ export const PatchMailboxThreadSchema = {
             },
             required: [
                 'doneThrough'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                folder: {
+                    type: 'string',
+                    enum: [
+                        'inbox',
+                        'archive',
+                        'spam',
+                        'trash'
+                    ],
+                    description: 'Where to move the thread; inbox brings it back, one with sent mail only to the sent folder.'
+                }
+            },
+            required: [
+                'folder'
             ],
             additionalProperties: false
         }

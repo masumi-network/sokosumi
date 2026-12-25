@@ -4,6 +4,7 @@ import {
   getMailboxReceivedEmail,
   isMailboxResendFailure,
   type Patience,
+  type ResendThreadFolder,
   readMailboxRawEmail,
 } from "@/clients/mailbox-resend.client";
 import { verifyAlignedDkim } from "@/lib/cuso-email/dkim";
@@ -30,6 +31,7 @@ import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 import { LOCK_TIMEOUT, RECORD_TRANSACTION } from "./mailbox-delivery.service";
+import { settleReceivedThread } from "./mailbox-folder.service";
 
 export interface MailboxInboundEvent {
   inboxId: string;
@@ -37,6 +39,8 @@ export interface MailboxInboundEvent {
   emailId: string;
   /** The event's `data.email.from`, when Resend sent it. */
   from: string | null;
+  /** The folder the event says its thread is in, when it does. */
+  folder: ResendThreadFolder | null;
   svixId: string;
   createdAt: Date;
 }
@@ -118,10 +122,10 @@ function warn(
 
 /**
  * Hands an inbound email to the Mailbox that owns its Resend inbox
- * (ADR 0098, spec "Webhook routing"). Never throws for a limit, Resend or
- * Redis: the email is recorded `unchecked`, or not at all over a cap in a
- * thread Core has no record of. Only a Postgres failure throws, which the
- * route answers 503 so Resend retries.
+ * (ADR 0098, spec "Webhook routing"). A limit, Resend or Redis never keeps it
+ * from being recorded, `unchecked` then, but over a cap in a thread Core has
+ * no record of. It throws, which the route answers 503 so Resend retries, when
+ * Postgres fails or a trashed thread could not be moved back to the inbox.
  */
 export async function dispatchMailboxInboundEmail(
   event: MailboxInboundEvent,
@@ -189,7 +193,7 @@ export async function dispatchMailboxInboundEmail(
   try {
     outcome = await handle(mailbox, event);
   } catch (error) {
-    // A Postgres failure: Resend's retry must find the delivery unclaimed.
+    // Resend's retry must find the delivery unclaimed.
     if (claim === "claimed")
       await releaseDelivery(event.svixId).catch(() => {});
     throw error;
@@ -242,9 +246,16 @@ async function handle(
       reason,
     });
     if (written)
-      await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
-        () => {},
-      );
+      try {
+        await settleReceivedThread(
+          { id: mailbox.id, resendInboxId: event.inboxId },
+          event,
+        );
+      } finally {
+        await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
+          () => {},
+        );
+      }
     return written ? "recorded" : "closed";
   };
 

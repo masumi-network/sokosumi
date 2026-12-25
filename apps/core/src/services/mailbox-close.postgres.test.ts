@@ -60,6 +60,11 @@ const failure = (statusCode: number | null) =>
   Object.assign(new Error("Resend inbox delete failed"), { statusCode });
 const UNFINISHED = "A Mailbox close did not finish";
 
+const listKeys = (mailboxId: string) =>
+  ["inbox", "received", "sent", "archive", "spam", "trash"].map(
+    (list) => `mailbox-list:${mailboxId}:${list}`,
+  );
+
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -312,9 +317,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
     for (let delivery = 0; delivery < 2; delivery += 1)
       expect(await reportDeletedMailboxInbox(mailbox.inboxId)).toBe("reported");
     expect(redis.del).toHaveBeenLastCalledWith(
-      expect.stringContaining(`mailbox-threads:${mailbox.id}`),
-      expect.stringContaining(mailbox.id),
-      expect.stringContaining(mailbox.id),
+      ...listKeys(mailbox.id),
       expect.stringContaining(mailbox.id),
       expect.stringContaining(`${mailbox.id}:thread`),
     );
@@ -535,9 +538,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       resend.deleteInbox.mockRejectedValue(failure(404));
       expect(await mailbox.close()).toEqual({ closed: true });
       expect(redis.del).toHaveBeenCalledExactlyOnceWith(
-        `mailbox-threads:${mailbox.id}`,
-        `mailbox-sent:${mailbox.id}`,
-        `mailbox-views:${mailbox.id}`,
+        ...listKeys(mailbox.id),
         `mailbox-thread-index:v4:${mailbox.id}`,
         `mailbox-thread:v6:${mailbox.id}:thread`,
       );
@@ -633,6 +634,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
         threadId: "thread",
         emailId: "late",
         from: "ann@customer.test",
+        folder: null,
         svixId: randomUUID(),
         createdAt: new Date(),
       }),

@@ -11,6 +11,10 @@ export const MAILBOX_STATE = {
 export const MAILBOX_ACCESS = ["read", "reply"] as const;
 export type MailboxAccess = (typeof MAILBOX_ACCESS)[number];
 
+/** Where a thread can be besides the inbox, as `mailbox_thread_folder_check` lists it. */
+export const MAILBOX_THREAD_FOLDERS = ["archive", "spam", "trash"] as const;
+export type MailboxThreadFolder = (typeof MAILBOX_THREAD_FOLDERS)[number];
+
 /** Stored verdicts. They only feed the thread caution; no response shows one. */
 export const MAILBOX_SENDER_CHECKS = [
   "verified",

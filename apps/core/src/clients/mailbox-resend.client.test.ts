@@ -343,6 +343,30 @@ describe("the shared window", () => {
     );
   });
 
+  it("moves a thread only after the caller was checked again", async () => {
+    answer(200, { object: "thread", id: "t-1", folder: "trash" });
+    const { moveInboxThread } = await import("./mailbox-resend.client");
+    const move = {
+      inboxId: "inbox-1",
+      threadId: "t-1",
+      folder: "trash" as const,
+    };
+
+    await expect(
+      moveInboxThread(move, {
+        ...NO_WAIT,
+        beforeCall: () => Promise.reject(new Error("only reads by now")),
+      }),
+    ).rejects.toThrow("only reads by now");
+    expect(fetch).not.toHaveBeenCalled();
+
+    await moveInboxThread(move, { ...NO_WAIT, beforeCall: async () => {} });
+    const [url, init] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(String(url)).toMatch(/\/inboxes\/inbox-1\/threads\/t-1$/);
+    expect(init?.method).toBe("PATCH");
+    expect(JSON.parse(String(init?.body))).toEqual({ folder: "trash" });
+  });
+
   it("tries once in each second a caller can wait", async () => {
     vi.useFakeTimers({ now: 10_400 });
     answer(200, { id: "inbox-1" });

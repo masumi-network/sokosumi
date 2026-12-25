@@ -6,6 +6,7 @@ import {
   MAILBOX_COMPOSE_PAUSE_REASONS,
   MAILBOX_DELIVERY_PROBLEMS,
   MAILBOX_MAX_RECIPIENTS,
+  MAILBOX_THREAD_FOLDERS,
 } from "@/lib/mailbox/config";
 
 export const mailboxAvailabilitySchema = z
@@ -100,6 +101,12 @@ const threadStateShape = {
   done: z
     .boolean()
     .describe("Marked done, and no mail was received since; else it is open."),
+  folder: z
+    .enum(MAILBOX_THREAD_FOLDERS)
+    .nullable()
+    .describe(
+      "Where the thread was moved; null in the inbox and for one with sent mail only.",
+    ),
 };
 
 export const mailboxThreadSummarySchema = z
@@ -274,7 +281,7 @@ export const mailboxThreadSchema = z
     canMarkUnread: z
       .boolean()
       .describe(
-        "The unread route has an effect: the thread is not done and has received mail from after the caller's access began.",
+        "The unread route has an effect: the thread is neither done nor moved to another folder, and has received mail from after the caller's access began.",
       ),
     notes: z
       .array(mailboxThreadNoteSchema)
@@ -371,6 +378,13 @@ export const patchMailboxThreadSchema = z
         .nullable()
         .describe(
           "The doneThrough of the thread as it was shown, to mark it done; null opens it again.",
+        ),
+    }),
+    z.strictObject({
+      folder: z
+        .enum(["inbox", ...MAILBOX_THREAD_FOLDERS])
+        .describe(
+          "Where to move the thread; inbox brings it back, one with sent mail only to the sent folder.",
         ),
     }),
   ])
@@ -573,14 +587,16 @@ export const mailboxCursorQuerySchema = z.object({
 
 export const mailboxThreadsQuerySchema = mailboxCursorQuerySchema.extend({
   folder: z
-    .enum(["inbox", "sent"])
+    .enum(["inbox", "sent", ...MAILBOX_THREAD_FOLDERS])
     .default("inbox")
-    .describe("sent: the threads nobody has answered yet."),
+    .describe(
+      "sent: the threads nobody has answered yet. Resend destroys a thread 30 days after it went to trash.",
+    ),
   view: z
     .enum(["open", "mine", "done"])
     .optional()
     .describe(
-      "Only the received threads that are open, assigned to the caller (done ones too), or done. Not with folder sent. An answer may be short or empty and still have a nextCursor.",
+      "Only the threads that are open and in the inbox, or, archived ones included, assigned to the caller (done ones too) or done. Not with another folder. An answer may be short or empty and still have a nextCursor.",
     ),
   q: z
     .string()
@@ -590,7 +606,7 @@ export const mailboxThreadsQuerySchema = mailboxCursorQuerySchema.extend({
     .refine((q) => q.split(/\s+/).length <= 32, "At most 32 words")
     .optional()
     .describe(
-      'Only threads with an email that holds every word, at most 32. "exact phrase" and -word work. Not with folder sent or a view.',
+      'Only threads with an email that holds every word, at most 32. "exact phrase" and -word work. Not with another folder or a view.',
     ),
 });
 

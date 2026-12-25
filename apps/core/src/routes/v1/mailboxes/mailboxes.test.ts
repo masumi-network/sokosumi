@@ -312,6 +312,8 @@ beforeEach(() => {
         subject: "Hello",
         from: "Ann <ann@customer.test>",
         received_at: "2026-12-20T10:00:00Z",
+        to: [],
+        folder: "inbox",
         email_count: 2,
       },
     ],
@@ -586,6 +588,8 @@ describe("Mailbox routes: the roster is the only read grant", () => {
   });
 });
 
+const KEPT_FOLDERS = ["folder=archive", "folder=spam", "folder=trash"];
+
 describe("Mailbox threads", () => {
   it.each([
     ["the Mailbox was disconnected", () => (mocks.mailboxes = [])],
@@ -678,6 +682,7 @@ describe("Mailbox threads", () => {
       unread: false,
       assignee: null,
       done: false,
+      folder: null,
     });
     expect(JSON.stringify(body)).not.toContain("verified");
   });
@@ -700,9 +705,8 @@ describe("Mailbox threads", () => {
     rosterLookup(USER_ID, [], [MAILBOX_ID]);
     const app = createApp(session);
     await app.request(`/${MAILBOX_ID}/threads`);
-    // Archived in Resend stays visible (owner decision).
     expect(mocks.listInboxThreads.mock.calls).toEqual([
-      [{ inboxId: INBOX_ID, limit: 20, folders: ["inbox", "archive"] }],
+      [{ inboxId: INBOX_ID, limit: 100, folders: ["inbox"] }],
     ]);
     const [received] = (await mocks.listInboxThreads()).data;
     mocks.listInboxThreads.mockClear().mockResolvedValue({
@@ -1005,6 +1009,17 @@ describe("Mailbox search", () => {
     expect(await ids(await search())).toEqual(["received", "archived"]);
   });
 
+  it.each(["spam", "trash"])(
+    "leaves out a thread Core knows to be in %s, whatever the search says",
+    async (folder) => {
+      rosterLookup(USER_ID, [], [MAILBOX_ID]);
+      mocks.threadStates.mockResolvedValue(
+        new Map([["received", { assignee: null, done: false, folder }]]),
+      );
+      expect(await ids(await search())).not.toContain("received");
+    },
+  );
+
   it("gives nobody sent-only threads while new emails are off", async () => {
     rosterLookup(USER_ID, [], [MAILBOX_ID]);
     mocks.env.MAILBOX_COMPOSE_ENABLED = false;
@@ -1129,6 +1144,7 @@ describe("Mailbox search", () => {
     `q=${"a".repeat(257)}`,
     `q=${"a+".repeat(33)}`,
     "q=offer&view=done",
+    "q=offer&folder=trash",
     "q=offer&folder=sent",
   ])("refuses %s without asking Resend", async (query) => {
     expect((await search(query)).status).toBe(422);
@@ -1339,8 +1355,10 @@ describe("Mailbox reads: bounds and failures", () => {
     rosterLookup(USER_ID, [], [MAILBOX_ID]);
     const app = createApp(session);
     await app.request(`/${MAILBOX_ID}/threads`);
-    await app.request(`/${MAILBOX_ID}/threads?folder=sent`);
-    await app.request(`/${MAILBOX_ID}/threads?view=open`);
+    for (const query of ["folder=sent", "view=done", ...KEPT_FOLDERS])
+      expect(
+        (await app.request(`/${MAILBOX_ID}/threads?${query}`)).status,
+      ).toBe(200);
     for (let index = 0; index < 25; index += 1)
       expect(
         (await app.request(`/${MAILBOX_ID}/threads/thread-${index}`)).status,
@@ -1419,6 +1437,8 @@ describe("Mailbox routes: reviewer gap cases", () => {
             subject: "Hello",
             from: "Ann <ann@customer.test>",
             received_at: "2026-12-20T10:00:00Z",
+            to: [],
+            folder: "inbox",
             email_count: 1,
           },
         ],
@@ -1957,6 +1977,8 @@ describe("Mailbox thread state", () => {
             subject: "Hello",
             from: "ann@customer.test",
             received_at: "2026-12-20T10:00:00Z",
+            to: [],
+            folder: "inbox",
             email_count: 1,
           })),
         };
@@ -1970,7 +1992,7 @@ describe("Mailbox thread state", () => {
       new Map(
         Object.entries(entries).map(([id, state]) => [
           id,
-          { assignee: null, done: false, ...state },
+          { assignee: null, done: false, folder: null, ...state },
         ]),
       ),
     );
@@ -1985,6 +2007,9 @@ describe("Mailbox thread state", () => {
       nextCursor,
     };
   }
+
+  /** Done lists the archive too, where a thread can be hidden from the caller. */
+  const standsOn = (cursor: string) => openSearchCursor(MAILBOX_ID, cursor);
 
   it("shows who has a thread and whether it is done, never from the cache", async () => {
     const app = createApp(session);
@@ -2043,24 +2068,28 @@ describe("Mailbox thread state", () => {
     expect((await view("done")).nextCursor).toBeNull();
     resendHolds(101);
     mocks.cache.clear();
-    expect((await view("done")).nextCursor).toBe("t99");
+    expect(await standsOn((await view("done")).nextCursor)).toBe("t99");
   });
 
   it("asks Resend three times at most: an empty answer still goes on", async () => {
     resendHolds(450);
     states({ t120: { done: true }, t420: { done: true } });
-    expect(await view("done")).toEqual({ ids: ["t120"], nextCursor: "t299" });
+    const first = await view("done");
+    expect(first.ids).toEqual(["t120"]);
+    expect(await standsOn(first.nextCursor)).toBe("t299");
     expect(mocks.listInboxThreads.mock.calls.map(([call]) => call)).toEqual([
       { inboxId: INBOX_ID, limit: 100, folders: ["inbox", "archive"] },
       expect.objectContaining({ after: "t99" }),
       expect.objectContaining({ after: "t199" }),
     ]);
-    expect(await view("done", "t299")).toEqual({
+    expect(await view("done", first.nextCursor)).toEqual({
       ids: ["t420"],
       nextCursor: null,
     });
     states({});
-    expect(await view("done")).toEqual({ ids: [], nextCursor: "t299" });
+    const empty = await view("done");
+    expect(empty.ids).toEqual([]);
+    expect(await standsOn(empty.nextCursor)).toBe("t299");
   });
 
   it("goes on looking for mine to the end: one assigned meanwhile may be older", async () => {
@@ -2087,16 +2116,36 @@ describe("Mailbox thread state", () => {
       return await page?.(call);
     });
     states({ t5: { done: true } });
-    expect(await view("done")).toEqual({ ids: ["t5"], nextCursor: "t99" });
+    const { ids, nextCursor } = await view("done");
+    expect(ids).toEqual(["t5"]);
+    expect(await standsOn(nextCursor)).toBe("t99");
   });
 
-  it("has no view of the sent folder", async () => {
-    mayReply();
-    const response = await createApp(session).request(
-      `/${MAILBOX_ID}/threads?folder=sent&view=open`,
-    );
-    expect(response.status).toBe(422);
-    expect(mocks.listInboxThreads).not.toHaveBeenCalled();
+  it.each(["folder=sent", ...KEPT_FOLDERS])(
+    "has no view of %s",
+    async (query) => {
+      mayReply();
+      const response = await createApp(session).request(
+        `/${MAILBOX_ID}/threads?${query}&view=open`,
+      );
+      expect(response.status).toBe(422);
+      expect(mocks.listInboxThreads).not.toHaveBeenCalled();
+    },
+  );
+
+  it("hides from a reader the ids of the threads it leaves out", async () => {
+    resendHolds(450);
+    const read = async (cursor = "") => {
+      const response = await createApp(session).request(
+        `/${MAILBOX_ID}/threads?folder=archive${cursor && `&cursor=${cursor}`}`,
+      );
+      return { status: response.status, data: (await response.json()).data };
+    };
+    const { data } = await read();
+    expect(data.threads).toEqual([]);
+    expect(await standsOn(data.nextCursor)).toBe("t299");
+    expect((await read("t299")).status).toBe(422);
+    expect((await read(data.nextCursor)).data.nextCursor).toBeNull();
   });
 
   /** What Core recorded of the email a done mark names. */

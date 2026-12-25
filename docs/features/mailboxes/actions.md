@@ -35,12 +35,14 @@ An email has one reply and one forward at most, each with its own draft. Asking 
 
 ## Planned, not built and not shown
 
-| Action        | In the list                                                      | In the thread                          | Wide and narrow | Who                           |
-| ------------- | ---------------------------------------------------------------- | -------------------------------------- | --------------- | ----------------------------- |
-| Archive       | –                                                                | Thread header, "More" menu             | Same            | Who may reply                 |
-| Delete        | –                                                                | Same menu, last, with a confirmation   | Same            | To decide                     |
-| Spam          | –                                                                | Same menu                              | Same            | Who may reply                 |
-| Saved drafts  | "Draft" on the row; drafts of new emails in a tab after Sent     | The form opens again where it was left | Same            | Who wrote it                  |
-| Notifications | One switch per Mailbox, above the list beside the Mailbox's name | –                                      | Same            | Everyone, each for themselves |
+| Action        | In the list                                                      | In the thread                           | Wide and narrow | Who                           |
+| ------------- | ---------------------------------------------------------------- | --------------------------------------- | --------------- | ----------------------------- |
+| Archive       | –                                                                | Thread header, "More" menu, beside Done | Same            | Who may reply                 |
+| Delete        | –                                                                | Same menu, last. Moves to the trash     | Same            | Who may reply                 |
+| Spam          | –                                                                | Same menu                               | Same            | Who may reply                 |
+| Saved drafts  | "Draft" on the row; drafts of new emails in a tab after Sent     | The form opens again where it was left  | Same            | Who wrote it                  |
+| Notifications | One switch per Mailbox, above the list beside the Mailbox's name | –                                       | Same            | Everyone, each for themselves |
+
+Core already moves threads to archive, spam and trash and lists them ([spec](./spec.md#folders)); only the page is missing.
 
 Acting on several threads at once is not planned. It would need a checkbox before the row's link and a bar in place of the tabs.

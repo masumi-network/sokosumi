@@ -21,6 +21,7 @@ Status: live. A **Mailbox** is a shared team email address on `cmo.xyz` that bel
 14. A thread can be assigned to one person who may reply, and marked done. The inbox hides done threads. Done clears the unread badge for everyone until new mail arrives. Replying changes neither (2026-12-24).
 15. People who may reply can write internal notes on a thread. Everyone who may read the Mailbox reads them. An author deletes their own; nobody edits one (2026-12-24).
 16. Search covers the emails of one Mailbox, sent ones too, but no internal notes. It runs on Enter, has no filters and does not lead to the matched email. The words may stand in the page address, but reach neither Sentry nor analytics. The host's request logs can hold them; that is accepted (2026-12-25).
+17. People who may reply can move a thread to the archive, spam or trash, and back. Outside the inbox a thread leaves Open and stops counting as unread. Received mail brings it back from archive and trash, not from spam. Resend deletes a trashed thread for good after 30 days; there is no "delete forever". Readers never see a thread that holds only sent mail (2026-12-25).
 
 Unread state has its own decisions in [ticket 08](./tickets/08-unread-state-and-badges.md).
 
@@ -65,7 +66,7 @@ Seven shared-schema tables, described in `packages/database/prisma/mailbox.prism
 
 ### API
 
-`/v1/mailboxes`: availability, list, threads (`view=open|mine|done`), thread, assign or mark done (`PATCH …/threads/{threadId}`), who can be assigned (`assignees`), internal notes (`POST …/threads/{threadId}/notes`, `DELETE …/notes/{noteId}`; the thread lists them), mark read, mark unread, an email's formatted HTML, attachment download, reply target, reply, forward (`…/emails/{emailId}/forward`), new email (`emails`), roster (`members`) and `PATCH { sharedWithEveryone }`. `/v1/admin/mailboxes`: list, free inboxes, check, connect, create, disconnect, close. Reply and new email take JSON, or `multipart/form-data` with the JSON in `message` and up to 5 `files`. All `no-store`, off the CLI and MCP.
+`/v1/mailboxes`: availability, list, threads (`view=open|mine|done` or `folder=inbox|sent|archive|spam|trash`), thread, assign, mark done or move (`PATCH …/threads/{threadId}`), who can be assigned (`assignees`), internal notes (`POST …/threads/{threadId}/notes`, `DELETE …/notes/{noteId}`; the thread lists them), mark read, mark unread, an email's formatted HTML, attachment download, reply target, reply, forward (`…/emails/{emailId}/forward`), new email (`emails`), roster (`members`) and `PATCH { sharedWithEveryone }`. `/v1/admin/mailboxes`: list, free inboxes, check, connect, create, disconnect, close. Reply and new email take JSON, or `multipart/form-data` with the JSON in `message` and up to 5 `files`. All `no-store`, off the CLI and MCP.
 
 ### Webhook routing
 
@@ -78,6 +79,8 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 `email.delivered` takes the same path and sets `deliveredAt` of each recipient it names. Only an email sent from the app gets it: its row is saved under the lock a failure event waits on. One sent in Resend is known only once its sent event arrives, and a failure that came before may have been given up on, so it never says Delivered. A thread says **Delivered** only once every listed recipient has it and while no problem is recorded for the email, so a failure wins in either order. It means the recipients' mail servers accepted the email, never that someone read it; opens are not tracked.
 
 `inbox.email.sent` comes for every email that leaves an inbox, sent in Resend or by the app, and names no person. Core records it for the live Mailbox of that inbox and clears the cached lists and thread, so it shows on the next load and its bounces and spam reports count toward the pause. It takes no cap and no Resend call. The event and the app's own save come in either order: the save adds the person, the event adds the real thread of a new email.
+
+`inbox.thread.folder.updated` comes when a thread moved, through the API or in Resend. Core notes the folder of a live Mailbox's thread, unless it knows of something later; Cuso's inbox and unknown ones are ignored.
 
 `inbox.deleted` comes when an inbox is deleted. For a live Mailbox Core clears its cached mail and logs a warning for the admins; the inbox of a close, Cuso's and unknown ones are ignored. The Mailbox is never closed by itself, since a close retires the address for good: an admin disconnects it to use the address again with a new inbox, or closes it. Without the event nobody is warned, but the page still finds out from Resend's 404 once the cached list is gone.
 
@@ -122,7 +125,17 @@ New emails from a Mailbox pause for 7 days after a spam report, or while its ema
 
 `GET …/threads?folder=sent` lists the threads nobody has answered, only to those who may write; an answer moves a thread to the inbox.
 
-Without it the list holds the threads of Resend's inbox and archive folders: a thread archived in Resend stays listed and keeps counting as unread (owner decision, 2026-12-23).
+Without it the list holds the threads of Resend's inbox folder. `folder=archive`, `spam` and `trash` list the others. This replaces the decision of 2026-12-23 that archived threads stay listed and count as unread.
+
+### Folders
+
+Resend keeps each thread in one folder: inbox, archive, spam, trash or sent, the last for threads nobody answered. Everyone who may reply can move one with `PATCH …/threads/{threadId}` and `{ folder }`; a thread that holds only sent mail returns to sent when it is moved to the inbox. Core first asks Resend, then notes the folder and its time in `mailbox_thread`. If the note fails, Resend's event repeats it.
+
+Outside the inbox a thread is not in Open and counts for nobody as unread, and it cannot be marked unread. Mine and Done still show archived threads, so archiving hides no assigned work.
+
+Resend itself moves an archived thread back when mail is received, but not one in the trash or in spam. Core moves a trashed one back, and answers the webhook 503 when that fails, so that Resend sends the event again. A thread in spam stays there. Of events that come late or in another order, the latest time wins.
+
+Archive, spam and trash may hold threads with only sent mail. Those show only to people who may write; readers get a thread there only when Core recorded an email received in it. Core reads on past the ones it leaves out, as for the views, so an answer may be short or empty and still go on.
 
 ### Assign and done
 
@@ -134,7 +147,7 @@ Done is a time, not a flag. The client sends `doneThrough`, the id of the newest
 
 Unread counts only mail newer than `doneThrough`, for everyone. Reopening by hand brings back the unread mark for those who had not read it.
 
-`GET …/threads?view=` takes `open`, `mine` (assigned to the caller, done or not) and `done`; without it the list holds all threads. Resend cannot filter by Core's state, so Core reads pages of 100 and stops at 20 matches or after 3 pages. An answer can therefore be short or empty and still have a next cursor. The three views share one cached first page; state is added after the cache, so a change shows on the next load.
+`GET …/threads?view=` takes `open`, `mine` (assigned to the caller, done or not) and `done`; without it the list holds all threads. Resend cannot filter by Core's state, so Core reads pages of 100 and stops at 20 matches or after 3 pages. An answer can therefore be short or empty and still have a next cursor. Mine and Done share one cached first page, Open shares the inbox's; state is added after the cache, so a change shows on the next load.
 
 ### Mark unread
 
@@ -156,9 +169,9 @@ On the page each note is a yellow card between the emails, before the first emai
 
 `GET …/threads?q=` passes the words to Resend's inbox search, over received, sent and archived email, and returns threads like the list does, 20 at a time. It takes no `folder` or `view`. Over 256 characters or 32 words, Resend and Core answer 422. Core neither caches nor logs anything of a search, but the words are in the address of the page and of the Core request, which the host's request logs can hold (accepted, decision 16).
 
-Nobody gets a thread whose folder is missing or unknown. Readers also get none that holds only sent mail: Resend files a thread with received mail under `inbox`, but an archived one may hold only sent mail, so readers find it only when Core recorded an email received in it. Archived mail from before the Mailbox was connected has no such record, so readers do not find it. The list still shows them every archived thread.
+Nobody gets a thread whose folder is missing or unknown. Readers also get none that holds only sent mail: Resend files a thread with received mail under `inbox`, but an archived one may hold only sent mail, so readers find it only when Core recorded an email received in it. Archived mail from before the Mailbox was connected has no such record, so readers do not find it. Threads Core knows to be in spam or trash are left out too.
 
-Core reads on past threads it leaves out, up to three Resend pages per answer, so an answer may be short or empty and still go on. The cursor is encrypted for its Mailbox: it can stand on a thread the caller may not know of. Access and inbox are checked again after each wait for Resend's window, right before the call, and once more before the answer.
+Core reads on past threads it leaves out, up to three Resend pages per answer, so an answer may be short or empty and still go on. The cursor is encrypted for its Mailbox: it can stand on a thread the caller may not know of. So are the cursors of Mine, Done, archive, spam and trash; any other cursor there is a 422. Access and inbox are checked again after each wait for Resend's window, right before the call, and once more before the answer.
 
 A search finds old mail too: like the list and the thread, it has no limit to the time since someone's access began.
 
@@ -176,10 +189,12 @@ Every received email that no loop guard caught has a reply icon in its header, o
 
 - A request already handed to Resend may complete after access is revoked. A download already started continues.
 - If a webhook attempt dies after a retry was answered 200, that email gets no row. Nothing sweeps for it.
-- A thread moved to spam or trash in Resend keeps its unread count for anyone who had not read it. To clear it, move it back to the inbox or archive in Resend, and each such person opens it here.
+- A thread moved out of the inbox in Resend before Core followed folders still counts as unread, until it moves again or an operator runs the [one-off fill](./migration.md#folders).
+- A thread Core has no note of being in the trash stays there when mail arrives whose event names no folder.
+- A page of Mine or Done opened before the release with folders answers 422 for its next page once; reloading the list helps.
 - Mail without a row does not open a done thread; the next recorded email does. That is mail whose webhook attempt died, and mail that arrives over a full cap, in a thread Core has no record of, after the person loaded the page and before they mark it done.
 - A thread cannot be marked done while its last page holds only our own emails and Core has no row of a received one. It stays open, and the next received email makes it possible.
-- An assigned or done thread moved to spam or trash in Resend is in no view.
+- An assigned or done thread in spam or trash is in no view, only in its folder.
 - Someone whose email becomes unverified and is verified again gets their threads back: that change does not go through the roster.
 - Mail without a row never shows as unread. Badges can be 60 seconds late. Auto-replies recorded without loop guards (cap, sender limit, Redis down, Resend failure, unparseable `From`) do count as unread.
 - Within a minute of reconnecting an inbox, mail can skip the sender check. Cautions do not carry over to the new Mailbox.
@@ -229,7 +244,10 @@ Tests use a fake Resend. Not checked live:
 - `inbox.updated` fires for a rename in the dashboard and through the API, with `data.inbox_id` (else the event is logged and the old name stays), and reading the inbox then already answers the new name. It also fires when forwarding is switched on (else nobody is warned).
 - Listing threads takes `limit=100`.
 - Listing `folders=inbox,archive` returns both in one order, newest first, and pages with one cursor.
+- For folders: a list read right after a move already shows it; where the received event names the folder (Core reads `email.folder`, then `thread.folder`); a cursor whose thread has left the folder still pages (else 503).
 - Production `CUSO_EMAIL_INBOX_ID` equals the id of `cuso@cmo.xyz`.
+
+Checked with test mail (2026-12-25): received mail moves an archived thread back to the inbox, without a folder event; a trashed or spam thread stays where it is; a thread with only sent mail can be archived and trashed, and moving it to the inbox puts it in sent; `inbox.thread.folder.updated` fires for moves through the API.
 
 Checked on a sandbox domain (2026-12-21): a thread read through another inbox answers 404; one mail to two inboxes gets two email ids and one thread id; a reply goes to `Reply-To`, else `From`; deleting an inbox leaves received mail readable by id.
 
