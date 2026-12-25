@@ -1,10 +1,12 @@
 "use client";
 
+import { ChevronDown, Network } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { SeoField, seoFieldHelpId } from "./seo-form-fields";
 import { SEO_MAX_PAGES } from "./seo-form-model";
+import { SeoSetupStatus } from "./seo-setup-review";
 import {
   importedSitemapHints,
   MAX_SITEMAP_IMPORT_BYTES,
@@ -15,23 +17,37 @@ export function SeoSitemapInput({
   detected,
   searching,
   checked,
-  optionsOpen,
 }: {
   seed: string;
   detected?: string;
   searching?: boolean;
   checked?: boolean;
-  optionsOpen?: boolean;
 }) {
   const [manual, setManual] = useState<string>();
   const [hasFile, setHasFile] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const value = manual ?? (hasFile ? "" : (detected ?? ""));
-  const open =
-    editing || optionsOpen !== false || manual !== undefined || hasFile;
-  const t = useTranslations("App.Seo.analysis");
   const [hints, setHints] = useState<string[]>([]);
   const [invalid, setInvalid] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const fieldsId = useId();
+  const value = manual ?? (hasFile ? "" : (detected ?? ""));
+  const found = hasFile
+    ? hints.length > 0
+    : manual === undefined && Boolean(detected);
+  const label = hasFile
+    ? "mapFile"
+    : manual !== undefined
+      ? manual
+        ? "mapCustom"
+        : "mapAuto"
+      : detected
+        ? "mapDetected"
+        : searching
+          ? "mapSearching"
+          : checked
+            ? "mapMissing"
+            : "mapAuto";
+  const t = useTranslations("App.Seo.analysis");
   async function read(input: HTMLInputElement) {
     const file = input.files?.[0];
     setHasFile(Boolean(file));
@@ -39,6 +55,8 @@ export function SeoSitemapInput({
     setInvalid(false);
     input.setCustomValidity("");
     if (!file) return;
+    // One source at a time: the file replaces a typed link.
+    setManual(undefined);
     input.setCustomValidity(t("sitemapReading"));
     try {
       if (file.size > MAX_SITEMAP_IMPORT_BYTES) throw new Error("Size limit");
@@ -52,44 +70,45 @@ export function SeoSitemapInput({
       input.setCustomValidity(t("sitemapInvalid"));
     }
   }
+  /** One source at a time: a typed link replaces the file, also one still being read. */
+  function typeLink(link: string) {
+    setManual(link);
+    const input = fileInput.current;
+    if (!input) return;
+    input.value = "";
+    void read(input);
+  }
   return (
-    <div className="space-y-3">
-      <div className="text-muted-foreground flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
-        <div role="status" className="min-w-0 break-all">
-          {hasFile ? (
-            t("mapFile")
-          ) : manual !== undefined ? (
-            manual ? (
-              t("mapCustom")
-            ) : (
-              t("mapAuto")
-            )
-          ) : detected ? (
-            <>
-              <span className="text-foreground font-medium">
-                {t("mapDetected")}
-              </span>{" "}
-              <bdi>{detected}</bdi>
-            </>
-          ) : searching ? (
-            t("mapSearching")
-          ) : checked ? (
-            t("mapMissing")
-          ) : (
-            t("mapAuto")
-          )}
-        </div>
-        {!open && (
+    <div
+      className="space-y-3"
+      // The browser cannot show its message on a closed field.
+      onInvalidCapture={() => setEditing(true)}
+    >
+      <div className="text-muted-foreground flex min-w-0 items-start gap-2">
+        {!found && <Network aria-hidden className="mt-0.5 size-4 shrink-0" />}
+        <SeoSetupStatus found={found}>
           <button
-            className="text-foreground underline underline-offset-2"
+            className="group flex max-w-full cursor-pointer flex-col items-start rounded-sm text-start hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             type="button"
-            onClick={() => setEditing(true)}
+            aria-expanded={editing}
+            aria-controls={fieldsId}
+            onClick={() => setEditing((open) => !open)}
           >
-            {t("mapOverride")}
+            <span className="flex items-center gap-2 text-foreground">
+              <span>{t(label)}</span>
+              <ChevronDown
+                aria-hidden
+                className="size-4 shrink-0 group-aria-expanded:rotate-180"
+              />
+            </span>
+            <span className="sr-only">{t("mapOverride")}</span>
+            {value && (
+              <bdi className="max-w-full text-xs wrap-anywhere">{value}</bdi>
+            )}
           </button>
-        )}
+        </SeoSetupStatus>
       </div>
-      <div hidden={!open} className="space-y-3">
+      <div id={fieldsId} hidden={!editing} className="space-y-3">
         <SeoField
           id="seo-custom-sitemap"
           label={t("customSitemap")}
@@ -99,8 +118,9 @@ export function SeoSitemapInput({
             id="seo-custom-sitemap"
             name="publicSitemapUrl"
             value={value}
-            onChange={(event) => setManual(event.target.value)}
+            onChange={(event) => typeLink(event.target.value)}
             type="url"
+            autoCorrect="off"
             aria-describedby={seoFieldHelpId("seo-custom-sitemap")}
           />
         </SeoField>
@@ -110,8 +130,10 @@ export function SeoSitemapInput({
           help={t("importSitemapHelp", { count: SEO_MAX_PAGES })}
         >
           <Input
+            ref={fileInput}
             id="seo-import-sitemap"
             type="file"
+            className="min-w-0 truncate file:me-3 file:font-medium file:underline file:underline-offset-4"
             accept=".xml,application/xml,text/xml"
             aria-invalid={invalid || undefined}
             aria-describedby={

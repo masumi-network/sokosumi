@@ -116,6 +116,8 @@ function showDialog(
   monitor = false,
   kind?: SeoCheckKind,
   ui?: (model: ReturnType<typeof useSeoWorkspace>) => ReactNode,
+  read: (url: string, init?: RequestInit) => Promise<Response> = async () =>
+    Response.json(data),
 ) {
   const client = new QueryClient({
     defaultOptions: {
@@ -124,10 +126,14 @@ function showDialog(
     },
   });
   clients.push(client);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json(data)),
-  );
+  // The page has read this connection before a form opens.
+  client.setQueryData(["seo-connection", "org", "owner", "ga4"], {
+    provider: "ga4",
+    name: "Google Analytics",
+    status: "not_connected",
+    source: "none",
+  });
+  vi.stubGlobal("fetch", vi.fn(read));
   render(
     <QueryClientProvider client={client}>
       <NextIntlClientProvider
@@ -159,6 +165,13 @@ async function selectCountry(
   await user.click(screen.getByRole("combobox", { name: "Search country" }));
   await user.click(screen.getByRole("option", { name: country }));
 }
+async function selectLanguage(
+  user: ReturnType<typeof userEvent.setup>,
+  language: string,
+) {
+  await user.click(screen.getByRole("combobox", { name: "Search language" }));
+  await user.click(screen.getByRole("option", { name: language }));
+}
 beforeEach(() => {
   vi.clearAllMocks();
   mutate.mockResolvedValue({ ok: true, value: null });
@@ -185,7 +198,7 @@ describe("SEO check defaults", () => {
     ).toBeVisible();
     expect(
       within(dialog).getByText(
-        messages.App.Seo.analysis.publicLinkScope.replaceAll("{limit}", "10"),
+        /Up to 10 internal links and 10 indexing checks\.$/,
       ),
     ).toBeVisible();
     expect(within(dialog).getByText("~750 credits")).toBeVisible();
@@ -193,17 +206,13 @@ describe("SEO check defaults", () => {
     // The line says the pages: no device and no typed keyword are defaults, and the market sits on the options button.
     expect(summary).toHaveTextContent(/^All pages/);
     expect(summary).not.toHaveTextContent("Mobile");
-    // No Google account is connected here, so no line says who sees its data.
-    expect(
-      within(dialog).queryByText(messages.App.Seo.analysis.googleShared),
-    ).toBeNull();
     // Clickable options button shows live market and opens sitemap, market, and Google data fields.
     const options = optionsOf(dialog);
     expect(options).toHaveAttribute("aria-expanded", "false");
     expect(options).toHaveTextContent("Germany · German");
     await user.click(options);
     await user.click(
-      within(dialog).getByRole("button", { name: "Use a link or file" }),
+      within(dialog).getByRole("button", { name: /Use a link or file/ }),
     );
     expect(
       within(dialog).getByLabelText("Public sitemap URL (optional)"),
@@ -212,7 +221,9 @@ describe("SEO check defaults", () => {
       within(dialog).queryByRole("combobox", { name: "Check type" }),
     ).toBeNull();
     expect(within(dialog).getByLabelText("Search country")).toBeVisible();
-    expect(within(dialog).getByLabelText("Search language")).toHaveValue("de");
+    expect(within(dialog).getByLabelText("Search language")).toHaveTextContent(
+      "German",
+    );
     expect(within(dialog).queryByRole("group", { name: "Devices" })).toBeNull();
     expect(
       within(dialog).queryByLabelText("Keywords, one per line"),
@@ -255,15 +266,42 @@ describe("SEO check defaults", () => {
         data,
         monitor,
         monitor ? "audit_full" : undefined,
+        undefined,
+        async (url) =>
+          Response.json(
+            url.endsWith("/connections/ga4")
+              ? {
+                  provider: "ga4",
+                  name: "Google Analytics",
+                  status: "connected",
+                  source: "native",
+                }
+              : url.includes("statistics/properties")
+                ? {
+                    provider: "ga4",
+                    status: "available",
+                    reason: null,
+                    properties: [
+                      { id: "properties/123456", name: "Main property" },
+                    ],
+                  }
+                : data,
+          ),
       );
       const start = within(dialog).getByRole("button", {
         name: monitor
           ? messages.App.Seo.monitor.schedule.audit_full
           : "Run full audit",
       });
+      expect(
+        await within(dialog).findByRole("combobox", {
+          name: messages.App.Seo.analysis.analytics.label,
+        }),
+      ).toHaveTextContent("Main property");
       await user.click(start);
       await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
       const sent = mutate.mock.calls[0][0].command.body;
+      expect((monitor ? sent.analysis : sent).requireAnalytics).toBe(true);
       expect((monitor ? sent.analysis : sent).analyticsPropertyId).toBe(
         "properties/123456",
       );
@@ -275,39 +313,53 @@ describe("SEO check defaults", () => {
     },
   );
 
-  it("starts with a public sitemap and only the public page hints reviewed from a local XML file", async () => {
-    const user = userEvent.setup();
-    const dialog = within(showDialog(workspace()));
-    await user.click(dialog.getByRole("button", { name: /^Change options/ }));
-    await user.click(
-      dialog.getByRole("button", { name: "Use a link or file" }),
-    );
-    const base = "https://example.com/";
-    const sitemapUrl = base + "public-map.xml";
-    await user.type(
-      dialog.getByLabelText("Public sitemap URL (optional)"),
-      sitemapUrl,
-    );
-    const xml =
-      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-      [base + "guide", base + "profile/person", "https://away.example/x"]
-        .map((url) => `<url><loc>${url}</loc></url>`)
-        .join("") +
-      "</urlset>";
-    await user.upload(
-      dialog.getByLabelText("Import a sitemap XML file (optional)"),
-      new File([xml], "pages.xml", { type: "application/xml" }),
-    );
-    expect(await dialog.findByText(base + "guide")).toBeVisible();
-    expect(dialog.queryByText(base + "profile/person")).toBeNull();
-    await user.click(dialog.getByRole("button", { name: "Run full audit" }));
-    await waitFor(() => expect(mutate).toHaveBeenCalled());
-    expect(mutate.mock.calls[0][0].command.body).toMatchObject({
-      kind: "audit_full",
-      publicSitemapUrl: sitemapUrl,
-      sitemapPageHints: [base + "guide"],
-    });
-  });
+  it.each(["file", "link"])(
+    "sends one sitemap source, the last one given: the %s",
+    async (last) => {
+      const user = userEvent.setup();
+      const dialog = within(showDialog(workspace()));
+      await user.click(dialog.getByRole("button", { name: /^Change options/ }));
+      await user.click(
+        dialog.getByRole("button", { name: /Use a link or file/ }),
+      );
+      const base = "https://example.com/";
+      const sitemapUrl = base + "public-map.xml";
+      const link = dialog.getByLabelText("Public sitemap URL (optional)");
+      await user.type(link, sitemapUrl);
+      const xml =
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+        [base + "guide", base + "profile/person", "https://away.example/x"]
+          .map((url) => `<url><loc>${url}</loc></url>`)
+          .join("") +
+        "</urlset>";
+      const file = dialog.getByLabelText<HTMLInputElement>(
+        "Import a sitemap XML file (optional)",
+      );
+      await user.upload(
+        file,
+        new File([xml], "pages.xml", { type: "application/xml" }),
+      );
+      expect(await dialog.findByText(base + "guide")).toBeVisible();
+      expect(dialog.queryByText(base + "profile/person")).toBeNull();
+      expect(dialog.getByText("Using your XML file")).toBeVisible();
+      expect(link).toHaveValue("");
+      if (last === "link") {
+        await user.type(link, sitemapUrl);
+        expect(file.files).toHaveLength(0);
+        expect(dialog.queryByText(base + "guide")).toBeNull();
+      }
+      await user.click(dialog.getByRole("button", { name: "Run full audit" }));
+      await waitFor(() => expect(mutate).toHaveBeenCalled());
+      const { body } = mutate.mock.calls[0][0].command;
+      expect(body.kind).toBe("audit_full");
+      expect(body.publicSitemapUrl).toBe(
+        last === "link" ? sitemapUrl : undefined,
+      );
+      expect(body.sitemapPageHints).toEqual(
+        last === "file" ? [base + "guide"] : undefined,
+      );
+    },
+  );
 
   it("keeps the summary true to a changed field of a focused check, and sends nothing while a keyword is missing", async () => {
     const data = workspace();
@@ -473,7 +525,7 @@ describe("uncertain audit launches", () => {
       });
       await user.click(start);
       await waitFor(() => expect(toastError).toHaveBeenCalled());
-      await selectCountry(user, "GB");
+      await selectCountry(user, "United Kingdom");
       await user.click(start);
       expect(mutate).toHaveBeenCalledTimes(1);
       const retry = toastError.mock.lastCall?.[1]?.action;
@@ -578,7 +630,7 @@ describe("full-audit price terms", () => {
       /api costs|there is no maximum|for example, usd/i,
     );
     // A full audit has a minimum and no maximum: the line never says "up to".
-    expect(within(dialog).queryByText(/Up to/)).toBeNull();
+    expect(within(dialog).queryByText(/up to [\d,.]+ credits/i)).toBeNull();
     expect(within(dialog).queryByRole("spinbutton")).toBeNull();
     expect(
       within(dialog).queryByRole("checkbox", { name: /price|credits/i }),
@@ -605,7 +657,7 @@ describe("full-audit price terms", () => {
     expect(dialog).not.toHaveTextContent(
       /api costs|50 ?%|there is no maximum|for example, usd|AI Gateway/i,
     );
-    expect(within(dialog).queryByText(/Up to/)).toBeNull();
+    expect(within(dialog).queryByText(/up to [\d,.]+ credits/i)).toBeNull();
     await user.click(
       within(dialog).getByRole("button", {
         name: messages.App.Seo.monitor.schedule.audit_full,
@@ -708,7 +760,7 @@ describe("SEO check closed fields", () => {
     ).toBeDisabled();
   });
 
-  it("keeps the Search Console disclosure visible when editing the market", async () => {
+  it("says nothing about Search Console while it is connected, and still sends its data", async () => {
     const user = userEvent.setup();
     const dialog = showDialog(workspace(), false, undefined, (model) => (
       <SeoAnalysisDialog
@@ -734,24 +786,19 @@ describe("SEO check closed fields", () => {
         }}
       />
     ));
-    const options = optionsOf(dialog);
-    expect(options).toHaveTextContent("Germany · German · Search Console on");
+    expect(optionsOf(dialog)).toHaveTextContent(/Germany · German$/);
     expect(
       within(dialog).getByRole("button", { name: "Add brief" }),
     ).toBeVisible();
-    expect(
-      within(dialog).getAllByText(messages.App.Seo.analysis.googleShared, {
-        exact: false,
-      }),
-    ).toHaveLength(1);
-    await user.click(options);
-    // The note remains visible exactly once.
-    expect(
-      within(dialog).getAllByText(messages.App.Seo.analysis.googleShared, {
-        exact: false,
-      }),
-    ).toHaveLength(1);
-    expect(options).toHaveTextContent("Germany · German · Search Console on");
+    await user.click(optionsOf(dialog));
+    expect(dialog).not.toHaveTextContent("Search Console");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Run full audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(mutate.mock.calls[0][0].command.body.includePropertyTotals).toBe(
+      true,
+    );
   });
 });
 
@@ -760,7 +807,9 @@ describe("SEO check market selection", () => {
     const user = userEvent.setup(),
       dialog = showDialog(workspace(), false, "rankings");
     await openCheckOptions(user);
-    expect(within(dialog).getByLabelText("Search language")).toHaveValue("de");
+    expect(within(dialog).getByLabelText("Search language")).toHaveTextContent(
+      "German",
+    );
     expect(within(dialog).getByLabelText("Keywords, one per line")).toHaveValue(
       "Akku Zustand",
     );
@@ -785,28 +834,20 @@ describe("SEO check market selection", () => {
     const keywords = within(dialog).getByLabelText("Keywords, one per line");
     await user.clear(keywords);
     await user.type(keywords, "Mein Entwurf");
-    await selectCountry(user, "US");
-    fireEvent.change(within(dialog).getByLabelText("Search language"), {
-      target: { value: "en" },
-    });
+    await selectCountry(user, "United States");
+    await selectLanguage(user, "English");
     expect(keywords).toHaveValue("battery health");
     await user.clear(keywords);
     await user.type(keywords, "My edited keyword");
-    await selectCountry(user, "DE");
-    fireEvent.change(within(dialog).getByLabelText("Search language"), {
-      target: { value: "de" },
-    });
+    await selectCountry(user, "Germany");
+    await selectLanguage(user, "German");
     expect(keywords).toHaveValue("Mein Entwurf");
     await user.clear(keywords);
-    await selectCountry(user, "US");
-    fireEvent.change(within(dialog).getByLabelText("Search language"), {
-      target: { value: "en" },
-    });
+    await selectCountry(user, "United States");
+    await selectLanguage(user, "English");
     expect(keywords).toHaveValue("My edited keyword");
-    await selectCountry(user, "DE");
-    fireEvent.change(within(dialog).getByLabelText("Search language"), {
-      target: { value: "de" },
-    });
+    await selectCountry(user, "Germany");
+    await selectLanguage(user, "German");
     expect(keywords).toHaveValue("");
   });
 
@@ -830,14 +871,16 @@ describe("SEO check market selection", () => {
       dialog.queryByText(messages.App.Seo.analysis.fullNeedsOneHost),
     ).toBeNull();
     // The default focus is the first page that stands alone; the other site goes to additional checks.
-    expect(dialog.getByText("Additional checks")).toBeVisible();
-    expect(dialog.getByText(/1 page \(free\)/)).toBeVisible();
+    const checks = dialog.getByRole("button", {
+      name: /^Additional checks.*1 page \(free\)$/,
+    });
+    expect(dialog.getByText(otherPage.url)).not.toBeVisible();
     expect(dialog.getByText("~750 credits")).toBeVisible();
     expect(
       dialog.getByText("1 full audit · 1 additional check free"),
     ).toBeVisible();
     expect(dialog.queryByRole("button", { name: /^Remove / })).toBeNull();
-    await user.click(dialog.getByRole("button", { name: "Show" }));
+    await user.click(checks);
     expect(dialog.getByText(otherPage.url)).toBeVisible();
     await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
     await user.click(await screen.findByRole("option", { name: "Blog" }));
@@ -846,7 +889,7 @@ describe("SEO check market selection", () => {
     ).toBeVisible();
     expect(dialog.getByText("~1,500 credits")).toBeVisible();
     expect(dialog.getByText("2 full audits")).toBeVisible();
-    expect(dialog.queryByText("Additional checks")).toBeNull();
+    expect(checks).not.toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Remove Blog" })).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Run 2 full audits" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
@@ -1581,7 +1624,10 @@ describe("Search Console property of a focus page", () => {
     await screen.findByRole("radiogroup");
     const language = document.getElementById("seo-analysis-language");
     if (!language) throw new Error("Missing market field");
-    fireEvent.change(language, { target: { value: "fr" } });
+    fireEvent.click(language);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "French", hidden: true }),
+    );
     await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
     const [first, second] = bodies();
@@ -1757,13 +1803,9 @@ describe("Run full audit UX follow-ups", () => {
     const first = openConnected(data);
     await user.click(optionsOf(first));
     // Changing only country still saves the complete valid market pair so later keywords cannot mix languages.
-    await selectCountry(user, "GB");
-    const language = within(first).getByLabelText("Search language");
-    await user.clear(language);
-    await user.type(language, "en");
-    expect(optionsOf(first)).toHaveTextContent(
-      "United Kingdom · English · Search Console on",
-    );
+    await selectCountry(user, "United Kingdom");
+    await selectLanguage(user, "English");
+    expect(optionsOf(first)).toHaveTextContent("United Kingdom · English");
 
     // Reopening after a scope/page selection change on the same project restores the choices and submits them.
     cleanup();
@@ -1776,9 +1818,7 @@ describe("Run full audit UX follow-ups", () => {
       },
     };
     const reopened = openConnected(rescoped);
-    expect(optionsOf(reopened)).toHaveTextContent(
-      "United Kingdom · English · Search Console on",
-    );
+    expect(optionsOf(reopened)).toHaveTextContent("United Kingdom · English");
     await user.click(
       within(reopened).getByRole("button", { name: "Run full audit" }),
     );
@@ -1817,12 +1857,10 @@ describe("Run full audit UX follow-ups", () => {
       projectId: "99999999-aade-4322-aed5-3f139a34b127",
     };
     const otherDialog = openConnected(otherProject);
-    expect(optionsOf(otherDialog)).toHaveTextContent(
-      "Germany · German · Search Console on",
-    );
+    expect(optionsOf(otherDialog)).toHaveTextContent("Germany · German");
   });
 
-  it("supports 1-3 quick-select and Enter toggling with live credit delta without hijacking search or violating bounds", async () => {
+  it("supports 1-3 quick-select and Enter toggling with a live price without hijacking search or violating bounds", async () => {
     const user = userEvent.setup();
     const dialog = showDialog(multiHostWorkspace());
     await user.click(
@@ -1830,7 +1868,10 @@ describe("Run full audit UX follow-ups", () => {
     );
     const search = screen.getByPlaceholderText("Search pages");
     expect(search).toBeVisible();
-    expect(within(dialog).getByText(/1–3 or Enter to toggle/)).toBeVisible();
+    // The price, the limit and the free checks are said once, and the search field reads them.
+    expect(search).toHaveAccessibleDescription(
+      "750+ credits per page, up to 3 pages. Other sites get a free check.",
+    );
 
     // Pressing "1" on the sole focus page keeps it selected (cannot leave 0 focus pages).
     await user.keyboard("1");
@@ -1840,22 +1881,17 @@ describe("Run full audit UX follow-ups", () => {
     await user.keyboard("{Control>}3{/Control}");
     expect(within(dialog).getByText("~750 credits")).toBeVisible();
 
-    // Pressing "3" with an empty search toggles the 3rd ordered page (Blog) and updates live credit delta.
+    // Pressing "3" with an empty search toggles the 3rd ordered page (Blog) and updates the price.
     await user.keyboard("3");
     expect(within(dialog).getByText("~1,500 credits")).toBeVisible();
-    expect(
-      within(dialog).getByText("~1,500 credits · 2 / 3 selected"),
-    ).toBeVisible();
     const blogOption = screen.getByRole("option", { name: /Blog/ });
     expect(blogOption).toHaveAttribute("aria-checked", "true");
-    expect(blogOption).toHaveTextContent("−750 credits");
 
-    // Pressing "2" adds Pricing (3/3 selected), which puts Shop at the cap ("Max 3").
+    // Pressing "2" adds Pricing (3/3 selected), which puts Shop at the cap.
     await user.keyboard("2");
     expect(within(dialog).getByText("~2,250 credits")).toBeVisible();
     const shopOption = screen.getByRole("option", { name: /Shop/ });
     expect(shopOption).toHaveAttribute("aria-disabled", "true");
-    expect(shopOption).toHaveTextContent("Max 3");
 
     // Unselect Home ("1"), select Shop via click so 3 pages are selected while #1 is unselected, then verify "1" respects cap.
     await user.keyboard("1");
@@ -1884,15 +1920,14 @@ describe("Run full audit UX follow-ups", () => {
     expect(within(dialog).getByText("~2,250 credits")).toBeVisible();
     expect(screen.getByPlaceholderText("Search pages")).toBeVisible();
 
-    // A 1-page workspace never swallows "1" in search; a 2-page workspace advertises "1–2 or Enter to toggle".
+    // One page leaves nothing to choose: its name stands without a menu.
     cleanup();
-    const singlePage = showDialog(workspace());
-    await user.click(
-      within(singlePage).getByRole("button", { name: /^Focus pages/ }),
-    );
-    const singleSearch = screen.getByPlaceholderText("Search pages");
-    await user.type(singleSearch, "1");
-    expect(singleSearch).toHaveValue("1");
+    const singlePage = within(showDialog(workspace()));
+    expect(singlePage.getByText("Focus pages")).toBeVisible();
+    expect(singlePage.getByText("Home")).toBeVisible();
+    expect(
+      singlePage.queryByRole("button", { name: /^Focus pages/ }),
+    ).toBeNull();
 
     cleanup();
     const twoPageData = multiHostWorkspace();
@@ -1902,9 +1937,11 @@ describe("Run full audit UX follow-ups", () => {
     await user.click(
       within(twoPageDialog).getByRole("button", { name: /^Focus pages/ }),
     );
-    expect(
-      within(twoPageDialog).getByText(/1–2 or Enter to toggle/),
-    ).toBeVisible();
+    // Two pages take the digits 1 and 2 only: 3 goes to the search.
+    await user.keyboard("2");
+    expect(within(twoPageDialog).getByText("~1,500 credits")).toBeVisible();
+    await user.keyboard("3");
+    expect(screen.getByPlaceholderText("Search pages")).toHaveValue("3");
   });
 
   it("opens a Compare cost popover breaking down per-host, same-host, and free additional checks", async () => {
@@ -1963,5 +2000,410 @@ describe("Run full audit UX follow-ups", () => {
     if (!(singlePopover instanceof HTMLElement)) return;
     expect(within(singlePopover).getByText("example.com")).toBeVisible();
     expect(within(singlePopover).queryByText("Free")).toBeNull();
+  });
+});
+
+describe("SEO audit setup detection", () => {
+  /** A site with no own keyword whose only check is the automatic one, stored in US English. */
+  function newSite() {
+    const data = workspace();
+    data.keywords = [];
+    data.observations = data.observations.map((row) => ({
+      ...row,
+      countryCode: "US",
+      languageCode: "en",
+    }));
+    return data;
+  }
+  function detect(
+    data: ProjectSeoWorkspace,
+    monitor: boolean,
+    /** Null: the page read fails. */
+    suggestion: object | null,
+  ) {
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const dialog = showDialog(
+      data,
+      monitor,
+      "audit_full",
+      undefined,
+      async (url) => {
+        if (!url.includes("/brief/suggestion")) return Response.json(data);
+        await waiting;
+        return suggestion
+          ? Response.json(suggestion)
+          : new Response(null, { status: 503 });
+      },
+    );
+    return { dialog, answer };
+  }
+  const submitOf = (dialog: HTMLElement, monitor: boolean) =>
+    within(dialog).getByRole("button", {
+      name: monitor
+        ? messages.App.Seo.monitor.schedule.audit_full
+        : "Run full audit",
+    });
+  const sentBody = (monitor: boolean) => {
+    const body = mutate.mock.calls[0][0].command.body;
+    return monitor ? body.analysis : body;
+  };
+  const german = {
+    action: null,
+    primaryLocale: "de",
+    locales: ["de", "fr"],
+    sitemapUrl: "https://example.com/sitemap.xml",
+  };
+
+  it("shortlists two supported countries without preselecting a paid check", async () => {
+    const { dialog, answer } = detect(newSite(), false, {
+      ...german,
+      marketAdvice: [
+        { countryCode: "DE", languageCode: "de", reason: "shipping" },
+        { countryCode: "FR", languageCode: "fr", reason: "regional" },
+        { countryCode: "CH", languageCode: "de", reason: "regional" },
+        { countryCode: "AT", languageCode: "de", reason: "shipping" },
+      ],
+    });
+    act(answer);
+    const review = within(dialog);
+    expect(
+      await review.findByRole("checkbox", { name: /Austria/ }),
+    ).not.toBeChecked();
+    expect(review.getByRole("checkbox", { name: /France/ })).not.toBeChecked();
+    expect(review.queryByRole("checkbox", { name: /Switzerland/ })).toBeNull();
+    expect(review.queryByRole("checkbox", { name: /Germany/ })).toBeNull();
+  });
+
+  it("shows only qualified extra markets, remembers removals, and never saves paid consent", async () => {
+    const user = userEvent.setup();
+    const advice = {
+      ...german,
+      marketAdvice: [
+        { countryCode: "AT", languageCode: "de", reason: "shipping" },
+        { countryCode: "FR", languageCode: "fr", reason: "traffic" },
+      ],
+    };
+    const open = async () => {
+      const { dialog, answer } = detect(newSite(), false, advice);
+      act(answer);
+      const option = await within(dialog).findByRole("checkbox", {
+        name: /Austria.*German/,
+      });
+      return { dialog, option };
+    };
+    const first = await open();
+    expect(
+      within(first.dialog).queryByRole("checkbox", { name: /France/ }),
+    ).toBeNull();
+    expect(first.option).not.toBeChecked();
+    await user.click(first.option);
+    expect(first.dialog).toHaveTextContent("Minimum 1,250 credits");
+    await user.click(first.option);
+    expect(first.dialog).toHaveTextContent("Skipped countries (1)");
+    cleanup();
+    const second = await open();
+    expect(second.option).not.toBeChecked();
+    await user.click(within(second.dialog).getByText("Skipped countries (1)"));
+    await user.click(second.option);
+    cleanup();
+    const third = await open();
+    expect(third.option).not.toBeChecked();
+    await user.click(third.option);
+    await user.click(submitOf(third.dialog, false));
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    expect(sentBody(false).fullAuditPrice).toEqual({
+      kind: "cost_plus",
+      version: 2,
+      minimumCredits: 750,
+      markupPercent: 50,
+      marketMinimumCredits: 500,
+      markets: [{ countryCode: "AT", languageCode: "de" }],
+    });
+  });
+  it("explains recent country traffic and submits only the chosen language market", async () => {
+    const data = newSite();
+    data.searchConsolePropertyId = "sc-domain:example.com";
+    data.searchBreakdown = {
+      observationId: "current",
+      propertyId: data.searchConsolePropertyId,
+      from: new Date(Date.now() - 28 * 86400000).toISOString().slice(0, 10),
+      to: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+      observedAt: new Date(),
+      countries: {
+        truncated: false,
+        rowLimit: 10,
+        rows: [
+          {
+            key: "AT",
+            clicks: 23,
+            impressions: 164,
+            ctr: 0.14,
+            averagePosition: 3,
+          },
+        ],
+      },
+    };
+    const user = userEvent.setup();
+    const { dialog, answer } = detect(data, false, german);
+    act(answer);
+    await waitFor(() =>
+      expect(optionsOf(dialog)).toHaveTextContent(/Austria.*German/),
+    );
+    expect(dialog).toHaveTextContent(
+      "Austria led with 23 recent search clicks",
+    );
+    await user.click(within(dialog).getByText(/Switch main market/));
+    await user.click(
+      within(dialog).getByRole("button", { name: /France.*French/ }),
+    );
+    await user.click(submitOf(dialog, false));
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    expect(sentBody(false)).toMatchObject({
+      countryCode: "FR",
+      languageCode: "fr",
+    });
+  });
+
+  it.each([false, true])(
+    "waits for the page, then shows and sends its language and sitemap with the options closed (monitor: %s)",
+    async (monitor) => {
+      const user = userEvent.setup();
+      const { dialog, answer } = detect(newSite(), monitor, german);
+      expect(within(dialog).getAllByText("Detecting market…")[0]).toBeVisible();
+      expect(dialog).not.toHaveTextContent("United States");
+      expect(submitOf(dialog, monitor)).toBeDisabled();
+      act(answer);
+      expect(
+        await within(dialog).findByText(
+          "Page language detected: German. Check the country.",
+        ),
+      ).toBeVisible();
+      expect(within(dialog).getByText(german.sitemapUrl)).toBeVisible();
+      expect(dialog).toHaveTextContent(/Germany.·.German/);
+      expect(optionsOf(dialog)).toHaveAttribute("aria-expanded", "false");
+      await user.click(submitOf(dialog, monitor));
+      await waitFor(() => expect(mutate).toHaveBeenCalled());
+      expect(sentBody(monitor)).toMatchObject({
+        countryCode: "DE",
+        languageCode: "de",
+        publicSitemapUrl: german.sitemapUrl,
+      });
+    },
+  );
+
+  it("keeps a country chosen while the page is read, and fills only the language", async () => {
+    const user = userEvent.setup();
+    const { dialog, answer } = detect(newSite(), false, german);
+    await user.click(optionsOf(dialog));
+    await selectCountry(user, "Switzerland");
+    act(answer);
+    await waitFor(() => expect(submitOf(dialog, false)).toBeEnabled());
+    expect(optionsOf(dialog)).toHaveTextContent("Switzerland · German");
+  });
+
+  it("lets a remembered market win over the page, without waiting for it", async () => {
+    const user = userEvent.setup();
+    showDialog(newSite());
+    await user.click(optionsOf(screen.getByRole("dialog")));
+    await selectCountry(user, "France");
+    await selectLanguage(user, "French");
+    cleanup();
+    const { dialog, answer } = detect(newSite(), false, german);
+    expect(optionsOf(dialog)).toHaveTextContent("France · French");
+    expect(submitOf(dialog, false)).toBeEnabled();
+    act(answer);
+    expect(await within(dialog).findByText(german.sitemapUrl)).toBeVisible();
+    expect(optionsOf(dialog)).toHaveTextContent("France · French");
+    expect(dialog).not.toHaveTextContent("Page language detected");
+    // The page is in another language than the kept market: a fact, not a success.
+    expect(
+      within(dialog)
+        .getByText("This page is in German. You’re checking French searches.")
+        .closest('[role="status"]')
+        ?.querySelector("svg"),
+    ).toBeNull();
+  });
+
+  it.each([false, true])(
+    "names the page's own language beside a saved German market, and keeps the market (monitor: %s)",
+    async (monitor) => {
+      const user = userEvent.setup();
+      const data = newSite();
+      data.keywords = [savedKeyword("Akku Zustand", "DE", "de")];
+      const { dialog, answer } = detect(data, monitor, {
+        action: null,
+        primaryLocale: "en",
+        locales: ["en", "de"],
+      });
+      act(answer);
+      expect(
+        await within(dialog).findByText(
+          "This page is in English. You’re checking German searches.",
+        ),
+      ).toBeVisible();
+      await user.click(submitOf(dialog, monitor));
+      await waitFor(() => expect(mutate).toHaveBeenCalled());
+      expect(sentBody(monitor)).toMatchObject({
+        countryCode: "DE",
+        languageCode: "de",
+      });
+    },
+  );
+
+  it("reads the focus page the reader switches to, not the first page in scope", async () => {
+    const user = userEvent.setup();
+    const data = newSite();
+    data.pages.push({
+      ...data.pages[0],
+      id: "page-de",
+      url: "https://example.com/de",
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+    });
+    data.scope.pageIds.push("page-de");
+    const dialog = showDialog(
+      data,
+      false,
+      "audit_full",
+      undefined,
+      async (url) =>
+        Response.json(
+          url.includes("/brief/suggestion")
+            ? url.includes("pageId=page-de")
+              ? german
+              : { action: null, primaryLocale: "fr" }
+            : data,
+        ),
+    );
+    expect(
+      await within(dialog).findByText(/^Page language detected: French/),
+    ).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: /^Focus pages/ }),
+    );
+    await user.keyboard("2");
+    await user.keyboard("1");
+    await user.keyboard("{Escape}");
+    expect(
+      await within(dialog).findByText(/^Page language detected: German/),
+    ).toBeVisible();
+    // A request that names its focus page takes no sitemap.
+    expect(
+      within(dialog).queryByRole("button", { name: /Use a link or file/ }),
+    ).toBeNull();
+    await user.click(submitOf(dialog, false));
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(sentBody(false)).toMatchObject({
+      countryCode: "DE",
+      languageCode: "de",
+      primaryPageIds: ["page-de"],
+    });
+    expect(sentBody(false)).not.toHaveProperty("publicSitemapUrl");
+  });
+
+  it("says that the market is a default, and claims no sitemap, when the page cannot be read", async () => {
+    const { dialog, answer } = detect(newSite(), true, null);
+    act(answer);
+    expect(
+      await within(dialog).findByText(messages.App.Seo.analysis.marketDefault),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText(messages.App.Seo.analysis.mapAuto),
+    ).toBeVisible();
+    expect(submitOf(dialog, true)).toBeEnabled();
+  });
+
+  it("starts on the default market when the page read never answers", async () => {
+    const limit = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    const data = newSite();
+    const dialog = showDialog(
+      data,
+      false,
+      "audit_full",
+      undefined,
+      (url, init) =>
+        url.includes("/brief/suggestion")
+          ? new Promise((_, reject) =>
+              init?.signal?.addEventListener("abort", () =>
+                reject(init.signal?.reason),
+              ),
+            )
+          : Promise.resolve(Response.json(data)),
+    );
+    expect(submitOf(dialog, false)).toBeDisabled();
+    act(() => limit.abort());
+    await waitFor(() => expect(submitOf(dialog, false)).toBeEnabled());
+    expect(
+      within(dialog).getByText(messages.App.Seo.analysis.marketDefault),
+    ).toBeVisible();
+    vi.restoreAllMocks();
+  });
+
+  it("asks for the country where the page names only a language", async () => {
+    const { dialog, answer } = detect(newSite(), false, {
+      action: null,
+      primaryLocale: "ja",
+    });
+    act(answer);
+    expect(
+      await within(dialog).findByText(
+        "Page language detected: Japanese. Check the country.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText(messages.App.Seo.analysis.mapMissing),
+    ).toBeVisible();
+  });
+
+  it("finds a language by typing, picks it with the keyboard and returns the focus", async () => {
+    const user = userEvent.setup();
+    const { dialog, answer } = detect(newSite(), false, german);
+    act(answer);
+    await within(dialog).findByText(
+      "Page language detected: German. Check the country.",
+    );
+    await user.click(optionsOf(dialog));
+    const language = within(dialog).getByRole("combobox", {
+      name: "Search language",
+    });
+    language.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByText("Found on this page")).toBeVisible();
+    await user.keyboard("japan{Enter}");
+    expect(language).toHaveTextContent("Japanese");
+    expect(language).toHaveFocus();
+    // Escape closes the list, not the dialog.
+    await user.keyboard("{Enter}{Escape}");
+    expect(dialog).toBeVisible();
+    await user.click(submitOf(dialog, false));
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(sentBody(false).languageCode).toBe("ja");
+  });
+
+  it("opens and closes the sitemap override, and keeps a typed link", async () => {
+    const user = userEvent.setup();
+    const { dialog, answer } = detect(newSite(), true, german);
+    act(answer);
+    await within(dialog).findByText(german.sitemapUrl);
+    const override = within(dialog).getByRole("button", {
+      name: /^Sitemap detected/,
+    });
+    expect(override).toHaveAttribute("aria-expanded", "false");
+    await user.click(override);
+    const link = within(dialog).getByLabelText("Public sitemap URL (optional)");
+    expect(link).toHaveValue(german.sitemapUrl);
+    await user.clear(link);
+    await user.type(link, "https://example.com/own.xml");
+    await user.click(override);
+    expect(link).not.toBeVisible();
+    expect(
+      within(dialog).getByText("https://example.com/own.xml"),
+    ).toBeVisible();
+    await user.click(submitOf(dialog, true));
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(sentBody(true).publicSitemapUrl).toBe("https://example.com/own.xml");
   });
 });

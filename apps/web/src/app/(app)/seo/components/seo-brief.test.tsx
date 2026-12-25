@@ -1,4 +1,5 @@
 import type { SeoAuditBrief } from "@sokosumi/core-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
@@ -60,18 +61,32 @@ const model = (
 ) =>
   ({
     data,
+    owner: { kind: "project", id: data.projectId },
     filters: { pageId: page.id },
     setDialog: vi.fn(),
     brief: { data: brief, save, reload: vi.fn() },
   }) as unknown as SeoWorkspaceModel;
+// No viewer is signed in, so no test reads the page.
+vi.mock("@/lib/auth/auth.client", () => ({
+  useSession: () => ({ data: null }),
+}));
+const client = new QueryClient();
+// The page has read this connection before a form opens.
+client.setQueryData(["seo-connection", undefined, undefined, "ga4"], {
+  provider: "ga4",
+  name: "Google Analytics",
+  status: "not_connected",
+  source: "none",
+});
 const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <NextIntlClientProvider messages={messages} timeZone="UTC" locale="en">
-    {children}
-  </NextIntlClientProvider>
+  <QueryClientProvider client={client}>
+    <NextIntlClientProvider messages={messages} timeZone="UTC" locale="en">
+      {children}
+    </NextIntlClientProvider>
+  </QueryClientProvider>
 );
 
-it("shares only selected page IDs and their saved revision after the reader sees the role and action", async () => {
-  const user = userEvent.setup();
+it("includes only reviewed page IDs and rejects stale revisions and pages outside the scope", () => {
   const saved = model(fixture);
   const { container, rerender } = render(
     <form>
@@ -84,16 +99,13 @@ it("shares only selected page IDs and their saved revision after the reader sees
   expect(screen.queryByText(fixture.constraints!)).toBeNull();
   expect(
     screen.getByText(
-      /people who can view the task will see each selected URL, page role and goal/,
+      /Only the URL, role and goal go to the SEO agent and task viewers/,
     ),
   ).toBeVisible();
-  expect(
-    screen.getByRole("checkbox", { name: /Guide · Read/ }),
-  ).not.toBeChecked();
-  expect(
-    selectedBriefPages(new FormData(form), fixture, [page.id]),
-  ).toBeUndefined();
-  await user.click(screen.getByRole("checkbox"));
+  expect(screen.getByText("Guide · Read")).toBeVisible();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByText(page.url.replace("https://", ""))).toBeVisible();
+  const original = new FormData(form);
   expect(selectedBriefPages(new FormData(form), fixture, [page.id])).toEqual({
     revision: 3,
     pageIds: [page.id],
@@ -105,7 +117,11 @@ it("shares only selected page IDs and their saved revision after the reader sees
       <SeoBriefDetails model={model(changed)} />
     </form>,
   );
-  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  expect(() => selectedBriefPages(original, changed, [page.id])).toThrow();
+  expect(selectedBriefPages(new FormData(form), changed, [page.id])).toEqual({
+    revision: 4,
+    pageIds: [page.id],
+  });
 });
 
 it("keeps other pages, the private visibility decision and the original revision when the reader edits the site goal", async () => {
@@ -176,7 +192,7 @@ it("sends only the selected goal reference when the reader starts a full audit",
   expect(
     screen.queryByText("Purchases and signups from organic search"),
   ).toBeNull();
-  await user.click(screen.getByRole("checkbox", { name: /Guide · Read/ }));
+  expect(screen.getByText("Guide · Read")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Run full audit" }));
   expect(execute).toHaveBeenCalledOnce();
   const command = execute.mock.calls[0][0];
@@ -199,7 +215,7 @@ it("sends only the selected goal reference when the reader starts a full audit",
   }
 });
 
-it("explains why a rankings check cannot save a draft, and sends the goal alone when the reader keeps the full audit private", async () => {
+it("shows why rankings cannot save a draft and includes the changed goal in full audits", async () => {
   const user = userEvent.setup();
   const execute = vi.fn().mockResolvedValue(true);
   const review = (analysisKind: "audit_full" | "rankings") => ({
@@ -211,7 +227,6 @@ it("explains why a rankings check cannot save a draft, and sends the goal alone 
       revision: fixture.revision,
       action: "buy" as const,
       changed: true,
-      share: true,
     },
     execute,
     operationKey: () => "7aef7be8-3fcb-488f-84d8-35283331c737",
@@ -225,11 +240,7 @@ it("explains why a rankings check cannot save a draft, and sends the goal alone 
   rankings.unmount();
   render(<SeoAnalysisDialog model={review("audit_full")} />, { wrapper });
   expect(screen.queryByText(hint)).toBeNull();
-  // The review of the full audit shares the goal only while the reader leaves its box ticked.
-  const checkbox = screen.getByRole("checkbox", { name: /Guide · Buy/ });
-  expect(checkbox).toBeChecked();
-  await user.click(checkbox);
-  expect(checkbox).not.toBeChecked();
+  expect(screen.getByText("Guide · Buy")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Run full audit" }));
   expect(execute).toHaveBeenCalledOnce();
   const body = execute.mock.calls[0][0].body;
@@ -238,7 +249,10 @@ it("explains why a rankings check cannot save a draft, and sends the goal alone 
     expectedRevision: fixture.revision,
     action: "buy",
   });
-  expect(body).not.toHaveProperty("sharedBrief");
+  expect(body.sharedBrief).toEqual({
+    revision: fixture.revision,
+    pageIds: [page.id],
+  });
 });
 
 it("ranks the brief's pages on the Pages sub tab of Advanced, and shows the advice for the page of an action in its detail", async () => {

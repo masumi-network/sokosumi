@@ -27,7 +27,7 @@ export function SeoPageChangeDialog({ model }: { model: SeoWorkspaceModel }) {
       }}
     >
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle>{t("pageChange.title")}</DialogTitle>
           <DialogDescription>{t("pageChange.description")}</DialogDescription>
         </DialogHeader>

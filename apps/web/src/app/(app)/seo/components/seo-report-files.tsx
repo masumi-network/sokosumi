@@ -52,7 +52,7 @@ export function SeoReportFiles({
     <Dialog>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[85dvh] grid-cols-1 overflow-y-auto">
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>

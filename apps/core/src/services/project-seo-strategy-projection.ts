@@ -12,6 +12,7 @@ export function projectSiteStrategy(
   recoveryFileId: string | null,
 ): NonNullable<ProjectSeoWorkspace["strategy"]> {
   const {
+    rankingMarkets,
     markets,
     marketNote,
     purposeOpportunity,
@@ -30,6 +31,7 @@ export function projectSiteStrategy(
   );
   return {
     ...site,
+    ...(wholeReport && rankingMarkets && { rankingMarkets }),
     ...(wholeReport && markets && { markets }),
     ...(wholeReport && marketNote && { marketNote }),
     ...(wholeReport &&

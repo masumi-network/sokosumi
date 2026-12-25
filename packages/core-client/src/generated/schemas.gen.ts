@@ -245,42 +245,114 @@ export const AdminSeoAlertsSchema = {
                         minimum: 0
                     },
                     cost: {
-                        type: [
-                            'object',
-                            'null'
-                        ],
-                        properties: {
-                            version: {
-                                type: 'number',
-                                enum: [
-                                    1
-                                ]
+                        anyOf: [
+                            {
+                                type: 'object',
+                                properties: {
+                                    version: {
+                                        type: 'number',
+                                        enum: [
+                                            1
+                                        ]
+                                    },
+                                    gatewayMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    directModelMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    dataForSeoMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    otherApiMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'version',
+                                    'gatewayMicroUsd',
+                                    'directModelMicroUsd',
+                                    'dataForSeoMicroUsd',
+                                    'otherApiMicroUsd'
+                                ],
+                                additionalProperties: false
                             },
-                            gatewayMicroUsd: {
-                                type: 'integer',
-                                minimum: 0
+                            {
+                                type: 'object',
+                                properties: {
+                                    version: {
+                                        type: 'number',
+                                        enum: [
+                                            2
+                                        ]
+                                    },
+                                    gatewayMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    directModelMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    dataForSeoMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    otherApiMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    markets: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                countryCode: {
+                                                    type: 'string',
+                                                    pattern: '^[A-Z]{2}$'
+                                                },
+                                                languageCode: {
+                                                    type: 'string',
+                                                    pattern: '^[a-z]{2}$'
+                                                },
+                                                delivered: {
+                                                    type: 'boolean'
+                                                },
+                                                microUsd: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'countryCode',
+                                                'languageCode',
+                                                'delivered',
+                                                'microUsd'
+                                            ],
+                                            additionalProperties: false
+                                        },
+                                        minItems: 1,
+                                        maxItems: 2
+                                    }
+                                },
+                                required: [
+                                    'version',
+                                    'gatewayMicroUsd',
+                                    'directModelMicroUsd',
+                                    'dataForSeoMicroUsd',
+                                    'otherApiMicroUsd',
+                                    'markets'
+                                ],
+                                additionalProperties: false
                             },
-                            directModelMicroUsd: {
-                                type: 'integer',
-                                minimum: 0
-                            },
-                            dataForSeoMicroUsd: {
-                                type: 'integer',
-                                minimum: 0
-                            },
-                            otherApiMicroUsd: {
-                                type: 'integer',
-                                minimum: 0
+                            {
+                                type: 'null'
                             }
-                        },
-                        required: [
-                            'version',
-                            'gatewayMicroUsd',
-                            'directModelMicroUsd',
-                            'dataForSeoMicroUsd',
-                            'otherApiMicroUsd'
-                        ],
-                        additionalProperties: false
+                        ]
                     },
                     hasTimeline: {
                         type: 'boolean'
@@ -66813,6 +66885,169 @@ export const ProjectSeoSiteEvidenceSchema = {
 export const ProjectSeoStrategySchema = {
     type: 'object',
     properties: {
+        rankingMarkets: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    countryCode: {
+                        type: 'string',
+                        pattern: '^[A-Z]{2}$'
+                    },
+                    languageCode: {
+                        type: 'string',
+                        pattern: '^[a-z]{2,3}$'
+                    },
+                    targeting: {
+                        type: 'string',
+                        enum: [
+                            'regional',
+                            'language',
+                            'unconfirmed'
+                        ]
+                    },
+                    visibility: {
+                        type: 'object',
+                        properties: {
+                            top10: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            next10: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            visits: {
+                                type: 'number',
+                                minimum: 0
+                            }
+                        }
+                    },
+                    rows: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                keyword: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 2048
+                                },
+                                intent: {
+                                    type: 'string',
+                                    enum: [
+                                        'informational',
+                                        'commercial',
+                                        'transactional',
+                                        'navigational'
+                                    ]
+                                },
+                                otherLanguage: {
+                                    type: 'boolean'
+                                },
+                                difficulty: {
+                                    type: 'number',
+                                    minimum: 0,
+                                    maximum: 100
+                                },
+                                formats: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        enum: [
+                                            'local_pack',
+                                            'shopping',
+                                            'video',
+                                            'featured_snippet',
+                                            'people_also_ask',
+                                            'ai_overview',
+                                            'images'
+                                        ]
+                                    },
+                                    maxItems: 7
+                                },
+                                demand: {
+                                    type: 'object',
+                                    properties: {
+                                        through: {
+                                            type: 'string',
+                                            pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+                                        },
+                                        previous: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        recent: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'through',
+                                        'previous',
+                                        'recent'
+                                    ]
+                                },
+                                primary: {
+                                    type: 'object',
+                                    properties: {
+                                        countryCode: {
+                                            type: 'string',
+                                            pattern: '^[A-Z]{2}$'
+                                        },
+                                        position: {
+                                            type: 'integer',
+                                            exclusiveMinimum: 0
+                                        },
+                                        volume: {
+                                            type: [
+                                                'number',
+                                                'null'
+                                            ],
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'countryCode',
+                                        'position',
+                                        'volume'
+                                    ]
+                                },
+                                position: {
+                                    type: 'number',
+                                    exclusiveMinimum: 0
+                                },
+                                volume: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ],
+                                    minimum: 0
+                                },
+                                url: {
+                                    type: 'string',
+                                    maxLength: 8192
+                                }
+                            },
+                            required: [
+                                'keyword',
+                                'position',
+                                'volume',
+                                'url'
+                            ]
+                        },
+                        maxItems: 100
+                    }
+                },
+                required: [
+                    'countryCode',
+                    'languageCode',
+                    'rows'
+                ]
+            },
+            minItems: 1,
+            maxItems: 2
+        },
         markets: {
             type: 'object',
             properties: {
@@ -71076,47 +71311,124 @@ export const RequestProjectSeoAnalysisRequestSchema = {
             ]
         },
         fullAuditPrice: {
-            type: 'object',
-            properties: {
-                kind: {
-                    type: 'string',
-                    enum: [
-                        'cost_plus'
-                    ]
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        kind: {
+                            type: 'string',
+                            enum: [
+                                'cost_plus'
+                            ]
+                        },
+                        version: {
+                            type: 'number',
+                            enum: [
+                                1
+                            ]
+                        },
+                        minimumCredits: {
+                            type: 'number',
+                            enum: [
+                                750
+                            ]
+                        },
+                        markupPercent: {
+                            type: 'number',
+                            enum: [
+                                50
+                            ]
+                        },
+                        maxCredits: {
+                            type: 'number',
+                            enum: [
+                                750
+                            ]
+                        }
+                    },
+                    required: [
+                        'kind',
+                        'version',
+                        'minimumCredits',
+                        'markupPercent'
+                    ],
+                    additionalProperties: false
                 },
-                version: {
-                    type: 'number',
-                    enum: [
-                        1
-                    ]
-                },
-                minimumCredits: {
-                    type: 'number',
-                    enum: [
-                        750
-                    ]
-                },
-                markupPercent: {
-                    type: 'number',
-                    enum: [
-                        50
-                    ]
-                },
-                maxCredits: {
-                    type: 'number',
-                    enum: [
-                        750
-                    ]
+                {
+                    type: 'object',
+                    properties: {
+                        kind: {
+                            type: 'string',
+                            enum: [
+                                'cost_plus'
+                            ]
+                        },
+                        version: {
+                            type: 'number',
+                            enum: [
+                                2
+                            ]
+                        },
+                        minimumCredits: {
+                            type: 'number',
+                            enum: [
+                                750
+                            ]
+                        },
+                        markupPercent: {
+                            type: 'number',
+                            enum: [
+                                50
+                            ]
+                        },
+                        maxCredits: {
+                            type: 'number',
+                            enum: [
+                                750
+                            ]
+                        },
+                        marketMinimumCredits: {
+                            type: 'number',
+                            enum: [
+                                500
+                            ]
+                        },
+                        markets: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    countryCode: {
+                                        type: 'string',
+                                        pattern: '^[A-Z]{2}$'
+                                    },
+                                    languageCode: {
+                                        type: 'string',
+                                        pattern: '^[a-z]{2}$'
+                                    }
+                                },
+                                required: [
+                                    'countryCode',
+                                    'languageCode'
+                                ],
+                                additionalProperties: false
+                            },
+                            minItems: 1,
+                            maxItems: 2
+                        }
+                    },
+                    required: [
+                        'kind',
+                        'version',
+                        'minimumCredits',
+                        'markupPercent',
+                        'marketMinimumCredits',
+                        'markets'
+                    ],
+                    additionalProperties: false
                 }
-            },
-            required: [
-                'kind',
-                'version',
-                'minimumCredits',
-                'markupPercent'
             ],
-            additionalProperties: false,
-            description: 'Required for `kind: "audit_full"`: `{kind: "cost_plus", version: 1, minimumCredits: 750, markupPercent: 50}`. The audit costs its provider cost plus 50%, at least 750 credits. It has no credit cap: `fullAuditLimits.usd` bounds the provider cost. Leave out `maxCredits`. Confirm the price with the person first.'
+            description: 'Required for `kind: "audit_full"`: `{kind: "cost_plus", version: 1, minimumCredits: 750, markupPercent: 50}`. The audit costs its provider cost plus 50%, at least 750 credits. It has no credit cap: `fullAuditLimits.usd` bounds the provider cost. Leave out `maxCredits`. For a single focus audit only, version 2 additionally requires marketMinimumCredits 500 and markets (up to two distinct additional countryCode and languageCode pairs). Each delivered market costs at least 500 credits or its verified cost plus 50%, whichever is higher. Confirm the price with the person first.'
         },
         searchConsolePropertyId: {
             type: 'string',
@@ -71147,10 +71459,17 @@ export const RequestProjectSeoAnalysisRequestSchema = {
                 true
             ]
         },
+        requireAnalytics: {
+            type: 'boolean',
+            enum: [
+                true
+            ],
+            description: 'Require a verified analyticsPropertyId before creating this full audit or monitor. Existing scheduled runs keep their approved scope.'
+        },
         analyticsPropertyId: {
             type: 'string',
             pattern: '^properties\\/[1-9]\\d{0,19}$',
-            description: 'The GA4 property a full audit may also read. Optional: without a GA4 connection, with a property the owner cannot read, or when one test read fails, the audit runs without Google Analytics.'
+            description: 'The GA4 property a full audit may also read. Unless requireAnalytics is set, the audit can run without Analytics if verification fails.'
         },
         publicSitemapUrl: {
             type: 'string',
@@ -72809,6 +73128,66 @@ export const SeoBriefSuggestionSchema = {
         },
         primaryLocale: {
             type: 'string'
+        },
+        marketAdvice: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    countryCode: {
+                        type: 'string'
+                    },
+                    languageCode: {
+                        type: 'string'
+                    },
+                    reason: {
+                        type: 'string',
+                        enum: [
+                            'shipping',
+                            'regional',
+                            'traffic'
+                        ]
+                    }
+                },
+                required: [
+                    'countryCode',
+                    'languageCode',
+                    'reason'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 12
+        },
+        shippingCountries: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^[A-Z]{2}$'
+            },
+            maxItems: 32
+        },
+        alternatePages: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    locale: {
+                        type: 'string',
+                        pattern: '^[a-z]{2}(-[A-Z]{2})?$'
+                    },
+                    url: {
+                        type: 'string',
+                        maxLength: 2048,
+                        format: 'uri'
+                    }
+                },
+                required: [
+                    'locale',
+                    'url'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 12
         },
         locales: {
             type: 'array',

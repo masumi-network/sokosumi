@@ -30,20 +30,30 @@ export const auditSearchConsoleInputFields = {
   includeSitemaps: z.literal(true).optional(),
   includePropertyTotals: z.literal(true).optional(),
   includePageDiscovery: z.literal(true).optional(),
+  requireAnalytics: z.literal(true).optional().openapi({
+    description:
+      "Require a verified analyticsPropertyId before creating this full audit or monitor. Existing scheduled runs keep their approved scope.",
+  }),
   analyticsPropertyId: ga4PropertyIdSchema.optional().openapi({
     description:
-      "The GA4 property a full audit may also read. Optional: without a GA4 connection, with a property the owner cannot read, or when one test read fails, the audit runs without Google Analytics.",
+      "The GA4 property a full audit may also read. Unless requireAnalytics is set, the audit can run without Analytics if verification fails.",
   }),
 };
 
 export function validPrivateAuditScope(input: {
   kind: string;
   allowLimitedAudit?: boolean;
+  requireAnalytics?: boolean;
+  analyticsPropertyId?: string;
   includeSitemaps?: boolean;
   includePropertyTotals?: boolean;
   includePageDiscovery?: boolean;
 }) {
   return (
+    (!input.requireAnalytics ||
+      (input.kind === "audit_full" &&
+        !input.allowLimitedAudit &&
+        !!input.analyticsPropertyId)) &&
     (!input.includePageDiscovery || !!input.includePropertyTotals) &&
     (!(input.includeSitemaps || input.includePropertyTotals) ||
       (input.kind === "audit_full" && !input.allowLimitedAudit))

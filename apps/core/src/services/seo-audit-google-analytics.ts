@@ -1,4 +1,6 @@
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { getComposio } from "@/clients/composio.client";
+import { conflict } from "@/helpers/error";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { ga4TaskReplyBody } from "@/lib/seo/google-analytics-task-read";
@@ -37,7 +39,7 @@ function skipped(stage: string, error?: unknown) {
   recordCoreWarning(
     { operation: "seo_audit_google_analytics" },
     {
-      message: "The full audit runs without Google Analytics.",
+      message: "Google Analytics verification failed.",
       why: "The owner's GA4 property could not be verified before the audit started.",
     },
     {
@@ -71,6 +73,23 @@ async function probe(
     ),
   );
   return true;
+}
+
+/** Only a new request can require verification. A failed probe must stop it before a charge. */
+export async function verifyRequestedAnalytics(
+  actor: SeoActor,
+  propertyId: string | undefined,
+  required?: boolean,
+) {
+  const grant = await checkAuditGoogleAnalytics(actor, propertyId);
+  if (required && !grant)
+    throw conflict(
+      "Check the selected Analytics property or continue without Analytics.",
+      {
+        kind: CORE_API_ERROR_KINDS.SEO_GA4_UNAVAILABLE,
+      },
+    );
+  return grant;
 }
 
 /**

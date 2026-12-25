@@ -1,7 +1,12 @@
+import { SEO_RANKING_LANGUAGES } from "@sokosumi/utils";
+import type { z } from "zod";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
-import type { SeoBriefContent } from "@/schemas/seo-audit-brief.schema";
+import type {
+  SeoBriefContent,
+  seoBriefSuggestionSchema,
+} from "@/schemas/seo-audit-brief.schema";
 import { seoBriefAction } from "@/schemas/seo-page.schema";
 
 type Action = SeoBriefContent["pages"][number]["action"];
@@ -103,4 +108,100 @@ export async function suggestSeoPageAction(url: string): Promise<Action> {
   const result = judgeCue(cue);
   answers.set(cue, { expiresAt: now + CUE_CACHE_MS, result });
   return result;
+}
+
+type Signals = z.infer<typeof seoBriefSuggestionSchema>;
+type MarketAdvice = NonNullable<Signals["marketAdvice"]>;
+const marketAnswers = new Map<
+  string,
+  { expiresAt: number; result: Promise<MarketAdvice> }
+>();
+
+// Only controlled enums go to Jev. No page text, host, user brief, Google data or customer identifiers.
+// A conditional answer is shown only when the current viewer's scope actually meets its traffic condition.
+export async function suggestRankingMarkets(
+  page: Signals,
+): Promise<NonNullable<Signals["marketAdvice"]>> {
+  const locales = page.locales ?? [];
+  if (!page.primaryLocale || (!page.action && !page.role && !page.objective))
+    return [];
+  const candidates = Object.entries(SEO_RANKING_LANGUAGES).flatMap(
+    ([countryCode, codes]) => {
+      const languages = locales
+        .map((l) => l.split("-")[0])
+        .filter((l) => codes.includes(l));
+      const languageCode =
+        languages.find((l) => locales.includes(l + "-" + countryCode)) ??
+        languages[0];
+      if (!languageCode || page.primaryLocale?.endsWith("-" + countryCode))
+        return [];
+      const reason = page.shippingCountries?.includes(countryCode)
+        ? ("shipping" as const)
+        : locales.includes(languageCode + "-" + countryCode)
+          ? ("regional" as const)
+          : ("traffic" as const);
+      if (
+        page.shippingCountries?.length &&
+        reason !== "shipping" &&
+        page.action === "buy"
+      )
+        return [];
+      return [{ countryCode, languageCode, reason }];
+    },
+  );
+  if (!candidates.length) return [];
+  const state = JSON.stringify({
+    primaryLocale: page.primaryLocale,
+    role: page.role,
+    action: page.action,
+    objective: page.objective,
+    candidates,
+  });
+  const now = Date.now();
+  const cached = marketAnswers.get(state);
+  if (cached && cached.expiresAt > now) return cached.result;
+  // Unlike route names, combinations of country and language cues need a size bound.
+  if (marketAnswers.size >= 128) {
+    const oldest = marketAnswers.keys().next();
+    if (!oldest.done) marketAnswers.delete(oldest.value);
+  }
+  const result = judgeMarkets(state, candidates);
+  marketAnswers.set(state, { expiresAt: now + CUE_CACHE_MS, result });
+  return result;
+}
+
+async function judgeMarkets(state: string, candidates: MarketAdvice) {
+  try {
+    const result = await evaluateWithJev({
+      state,
+      questions: Object.fromEntries(
+        candidates.map((m) => [
+          m.countryCode,
+          {
+            type: "boolean" as const,
+            instructions:
+              "Is an extra country-specific organic ranking report for " +
+              m.countryCode +
+              " in " +
+              m.languageCode +
+              " useful enough to justify an additional 500 credits given the product goal? " +
+              (m.reason === "traffic"
+                ? "Evaluate conditionally assuming at least 20 recent search clicks from that country."
+                : "The page explicitly lists " +
+                  (m.reason === "regional"
+                    ? "a regional language version."
+                    : "shipping to this country.")) +
+              " Reject unclear audience fit, generic language availability alone, support or local-only use, and low confidence. Do not infer demand from a translation.",
+          },
+        ]),
+      ),
+      timeoutMs: JUDGE_TIMEOUT_MS,
+    });
+    return candidates.filter((m) => {
+      const answer = result.answers.get(m.countryCode);
+      return answer?.type === "boolean" && answer.probability >= 0.85;
+    });
+  } catch {
+    return [];
+  }
 }

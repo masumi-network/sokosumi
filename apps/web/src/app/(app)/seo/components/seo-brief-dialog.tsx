@@ -65,7 +65,7 @@ export function SeoBriefDialog({
         className={SEO_SCROLL_DIALOG_CLASS}
         onFocus={revealFocused}
       >
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle>{t("brief.title")}</DialogTitle>
           <DialogDescription>{t("brief.private")}</DialogDescription>
         </DialogHeader>
@@ -229,7 +229,7 @@ function BriefEditor({
           </SeoField>
         </fieldset>
         {!!pages.length && (
-          <fieldset className="min-w-0 space-y-4 border-t pt-4" disabled={busy}>
+          <fieldset className="min-w-0 space-y-4 border-t" disabled={busy}>
             <legend className="pe-2 text-sm font-semibold">
               {t("brief.pageSettings")}
             </legend>

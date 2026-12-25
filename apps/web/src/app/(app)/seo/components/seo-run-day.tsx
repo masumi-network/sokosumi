@@ -333,7 +333,7 @@ export function SeoRunDayDialog({
         className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
         onCloseAutoFocus={onCloseAutoFocus}
       >
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle lang="en">{title}</DialogTitle>
           <DialogDescription lang="en">{description}</DialogDescription>
         </DialogHeader>

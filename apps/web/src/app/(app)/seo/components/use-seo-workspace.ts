@@ -52,6 +52,7 @@ import {
 } from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
+import { useSeoMarketPreference } from "./use-seo-analysis-market";
 import { useSeoAutopilot } from "./use-seo-autopilot";
 import {
   suggestionPages,
@@ -640,7 +641,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         (data.actions.length > 0 ||
           data.observations.some((row) => row.planCandidates?.length))),
   );
-  const { setupGoalSuggestion, inspectingPage } = useSeoGoalSuggestion(
+  const pageRead = useSeoGoalSuggestion(
     owner,
     session?.user.id,
     session?.session.activeOrganizationId ?? null,
@@ -662,13 +663,13 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   return {
     data,
     reviewDismissals,
+    marketPreference: useSeoMarketPreference(identity, data),
     brief,
     setupGoalAdvanced,
     setSetupGoalAdvanced,
     setupGoalPageId,
-    setupGoalSuggestion,
+    ...pageRead,
     addedId,
-    inspectingPage,
     organizationCredits: Boolean(session?.session.activeOrganizationId),
     setupScopeKey,
     reviewGoal: reviewGoal?.scopeKey === setupScopeKey ? reviewGoal : null,

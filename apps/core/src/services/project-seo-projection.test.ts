@@ -4084,6 +4084,35 @@ it("returns site market evidence only for a scope covering the audited pages", (
   const payload = parsePublicSeoArtifact({
     ...base,
     pages: [report, { ...report, request: { url: second.url } }],
+    rankingMarkets: [
+      {
+        countryCode: "AT",
+        languageCode: "de",
+        visibility: { top10: 0, next10: 12, visits: 6.7 },
+        targeting: "regional",
+        sourceRef: "private",
+        rows: [
+          {
+            keyword: "beispiel",
+            otherLanguage: true,
+            difficulty: 0,
+            intent: "commercial",
+            formats: ["video"],
+            demand: { previous: 0, recent: 12, through: "2026-06" },
+            primary: { countryCode: "DE", position: 12, volume: null },
+            position: 4,
+            volume: 32,
+            url: base.selection.pages[0].url,
+          },
+          {
+            keyword: "another",
+            position: 8,
+            volume: null,
+            url: "https://other.example/",
+          },
+        ],
+      },
+    ],
     strategy: {
       ...base.strategy,
       markets: undefined,
@@ -4098,6 +4127,29 @@ it("returns site market evidence only for a scope covering the audited pages", (
       scope: selection,
       observations: [stored],
     }).strategy;
+  expect(read(scope)?.rankingMarkets).toEqual([
+    {
+      countryCode: "AT",
+      languageCode: "de",
+      visibility: { top10: 0, next10: 12, visits: 6.7 },
+      targeting: "regional",
+      rows: [
+        {
+          keyword: "beispiel",
+          otherLanguage: true,
+          difficulty: 0,
+          intent: "commercial",
+          formats: ["video"],
+          demand: { previous: 0, recent: 12, through: "2026-06" },
+          primary: { countryCode: "DE", position: 12, volume: null },
+          position: 4,
+          volume: 32,
+          url: base.selection.pages[0].url,
+        },
+      ],
+    },
+  ]);
+  expect(read(input.scope)?.rankingMarkets).toBeUndefined();
   expect(read(scope)?.marketNote).toBe("missing_baseline");
   expect(read(input.scope)?.marketNote).toBeUndefined();
   expect(

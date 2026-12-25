@@ -53,6 +53,9 @@ export function useGoalDisclosure(
   return { setupGoalAdvanced, setSetupGoalAdvanced };
 }
 
+/** Core reads the page for up to 4 seconds and looks for its sitemap at the same time, for a little longer. */
+const SUGGESTION_LIMIT_MS = 10_000;
+
 export function useSeoGoalSuggestion(
   owner: SeoOwner,
   viewerId: string | undefined,
@@ -73,28 +76,43 @@ export function useSeoGoalSuggestion(
     retryOnMount: false,
     staleTime: Infinity,
     queryFn: async ({ signal }) => {
-      const response = await fetch(
-        `${seoOwnerApiPath(owner)}/brief/suggestion?pageId=${encodeURIComponent(pageId!)}`,
-        {
-          signal,
-          cache: "no-store",
-          credentials: "same-origin",
-          headers: seoViewerHeaders(viewerId, organizationId),
-        },
-      );
-      if (!response.ok) return null;
-      const value: SeoBriefSuggestion = await response.json();
-      return {
-        ...value,
-        action:
-          SEO_BRIEF_ACTIONS.find((action) => action === value?.action) ?? null,
-      };
+      // A full audit waits for this answer, so it always comes: a page that takes longer gives none.
+      const limit = AbortSignal.timeout(SUGGESTION_LIMIT_MS);
+      try {
+        const response = await fetch(
+          `${seoOwnerApiPath(owner)}/brief/suggestion?pageId=${encodeURIComponent(pageId!)}`,
+          {
+            signal: AbortSignal.any([signal, limit]),
+            cache: "no-store",
+            credentials: "same-origin",
+            headers: seoViewerHeaders(viewerId, organizationId),
+          },
+        );
+        if (!response.ok) return null;
+        const value: SeoBriefSuggestion = await response.json();
+        return {
+          ...value,
+          action:
+            SEO_BRIEF_ACTIONS.find((action) => action === value?.action) ??
+            null,
+        };
+      } catch (error) {
+        if (limit.aborted && !signal.aborted) return null;
+        throw error;
+      }
     },
   });
   return {
     setupGoalSuggestion:
       pageId && suggestion.data ? { ...suggestion.data, pageId } : null,
     inspectingPage: suggestion.isFetching,
+    retryPageRead:
+      pageId &&
+      suggestion.isFetched &&
+      !suggestion.data &&
+      !suggestion.isFetching
+        ? () => void suggestion.refetch()
+        : undefined,
   };
 }
 

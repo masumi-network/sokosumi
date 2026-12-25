@@ -57,3 +57,40 @@ describe("requireSeoFullAuditPriceApproval", () => {
     expect(error.message).toContain("price changed");
   });
 });
+
+it("requires the full bundled minimum before admission and refuses repeated or capped countries", async () => {
+  const { requestSeoAnalysisSchema } = await import(
+    "@/schemas/project-seo.schema"
+  );
+  const { seoAnalysisAdmissionCredits } = await import("./analysis-price");
+  const at = { countryCode: "AT", languageCode: "de" };
+  const terms = {
+    ...price,
+    version: 2,
+    markets: [at],
+    marketMinimumCredits: 500,
+  };
+  const input = {
+    kind: "audit_full",
+    countryCode: "DE",
+    languageCode: "de",
+    idempotencyKey: "approval",
+    fullAuditPrice: terms,
+  };
+  const valid = requestSeoAnalysisSchema.parse(input);
+  expect(seoAnalysisAdmissionCredits(valid, 1)).toBe(1250);
+  for (const change of [
+    { markets: [at, at] },
+    { markets: [{ ...at, countryCode: "DE" }] },
+    { maxCredits: 750 },
+    { marketMinimumCredits: 100 },
+    { markupPercent: 25 },
+    { markets: [{ ...at, languageCode: "fr" }] },
+  ])
+    expect(
+      requestSeoAnalysisSchema.safeParse({
+        ...input,
+        fullAuditPrice: { ...terms, ...change },
+      }).success,
+    ).toBe(false);
+});

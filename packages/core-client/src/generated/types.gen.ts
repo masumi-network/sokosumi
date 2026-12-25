@@ -75,6 +75,18 @@ export type AdminSeoAlerts = {
             directModelMicroUsd: number;
             dataForSeoMicroUsd: number;
             otherApiMicroUsd: number;
+        } | {
+            version: 2;
+            gatewayMicroUsd: number;
+            directModelMicroUsd: number;
+            dataForSeoMicroUsd: number;
+            otherApiMicroUsd: number;
+            markets: Array<{
+                countryCode: string;
+                languageCode: string;
+                delivered: boolean;
+                microUsd: number;
+            }>;
         } | null;
         hasTimeline?: boolean;
         reportFormats?: Array<'pdf' | 'markdown' | 'json'>;
@@ -16515,6 +16527,36 @@ export type ProjectSeoSiteEvidence = {
 };
 
 export type ProjectSeoStrategy = {
+    rankingMarkets?: Array<{
+        countryCode: string;
+        languageCode: string;
+        targeting?: 'regional' | 'language' | 'unconfirmed';
+        visibility?: {
+            top10?: number;
+            next10?: number;
+            visits?: number;
+        };
+        rows: Array<{
+            keyword: string;
+            intent?: 'informational' | 'commercial' | 'transactional' | 'navigational';
+            otherLanguage?: boolean;
+            difficulty?: number;
+            formats?: Array<'local_pack' | 'shopping' | 'video' | 'featured_snippet' | 'people_also_ask' | 'ai_overview' | 'images'>;
+            demand?: {
+                through: string;
+                previous: number;
+                recent: number;
+            };
+            primary?: {
+                countryCode: string;
+                position: number;
+                volume: number | null;
+            };
+            position: number;
+            volume: number | null;
+            url: string;
+        }>;
+    }>;
     markets?: {
         rows: Array<{
             country: string;
@@ -17234,7 +17276,7 @@ export type RequestProjectSeoAnalysisRequest = {
     maxProviderCalls?: number;
     fullAuditCredits?: 750;
     /**
-     * Required for `kind: "audit_full"`: `{kind: "cost_plus", version: 1, minimumCredits: 750, markupPercent: 50}`. The audit costs its provider cost plus 50%, at least 750 credits. It has no credit cap: `fullAuditLimits.usd` bounds the provider cost. Leave out `maxCredits`. Confirm the price with the person first.
+     * Required for `kind: "audit_full"`: `{kind: "cost_plus", version: 1, minimumCredits: 750, markupPercent: 50}`. The audit costs its provider cost plus 50%, at least 750 credits. It has no credit cap: `fullAuditLimits.usd` bounds the provider cost. Leave out `maxCredits`. For a single focus audit only, version 2 additionally requires marketMinimumCredits 500 and markets (up to two distinct additional countryCode and languageCode pairs). Each delivered market costs at least 500 credits or its verified cost plus 50%, whichever is higher. Confirm the price with the person first.
      */
     fullAuditPrice?: {
         kind: 'cost_plus';
@@ -17242,6 +17284,17 @@ export type RequestProjectSeoAnalysisRequest = {
         minimumCredits: 750;
         markupPercent: 50;
         maxCredits?: 750;
+    } | {
+        kind: 'cost_plus';
+        version: 2;
+        minimumCredits: 750;
+        markupPercent: 50;
+        maxCredits?: 750;
+        marketMinimumCredits: 500;
+        markets: Array<{
+            countryCode: string;
+            languageCode: string;
+        }>;
     };
     searchConsolePropertyId?: string;
     allowLimitedAudit?: true;
@@ -17249,7 +17302,11 @@ export type RequestProjectSeoAnalysisRequest = {
     includePropertyTotals?: true;
     includePageDiscovery?: true;
     /**
-     * The GA4 property a full audit may also read. Optional: without a GA4 connection, with a property the owner cannot read, or when one test read fails, the audit runs without Google Analytics.
+     * Require a verified analyticsPropertyId before creating this full audit or monitor. Existing scheduled runs keep their approved scope.
+     */
+    requireAnalytics?: true;
+    /**
+     * The GA4 property a full audit may also read. Unless requireAnalytics is set, the audit can run without Analytics if verification fails.
      */
     analyticsPropertyId?: string;
     publicSitemapUrl?: string;
@@ -17561,6 +17618,16 @@ export type SeoBriefSuggestion = {
     audience?: string;
     sitemapUrl?: string;
     primaryLocale?: string;
+    marketAdvice?: Array<{
+        countryCode: string;
+        languageCode: string;
+        reason: 'shipping' | 'regional' | 'traffic';
+    }>;
+    shippingCountries?: Array<string>;
+    alternatePages?: Array<{
+        locale: string;
+        url: string;
+    }>;
     locales?: Array<string>;
 };
 
@@ -136280,6 +136347,18 @@ export type PostTasksByIdEventsSeoSettlementV1Data = {
             directModelMicroUsd: number;
             dataForSeoMicroUsd: number;
             otherApiMicroUsd: number;
+        } | {
+            version: 2;
+            gatewayMicroUsd: number;
+            directModelMicroUsd: number;
+            dataForSeoMicroUsd: number;
+            otherApiMicroUsd: number;
+            markets: Array<{
+                countryCode: string;
+                languageCode: string;
+                delivered: boolean;
+                microUsd: number;
+            }>;
         };
         /**
          * Optional display-only cost breakdown (SeoFullAuditCostDetail). An invalid detail is not stored and does not change the charge.

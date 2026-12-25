@@ -249,7 +249,7 @@ export function SeoMonitorRow({
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
-                  <AlertDialogHeader>
+                  <AlertDialogHeader className="text-start">
                     <AlertDialogTitle>{t("endTitle")}</AlertDialogTitle>
                     <AlertDialogDescription>
                       {t("endBody")}

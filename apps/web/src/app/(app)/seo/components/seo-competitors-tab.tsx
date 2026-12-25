@@ -79,7 +79,7 @@ export function SeoCompetitorsTab({ model }: { model: SeoWorkspaceModel }) {
   ];
 
   return (
-    <div className="stagger min-w-0 space-y-6 pb-20">
+    <div className="stagger min-w-0 space-y-5 pb-20">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <fieldset
           className={cn(

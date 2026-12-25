@@ -19,6 +19,8 @@ const PERCENT = 100n;
 
 type Receipt = z.infer<typeof seoFullAuditCostSchema>;
 type Price = {
+  markets?: { countryCode: string; languageCode: string }[];
+  marketMinimumCredits?: number;
   minimumCredits: number;
   markupPercent: number;
   maxCredits?: number;
@@ -53,6 +55,48 @@ export function fullAuditCharge(cost: Receipt, terms: Price): number {
   const denominator = MICRO_USD_PER_USD * PERCENT;
   const numerator =
     total * CREDITS_PER_USD * (PERCENT + BigInt(terms.markupPercent));
+  if (cost.version === 2 || terms.markets) {
+    if (
+      cost.version !== 2 ||
+      !terms.markets ||
+      terms.markets.length !== cost.markets.length ||
+      terms.maxCredits !== undefined ||
+      terms.marketMinimumCredits !== 500
+    )
+      throw unprocessableEntity(
+        "Market receipts require matching approved countries",
+      );
+    let allocated = 0n,
+      extra = 0;
+    for (const [i, row] of cost.markets.entries()) {
+      const approved = terms.markets[i];
+      if (
+        !approved ||
+        row.countryCode !== approved.countryCode ||
+        row.languageCode !== approved.languageCode
+      )
+        throw unprocessableEntity(
+          "Market receipt differs from the approved list",
+        );
+      allocated += BigInt(row.microUsd);
+      if (row.delivered)
+        extra += Math.max(
+          terms.marketMinimumCredits,
+          Number((BigInt(row.microUsd) * 150n + 999999n) / 1000000n),
+        );
+    }
+    if (allocated > BigInt(cost.dataForSeoMicroUsd))
+      throw unprocessableEntity(
+        "Market costs exceed ranking provider receipts",
+      );
+    return (
+      extra +
+      Math.max(
+        terms.minimumCredits,
+        Number(((total - allocated) * 150n + 999999n) / 1000000n),
+      )
+    );
+  }
   const credits = Math.max(
     terms.minimumCredits,
     Number((numerator + denominator - 1n) / denominator),

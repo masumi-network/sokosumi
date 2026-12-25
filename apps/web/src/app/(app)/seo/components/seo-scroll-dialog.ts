@@ -19,11 +19,11 @@ export const SEO_SCROLL_DIALOG_CLASS =
  * crowd the body: then it keeps this height and scrolls inside the scrolling dialog.
  */
 export const SEO_SCROLL_DIALOG_BODY_CLASS =
-  "app-scrollbar relative -mx-6 mt-3 min-h-32 overflow-y-auto overscroll-contain px-6 pt-1 pb-4 [@media(max-height:30em)]:shrink-0 [@media(max-height:30em)]:overflow-visible";
+  "app-scrollbar relative -mx-6 mt-3 min-h-32 overflow-y-auto overscroll-contain px-6 pt-1 pb-6 scroll-py-4 [@media(max-height:30em)]:shrink-0 [@media(max-height:30em)]:overflow-visible";
 
 /** The footer at the dialog's foot, from edge to edge, with a top border. */
 export const SEO_SCROLL_DIALOG_FOOTER_CLASS =
-  "-mx-6 -mb-6 border-t px-6 pt-4 pb-6";
+  "-mx-6 -mb-6 shrink-0 border-t px-6 pt-4 pb-6";
 
 /** Keeps popovers inside the dialog so touch scroll works while the dialog locks body scroll. */
 export const SEO_DIALOG_CONTENT_SELECTOR = '[data-slot="dialog-content"]';

@@ -13,7 +13,10 @@ import {
 import prisma from "@/lib/db/prisma";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { SeoActor } from "@/schemas/project-seo.schema";
-import { checkAuditGoogleAnalytics } from "@/services/seo-audit-google-analytics";
+import {
+  checkAuditGoogleAnalytics,
+  verifyRequestedAnalytics,
+} from "@/services/seo-audit-google-analytics";
 import {
   connectionVersion,
   resolveSeoStatisticsIntegration,
@@ -602,8 +605,16 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
       });
     });
 
+    it("stops a required Analytics audit if the account cannot read the selection", async () => {
+      expectCoreLog("warn", "Google Analytics verification failed");
+      await expect(
+        verifyRequestedAnalytics(seoActor, "properties/999", true),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(reads.map((entry) => entry.slug)).toEqual([LIST_TOOL]);
+    });
+
     it("leaves the grant absent, never throwing, when any check fails", async () => {
-      expectCoreLog("warn", "The full audit runs without Google Analytics", 3);
+      expectCoreLog("warn", "Google Analytics verification failed", 3);
       expect(await checkAuditGoogleAnalytics(seoActor, undefined)).toBe(
         undefined,
       );

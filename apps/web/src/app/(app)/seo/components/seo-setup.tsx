@@ -2,6 +2,7 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import {
+  ArrowRight,
   ChevronDown,
   CircleAlert,
   Loader2,
@@ -23,6 +24,7 @@ import { Progress } from "@/components/ui/progress";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { cn } from "@/lib/utils";
 import { SeoGoogleConnection } from "./seo-google-connection";
+import { SeoMarketPreview } from "./seo-market-preview";
 import { SeoSetupGoal } from "./seo-setup-goal";
 import {
   SEO_DISPATCH_PAUSED_ID,
@@ -36,6 +38,8 @@ import {
 } from "./seo-setup-model";
 import { SEO_GHOST_EDGE_CLASS, SeoPageLink } from "./seo-shared";
 import { SeoStep, SeoStepList, type SeoStepMark } from "./seo-steps";
+import { useSeoSetupCheck } from "./use-seo-setup-detection";
+import { useSeoSetupGoal } from "./use-seo-setup-goal";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const TITLE_ID = "seo-setup-title";
@@ -163,6 +167,7 @@ export function SeoSetupCard({
 }) {
   const t = useTranslations("App.Seo");
   const pages = seoSetupPages(model.data);
+  const checking = useSeoSetupCheck(model);
   // The widest check this workspace can run on these pages: the first result is the full one where it can be.
   const run = seoRunAction(model.data);
   const full = run?.kind === "audit_full";
@@ -178,6 +183,18 @@ export function SeoSetupCard({
       : null;
   const goalPage = model.data.pages.find(
     (page) => page.id === model.setupGoalPageId,
+  );
+  const goal = useSeoSetupGoal(model, goalPage?.id ?? "", full);
+  const addPage = (
+    <Button
+      size="sm"
+      variant={setup.page === "done" ? "ghost" : "default"}
+      className={setup.page === "done" ? SEO_GHOST_EDGE_CLASS : undefined}
+      onClick={() => model.setDialog("page")}
+    >
+      <Plus />
+      {t("addPage")}
+    </Button>
   );
   return (
     <section
@@ -231,23 +248,14 @@ export function SeoSetupCard({
                     </li>
                   ))}
                 </ul>
+                {addPage}
               </CollapsibleContent>
             ) : (
               t("setup.pageBody")
             )
           }
         >
-          {/* The page is a means to the first check, which holds the card's one Iris fill: a bordered button is the
-              guide's secondary. */}
-          <Button
-            size="sm"
-            variant={setup.page === "done" ? "ghost" : "default"}
-            className={setup.page === "done" ? SEO_GHOST_EDGE_CLASS : undefined}
-            onClick={() => model.setDialog("page")}
-          >
-            <Plus />
-            {t("addPage")}
-          </Button>
+          {setup.page !== "done" && addPage}
         </SeoStep>
         {setup.page === "done" ? (
           <SeoStep
@@ -272,22 +280,65 @@ export function SeoSetupCard({
             }
           >
             {setup.connection === "waiting" ? null : (
-              <div className="space-y-2">
-                {/* Google is optional, so its button is outlined: the first check keeps the one Iris fill. */}
-                <SeoGoogleConnection
-                  onSettings={() => model.openStatistics("search_console")}
-                />
+              <div className="@container flex min-w-0 flex-col gap-3">
+                <div
+                  className="flex min-w-0 flex-col items-start gap-1"
+                  hidden={checking === "connections.checking"}
+                >
+                  <SeoGoogleConnection
+                    onSettings={() => model.openStatistics("search_console")}
+                  />
+                  {setup.check === "waiting" && goalPage && !checking ? (
+                    <SeoMarketPreview
+                      model={model}
+                      connecting
+                      editable={full}
+                      goal={goal}
+                    />
+                  ) : null}
+                </div>
+                {checking && (
+                  <div className="grid w-full max-w-sm gap-2">
+                    <p role="status" className="text-muted-foreground text-sm">
+                      {t(checking)}
+                    </p>
+                    <Progress
+                      aria-label={t(checking)}
+                      value={null}
+                      className="bg-muted h-1"
+                      indicatorClassName="animate-button-loading-sweep w-2/5 rounded-full motion-reduce:animate-none motion-reduce:transform-none!"
+                    />
+                  </div>
+                )}
                 {setup.connection === "next" ? (
-                  // The way past this step is a quiet action, and a link says it is one; a ghost button of the
-                  // same weight as the outlined one read as a second choice of equal weight.
-                  <Button
-                    size="sm"
-                    variant="link"
-                    className="-ms-3"
-                    onClick={model.skipGoogleSetup}
-                  >
-                    {t("setup.skipGoogle")}
-                  </Button>
+                  <div className="flex flex-col gap-2 @min-[26rem]:flex-row @min-[26rem]:flex-wrap">
+                    {!checking &&
+                    setup.check === "waiting" &&
+                    goalPage &&
+                    model.retryPageRead ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-auto min-h-10 max-w-full py-1.5 whitespace-normal @min-[26rem]:min-h-8"
+                        onClick={model.retryPageRead}
+                      >
+                        <RotateCw aria-hidden />
+                        {t("analysis.retryDetection")}
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-auto min-h-10 max-w-full py-1.5 whitespace-normal @min-[26rem]:min-h-8"
+                      disabled={Boolean(checking)}
+                      onClick={model.skipGoogleSetup}
+                    >
+                      {t("setup.skipGoogle")}
+                      <ArrowRight aria-hidden className="rtl:rotate-180" />
+                    </Button>
+                  </div>
                 ) : null}
               </div>
             )}
@@ -336,6 +387,7 @@ export function SeoSetupCard({
               <SeoSetupGoal
                 key={`${model.setupScopeKey}:${run?.kind ?? "paused"}`}
                 model={model}
+                goal={goal}
                 page={goalPage}
                 full={full}
               />

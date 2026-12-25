@@ -2,19 +2,19 @@
 
 import type { ProjectSeoPage } from "@sokosumi/core-client";
 import { ChevronDown, Play } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { Label } from "@/components/ui/label";
 import { SEO_BRIEF_ACTIONS, SEO_BRIEF_PAGE_LIMIT } from "./seo-brief-model";
 import { SeoField, SeoSelect } from "./seo-form-fields";
-import { useSeoSetupGoal } from "./use-seo-setup-goal";
+import { SeoMarketPreview } from "./seo-market-preview";
+import { SeoGoalHeadline, SeoSetupStatus } from "./seo-setup-review";
+import type { useSeoSetupGoal } from "./use-seo-setup-goal";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const AUTOMATIC = "automatic";
@@ -23,16 +23,16 @@ const ACTION_FIELD = "seo-setup-action";
 export function SeoSetupGoal({
   model,
   page,
+  goal,
   full,
 }: {
   model: SeoWorkspaceModel;
   page: ProjectSeoPage;
+  goal: ReturnType<typeof useSeoSetupGoal>;
   full: boolean;
 }) {
   const t = useTranslations("App.Seo");
-  const locale = useLocale();
   const advanced = useRef<HTMLButtonElement>(null);
-  const goal = useSeoSetupGoal(model, page.id, full);
   const label = (action: string) =>
     t(`brief.actions.${action.replaceAll(" ", "_")}`);
   const suggestion =
@@ -40,40 +40,47 @@ export function SeoSetupGoal({
       ? model.setupGoalSuggestion
       : null;
   const canRun = model.data.availableActions.canRequestAnalysis;
-  const collapsedSummary = goal.action
-    ? t(goal.share ? "setup.goal.selected" : "setup.goal.private", {
-        goal: label(goal.action),
+  const severalPages = model.data.scope.pageIds.length > 1;
+  // The role is shared with the goal, so the line names both.
+  const summary = goal.action
+    ? t("setup.goal.selected", {
+        goal: [goal.role && t(`brief.roles.${goal.role}`), label(goal.action)]
+          .filter(Boolean)
+          .join(" · "),
       })
     : full
       ? t("setup.goal.automatic")
       : null;
   return (
-    <div className="grid min-w-0 max-w-sm grid-cols-1 gap-3">
-      {model.inspectingPage ? (
-        <p role="status" className="text-muted-foreground text-sm">
-          {t("analysis.mapSearching")}
-        </p>
-      ) : suggestion &&
-        (suggestion.primaryLocale ||
-          suggestion.sitemapUrl ||
-          goal.suggested) ? (
-        <div className="space-y-0.5 text-sm">
-          <p className="font-medium">{t("setup.goal.detected")}</p>
-          <p className="text-muted-foreground">
-            {[
-              suggestion.primaryLocale &&
-                new Intl.DisplayNames([locale], { type: "language" }).of(
-                  suggestion.primaryLocale,
-                ),
-              suggestion.sitemapUrl && t("analysis.mapDetected"),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          {suggestion.audience && !model.brief.data?.revision && (
-            <p className="break-words">{suggestion.audience}</p>
-          )}
+    <div className="@container grid min-w-0 max-w-md grid-cols-1 gap-3">
+      {summary || severalPages ? (
+        <div className="grid min-w-0 gap-2">
+          {severalPages ? (
+            <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+              <bdi>{page.url}</bdi>
+            </p>
+          ) : null}
+          {summary &&
+            (goal.action ? (
+              <SeoGoalHeadline
+                goal={model.setupGoalAdvanced ? undefined : goal}
+              >
+                {summary}
+              </SeoGoalHeadline>
+            ) : (
+              <SeoSetupStatus found={false}>{summary}</SeoSetupStatus>
+            ))}
         </div>
+      ) : null}
+      {model.inspectingPage ? (
+        <SeoSetupStatus found={false}>
+          {t("analysis.mapSearching")}
+        </SeoSetupStatus>
+      ) : (
+        <SeoMarketPreview model={model} editable={full} />
+      )}
+      {suggestion?.audience && !model.brief.data?.revision ? (
+        <p className="text-sm break-words">{suggestion.audience}</p>
       ) : null}
       {suggestion &&
       model.brief.data &&
@@ -82,26 +89,23 @@ export function SeoSetupGoal({
           type="button"
           size="sm"
           variant="link"
-          className="-ms-3 h-auto justify-self-start whitespace-normal text-start"
+          className="h-auto justify-self-start px-0 whitespace-normal text-start"
           onClick={() => model.setDialog("brief")}
         >
           {t("setup.goal.reviewBrief")}
         </Button>
       ) : null}
-      {!model.setupGoalAdvanced && collapsedSummary ? (
-        <p className="text-muted-foreground text-sm">{collapsedSummary}</p>
-      ) : null}
       <Collapsible
+        className="flex flex-col gap-2 pt-1 @min-[20rem]:flex-row @min-[20rem]:flex-wrap"
         open={model.setupGoalAdvanced}
         onOpenChange={model.setSetupGoalAdvanced}
       >
-        {/* The fold is a quiet disclosure, as "Change options" of the run dialog: the Run button under it leads. */}
         <CollapsibleTrigger ref={advanced} asChild>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
-            className="group -ms-2 text-muted-foreground"
+            className="group h-auto min-h-10 max-w-full py-1.5 whitespace-normal @min-[20rem]:min-h-8"
           >
             {t("setup.goal.advanced")}
             <ChevronDown
@@ -110,14 +114,9 @@ export function SeoSetupGoal({
             />
           </Button>
         </CollapsibleTrigger>
-        <CollapsibleContent className="grid min-w-0 gap-3 pt-2">
+        <CollapsibleContent className="grid min-w-0 basis-full gap-3 py-1">
           {goal.canEdit ? (
             <>
-              {model.data.scope.pageIds.length > 1 ? (
-                <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">
-                  <bdi>{page.url}</bdi>
-                </p>
-              ) : null}
               <SeoField id={ACTION_FIELD} label={t("setup.goal.question")}>
                 <SeoSelect
                   id={ACTION_FIELD}
@@ -140,35 +139,6 @@ export function SeoSetupGoal({
                   ]}
                 />
               </SeoField>
-              {canRun && full && goal.action ? (
-                <div className="flex items-start gap-2">
-                  <Checkbox
-                    id="seo-setup-share"
-                    checked={goal.share}
-                    aria-describedby="seo-setup-share-details"
-                    onCheckedChange={(value) => goal.setShare(value === true)}
-                  />
-                  <div className="min-w-0 space-y-1">
-                    <Label htmlFor="seo-setup-share">
-                      {t("setup.goal.include")}
-                    </Label>
-                    <p
-                      className="text-muted-foreground text-sm [overflow-wrap:anywhere]"
-                      id="seo-setup-share-details"
-                    >
-                      {t("setup.goal.shareDetails", {
-                        url: page.url,
-                        goal: [
-                          goal.role && t(`brief.roles.${goal.role}`),
-                          label(goal.action),
-                        ]
-                          .filter(Boolean)
-                          .join(" · "),
-                      })}
-                    </p>
-                  </div>
-                </div>
-              ) : null}
               {goal.changed ? (
                 <p role="status" className="text-muted-foreground text-sm">
                   {t(
@@ -221,19 +191,19 @@ export function SeoSetupGoal({
             </p>
           )}
         </CollapsibleContent>
+        {canRun ? (
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            className="h-auto min-h-10 max-w-full py-1.5 whitespace-normal @min-[20rem]:min-h-8"
+            onClick={goal.review}
+          >
+            <Play />
+            {t(full ? "runFullAudit" : "runPageCheck")}
+          </Button>
+        ) : null}
       </Collapsible>
-      {canRun ? (
-        <Button
-          type="button"
-          variant="primary"
-          size="sm"
-          className="h-auto min-h-8 max-w-full justify-self-start whitespace-normal"
-          onClick={goal.review}
-        >
-          <Play />
-          {t(full ? "runFullAudit" : "runPageCheck")}
-        </Button>
-      ) : null}
     </div>
   );
 }

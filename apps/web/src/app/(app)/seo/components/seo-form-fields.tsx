@@ -52,6 +52,7 @@ export function SeoSelect({
   disabled,
   lang,
   triggerClassName,
+  describedBy,
 }: {
   id: string;
   name?: string;
@@ -64,6 +65,8 @@ export function SeoSelect({
   disabled?: boolean;
   lang?: string;
   triggerClassName?: string;
+  /** The id of the text that explains the value. */
+  describedBy?: string;
 }) {
   return (
     <Select
@@ -77,6 +80,7 @@ export function SeoSelect({
       <SelectTrigger
         id={id}
         lang={lang}
+        aria-describedby={describedBy}
         className={cn("w-full", triggerClassName)}
       >
         <SelectValue placeholder={placeholder} />

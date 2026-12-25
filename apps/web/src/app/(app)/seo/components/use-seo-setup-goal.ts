@@ -10,7 +10,8 @@ export function useSeoSetupGoal(
   pageId: string,
   full: boolean,
 ) {
-  const data = model.brief.data;
+  const data = model.brief?.data;
+  const scope = JSON.stringify([model.setupScopeKey, full]);
   const atPageLimit = Boolean(
     data &&
       Number.isInteger(data.revision) &&
@@ -20,14 +21,16 @@ export function useSeoSetupGoal(
     data && Number.isInteger(data.revision) && !atPageLimit ? data : undefined;
   const saved = briefPage(brief?.pages ?? [], pageId);
   const [choice, setChoice] = useState<{
+    scope: string;
     pageId: string;
     revision: number;
     action: Action;
-    share: boolean;
   } | null>(null);
-  // The parent keys setup by viewer, workspace and page selection. A brief revision also invalidates its consent.
+  // A local edit belongs to one viewer, selection, check type and brief revision.
   const current =
-    choice?.pageId === pageId && choice.revision === brief?.revision
+    choice?.scope === scope &&
+    choice.pageId === pageId &&
+    choice.revision === brief?.revision
       ? choice
       : null;
   if (choice && !current) setChoice(null);
@@ -39,35 +42,30 @@ export function useSeoSetupGoal(
       ? model.setupGoalSuggestion.action
       : null;
   const action = current ? current.action : (saved.action ?? detected);
-  const share = full && Boolean(action) && current?.share === true;
   const changed = Boolean(brief) && action !== saved.action;
 
-  function choose(action: Action, share = false) {
-    if (brief) setChoice({ pageId, revision: brief.revision, action, share });
+  function choose(action: Action) {
+    if (brief) setChoice({ scope, pageId, revision: brief.revision, action });
   }
 
   function review() {
     if (!model.data.availableActions.canRequestAnalysis) return;
     model.openAnalysis(
       full ? "audit_full" : "page_check",
-      brief && (changed || share)
-        ? { pageId, revision: brief.revision, action, changed, share }
+      brief && (changed || (full && action))
+        ? { pageId, revision: brief.revision, action, changed }
         : undefined,
     );
-    // Review owns this approval. Cancel keeps the draft and asks again before sharing it.
-    if (share) choose(action);
   }
 
   return {
     canEdit: Boolean(brief),
-    suggested: Boolean(!current && detected),
     atPageLimit,
+    suggested: !current && !saved.action && Boolean(detected),
     action,
     role: saved.role,
     changed,
-    share,
     choose,
     review,
-    setShare: (value: boolean) => choose(action, value),
   };
 }

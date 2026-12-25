@@ -85,6 +85,32 @@ describe("SEO analysis request", () => {
   });
 });
 
+describe("Google Analytics approval", () => {
+  it("requires a selected property and full access when the audit depends on Analytics", () => {
+    const analysis = {
+      kind: "audit_full",
+      pageIds: [randomUUID()],
+      countryCode: "US",
+      languageCode: "en",
+      idempotencyKey: "analytics-approval",
+      requireAnalytics: true,
+    };
+    const selected = { ...analysis, analyticsPropertyId: "properties/123" };
+    expect(requestSeoAnalysisSchema.safeParse(analysis).success).toBe(false);
+    expect(requestSeoAnalysisSchema.safeParse(selected).success).toBe(true);
+    expect(
+      requestSeoAnalysisSchema.safeParse({
+        ...selected,
+        allowLimitedAudit: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      requestSeoAnalysisSchema.safeParse({ ...selected, kind: "page_check" })
+        .success,
+    ).toBe(false);
+  });
+});
+
 describe("SEO focus page properties", () => {
   it("accepts one property for each focus page only", () => {
     const [a, b] = [randomUUID(), randomUUID()];

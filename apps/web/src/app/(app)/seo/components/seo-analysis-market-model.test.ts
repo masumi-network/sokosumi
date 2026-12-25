@@ -3,12 +3,15 @@ import {
   changeSeoAnalysisMarket,
   editSeoAnalysisKeywords,
   initialSeoAnalysisMarket,
+  localeMarket,
   readSeoAnalysisOptions,
   saveSeoAnalysisOptions,
   seoAnalysisKeywordDraft,
   seoAnalysisOptionsStorageKey,
   seoDefaultMarket,
+  seoMarketDefault,
 } from "./seo-analysis-market-model";
+import { SEO_COUNTRIES } from "./seo-form-model";
 
 const KEYWORDS = [
   {
@@ -178,6 +181,61 @@ describe("SEO check default market", () => {
     expect(
       seoDefaultMarket(workspace([page("a", "https://example.com/")]), "de"),
     ).toEqual({ countryCode: "DE", languageCode: "de" });
+  });
+  it.each([
+    // A region or a country domain names the country; a language alone gives a likely one.
+    ["de-AT", "com", "AT", false],
+    ["de", "ch", "CH", false],
+    ["de", "com", "DE", true],
+    ["pt", "com", "BR", true],
+    ["en-AU", "com", "US", true],
+    // A likely country counts only when a check can search there.
+    ...[
+      ["ja", "JP"],
+      ["ko", "KR"],
+      ["sv", "SE"],
+      ["pl", "PL"],
+    ].map(
+      ([language, country]) =>
+        [
+          language,
+          "com",
+          SEO_COUNTRIES.find((code) => code === country) ?? "US",
+          true,
+        ] as const,
+    ),
+  ] as const)(
+    "reads %s on .%s as a page for %s (guessed: %s)",
+    (locale, domain, countryCode, countryGuessed) => {
+      expect(localeMarket(locale, domain)).toEqual({
+        market: { countryCode, languageCode: locale.split("-")[0] },
+        countryGuessed,
+      });
+    },
+  );
+  it("lets the page's language win over an earlier check in US English only", () => {
+    const pages = [page("a", "https://example.com/")];
+    const check = (countryCode: string, languageCode: string) => ({
+      observedAt: new Date("2026-02-01T00:00:00Z"),
+      countryCode,
+      languageCode,
+    });
+    expect(
+      seoMarketDefault(workspace(pages, [check("US", "en")]), "de"),
+    ).toMatchObject({
+      market: { countryCode: "DE", languageCode: "de" },
+      source: "page",
+    });
+    expect(
+      seoMarketDefault(workspace(pages, [check("FR", "fr")]), "de"),
+    ).toEqual({
+      market: { countryCode: "FR", languageCode: "fr" },
+      source: "check",
+    });
+    // The old Hebrew code gets its current one.
+    expect(seoMarketDefault(workspace(pages), "iw").market.languageCode).toBe(
+      "he",
+    );
   });
   it("takes the newest check's market, then the country of the page's domain, then US English", () => {
     expect(

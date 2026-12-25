@@ -101,40 +101,42 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
       : defaultIdeaFilter(filteredIdeaCounts);
 
   return (
-    <div className="stagger min-w-0 space-y-6 pb-20">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <fieldset
-          className={cn(
-            SEGMENTED_CONTROL_CLASS_NAME,
-            "min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
-          )}
-        >
-          <legend className="sr-only">{t("tabs.keywords")}</legend>
-          {sections.map(({ id, label, count }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={section === id}
-              data-state={section === id ? "on" : "off"}
-              className={cn(
-                SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                "max-sm:h-10 max-sm:gap-1 max-sm:px-2 sm:flex-none sm:px-4",
-              )}
-              onClick={() => setSection(id)}
-            >
-              <span>{label}</span>
-              {count > 0 ? (
-                <span
-                  aria-hidden
-                  className="text-muted-foreground text-xs tabular-nums"
-                >
-                  {count}
-                </span>
-              ) : null}
-            </button>
-          ))}
-        </fieldset>
-      </div>
+    <div className="stagger min-w-0 space-y-5 pb-20">
+      {(sections.length > 1 || groups.checked.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <fieldset
+            className={cn(
+              SEGMENTED_CONTROL_CLASS_NAME,
+              "min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
+            )}
+          >
+            <legend className="sr-only">{t("tabs.keywords")}</legend>
+            {sections.map(({ id, label, count }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={section === id}
+                data-state={section === id ? "on" : "off"}
+                className={cn(
+                  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+                  "max-sm:h-10 max-sm:gap-1 max-sm:px-2 sm:flex-none sm:px-4",
+                )}
+                onClick={() => setSection(id)}
+              >
+                <span>{label}</span>
+                {count > 0 ? (
+                  <span
+                    aria-hidden
+                    className="text-muted-foreground text-xs tabular-nums"
+                  >
+                    {count}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </fieldset>
+        </div>
+      )}
 
       {/* Ideas subtab passes all filtered ideas so the Opportunity map can compare recommended vs. all ideas. */}
       {section === "ideas" && filtered.ideas.length > 0 && (

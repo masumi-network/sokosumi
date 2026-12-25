@@ -69,7 +69,7 @@ import { requireLockedOpenProject } from "./project-social-connections.service";
 import { pinSeoAuditBrief } from "./seo-audit-brief-dispatch";
 import {
   type AuditGoogleAnalyticsProof,
-  checkAuditGoogleAnalytics,
+  verifyRequestedAnalytics,
 } from "./seo-audit-google-analytics";
 import {
   type AuditSearchConsoleProof,
@@ -234,9 +234,10 @@ export async function requestProjectSeoAnalysis(
     ready.pages,
     input.searchConsolePropertyId,
   );
-  const analyticsAccess = await checkAuditGoogleAnalytics(
+  const analyticsAccess = await verifyRequestedAnalytics(
     actor,
     input.analyticsPropertyId,
+    input.requireAnalytics,
   );
   return serializableTransaction(
     (tx) =>

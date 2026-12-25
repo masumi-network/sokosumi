@@ -3,10 +3,15 @@
 import {
   SEO_FULL_AUDIT_CREDITS,
   SEO_LIGHT_AUDIT_MIN_CREDITS,
-  seoFullAuditAutoPages,
 } from "@sokosumi/utils";
-import { CalendarClock, ChevronDown, Loader2, Play } from "lucide-react";
-import { useTranslations } from "next-intl";
+import {
+  CalendarClock,
+  ChevronDown,
+  Loader2,
+  Play,
+  Search,
+} from "lucide-react";
+import { useNow, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { TaskScheduleWhen } from "@/app/tasks/components/task-schedule-when";
 import { Button } from "@/components/ui/button";
@@ -26,7 +31,6 @@ import { cn } from "@/lib/utils";
 import { useAnalysisFocus, useSeoAnalysisFields } from "./seo-analysis-fields";
 import {
   seoAnalysisOptionsStorageKey,
-  seoDefaultMarket,
   seoFreeAnalysisMarket,
 } from "./seo-analysis-market-model";
 import {
@@ -36,6 +40,7 @@ import {
   SeoFullAuditOptionsButton,
   SeoFullAuditScopeNote,
 } from "./seo-analysis-summary";
+import { SeoAuditAnalyticsField } from "./seo-audit-analytics";
 import { SeoBriefDialog } from "./seo-brief-dialog";
 import { SeoBriefControl, SeoBriefDetails } from "./seo-brief-summary";
 import { SeoFocusPages } from "./seo-focus-pages";
@@ -48,6 +53,9 @@ import {
   seoAnalysisMaxCredits,
   seoScopePage,
 } from "./seo-form-model";
+import { SeoMarketAlternatives } from "./seo-market-preview";
+import { seoMarketSuggestions } from "./seo-market-suggestions";
+import { RankingExtras, useRankingExtras } from "./seo-ranking-extras";
 import {
   revealFocused,
   SEO_SCROLL_DIALOG_BODY_CLASS,
@@ -55,9 +63,11 @@ import {
   SEO_SCROLL_DIALOG_FOOTER_CLASS,
 } from "./seo-scroll-dialog";
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
+import { SeoMarketStatus } from "./seo-setup-review";
 import { SeoSitemapInput } from "./seo-sitemap-input";
 import { useSeoAnalysisForm } from "./use-seo-analysis";
 import { useSeoAnalysisMarket } from "./use-seo-analysis-market";
+import { useSeoSetupDetection } from "./use-seo-setup-detection";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const OPTIONS_ID = "seo-analysis-options";
@@ -83,9 +93,6 @@ export function SeoAnalysisDialog({
   const validationErrorId = useId();
   useAnalysisFocus(form, formElement, scheduleElement);
   const [editingBrief, setEditingBrief] = useState(false);
-  // The share box of the brief summary unticks once; the dialog holds no way to put the consent back.
-  const [keepSetupSelection, setKeepSetupSelection] = useState(true);
-
   const optionsKey = seoAnalysisOptionsStorageKey(
     model.viewerKey,
     form.workspace,
@@ -94,55 +101,59 @@ export function SeoAnalysisDialog({
   const full = form.kind === "audit_full";
   const oneOffFull = full && !monitor;
   const light = form.light;
-  // The custom check is its choice of checks and lists: they show outright, and the rest keeps its defaults.
   const custom = form.kind === "audit_lite";
-  // A focused check is the one check that lets the reader set its market.
   const focused = form.kind === "rankings" || form.kind === "links";
-  // The market and the devices matter where a check reads keyword positions: the Light audit's backlinks and page
-  // inspection read none, so it asks for neither.
   const picksDevices = (focused || custom) && form.wantsKeywords;
   const wantsMarket = focused || full || picksDevices;
   const noService = !form.serviceAvailable;
   // An opener named a check these pages or this service cannot run: the form says so and sends nothing.
   const blocked = noService || form.refused;
+  const auditedPage = form.focusPlan
+    ? form.workspace.pages.find((page) => page.id === form.focusPageIds[0])
+    : seoScopePage(form.workspace);
   // A request that names focus pages runs an audit per site, so no one sitemap fits it.
   const sitemapSeed =
     full &&
     !form.sendsFocus &&
     form.workspace.scope.pageIds.length < SEO_MAX_PAGES
-      ? seoScopePage(form.workspace)?.url
+      ? auditedPage?.url
       : undefined;
-  // The fold holds what a check can change: the sitemap of a full audit, the market of a check that reads one, the
-  // Google data of a full audit, and the end of a schedule.
   const hasOptions = wantsMarket || Boolean(sitemapSeed) || monitor;
-  const detected =
-    full &&
-    !form.sendsFocus &&
-    model.setupGoalSuggestion?.pageId === seoScopePage(form.workspace)?.id
-      ? model.setupGoalSuggestion
-      : null;
-  const [initialLocale] = useState(detected?.primaryLocale);
-  const defaultMarket = seoDefaultMarket(
-    form.workspace,
-    full ? initialLocale : undefined,
+  const { detected, detecting } = useSeoSetupDetection(
+    model,
+    full ? auditedPage?.id : undefined,
   );
+  const now = useNow();
+  const markets = seoMarketSuggestions(
+    form.workspace,
+    detected,
+    auditedPage?.url,
+    now.valueOf(),
+    model.statisticsSync?.searchConsolePropertyId,
+  );
+  const defaultMarket = markets.origin;
   const [freeMarket] = useState(() =>
-    seoFreeAnalysisMarket(form.workspace.keywords, defaultMarket),
+    seoFreeAnalysisMarket(form.workspace.keywords, defaultMarket.market),
   );
   const market = useSeoAnalysisMarket(
     form.workspace.keywords,
     undefined,
-    defaultMarket,
-    optionsKey,
+    defaultMarket.market,
+    model.marketPreference,
+    detecting && defaultMarket.source !== "check",
   );
   const limits: SeoAnalysisLimits = form.usesPaidData
     ? { kind: "requests", count: form.providerCallsFor(market.keywords) }
     : { kind: "free" };
   const maxCredits = full ? null : seoAnalysisMaxCredits(limits);
-  // A full audit has no maximum, so its line never says "up to"; the Light audit names its floor and a focused check
-  // its ceiling. The free HTML check says its price too: 0 credits, so the line never stays empty where a reader
-  // looks for one.
-  // A one-off full audit runs one audit per focus page, each at least the full audit's price.
+  const extras = useRankingExtras(
+    markets,
+    market,
+    optionsKey,
+    oneOffFull && !market.detecting && form.focusPageIds.length === 1
+      ? auditedPage?.id
+      : undefined,
+  );
   const audits = form.focusPlan?.audits.length || 1;
   const otherPrice = full
     ? t("analysis.fullAuditCreditsPerRun", {
@@ -159,7 +170,6 @@ export function SeoAnalysisDialog({
               credits: maxCredits,
             })
           : null;
-  // With no focus page left there is no audit to price.
   const priceOf = (focusPlan: typeof form.focusPlan) =>
     focusPlan
       ? focusPlan.audits.length
@@ -170,7 +180,6 @@ export function SeoAnalysisDialog({
         : null
       : otherPrice;
   const price = priceOf(form.focusPlan);
-  // The title names the check that starts, or the check that gets a schedule.
   const title = monitor
     ? t(`monitor.schedule.${form.kind}`)
     : full
@@ -178,6 +187,63 @@ export function SeoAnalysisDialog({
       : t(`analysis.${form.kind}`);
   const { marketFields, keywordsField, competitorsField, devicesField } =
     useSeoAnalysisFields(form, market, validationErrorId, detected?.locales);
+  const setupReview = full ? (
+    <div className="space-y-2">
+      <SeoMarketStatus
+        detecting={market.detecting}
+        chosen={market.chosen}
+        origin={defaultMarket}
+        languageCode={market.languageCode}
+        pageLocale={
+          form.focusPlan && form.focusPageIds.length !== 1
+            ? undefined
+            : detected?.primaryLocale
+        }
+      />
+      {!market.detecting &&
+        (!form.focusPlan || form.focusPageIds.length === 1) && (
+          <SeoMarketAlternatives
+            markets={markets}
+            active={market}
+            choose={market.setMarket}
+          />
+        )}
+      <RankingExtras extras={extras} />
+      {sitemapSeed ? (
+        <SeoSitemapInput
+          key={sitemapSeed}
+          seed={sitemapSeed}
+          detected={detected?.sitemapUrl}
+          searching={detecting}
+          checked={Boolean(detected)}
+        />
+      ) : null}
+      {full && !model.googleConnected && (
+        <div className="text-muted-foreground flex items-start gap-2 text-sm">
+          <Search aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <p>
+            {t("analysis.googleUnavailable")}{" "}
+            {model.googleAvailable && t("analysis.googlePermission")}{" "}
+            {model.googleAvailable && (
+              <button
+                className="text-foreground underline underline-offset-2"
+                type="button"
+                disabled={model.pending}
+                onClick={() => model.openStatistics("search_console")}
+              >
+                {t("connections.connectGoogle")}
+              </button>
+            )}
+          </p>
+        </div>
+      )}
+      <SeoAuditAnalyticsField
+        analytics={form.analytics}
+        disabled={model.pending}
+        onConnections={() => model.openStatistics("ga4")}
+      />
+    </div>
+  ) : null;
   return (
     <Dialog
       open
@@ -196,7 +262,7 @@ export function SeoAnalysisDialog({
           (event.currentTarget as HTMLElement | null)?.focus();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle>{title}</DialogTitle>
           {oneOffFull ? (
             <SeoAnalysisSummary
@@ -208,7 +274,12 @@ export function SeoAnalysisDialog({
               market={null}
               devices={[]}
               keywords={null}
-              className="text-muted-foreground text-sm break-words"
+              className={
+                form.workspace.scope.pageIds.length === 1 &&
+                !model.filters.scopeId
+                  ? "sr-only"
+                  : "text-muted-foreground text-sm break-words"
+              }
             />
           ) : null}
           {/* For screen readers: on screen the title and the one summary line say it. */}
@@ -221,9 +292,8 @@ export function SeoAnalysisDialog({
           id={formId}
           className={cn(
             SEO_SCROLL_DIALOG_BODY_CLASS,
-            oneOffFull ? "space-y-3" : "space-y-6",
+            oneOffFull ? "space-y-4" : "space-y-6",
           )}
-          // A closed field the browser refuses cannot take focus: open the fields so its message shows.
           onInvalidCapture={(event) => {
             form.setOptionsOpen(true);
             const target = event.target;
@@ -236,24 +306,10 @@ export function SeoAnalysisDialog({
           }}
           onSubmit={(event) => {
             event.preventDefault();
+            if (market.detecting) return;
             void form.submit(new FormData(event.currentTarget));
           }}
         >
-          {full && !model.googleConnected && (
-            <p className="text-muted-foreground text-sm">
-              {t("analysis.googleUnavailable")}{" "}
-              {model.googleAvailable && (
-                <button
-                  className="text-foreground underline underline-offset-2"
-                  type="button"
-                  disabled={model.pending}
-                  onClick={() => model.openStatistics("search_console")}
-                >
-                  {t("connections.connectGoogle")}
-                </button>
-              )}
-            </p>
-          )}
           {oneOffFull ? (
             <>
               {form.focusPlan ? (
@@ -265,7 +321,7 @@ export function SeoAnalysisDialog({
                 />
               ) : null}
               {hasOptions || model.brief ? (
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   {hasOptions ? (
                     <SeoFullAuditOptionsButton
                       controlsId={OPTIONS_ID}
@@ -273,7 +329,7 @@ export function SeoAnalysisDialog({
                       onToggle={() => form.setOptionsOpen((open) => !open)}
                       countryCode={market.countryCode}
                       languageCode={market.languageCode}
-                      googleConnected={model.googleConnected}
+                      detecting={market.detecting}
                     />
                   ) : null}
                   {model.brief ? (
@@ -285,16 +341,14 @@ export function SeoAnalysisDialog({
                   ) : null}
                 </div>
               ) : null}
-              {sitemapSeed && (
-                <SeoSitemapInput
-                  key={sitemapSeed}
-                  seed={sitemapSeed}
-                  detected={detected?.sitemapUrl}
-                  searching={model.inspectingPage}
-                  checked={Boolean(detected)}
-                  optionsOpen={false}
+              {model.brief && (
+                <SeoBriefDetails
+                  workspace={form.workspace}
+                  brief={form.reviewBrief}
+                  model={model}
                 />
               )}
+              {setupReview}
               {form.reviewGoal?.changed && !form.reviewGoal.action ? (
                 <p className="text-muted-foreground text-xs">
                   {t("setup.goal.private", {
@@ -308,15 +362,12 @@ export function SeoAnalysisDialog({
             <div className="bg-muted space-y-2 rounded-lg px-4 pt-4 pb-2">
               <SeoAnalysisSummary
                 pages={form.workspace.scope.pageIds.length}
-                // The page picker's own choice: "All N pages" when nothing is picked, else the group's name.
                 scopeName={
                   model.filters.scopeId ? form.workspace.scope.name : null
                 }
                 allPages={!model.filters.scopeId && !model.filters.pageId}
-                // The full audit, the light audit and the custom check send their market and devices unchanged, so
-                // the line says none: a value the reader cannot set is not a choice to review.
                 market={
-                  wantsMarket
+                  wantsMarket && !market.detecting
                     ? {
                         countryCode: market.countryCode,
                         languageCode: market.languageCode,
@@ -359,16 +410,6 @@ export function SeoAnalysisDialog({
                   {t("setup.goal.unsupportedCheck")}
                 </p>
               ) : null}
-              {full && !form.sendsFocus ? (
-                <p className="text-muted-foreground text-sm">
-                  {t("analysis.relatedPages", {
-                    count: SEO_MAX_PAGES,
-                    added: seoFullAuditAutoPages(
-                      form.workspace.scope.pageIds.length,
-                    ),
-                  })}
-                </p>
-              ) : null}
               {light ? (
                 <p className="text-muted-foreground text-sm">
                   {t("analysis.lightOnly")}
@@ -393,14 +434,9 @@ export function SeoAnalysisDialog({
                   {t("analysis.options")}
                 </Button>
               ) : null}
-              {/* Who sees the Google data a full audit adds, only while it is in and a Google account is connected. */}
-              {full && model.googleConnected ? (
-                <p className="text-muted-foreground text-sm">
-                  {t("analysis.googleShared")}
-                </p>
-              ) : null}
             </div>
           )}
+          {monitor ? setupReview : null}
           {/* What limits or stops the check shows with the fields closed too: it explains the button. */}
           {form.refused ? (
             <p role="alert" className="text-destructive text-sm">
@@ -459,13 +495,6 @@ export function SeoAnalysisDialog({
                 />
               </SeoField>
             ) : null}
-            {sitemapSeed && monitor && (
-              <SeoSitemapInput
-                key={sitemapSeed}
-                seed={sitemapSeed}
-                detected={detected?.sitemapUrl}
-              />
-            )}
             {wantsMarket ? (
               <>
                 {marketFields}
@@ -475,18 +504,6 @@ export function SeoAnalysisDialog({
             ) : null}
             {picksDevices ? devicesField : null}
           </div>
-          {oneOffFull && model.brief ? (
-            <SeoBriefDetails
-              brief={form.reviewBrief}
-              setupGoal={
-                keepSetupSelection && form.reviewGoal?.share
-                  ? form.reviewGoal
-                  : null
-              }
-              onShareChange={() => setKeepSetupSelection(false)}
-              model={model}
-            />
-          ) : null}
           {/* The custom check is its choice: which checks run, and the lists the paid ones read. The market and the
               devices stay at their defaults, as with every check that does not ask for them. */}
           {custom && form.canUsePaidSearchData ? (
@@ -552,12 +569,8 @@ export function SeoAnalysisDialog({
                 value={form.when}
                 onChange={form.setWhen}
                 maxRunCount={SEO_MAX_MONITOR_RUNS}
-                // A site changes by the week: weekly or monthly is the whole choice, and a schedule ends after
-                // its runs or never. Every day, weekdays, a day count, a cron and an end date added choices
-                // a site owner does not need (owner, after pass 59).
                 repeats={SEO_MONITOR_REPEATS}
                 endsModes={SEO_MONITOR_ENDS}
-                // The end of a schedule is a choice under "Change options": the plan and its runs lead.
                 showEnds={form.optionsOpen}
                 className="space-y-5"
               />
@@ -589,8 +602,6 @@ export function SeoAnalysisDialog({
           ) : null}
           {full ? (
             <SeoFullAuditScopeNote
-              oneOffFull={oneOffFull}
-              googleConnected={model.googleConnected}
               sendsFocus={form.sendsFocus}
               selectedPageCount={form.workspace.scope.pageIds.length}
             />
@@ -626,17 +637,26 @@ export function SeoAnalysisDialog({
         <DialogFooter
           className={cn(
             SEO_SCROLL_DIALOG_FOOTER_CLASS,
-            "flex-col sm:flex-row sm:items-center sm:justify-between",
+            "flex-col gap-3 text-start sm:flex-row sm:flex-wrap sm:items-center sm:justify-between",
           )}
         >
           <div className="min-w-0">
-            <SeoAnalysisPrice
-              monitor={monitor}
-              oneOffFull={oneOffFull}
-              focusPlan={form.focusPlan}
-              pages={form.workspace.pages}
-              fallbackPrice={price}
-            />
+            {extras.selected.length ? (
+              <p
+                className="text-sm font-semibold tabular-nums"
+                aria-live="polite"
+              >
+                {t("analysis.marketTotal", { credits: extras.minimum })}
+              </p>
+            ) : (
+              <SeoAnalysisPrice
+                monitor={monitor}
+                oneOffFull={oneOffFull}
+                focusPlan={form.focusPlan}
+                pages={form.workspace.pages}
+                fallbackPrice={price}
+              />
+            )}
             {oneOffFull && (
               <p className="text-muted-foreground text-xs">
                 {t(
@@ -648,7 +668,6 @@ export function SeoAnalysisDialog({
             )}
           </div>
           <div className="flex flex-col-reverse gap-2 sm:ms-auto sm:flex-row sm:items-center">
-            {/* The close button and Escape leave the form; a Cancel beside the submit said it twice. */}
             {blocked || form.staleGoal ? (
               <Button
                 type="button"
@@ -659,7 +678,6 @@ export function SeoAnalysisDialog({
                 {t("analysis.returnToAudit")}
               </Button>
             ) : null}
-            {/* The one commit of the dialog wears the one brand fill, as every Sokosumi form's submit. */}
             <Button
               type="submit"
               form={formId}
@@ -667,6 +685,8 @@ export function SeoAnalysisDialog({
               loading={model.pending || form.selectingProperty}
               disabled={
                 blocked ||
+                market.detecting ||
+                !form.analytics.settled ||
                 form.staleGoal ||
                 form.focusPlan?.audits.length === 0 ||
                 !form.workspace.scope.pageIds.length ||
@@ -696,18 +716,19 @@ export function SeoAnalysisDialog({
         </DialogFooter>
         {form.warning ? (
           <SeoSearchConsoleWarning
-            // Each refusal asks afresh: its choice starts empty, also for the same focus page.
             key={form.refusal}
             reason={form.warning}
             model={model}
             mode={monitor ? "monitor" : "audit"}
-            // The retry runs the audits of the refused request, so the warning names their price.
-            price={priceOf(form.warningFocusPlan)}
+            price={
+              form.warningMinimum
+                ? t("analysis.marketTotal", { credits: form.warningMinimum })
+                : priceOf(form.warningFocusPlan)
+            }
             selectingProperty={form.selectingProperty}
             disabled={form.staleGoal}
             propertyChoice={form.propertyChoice}
             onClose={() => model.setDialog(null)}
-            // A retry sends the request Core refused; a focus page's property goes with it.
             onRetry={(propertyId) =>
               void form.retry(form.propertyChoice ? propertyId : undefined)
             }

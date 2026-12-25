@@ -138,6 +138,28 @@ describe("automatic Google statistics", () => {
     expect(to).toBe(yesterday.toISOString().slice(0, 10));
   });
 
+  it("collects Google Analytics for the property of the site, and never for a lone unrelated one", async () => {
+    connected = false;
+    analyticsConnected = true;
+    propertyRows = [{ id: "properties/1", name: "Bakery" }];
+    const { result, unmount } = mount();
+    await waitFor(() =>
+      expect(result.current.statisticsSync.propertyProvider).toBe("ga4"),
+    );
+    expect(collect).not.toHaveBeenCalled();
+    unmount();
+    propertyRows = [
+      { id: "properties/2", name: "example-staging" },
+      { id: "properties/3", name: "example" },
+    ];
+    mount();
+    await waitFor(() => expect(collect).toHaveBeenCalledOnce());
+    expect(JSON.parse(collect.mock.calls[0][1].body)).toMatchObject({
+      provider: "ga4",
+      propertyId: "properties/3",
+    });
+  });
+
   it("starts collection when Google connects after the workspace mounted", async () => {
     connected = false;
     const { client } = mount();

@@ -397,7 +397,7 @@ export function SeoAuditIndex({
         }}
       >
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
-          <DialogHeader>
+          <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
             <DialogTitle>{t("audits.create")}</DialogTitle>
             <DialogDescription>{t("audits.createHelp")}</DialogDescription>
           </DialogHeader>

@@ -28,11 +28,20 @@ import { getSeoAnalysisExecution } from "./analysis-executor-config";
 import { requireFullAuditBillingContext } from "./audit-settlement";
 import { originalSeoAuditPacket } from "./related-page-selection";
 
+function minimumFor(price: z.infer<typeof storedSeoFullAuditPriceSchema>) {
+  if (price.kind === "fixed") return price.credits;
+  return price.version === 2
+    ? price.minimumCredits + price.markets.length * price.marketMinimumCredits
+    : (price.maxCredits ?? price.minimumCredits);
+}
+
 /** Balance required before dispatch. Uncapped full audits check only their minimum here. */
 export function seoAnalysisAdmissionCredits(
   input: RequestSeoAnalysis,
   pageCount: number,
 ): number {
+  if (input.kind === "audit_full" && input.fullAuditPrice)
+    return minimumFor(input.fullAuditPrice);
   if (input.lightAudit) return SEO_LIGHT_AUDIT_MIN_CREDITS;
   return input.kind === "audit_full"
     ? (input.fullAuditPrice?.maxCredits ??
@@ -296,7 +305,7 @@ export async function requireSeoTaskStartBalance(
   const ceiling =
     analysis.kind === "audit_full"
       ? ((packet.price?.kind === "cost_plus"
-          ? (packet.price.maxCredits ?? packet.price.minimumCredits)
+          ? minimumFor(packet.price)
           : packet.price?.credits) ??
         seoCreditsForCents(
           packet.pageUrls.length <= 1

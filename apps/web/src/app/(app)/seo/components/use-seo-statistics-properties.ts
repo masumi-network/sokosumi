@@ -11,6 +11,7 @@ import {
   seoViewerHeaders,
   seoWorkspaceOwner,
 } from "@/lib/seo/owner";
+import { seoAuditSites } from "./seo-audit-analytics-model";
 import {
   type SeoStatisticsProvider,
   savedSeoStatistics,
@@ -115,11 +116,19 @@ export function useSeoStatisticsProperties(
       ? workspace.searchConsolePropertyId
       : savedSeoStatistics(workspace.metrics, provider)?.propertyId);
   const requestedGscProperty = provider === "search_console" && Boolean(wanted);
+  // One Google Analytics property never stands for several sites, and a list that was cut short cannot show that its
+  // match is the only one: the reader chooses there.
+  const canMatch =
+    provider === "search_console" ||
+    (properties.data?.status === "available" &&
+      seoAuditSites(pages, workspace.scope.pageIds).length === 1);
   const propertyId = candidates.some((property) => property.id === wanted)
     ? (wanted ?? "")
     : requestedGscProperty
       ? ""
-      : seoMatchingProperty(provider, candidates, pages[0]?.url);
+      : canMatch
+        ? seoMatchingProperty(provider, candidates, pages[0]?.url)
+        : "";
   const sitesWithoutProperty =
     provider === "search_console" &&
     !properties.isError &&

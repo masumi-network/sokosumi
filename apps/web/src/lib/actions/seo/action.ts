@@ -31,10 +31,11 @@ import {
   withSession,
 } from "@/middleware/auth-middleware";
 
-/** The price terms never pass through the browser: a new full audit approves them here. A cap the browser sends goes on, so Core refuses it as a stale price. */
+/** Core verifies the exact approved market bundle. Legacy single-market requests still get their default price here. */
 function withFullAuditPrice(
   analysis: RequestProjectSeoAnalysisRequest,
 ): RequestProjectSeoAnalysisRequest {
+  if (analysis.fullAuditPrice?.version === 2) return analysis;
   return analysis.kind === "audit_full"
     ? {
         ...analysis,
