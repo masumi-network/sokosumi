@@ -30,6 +30,18 @@ interface MailboxThreadRef {
   threadId: string;
 }
 
+/** What an alert says: who did it and in which Mailbox. Null when either is gone. */
+async function alertParams(caller: MailboxCaller, mailboxId: string) {
+  const actor = await prisma.user.findUnique({
+    where: { id: caller.userId },
+    select: { name: true },
+  });
+  const mailbox = caller.mailboxes.find(({ id }) => id === mailboxId);
+  return actor && mailbox
+    ? { actorName: shownName(actor.name), mailboxName: mailbox.displayName }
+    : null;
+}
+
 /**
  * Writes one person's alert while nobody can end their access: a roster change
  * either waits and then deletes the alert, or came first and `holds` says no.
@@ -38,29 +50,22 @@ async function notify(
   caller: MailboxCaller,
   { mailboxId, threadId }: MailboxThreadRef,
   userId: string,
-  { messageKey, eventId }: { messageKey: string; eventId: string },
+  alert: {
+    messageKey: string;
+    eventId: string;
+    messageParams: { actorName: string; mailboxName: string };
+  },
   holds: (
     tx: Prisma.TransactionClient,
     repliers: Map<string, Date>,
   ) => Promise<boolean>,
 ): Promise<void> {
-  const actor = await prisma.user.findUnique({
-    where: { id: caller.userId },
-    select: { name: true },
-  });
-  const mailbox = caller.mailboxes.find(({ id }) => id === mailboxId);
-  if (!actor || !mailbox) return;
   const input = {
+    ...alert,
     userId,
     workspaceId: caller.workspaceId,
     kind: NotificationKind.MAILBOX,
     referenceId: mailboxNotificationReference(mailboxId, threadId),
-    eventId,
-    messageKey,
-    messageParams: {
-      actorName: shownName(actor.name),
-      mailboxName: mailbox.displayName,
-    },
     // Web switches to this Workspace before it opens the thread.
     metadata: { workspaceId: caller.workspaceId },
   };
@@ -73,7 +78,8 @@ async function notify(
       if (!(await holds(tx, repliers))) return;
       await createNotification(input, tx, {
         ...delivery,
-        email: delivery.email && messageKey === MAILBOX_ASSIGNED_MESSAGE_KEY,
+        email:
+          delivery.email && alert.messageKey === MAILBOX_ASSIGNED_MESSAGE_KEY,
       });
     },
     userId,
@@ -87,12 +93,14 @@ export async function notifyMailboxAssigned(
   { userId, assignedAt }: { userId: string; assignedAt: Date },
 ): Promise<void> {
   if (userId === caller.userId) return;
+  const messageParams = await alertParams(caller, thread.mailboxId);
+  if (!messageParams) return;
   const at = assignedAt.toISOString();
   await notify(
     caller,
     thread,
     userId,
-    { messageKey: MAILBOX_ASSIGNED_MESSAGE_KEY, eventId: at },
+    { messageKey: MAILBOX_ASSIGNED_MESSAGE_KEY, eventId: at, messageParams },
     async (tx, repliers) => {
       if (!repliers.has(userId)) return false;
       // Locked, so the next change of the thread clears what is written here.
@@ -117,7 +125,8 @@ export async function notifyMailboxNote(
   note: { id: string; createdAt: string },
 ): Promise<void> {
   const { mailboxId, threadId } = thread;
-  const [states, earlier] = await Promise.all([
+  const [messageParams, states, earlier] = await Promise.all([
+    alertParams(caller, mailboxId),
     mailboxThreadStates(mailboxId, [threadId]),
     // Who wrote, never what they wrote.
     prisma.mailboxThreadNote.findMany({
@@ -131,17 +140,24 @@ export async function notifyMailboxNote(
       select: { authorUserId: true },
     }),
   ]);
+  if (!messageParams) return;
   const recipients = new Set(earlier.map(({ authorUserId }) => authorUserId));
   recipients.add(states.get(threadId)?.assignee?.id ?? null);
   recipients.delete(caller.userId);
-  const results = await Promise.allSettled(
-    [...recipients].map(async (userId) => {
-      if (!userId) return;
+  const failures: unknown[] = [];
+  // One after the other: each takes a connection and the same Workspace lock.
+  for (const userId of recipients) {
+    if (!userId) continue;
+    try {
       await notify(
         caller,
         thread,
         userId,
-        { messageKey: MAILBOX_NOTE_ADDED_MESSAGE_KEY, eventId: note.id },
+        {
+          messageKey: MAILBOX_NOTE_ADDED_MESSAGE_KEY,
+          eventId: note.id,
+          messageParams,
+        },
         async (tx) => {
           // An earlier author who now only reads still sees the notes.
           const readable = await tx.$queryRaw<unknown[]>`
@@ -153,10 +169,12 @@ export async function notifyMailboxNote(
           );
         },
       );
-    }),
-  );
-  for (const result of results)
-    if (result.status === "rejected") throw result.reason;
+    } catch (error) {
+      // The others still hear about it.
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
 }
 
 /** Whether the person has an unread alert about the thread. */

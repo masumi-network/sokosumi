@@ -1300,6 +1300,19 @@ describe.skipIf(!enabled)("Mailbox alerts", () => {
     expect(await alerts(people)).toEqual([]);
   });
 
+  it("goes when the Mailbox stops being shared with everyone", async () => {
+    const f = await fixture();
+    const ann = await f.person("Ann");
+    const ben = await f.person("Ben", null);
+    const admin = await f.manager();
+    await admin.share(true);
+    await f.mail(1);
+    await f.as(ann).assign(ben);
+    expect(await alerts({ ben })).toEqual(["ben assigned"]);
+    await admin.share(false);
+    expect(await alerts({ ben })).toEqual([]);
+  });
+
   it.each(ending)(
     "tells nobody who %s while the alert is written",
     async (_case, end) => {
