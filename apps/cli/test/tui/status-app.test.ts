@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { PassThrough } from "node:stream";
 import { type Instance, render as inkRender } from "ink";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import type { CoreHttpClient } from "../../src/api/http-client.js";
 import {
@@ -317,6 +317,78 @@ test("signed-in home lists Vendors and Workspaces, not a fake Register flow", as
     await sendInput(terminal.stdin, "q");
     await cliPromise;
   } finally {
+    instance?.unmount();
+    await cliPromise;
+    instance?.cleanup();
+  }
+});
+
+test("signing out in the TUI revokes the stored OAuth session", async () => {
+  const terminal = createTestTerminal();
+  let output = "";
+  terminal.stdout.on("data", (chunk) => {
+    output += String(chunk);
+  });
+  let cleared = false;
+  const authManager = new AuthManager({
+    environment: {},
+    credentialStore: {
+      read: () => ({
+        authToken: "access",
+        refreshToken: "refresh",
+        clientId: "cli-client",
+      }),
+      write: (_credentials: OAuthCredentials) => {},
+      clear: () => {
+        cleared = true;
+      },
+    },
+    apiKeyStore: {
+      read: () => null,
+      write: (_credentials) => {},
+      clear: () => {},
+    },
+  });
+  const revoked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/oauth2/revoke")) revoked.push(url);
+    return Response.json(null);
+  });
+  let instance: Instance | undefined;
+  const cliPromise = runCli([], {
+    env: { SOKOSUMI_API_URL: "https://api.example.test" },
+    authManager,
+    interactive: true,
+    tuiFn: (options) =>
+      renderStatusApp({
+        ...options,
+        authManagerFactory: () => authManager,
+        render: (node) => {
+          instance = inkRender(node, {
+            debug: true,
+            stdin: terminal.stdin,
+            stdout: terminal.stdout,
+            exitOnCtrlC: false,
+            patchConsole: false,
+            interactive: true,
+          });
+          return instance;
+        },
+      }),
+  });
+  try {
+    await waitForOutput(terminal.stdout, () => output, "Developer CLI");
+    await waitForNextImmediate();
+    await sendInput(terminal.stdin, "\u001b[B");
+    await sendInput(terminal.stdin, "\u001b[B");
+    await sendInput(terminal.stdin, "\r");
+    await waitForOutput(terminal.stdout, () => output, "Signed out.");
+    assert.equal(cleared, true);
+    assert.deepEqual(revoked, ["https://api.example.test/auth/oauth2/revoke"]);
+    await sendInput(terminal.stdin, "q");
+    await cliPromise;
+  } finally {
+    vi.unstubAllGlobals();
     instance?.unmount();
     await cliPromise;
     instance?.cleanup();

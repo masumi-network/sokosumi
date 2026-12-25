@@ -86,11 +86,12 @@ export function selectBootRoute({
 
 function applyGlobalEnv(
   env: AuthEnvironment,
-  options: Pick<BootstrapCliSessionOptions, "preprod" | "apiUrl">,
+  options: Pick<BootstrapCliSessionOptions, "preprod" | "apiUrl" | "authUrl">,
 ): AuthEnvironment {
   const next: Record<string, string | undefined> = { ...env };
   if (options.preprod) next.SOKOSUMI_API_URL = PREPROD_API_URL;
   if (options.apiUrl) next.SOKOSUMI_API_URL = options.apiUrl;
+  if (options.authUrl) next.SOKOSUMI_AUTH_URL = options.authUrl;
   return next;
 }
 
@@ -159,9 +160,10 @@ export function bootstrapCliSession({
   authManagerFactory,
   skipNetwork = false,
 }: BootstrapCliSessionOptions = {}): CliSession {
-  const env = applyGlobalEnv(loadCliEnvironment({ environment, loadFiles }), {
-    preprod,
-    apiUrl,
+  // Flags go in first: the loader reports only `.env` hosts nothing else sets.
+  const env = loadCliEnvironment({
+    environment: applyGlobalEnv(environment, { preprod, apiUrl, authUrl }),
+    loadFiles,
   });
   const config = resolveSessionConfig(env, {
     preprod,

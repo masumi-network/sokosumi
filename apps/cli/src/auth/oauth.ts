@@ -49,6 +49,11 @@ interface OAuthRefreshOptions extends OAuthTokenRequestOptions {
   refreshToken: string;
 }
 
+interface OAuthRevokeOptions extends OAuthTokenRequestOptions {
+  token: string;
+  tokenTypeHint: "access_token" | "refresh_token";
+}
+
 export interface BrowserLoginOptions extends OAuthTokenRequestOptions {
   scope?: string;
   port?: number;
@@ -285,6 +290,37 @@ export async function refreshAccessToken({
   };
   if (clientSecret) body.client_secret = String(clientSecret).trim();
   return postTokenRequest({ authBaseUrl, body, fetchImpl, signal });
+}
+
+/** Ends a token on the server (RFC 7009). A refresh token takes its access tokens with it. */
+export async function revokeToken({
+  authBaseUrl,
+  clientId,
+  clientSecret,
+  token,
+  tokenTypeHint,
+  fetchImpl = globalThis.fetch,
+  signal,
+}: OAuthRevokeOptions): Promise<void> {
+  const body: Record<string, string> = {
+    client_id: requireText(clientId, "clientId"),
+    token: requireText(token, "token"),
+    token_type_hint: tokenTypeHint,
+  };
+  if (clientSecret) body.client_secret = String(clientSecret).trim();
+  const response = await fetchImpl(
+    `${trimBaseUrl(authBaseUrl, "authBaseUrl")}/oauth2/revoke`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(body).toString(),
+      signal,
+    },
+  );
+  await response.body?.cancel();
+  if (!response.ok) {
+    throw new Error(`OAuth revocation failed with status ${response.status}`);
+  }
 }
 
 export const OAUTH_LOOPBACK_HOST = "127.0.0.1";

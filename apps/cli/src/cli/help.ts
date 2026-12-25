@@ -76,7 +76,7 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "Before switching browser accounts, clear SOKOSUMI_API_KEY and SOKOSUMI_AUTH_TOKEN from the shell.",
       "  They override saved OAuth credentials.",
       "Sign in as the intended account in the browser, run auth login, then auth whoami.",
-      "auth logout clears local credentials; it does not switch the browser account.",
+      "auth logout clears local credentials and revokes the saved OAuth session; it does not switch the browser account.",
     ],
   },
   {
