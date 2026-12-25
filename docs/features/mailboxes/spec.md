@@ -137,7 +137,7 @@ Resend holds the truth; `mailbox_thread.folder` is a dated copy of it for the un
 
 Core takes the received event's word for spam, and for the inbox or sent unless it knows the thread in the trash. In every other case, also when the event names no folder, it asks Resend where the thread is, and moves it only out of the trash.
 
-Core holds no lock or transaction while it asks Resend. Bringing a thread back is safe to repeat, and one side always sees the other: the webhook records the email and then looks at the folder, while a person's move to the trash changes the folder and then looks for mail received since the click. When it finds some and cannot bring the thread back, the person gets a 503; choosing the trash again is a new decision.
+Core holds no lock or transaction while it asks Resend. Bringing a thread back is safe to repeat, and one side sees the other, except for mail without a row ([accepted limits](#accepted-limits)): the webhook records the email and then looks at the folder, while a person's move to the trash changes the folder and then looks for mail received since the click, also when Resend did not confirm the move. When it finds some and cannot bring the thread back, the person gets a 503; choosing the trash again is a new decision.
 
 Archive, spam and trash may hold threads with only sent mail. Those show only to people who may write; readers get a thread there only when Core recorded an email received in it. Core reads on past the ones it leaves out, as for the views, so an answer may be short or empty and still go on.
 
@@ -198,6 +198,7 @@ Every received email that no loop guard caught has a reply icon in its header, o
 - When a received event comes late, a thread moved to the trash after that email was read can come back once.
 - Closing or disconnecting a Mailbox does not wait for a move: one already handed to Resend may finish up to 10 seconds later.
 - Mail received in the same second as a move to the archive can stay archived and uncounted. It is not deleted.
+- Mail over the hourly cap in a thread Core has no record of leaves no row. When it arrives while someone moves that thread to the trash, it can stay there, where people see it for 30 days until Resend deletes it.
 - If bringing a thread back fails on every retry of Resend (about 28 hours), the email stays in the trash, where people see it, and Resend deletes it after 30 days.
 - Mail without a row does not open a done thread; the next recorded email does. That is mail whose webhook kept failing, and mail that arrives over a full cap, in a thread Core has no record of, after the person loaded the page and before they mark it done.
 - A thread cannot be marked done while its last page holds only our own emails and Core has no row of a received one. It stays open, and the next received email makes it possible.

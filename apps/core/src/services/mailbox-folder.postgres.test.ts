@@ -493,6 +493,22 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     },
   );
 
+  it("brings back mail received during a move to the trash that Resend made but did not confirm", async () => {
+    expectCoreLog("warn", OVER_CAP);
+    expectCoreLog("warn", "Could not move a Mailbox thread");
+    const f = await fixture();
+    const ann = await f.person("reply");
+    resend.during = async () => {
+      await nextMoment();
+      expect(await f.receive(0, "inbox")).toBe("recorded");
+      f.threads.set("one", "trash");
+      throw new Error("timeout");
+    };
+    expect(await ann.move("trash")).toBe(503);
+    expect(f.threads.get("one")).toBe("inbox");
+    expect(await f.kept()).toBeNull();
+  });
+
   it("answers 503 when mail received during a move to the trash stayed there", async () => {
     expectCoreLog("warn", OVER_CAP);
     expectCoreLog("warn", "Could not move a Mailbox thread");

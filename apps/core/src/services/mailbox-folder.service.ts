@@ -148,31 +148,35 @@ export async function moveMailboxThread(
   // Resend's own event for the move is newer and repairs a note that failed.
   const at = new Date();
   try {
-    await moveInboxThread(
-      { inboxId: mailbox.resendInboxId, threadId, folder },
-      { waitSeconds: 2, beforeCall: recheck },
-    );
-    await noteThreadFolder(mailbox, threadId, keptFolder(folder), at).catch(
-      (error) =>
-        warn(mailbox.id, "Could not note where a Mailbox thread went", error),
-    );
-    if (
-      folder === "trash" &&
-      (await prisma.mailboxEmail.findFirst({
-        where: {
-          mailboxId: mailbox.id,
-          resendThreadId: threadId,
-          direction: "inbound",
-          receivedAt: { gt: at },
-        },
-        select: { id: true },
-      }))
-    )
-      await settleReceivedThread(mailbox, {
-        threadId,
-        folder: null,
-        createdAt: at,
-      });
+    try {
+      await moveInboxThread(
+        { inboxId: mailbox.resendInboxId, threadId, folder },
+        { waitSeconds: 2, beforeCall: recheck },
+      );
+      await noteThreadFolder(mailbox, threadId, keptFolder(folder), at).catch(
+        (error) =>
+          warn(mailbox.id, "Could not note where a Mailbox thread went", error),
+      );
+    } finally {
+      // Also after a failure: Resend may have made the move all the same.
+      if (
+        folder === "trash" &&
+        (await prisma.mailboxEmail.findFirst({
+          where: {
+            mailboxId: mailbox.id,
+            resendThreadId: threadId,
+            direction: "inbound",
+            receivedAt: { gt: at },
+          },
+          select: { id: true },
+        }))
+      )
+        await settleReceivedThread(mailbox, {
+          threadId,
+          folder: null,
+          createdAt: at,
+        });
+    }
   } catch (error) {
     if (error instanceof HTTPException) throw error;
     if (isMailboxResendFailure(error, "gone")) throw notFound("Not Found");
