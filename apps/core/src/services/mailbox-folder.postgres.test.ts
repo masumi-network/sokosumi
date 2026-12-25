@@ -74,6 +74,8 @@ const resend = vi.hoisted(() => ({
   moves: 0,
   /** Throws instead of reading or moving. */
   fail: null as number | null,
+  /** Throws instead of reading one thread's folder. */
+  failRead: null as number | null,
   /** Runs while Resend handles a move, before it is made. */
   during: async () => {},
 }));
@@ -122,7 +124,7 @@ vi.mock("resend", async (importOriginal) => ({
     }),
     getInboxThread: async (input: { inboxId: string; threadId: string }) => {
       const folder = resend.folders.get(input.inboxId)?.get(input.threadId);
-      const statusCode = folder ? resend.fail : 404;
+      const statusCode = folder ? (resend.failRead ?? resend.fail) : 404;
       if (statusCode) throw Object.assign(new Error("No"), { statusCode });
       return { id: input.threadId, folder };
     },
@@ -176,6 +178,7 @@ async function fixture() {
     resend.folders.clear();
     resend.sentOnly.clear();
     resend.fail = null;
+    resend.failRead = null;
     resend.during = async () => {};
     limits.cap = "mailbox";
     compose.enabled = true;
@@ -245,18 +248,24 @@ async function fixture() {
       expect(response.status).toBe(200);
       return (await response.json()).data;
     };
-    const patch = async (body: unknown, threadId = "one") =>
-      (
-        await app.request(`/${mailboxId}/threads/${threadId}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        })
-      ).status;
+    const change = (body: unknown, threadId = "one") =>
+      app.request(`/${mailboxId}/threads/${threadId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const patch = async (body: unknown, threadId?: string) =>
+      (await change(body, threadId)).status;
     return {
       id,
       patch,
       move: (folder: string, threadId?: string) => patch({ folder }, threadId),
+      /** Moves the thread and returns where the answer says it was. */
+      moveFrom: async (folder: string) => {
+        const response = await change({ folder });
+        expect(response.status).toBe(200);
+        return (await response.json()).data.from;
+      },
       thread: () => data(`/${mailboxId}/threads/one`),
       /** The answers for the thread and for its email's HTML. */
       opens: async (threadId: string) => {
@@ -340,7 +349,7 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
       const [ann, reader] = [await f.person("reply"), await f.person("read")];
       expect(await reader.unread()).toBe(1);
 
-      expect(await ann.move(folder)).toBe(204);
+      expect(await ann.move(folder)).toBe(200);
       expect(f.threads.get("one")).toBe(folder);
       expect(await reader.unread()).toBe(0);
       expect(await reader.list()).toEqual([]);
@@ -354,8 +363,8 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
       expect(await reader.unread()).toBe(0);
 
       // Repeating it changes nothing.
-      expect(await ann.move(folder)).toBe(204);
-      expect(await ann.move("inbox")).toBe(204);
+      expect(await ann.move(folder)).toBe(200);
+      expect(await ann.move("inbox")).toBe(200);
       expect(await reader.unread()).toBe(1);
       expect(await reader.list("?view=open")).toEqual(["one"]);
       expect(await reader.thread()).toMatchObject({
@@ -364,6 +373,39 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
       });
     },
   );
+
+  it("shows a thread and undoes its move by Resend's folder while the event is still to come", async () => {
+    const f = await fixture();
+    const ann = await f.person("reply");
+    for (const folder of ["spam", "trash"] as const) {
+      f.threads.set("one", folder);
+      expect(await f.kept()).toBeNull();
+      expect(await ann.list(`?folder=${folder}`)).toEqual(["one"]);
+      expect(await ann.thread()).toMatchObject({
+        folder,
+        canMarkUnread: false,
+      });
+    }
+    expect(await ann.moveFrom("archive")).toBe("trash");
+    // Back in the inbox, which Core has not heard of either.
+    f.threads.set("one", "inbox");
+    expect(await f.kept()).toBe("archive");
+    expect(await ann.thread()).toMatchObject({ folder: null });
+    expect(await ann.moveFrom("spam")).toBe("inbox");
+    f.threads.set("one", "sent");
+    expect(await ann.moveFrom("archive")).toBe("inbox");
+  });
+
+  it("goes by Core's folder when Resend does not say", async () => {
+    const f = await fixture();
+    const ann = await f.person("reply");
+    await ann.move("spam");
+    await ann.thread();
+    resend.failRead = 500;
+    expect(await ann.thread()).toMatchObject({ folder: "spam" });
+    expect(await ann.moveFrom("archive")).toBeNull();
+    expect(f.threads.get("one")).toBe("archive");
+  });
 
   it("keeps assigned and done work of the archive in Mine and Done", async () => {
     const f = await fixture();
@@ -464,7 +506,7 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
       slot.take = async () => true;
       await nextMoment();
       expect(await f.receive(0, "inbox")).toBe("recorded");
-      expect(await ben.move("trash")).toBe(204);
+      expect(await ben.move("trash")).toBe(200);
       await prisma.mailboxMember.deleteMany({ where: { userId: ann.id } });
       return true;
     };
@@ -581,7 +623,7 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
         receivedAt = Date.now();
         if (when === "before") await f.receive(0, "inbox");
       };
-      expect(await ann.move("trash")).toBe(204);
+      expect(await ann.move("trash")).toBe(200);
       if (when === "after") {
         expect(await f.kept()).toBe("trash");
         await f.receive((Date.now() - receivedAt) / HOUR_MS, "inbox");
@@ -622,7 +664,7 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     resend.fail = null;
     await nextMoment();
     // Asked again, it is a new decision.
-    expect(await ann.move("trash")).toBe(204);
+    expect(await ann.move("trash")).toBe(200);
     expect(f.threads.get("one")).toBe("trash");
     expect(await f.kept()).toBe("trash");
   });
@@ -806,7 +848,7 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     await f.record("offer", "outbound");
     await ann.move("archive");
     for (const folder of FOLDERS) {
-      expect(await ann.move(folder, "offer")).toBe(204);
+      expect(await ann.move(folder, "offer")).toBe(200);
       expect(await ann.list(`?folder=${folder}`)).toContain("offer");
       expect(await reader.list(`?folder=${folder}`)).not.toContain("offer");
       expect(await reader.list()).not.toContain("offer");

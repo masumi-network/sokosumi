@@ -263,10 +263,11 @@ export type ResendThreadFolder = InboxMessageFolder;
 export function getInboxThread(
   input: { inboxId: string; threadId: string },
   patience: Patience,
+  timeoutMs = INBOX_READ_TIMEOUT_MS,
 ) {
   return ask("inbox thread get", patience, () =>
     resend().inboxes.threads.get(input, {
-      signal: AbortSignal.timeout(INBOX_READ_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     }),
   );
 }

@@ -8747,6 +8747,13 @@ export type PostMailboxThreadRead = {
     through: Date;
 };
 
+export type MailboxThreadMoved = {
+    /**
+     * Where the thread was right before the move, to undo it; inbox for sent mail only, null when Resend did not say.
+     */
+    from: 'inbox' | 'archive' | 'spam' | 'trash' | null;
+};
+
 export type MailboxAssigneeConflict = {
     error: string;
     message: string;
@@ -66860,6 +66867,17 @@ export type PatchMailboxesByIdThreadsByThreadIdErrors = {
 export type PatchMailboxesByIdThreadsByThreadIdError = PatchMailboxesByIdThreadsByThreadIdErrors[keyof PatchMailboxesByIdThreadsByThreadIdErrors];
 
 export type PatchMailboxesByIdThreadsByThreadIdResponses = {
+    /**
+     * Moved
+     */
+    200: {
+        data: MailboxThreadMoved;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
     /**
      * Saved
      */

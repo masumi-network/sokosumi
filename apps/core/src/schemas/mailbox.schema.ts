@@ -390,6 +390,17 @@ export const patchMailboxThreadSchema = z
   ])
   .openapi("PatchMailboxThread");
 
+export const mailboxThreadMovedSchema = z
+  .object({
+    from: z
+      .enum(["inbox", ...MAILBOX_THREAD_FOLDERS])
+      .nullable()
+      .describe(
+        "Where the thread was right before the move, to undo it; inbox for sent mail only, null when Resend did not say.",
+      ),
+  })
+  .openapi("MailboxThreadMoved");
+
 export const mailboxAssigneeConflictSchema = errorResponseWithExtensionsSchema(
   {
     assignee: mailboxAssigneeSchema

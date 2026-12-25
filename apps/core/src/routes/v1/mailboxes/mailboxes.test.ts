@@ -904,7 +904,8 @@ describe("Mailbox threads", () => {
     const waits = () => mocks.takeSlot.mock.calls.map(([seconds]) => seconds);
     for (const path of [...paths, "/threads?cursor=thread-1"])
       await app.request(`/${MAILBOX_ID}${path}`);
-    expect(waits()).toEqual([2, 2, 2]);
+    // The 1 is the open thread's folder: without it Core's own record is shown.
+    expect(waits()).toEqual([2, 2, 1, 2]);
 
     // Stale copies are served at once and refreshed without waiting.
     mocks.takeSlot.mockClear();
@@ -914,7 +915,7 @@ describe("Mailbox threads", () => {
         JSON.stringify({ ...JSON.parse(value), at: Date.now() - 601_000 }),
       );
     for (const path of paths) await app.request(`/${MAILBOX_ID}${path}`);
-    await vi.waitFor(() => expect(waits()).toEqual([0, 0]));
+    await vi.waitFor(() => expect(waits()).toEqual([0, 0, 1]));
   });
 
   it("serves the cached first page without asking Resend again", async () => {

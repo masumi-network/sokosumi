@@ -61,7 +61,7 @@ import {
   mailboxComposePauses,
   mailboxEmailDelivery,
 } from "./mailbox-delivery.service";
-import { keptFolder } from "./mailbox-folder.service";
+import { currentThreadFolder, keptFolder } from "./mailbox-folder.service";
 import {
   listMailboxThreadNotes,
   type MailboxThreadNote,
@@ -837,6 +837,7 @@ export async function readMailboxThread(
   userId: string,
   threadId: string,
   cursor: string | undefined,
+  readFolder = currentThreadFolder,
 ): Promise<MailboxThreadEmailPage | null> {
   const load = async (
     patience: Patience,
@@ -901,7 +902,7 @@ export async function readMailboxThread(
   }
   if (!page) return null;
   const pageStart = cursor ? Date.parse(page.emails[0]?.receivedAt ?? "") : 0;
-  const [rows, unread, states, notes] = await Promise.all([
+  const [rows, unread, states, notes, current] = await Promise.all([
     prisma.mailboxEmail.findMany({
       where: {
         mailboxId: mailbox.id,
@@ -944,8 +945,11 @@ export async function readMailboxThread(
       from: new Date(pageStart),
       before: page.nextStartsAt ? new Date(page.nextStartsAt) : undefined,
     }),
+    readFolder(mailbox.resendInboxId, threadId),
   ]);
   const state = states.get(threadId) ?? OPEN_THREAD;
+  // The list shows Resend's folder, so the thread must not say another one.
+  const folder = current ? keptFolder(current) : state.folder;
   const newestUnread = unread?.get(threadId);
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
   // As in `unreadEmails`: recorded, inbound and past the loop guards.
@@ -1042,9 +1046,10 @@ export async function readMailboxThread(
         ? (received.toSorted((a, b) => b.at.getTime() - a.at.getTime())[0]
             ?.id ?? null)
         : null,
-    canMarkUnread: reading?.canMarkUnread ?? false,
+    canMarkUnread: folder === null && (reading?.canMarkUnread ?? false),
     notes,
     ...state,
+    folder,
   };
 }
 
@@ -1055,7 +1060,14 @@ export async function threadHoldsReceivedMail(
   threadId: string,
 ): Promise<boolean> {
   if ((await receivedThreads(mailbox.id, [threadId])).size > 0) return true;
-  const page = await readMailboxThread(mailbox, userId, threadId, undefined);
+  const page = await readMailboxThread(
+    mailbox,
+    userId,
+    threadId,
+    undefined,
+    // The folder does not matter here, so it takes no call.
+    async () => null,
+  );
   return Boolean(page?.emails.some(({ direction }) => direction === "inbound"));
 }
 

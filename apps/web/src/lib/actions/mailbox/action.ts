@@ -20,6 +20,7 @@ import {
   CoreApiRequestError,
   toCoreApiActionError,
 } from "@/lib/clients/core.client";
+import type { MailboxFolder } from "@/lib/clients/core.mailboxes";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import {
   type AuthenticatedRequest,
@@ -220,18 +221,18 @@ const threadMoveSchema = threadSchema.extend({
  */
 export const moveMailboxThreadAction = withSession<
   AuthenticatedRequest & z.infer<typeof threadMoveSchema>,
-  ActionResultDto<{ moved: true }, ActionError>
+  ActionResultDto<{ from: MailboxFolder | "inbox" | null }, ActionError>
 >(async (params) => {
   const parsed = threadMoveSchema.safeParse(params);
   if (!parsed.success)
     return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
   const { mailboxId, threadId, folder } = parsed.data;
   try {
-    await mailboxService.changeThread(mailboxId, threadId, { folder });
+    const from = await mailboxService.moveThread(mailboxId, threadId, folder);
+    return toActionResult(ok({ from }));
   } catch (error) {
     return toActionResult(err(toCoreApiActionError(error)));
   }
-  return toActionResult(ok({ moved: true }));
 });
 
 const threadChangeSchema = threadSchema.extend({

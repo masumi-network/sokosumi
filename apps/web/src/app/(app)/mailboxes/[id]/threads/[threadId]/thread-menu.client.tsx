@@ -85,28 +85,31 @@ export function ThreadMenu({
   }
 
   const moveTo = (to: MailboxFolder | "inbox") =>
-    moveMailboxThreadAction({ mailboxId, threadId, folder: to }).then(
-      ({ ok }) => ok,
-      () => false,
+    moveMailboxThreadAction({ mailboxId, threadId, folder: to }).catch(
+      () => null,
     );
 
   function move(to: MailboxFolder | "inbox") {
     startTransition(async () => {
-      if (!(await moveTo(to))) {
+      const moved = await moveTo(to);
+      if (!moved?.ok) {
         toast.error(t("moveFailed"));
         return;
       }
+      const { from } = moved.value;
+      // A repeat after an unconfirmed move finds the thread there already.
+      const before = from && from !== to ? from : (folder ?? "inbox");
       leave();
       toast.success(t(`Moved.${to}`), {
         duration: UNDO_MS,
-        action: { label: t("undo"), onClick: undo },
+        action: { label: t("undo"), onClick: () => undo(before) },
       });
     });
   }
 
   /** Runs after this menu is gone. */
-  async function undo() {
-    if (!(await moveTo(folder ?? "inbox"))) {
+  async function undo(before: MailboxFolder | "inbox") {
+    if (!(await moveTo(before))?.ok) {
       toast.error(t("moveFailed"));
       return;
     }

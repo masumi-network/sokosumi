@@ -36,7 +36,12 @@ vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return {
     ...actual,
-    getEnv: () => ({ ...actual.getEnv(), MAILBOX_DOMAIN: "cmo.test" }),
+    getEnv: () => ({
+      ...actual.getEnv(),
+      MAILBOX_DOMAIN: "cmo.test",
+      // Without it nobody opens a thread that holds only sent mail.
+      MAILBOX_COMPOSE_ENABLED: true,
+    }),
   };
 });
 vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
@@ -174,12 +179,13 @@ async function fixture() {
     userId: string,
     added = at(0),
     mailboxes = [sales, press],
+    access = "read",
   ) =>
     prisma.mailboxMember.createMany({
       data: mailboxes.map((mailboxId) => ({
         mailboxId,
         userId,
-        access: "read",
+        access,
         createdAt: added,
       })),
     });
@@ -383,7 +389,8 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
   it("cannot mark unread what never counts: a done thread, mail from before the access, no received mail", async () => {
     const { sales, person, onRoster, mail, as } = await fixture();
     const ann = await person();
-    await onRoster(ann, at(5));
+    // Who may only read cannot open a thread with sent mail only.
+    await onRoster(ann, at(5), [sales], "reply");
     await mail(6);
     await as(ann).open();
     await prisma.mailboxThread.create({
@@ -435,7 +442,7 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
   it("marks a thread unread whatever the same id holds in another Mailbox, or another thread", async () => {
     const { sales, press, person, onRoster, mail, as } = await fixture();
     const ann = await person();
-    await onRoster(ann);
+    await onRoster(ann, at(0), [sales, press], "reply");
     await mail(1);
     await mail(2, { mailboxId: press });
     await as(ann).open("one", sales);

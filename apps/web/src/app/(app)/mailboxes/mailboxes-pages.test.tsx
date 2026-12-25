@@ -576,6 +576,7 @@ describe("Mailbox pages", () => {
     service.thread.mockResolvedValue({
       ...page,
       ...state,
+      folder: null,
       canMarkUnread: true,
     });
     service.assignees.mockResolvedValue([]);

@@ -130,13 +130,19 @@ describe("ThreadMenu", () => {
     ).toEqual(items);
   });
 
-  it.each<[Folder, string]>([
-    [null, "inbox"],
-    ["spam", "spam"],
+  it.each<[Folder, string | null, string]>([
+    [null, "inbox", "inbox"],
+    // Moved by someone else since the page was shown.
+    [null, "trash", "trash"],
+    ["spam", "inbox", "inbox"],
+    // Core does not know, or the move is a repeat.
+    ["spam", null, "spam"],
+    [null, null, "inbox"],
+    ["spam", "archive", "spam"],
   ])(
-    "archives, leaves for the list, and Undo moves from %s back to %s",
-    async (folder, before) => {
-      move.mockResolvedValue({ ok: true });
+    "archives, leaves for the list, and Undo of a thread shown in %s that was in %s moves it to %s",
+    async (folder, from, before) => {
+      move.mockResolvedValue({ ok: true, value: { from } });
       const user = await openMenu(folder);
       await user.click(screen.getByRole("menuitem", { name: "archive" }));
       await waitFor(() => expect(toastSuccess).toHaveBeenCalledOnce());
@@ -161,7 +167,7 @@ describe("ThreadMenu", () => {
   );
 
   it("deletes only after asking", async () => {
-    move.mockResolvedValue({ ok: true });
+    move.mockResolvedValue({ ok: true, value: { from: "inbox" } });
     const user = await openMenu(null);
     await user.click(screen.getByRole("menuitem", { name: "delete" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
