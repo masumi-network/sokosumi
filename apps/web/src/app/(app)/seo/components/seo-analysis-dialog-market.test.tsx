@@ -212,7 +212,7 @@ describe("SEO check defaults", () => {
     expect(options).toHaveTextContent("Germany · German");
     await user.click(options);
     await user.click(
-      within(dialog).getByRole("button", { name: "Use a link or file" }),
+      within(dialog).getByRole("button", { name: /Use a link or file/ }),
     );
     expect(
       within(dialog).getByLabelText("Public sitemap URL (optional)"),
@@ -320,7 +320,7 @@ describe("SEO check defaults", () => {
       const dialog = within(showDialog(workspace()));
       await user.click(dialog.getByRole("button", { name: /^Change options/ }));
       await user.click(
-        dialog.getByRole("button", { name: "Use a link or file" }),
+        dialog.getByRole("button", { name: /Use a link or file/ }),
       );
       const base = "https://example.com/";
       const sitemapUrl = base + "public-map.xml";
@@ -2291,7 +2291,7 @@ describe("SEO audit setup detection", () => {
     ).toBeVisible();
     // A request that names its focus page takes no sitemap.
     expect(
-      within(dialog).queryByRole("button", { name: "Use a link or file" }),
+      within(dialog).queryByRole("button", { name: /Use a link or file/ }),
     ).toBeNull();
     await user.click(submitOf(dialog, false));
     await waitFor(() => expect(mutate).toHaveBeenCalled());
@@ -2389,7 +2389,7 @@ describe("SEO audit setup detection", () => {
     act(answer);
     await within(dialog).findByText(german.sitemapUrl);
     const override = within(dialog).getByRole("button", {
-      name: "Use a link or file",
+      name: /^Sitemap detected/,
     });
     expect(override).toHaveAttribute("aria-expanded", "false");
     await user.click(override);

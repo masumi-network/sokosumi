@@ -1,6 +1,6 @@
 "use client";
 
-import { Network } from "lucide-react";
+import { ChevronDown, Network } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
@@ -34,6 +34,19 @@ export function SeoSitemapInput({
   const found = hasFile
     ? hints.length > 0
     : manual === undefined && Boolean(detected);
+  const label = hasFile
+    ? "mapFile"
+    : manual !== undefined
+      ? manual
+        ? "mapCustom"
+        : "mapAuto"
+      : detected
+        ? "mapDetected"
+        : searching
+          ? "mapSearching"
+          : checked
+            ? "mapMissing"
+            : "mapAuto";
   const t = useTranslations("App.Seo.analysis");
   async function read(input: HTMLInputElement) {
     const file = input.files?.[0];
@@ -71,46 +84,29 @@ export function SeoSitemapInput({
       // The browser cannot show its message on a closed field.
       onInvalidCapture={() => setEditing(true)}
     >
-      <div className="text-muted-foreground flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-sm">
-        <div className="flex min-w-0 flex-1 basis-44 items-start gap-2">
-          {!found && <Network aria-hidden className="mt-0.5 size-4 shrink-0" />}
-          <SeoSetupStatus found={found}>
-            {hasFile ? (
-              t("mapFile")
-            ) : manual !== undefined ? (
-              manual ? (
-                <>
-                  {t("mapCustom")}{" "}
-                  <bdi className="block wrap-anywhere text-xs">{manual}</bdi>
-                </>
-              ) : (
-                t("mapAuto")
-              )
-            ) : detected ? (
-              <>
-                <span className="text-foreground font-medium">
-                  {t("mapDetected")}
-                </span>{" "}
-                <bdi className="block wrap-anywhere text-xs">{detected}</bdi>
-              </>
-            ) : searching ? (
-              t("mapSearching")
-            ) : checked ? (
-              t("mapMissing")
-            ) : (
-              t("mapAuto")
+      <div className="text-muted-foreground flex min-w-0 items-start gap-2">
+        {!found && <Network aria-hidden className="mt-0.5 size-4 shrink-0" />}
+        <SeoSetupStatus found={found}>
+          <button
+            className="group flex max-w-full cursor-pointer flex-col items-start rounded-sm text-start hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            type="button"
+            aria-expanded={editing}
+            aria-controls={fieldsId}
+            onClick={() => setEditing((open) => !open)}
+          >
+            <span className="flex items-center gap-2 text-foreground">
+              <span>{t(label)}</span>
+              <ChevronDown
+                aria-hidden
+                className="size-4 shrink-0 group-aria-expanded:rotate-180"
+              />
+            </span>
+            <span className="sr-only">{t("mapOverride")}</span>
+            {value && (
+              <bdi className="max-w-full text-xs wrap-anywhere">{value}</bdi>
             )}
-          </SeoSetupStatus>
-        </div>
-        <button
-          className="text-foreground min-h-8 rounded-md border border-control-border px-2.5 text-sm font-medium hover:bg-accent"
-          type="button"
-          aria-expanded={editing}
-          aria-controls={fieldsId}
-          onClick={() => setEditing((open) => !open)}
-        >
-          {t("mapOverride")}
-        </button>
+          </button>
+        </SeoSetupStatus>
       </div>
       <div id={fieldsId} hidden={!editing} className="space-y-3">
         <SeoField
