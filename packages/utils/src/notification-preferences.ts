@@ -16,6 +16,7 @@ export const NOTIFICATION_CATEGORIES = [
   "SYSTEM",
   "FOLLOW_UP",
   "MAILBOX_ATTENTION",
+  "MAILBOX_NEW_MAIL",
 ] as const;
 
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
@@ -26,7 +27,7 @@ export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
  * value costs them the whole settings page.
  */
 export const NOTIFICATION_MAILBOX_CATEGORIES: readonly NotificationCategory[] =
-  ["MAILBOX_ATTENTION"];
+  ["MAILBOX_ATTENTION", "MAILBOX_NEW_MAIL"];
 
 /**
  * `IN_APP` is one column with two faces: feed kinds land in the Notification

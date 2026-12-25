@@ -410,6 +410,8 @@ export {
 } from "./mailbox-files.js";
 export {
   MAILBOX_ASSIGNED_MESSAGE_KEY,
+  MAILBOX_ASSIGNED_NEW_MAIL_MESSAGE_KEY,
+  MAILBOX_NEW_MAIL_MESSAGE_KEY,
   MAILBOX_NOTE_ADDED_MESSAGE_KEY,
   mailboxNotificationPath,
   mailboxNotificationReference,

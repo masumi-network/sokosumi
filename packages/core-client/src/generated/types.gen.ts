@@ -8402,6 +8402,10 @@ export type Mailbox = {
      * Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.
      */
     unreadThreadCount: number | null;
+    /**
+     * The caller is alerted about new mail in threads assigned to nobody. The assignee is alerted either way.
+     */
+    newMailAlerts: boolean;
 };
 
 export type MailboxThreadPage = {
@@ -8944,6 +8948,10 @@ export type PatchMailbox = {
     sharedWithEveryone: boolean;
 };
 
+export type PutMailboxNotifications = {
+    newMailAlerts: boolean;
+};
+
 export type MailboxMember = {
     userId: string;
     name: string;
@@ -9197,7 +9205,7 @@ export type NotificationPreference = {
     /**
      * What the notification is about
      */
-    category: 'TASK_ATTENTION' | 'TASK_COMPLETED' | 'TASK_UPDATE' | 'PROJECT_UPDATE' | 'CHAT_ROOM_MESSAGE' | 'CHAT_MENTION' | 'CHAT_DIRECT_MESSAGE' | 'BILLING_ATTENTION' | 'BILLING_UPDATE' | 'SYSTEM' | 'FOLLOW_UP' | 'MAILBOX_ATTENTION';
+    category: 'TASK_ATTENTION' | 'TASK_COMPLETED' | 'TASK_UPDATE' | 'PROJECT_UPDATE' | 'CHAT_ROOM_MESSAGE' | 'CHAT_MENTION' | 'CHAT_DIRECT_MESSAGE' | 'BILLING_ATTENTION' | 'BILLING_UPDATE' | 'SYSTEM' | 'FOLLOW_UP' | 'MAILBOX_ATTENTION' | 'MAILBOX_NEW_MAIL';
     /**
      * Where it is delivered: in the app, as an OS banner (which also needs pushOptIn), or by email (offered only on the categories that mail)
      */
@@ -68855,6 +68863,89 @@ export type PatchMailboxesByIdResponses = {
 
 export type PatchMailboxesByIdResponse = PatchMailboxesByIdResponses[keyof PatchMailboxesByIdResponses];
 
+export type PutMailboxesByIdNotificationsData = {
+    body: PutMailboxNotifications;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/notifications';
+};
+
+export type PutMailboxesByIdNotificationsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutMailboxesByIdNotificationsError = PutMailboxesByIdNotificationsErrors[keyof PutMailboxesByIdNotificationsErrors];
+
+export type PutMailboxesByIdNotificationsResponses = {
+    /**
+     * Saved
+     */
+    204: void;
+};
+
+export type PutMailboxesByIdNotificationsResponse = PutMailboxesByIdNotificationsResponses[keyof PutMailboxesByIdNotificationsResponses];
+
 export type GetMailboxesByIdMembersData = {
     body?: never;
     path: {
@@ -70447,7 +70538,7 @@ export type GetUsersByIdPreferencesData = {
     };
     query?: {
         /**
-         * Include the Mailbox categories (MAILBOX_ATTENTION) in notificationPreferences. Left out by default, because installed clients refuse a category they do not know.
+         * Include the Mailbox categories (MAILBOX_ATTENTION, MAILBOX_NEW_MAIL) in notificationPreferences. Left out by default, because installed clients refuse a category they do not know.
          */
         includeMailbox?: 'true' | 'false';
     };
@@ -70593,7 +70684,7 @@ export type PatchUsersByIdPreferencesData = {
     };
     query?: {
         /**
-         * Include the Mailbox categories (MAILBOX_ATTENTION) in notificationPreferences. Left out by default, because installed clients refuse a category they do not know.
+         * Include the Mailbox categories (MAILBOX_ATTENTION, MAILBOX_NEW_MAIL) in notificationPreferences. Left out by default, because installed clients refuse a category they do not know.
          */
         includeMailbox?: 'true' | 'false';
     };

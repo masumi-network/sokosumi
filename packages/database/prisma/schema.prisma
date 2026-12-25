@@ -1335,6 +1335,8 @@ model Member {
   createdAt      DateTime       @default(now())
   notifications  Notification[] @relation("NotificationOrganizationMember")
 
+  mailboxNewMailSubscriptions MailboxNewMailSubscription[]
+
   @@unique([userId, organizationId])
   @@index([organizationId, seatAssignedAt])
   @@map("member")

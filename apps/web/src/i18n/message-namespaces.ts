@@ -240,6 +240,7 @@ export const ROUTE_MESSAGE_PATHS = {
     "App.Mailboxes.Draft",
     "App.Mailboxes.Files",
     "App.Mailboxes.Forward",
+    "App.Mailboxes.NewMailAlerts",
     "App.Mailboxes.Note",
     "App.Mailboxes.Reply",
     "App.Mailboxes.Teammate",

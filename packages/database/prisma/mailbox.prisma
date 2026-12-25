@@ -44,6 +44,7 @@ model Mailbox {
   threads   MailboxThread[]
   notes     MailboxThreadNote[]
   drafts    MailboxSavedDraft[]
+  newMailSubscriptions MailboxNewMailSubscription[]
 
   @@index([workspaceId, state])
   @@index([createdByUserId])
@@ -70,6 +71,23 @@ model MailboxMember {
   @@index([userId])
   @@index([addedByUserId])
   @@map("mailbox_member")
+}
+
+/// A person who switched new-mail alerts on for a Mailbox. It hangs on their
+/// membership, so leaving the Organization ends it; a change that ends their
+/// access otherwise deletes it (`deleteLostMailboxNotifications`).
+model MailboxNewMailSubscription {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  mailboxId String   @db.Uuid
+  memberId  String
+  createdAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  member  Member  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([mailboxId, memberId])
+  @@index([memberId])
+  @@map("mailbox_new_mail_subscription")
 }
 
 /// One email Core checked or sent. `direction` is `inbound` or `outbound`,

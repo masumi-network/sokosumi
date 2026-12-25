@@ -129,6 +129,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     mailboxEmailRecipient: { findMany: async () => [] },
     mailboxSavedDraft: { findMany: mocks.savedDrafts },
+    mailboxNewMailSubscription: { findMany: async () => [] },
   },
 }));
 // Its rules run against PostgreSQL in `mailbox-unread.postgres.test.ts`.
@@ -584,6 +585,7 @@ describe("Mailbox routes: the roster is the only read grant", () => {
           access: "reply",
           sharedWithEveryone: false,
           unreadThreadCount: 2,
+          newMailAlerts: false,
           canCompose: true,
           canAttach: true,
           composePause: null,

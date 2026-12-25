@@ -1598,6 +1598,23 @@ describe("NotificationKinds", () => {
     ).toEqual(["channelEmailExternalLabel kindBillingUpdate"]);
   });
 
+  it("offers no email for new mail in a Mailbox, which nobody mails", () => {
+    renderKinds([
+      ...MATRIX,
+      { category: "MAILBOX_NEW_MAIL", channel: "IN_APP", enabled: true },
+      { category: "MAILBOX_NEW_MAIL", channel: "OS_BANNER", enabled: false },
+    ]);
+
+    expect(
+      within(stops("kindMailboxNewMail"))
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual([
+      "channelCellLabel channelInApp kindMailboxNewMail",
+      "channelCellLabel channelPush kindMailboxNewMail",
+    ]);
+  });
+
   /**
    * The cells read as two independent choices and one moves the other, so a
    * reader who cannot see the row is told where the kind now arrives.

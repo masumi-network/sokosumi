@@ -103,11 +103,11 @@ export const PUSH_BLOCK_HINT_KEY: Record<PushBlock, string> = {
 /**
  * Where a row's email answer is kept: this matrix, or somewhere else.
  *
- * Two rather than a boolean, so a cell knows whether it can be pressed at all.
+ * Values rather than a boolean, so a cell knows whether it can be pressed at all.
  * A third value stood for the job rows, which wrote one account-wide switch.
  * SOK-930 took the job notifications away, and the switch with them.
  */
-export type EmailControl = "CHANNEL" | "EXTERNAL";
+export type EmailControl = "CHANNEL" | "EXTERNAL" | "NONE";
 
 export interface KindSpec {
   category: NotificationCategory;
@@ -129,6 +129,8 @@ export interface KindSpec {
    * `NOTIFICATION_EMAIL_CATEGORIES` is the list `CHANNEL` has to agree with:
    * a row on that list and not marked `CHANNEL` here hides a cell Core reads,
    * and the other way round draws a cell Core ignores.
+   *
+   * `NONE` is a row nobody mails. Its email column stays empty.
    */
   email: EmailControl;
 }
@@ -437,6 +439,19 @@ export const NOTIFICATION_GROUPS: readonly GroupSpec[] = [
         labelKey: "kindMailboxAttention",
         hintKey: "kindMailboxAttentionHint",
         email: "CHANNEL",
+      },
+    ],
+    presets: [],
+  },
+  {
+    id: "MAILBOX_NEW_MAIL",
+    labelKey: "kindMailboxNewMail",
+    kinds: [
+      {
+        category: "MAILBOX_NEW_MAIL",
+        labelKey: "kindMailboxNewMail",
+        hintKey: "kindMailboxNewMailHint",
+        email: "NONE",
       },
     ],
     presets: [],

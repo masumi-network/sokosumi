@@ -124,3 +124,13 @@ DROP TABLE IF EXISTS shared."mailbox_saved_draft";
 ```
 
 Once people have saved drafts, dropping the table loses who writes them; the drafts themselves stay in Resend. Code from before it ignores the table, so roll back the application, not the schema. While that code runs, nobody is told about a draft someone else writes, and a Mailbox it closes or disconnects keeps its rows, which hold only ids and times.
+
+## New-mail alerts
+
+`20261225210000_mailbox_new_mail_subscription` creates the empty table `mailbox_new_mail_subscription` with its indexes. Its foreign keys lock `mailbox` and `member` for a catalog change, for which each waits at most 5 seconds. After a failure, undo it, mark it rolled back and deploy again:
+
+```sql
+DROP TABLE IF EXISTS shared."mailbox_new_mail_subscription";
+```
+
+Code from before it ignores the table, so roll back the application, not the schema. While that code runs, new mail alerts nobody, and who loses access to a Mailbox but stays in the Organization keeps their switch. It alerts nobody without access, but is still on if they are added again.

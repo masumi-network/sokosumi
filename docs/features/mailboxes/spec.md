@@ -63,11 +63,11 @@ A person **reads** only when all hold: their own browser session (no impersonati
 
 ### Data
 
-Eight shared-schema tables, described in `packages/database/prisma/mailbox.prisma`: `mailbox`, `mailbox_member`, `mailbox_email` (one row per email Core checked or sent; an unsent reply's draft state too; `kind` is `forward` for a forward sent from the app), `mailbox_email_recipient` (per email and recipient, whether it was delivered or failed), `mailbox_thread_read_state` (per person), `mailbox_thread` (assignee and done, the same for everyone), `mailbox_thread_note` (internal notes) and `mailbox_saved_draft` (which draft in Resend, its email, writer and revision; no content). A Workspace has at most 3 Mailboxes that are not `CLOSED` (Q3).
+Nine shared-schema tables, described in `packages/database/prisma/mailbox.prisma`: `mailbox`, `mailbox_member`, `mailbox_email` (one row per email Core checked or sent; an unsent reply's draft state too; `kind` is `forward` for a forward sent from the app), `mailbox_email_recipient` (per email and recipient, whether it was delivered or failed), `mailbox_thread_read_state` (per person), `mailbox_thread` (assignee and done, the same for everyone), `mailbox_thread_note` (internal notes), `mailbox_saved_draft` (which draft in Resend, its email, writer and revision; no content) and `mailbox_new_mail_subscription` (who switched new-mail alerts on). A Workspace has at most 3 Mailboxes that are not `CLOSED` (Q3).
 
 ### API
 
-`/v1/mailboxes`: availability, list, threads (`view=open|mine|done` or `folder=inbox|sent|archive|spam|trash`), thread, assign, mark done or move (`PATCH …/threads/{threadId}`), who can be assigned (`assignees`), internal notes (`POST …/threads/{threadId}/notes`, `DELETE …/notes/{noteId}`; the thread lists them), mark read, mark unread, an email's formatted HTML, attachment download, reply target, reply, forward (`…/emails/{emailId}/forward`), new email (`emails`), saved drafts (`GET …/drafts`; `GET`, `PUT` and `DELETE …/drafts/{draftId}`, `POST …/drafts/{draftId}/take-over`), roster (`members`) and `PATCH { sharedWithEveryone }`. `/v1/admin/mailboxes`: list, free inboxes, check, connect, create, disconnect, close. Reply, new email and saving a draft take JSON, or `multipart/form-data` with the JSON in `message` and up to 5 `files`. All `no-store`, off the CLI and MCP.
+`/v1/mailboxes`: availability, list, threads (`view=open|mine|done` or `folder=inbox|sent|archive|spam|trash`), thread, assign, mark done or move (`PATCH …/threads/{threadId}`), who can be assigned (`assignees`), internal notes (`POST …/threads/{threadId}/notes`, `DELETE …/notes/{noteId}`; the thread lists them), mark read, mark unread, an email's formatted HTML, attachment download, reply target, reply, forward (`…/emails/{emailId}/forward`), new email (`emails`), saved drafts (`GET …/drafts`; `GET`, `PUT` and `DELETE …/drafts/{draftId}`, `POST …/drafts/{draftId}/take-over`), roster (`members`), the caller's new-mail alerts (`PUT …/notifications` with `{ newMailAlerts }`) and `PATCH { sharedWithEveryone }`. `/v1/admin/mailboxes`: list, free inboxes, check, connect, create, disconnect, close. Reply, new email and saving a draft take JSON, or `multipart/form-data` with the JSON in `message` and up to 5 `files`. All `no-store`, off the CLI and MCP.
 
 ### Webhook routing
 
@@ -189,11 +189,13 @@ On the page each note is a yellow card between the emails, before the first emai
 
 ### Alerts
 
-Assigning a thread to someone else alerts them. A new note alerts the assignee and everyone who wrote an earlier note, except its author. An alert names the teammate and the Mailbox, never a subject, a sender, an address or the note's text, since it also goes out as push and email. It opens the thread.
+Assigning a thread to someone else alerts them. A new note alerts the assignee and everyone who wrote an earlier note, except its author. New mail alerts the thread's assignee or, when nobody is assigned, everyone who switched alerts on for that Mailbox; they are off until then. An alert names the Mailbox and, if there is one, the teammate, never a subject, a sender, an address or the note's text, since it also goes out as push and email. It opens the thread.
 
-Both share one row in the notification settings, `MAILBOX_ATTENTION`: in the app on, push off, email on. Email goes out for assignments only. There is no reminder a day later. Core leaves the category out of `/users/{id}/preferences` unless the client sends `includeMailbox=true`, because installed Apple apps cannot read a category they do not know.
+Only mail that counts as unread for the person alerts them. So automatic mail, our own, mail in archive, spam or trash and mail they already read alert nobody. Mail over an hourly limit alerts nobody either, though it counts as unread: a flood of mail must not become a flood of alerts. While a new-mail alert of the thread is unread, more mail in it adds none.
 
-Opening the last page of the thread marks the person's alerts about it read, also when its mail was read before: `unreadThrough` is then the newest email shown. Reassigning clears the old assignee's; done, spam and trash clear everyone's. Who loses access to the Mailbox loses its alerts in the same change. New mail alerts nobody yet.
+Assignments, notes and the assignee's new mail share one row in the notification settings, `MAILBOX_ATTENTION`: in the app on, push off, email on. Email goes out for assignments only. New mail in a Mailbox switched on has its own row, `MAILBOX_NEW_MAIL`: in the app on, push off, never by email. There is no reminder a day later. Core leaves both categories out of `/users/{id}/preferences` unless the client sends `includeMailbox=true`, because installed Apple apps cannot read a category they do not know.
+
+Opening the last page of the thread marks the person's alerts about it read, also when its mail was read before: `unreadThrough` is then the newest email shown. Reassigning clears the old assignee's; done, spam and trash clear everyone's. Who loses access to the Mailbox loses its alerts and their new-mail switch in the same change.
 
 ### Search
 
@@ -250,7 +252,7 @@ Every received email that no loop guard caught has a reply icon in its header, o
 
 ## Out of scope
 
-Personal Mailboxes; changing `To` on a reply, address suggestions, choosing the files of a forward, forwarding a whole thread or our own emails, rich text, adding files to a forward, attaching from Drive, downloading files we sent, saved drafts and their list in Web, saving a forward, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; alerts about new mail, search in notes or across Mailboxes, search filters, labels, editing an internal note, mentions or files in one, deleting someone else's; remote or `cid:` images; malware scanning; the Apple app.
+Personal Mailboxes; changing `To` on a reply, address suggestions, choosing the files of a forward, forwarding a whole thread or our own emails, rich text, adding files to a forward, attaching from Drive, downloading files we sent, saved drafts and their list in Web, saving a forward, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; search in notes or across Mailboxes, search filters, labels, editing an internal note, mentions or files in one, deleting someone else's; remote or `cid:` images; malware scanning; the Apple app.
 
 ## Unverified against real Resend
 

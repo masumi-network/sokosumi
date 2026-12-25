@@ -33,6 +33,7 @@ import {
   postMailboxesByIdThreadsByThreadIdUnread as corePostMailboxThreadUnread,
   putMailboxesByIdDraftsByDraftId as corePutMailboxDraft,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
+  putMailboxesByIdNotifications as corePutMailboxNotifications,
   type MailboxMember,
   type MailboxThread,
   type PatchMailboxThread,
@@ -418,6 +419,19 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to change Mailbox sharing",
+      );
+    },
+    putMailboxNotifications(id: string, newMailAlerts: boolean) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePutMailboxNotifications({
+            client,
+            path: { id },
+            body: { newMailAlerts },
+            cache: "no-store",
+          }),
+        "Failed to change new mail alerts",
       );
     },
     getMailboxMembers(id: string) {

@@ -444,7 +444,7 @@ describe("user preferences routes", () => {
       ];
       expect((await categories("")).sort()).toEqual(today.sort());
       expect((await categories("?includeMailbox=true")).sort()).toEqual(
-        [...today, "MAILBOX_ATTENTION"].sort(),
+        [...today, "MAILBOX_ATTENTION", "MAILBOX_NEW_MAIL"].sort(),
       );
     },
   );

@@ -263,6 +263,15 @@ describe("toNotificationCategory", () => {
       );
     }
   });
+
+  it("gives only the new mail someone switched on its own row", () => {
+    const category = (key: string) =>
+      toNotificationCategory(NotificationKind.MAILBOX, key);
+    expect(category("Notifications.Mailbox.newMail")).toBe("MAILBOX_NEW_MAIL");
+    expect(category("Notifications.Mailbox.assignedNewMail")).toBe(
+      "MAILBOX_ATTENTION",
+    );
+  });
 });
 
 describe("resolveNotificationDelivery", () => {
