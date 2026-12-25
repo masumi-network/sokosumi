@@ -17,7 +17,7 @@ import { describe, test } from "vitest";
 // Conventions that used to live only as prose in docs/agents and .cursor/rules.
 // Each case names the rule it replaces.
 // CI runs this file in the required Biome job (and Test CLI) with
-// EFFECT_BASELINE_BASE_REF set, so convention-baseline.json can only shrink.
+// EFFECT_BASELINE_BASE_REF set, so convention-baseline.json can only shrink (prisma8Exceptions aside).
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BASELINE_FILE = "scripts/ci/convention-baseline.json";
@@ -461,6 +461,136 @@ function raw204BodyCalls(text) {
   return found;
 }
 
+// Forms Prisma 8 drops (docs/agents/core-data-access.md#prisma-8). Matched by
+// syntax, so a filter built under a computed key is left to review.
+const PRISMA_SOURCE =
+  /^(?:(?:apps\/core|packages\/database)\/(?:src|scripts)|scripts)\//;
+const TEST_SOURCE =
+  /\.(?:test|fixture)\.[cm]?[jt]sx?$|\/(?:__tests__|__fixtures__|test|test-fixtures)\//;
+// Not `isEmpty`: it is an ordinary flag name, so syntax cannot tell it apart.
+const LIST_FILTERS = new Set(["has", "hasSome", "hasEvery"]);
+const JSON_ONLY_FILTER =
+  /^(?:string|array)_(?:contains|starts_with|ends_with)$/;
+// The keys of `relation: { ... }` in a write; elsewhere `set` and `upsert` are
+// ordinary names.
+const RELATION_WRITES = new Set(
+  "connect connectOrCreate create createMany delete deleteMany disconnect set update updateMany upsert".split(
+    " ",
+  ),
+);
+const PATH_SIBLINGS = new Set(["equals", "not", "lt", "lte", "gt", "gte"]);
+
+function prisma8Forms(text) {
+  const source = ts.createSourceFile(
+    "query.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const found = [];
+  const visit = (node) => {
+    if (ts.isPropertyAccessExpression(node)) {
+      const name = node.name.text;
+      if (name === "$extends" || name === "$use") found.push(name);
+      else if (name === "$queryRawTyped") found.push("typedSql");
+      else if (/^\$(?:queryRaw|executeRaw)Unsafe$/.test(name)) {
+        found.push("rawUnsafe");
+      } else if (
+        name === "skip" &&
+        /^Prisma(?:Raw)?$/.test(node.expression.getText())
+      ) {
+        found.push("Prisma.skip");
+      }
+    }
+    if (ts.isObjectLiteralExpression(node)) {
+      const keys = [];
+      // A method or function member makes a Map-like object, not a query.
+      let hasMethod = false;
+      for (const property of node.properties) {
+        const name = property.name?.text;
+        if (name === undefined) continue;
+        if (
+          ts.isShorthandPropertyAssignment(property) ||
+          (ts.isPropertyAssignment(property) &&
+            !ts.isFunctionLike(property.initializer))
+        ) {
+          keys.push(name);
+          if (name === "relationLoadStrategy" || name === "omit") {
+            found.push(name);
+          }
+        } else hasMethod = true;
+      }
+      // `field: { ... }`, also behind a condition.
+      let value = node;
+      while (
+        ts.isConditionalExpression(value.parent) ||
+        ts.isParenthesizedExpression(value.parent)
+      ) {
+        value = value.parent;
+      }
+      const isFieldValue =
+        !hasMethod && ts.isPropertyAssignment(value.parent) && keys.length > 0;
+      if (isFieldValue && keys.every((key) => LIST_FILTERS.has(key))) {
+        found.push(...keys.map(() => "listFilter"));
+      }
+      if (isFieldValue && keys.every((key) => RELATION_WRITES.has(key))) {
+        for (const key of keys) {
+          if (key === "upsert" || key === "set") {
+            found.push("nestedUpsertOrSet");
+          }
+        }
+      }
+      if (
+        keys.some((key) => JSON_ONLY_FILTER.test(key)) ||
+        (keys.includes("path") && keys.some((key) => PATH_SIBLINGS.has(key)))
+      ) {
+        found.push("jsonFilter");
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+// `view` blocks and implicit many-to-many relations (two list fields pointing
+// at each other under one relation name) in the Prisma schema.
+function prisma8SchemaForms(schemas) {
+  const found = [];
+  const lists = [];
+  for (const { file, text } of schemas) {
+    const clean = text.replace(/\/\/.*$/gm, "");
+    for (const [, kind, model, body] of clean.matchAll(
+      /^(model|view)\s+(\w+)\s*\{([\s\S]*?)^\}/gm,
+    )) {
+      if (kind === "view") found.push({ file, form: "view" });
+      for (const [, type, rest] of body.matchAll(
+        /^\s*\w+\s+(\w+)\[\](.*)$/gm,
+      )) {
+        const relation = rest.match(/@relation\(\s*(?:name:\s*)?"(\w+)"/)?.[1];
+        lists.push({ file, model, type, relation });
+      }
+    }
+  }
+  const paired = new Set();
+  for (const [index, left] of lists.entries()) {
+    if (paired.has(left)) continue;
+    const right = lists
+      .slice(index + 1)
+      .find(
+        (other) =>
+          !paired.has(other) &&
+          other.model === left.type &&
+          other.type === left.model &&
+          other.relation === left.relation,
+      );
+    if (!right) continue;
+    paired.add(right);
+    found.push({ file: left.file, form: "implicitManyToMany" });
+  }
+  return found;
+}
+
 describe("repo conventions", () => {
   test("registry dependencies are pinned to an exact version", () => {
     const manifests = tracked("package.json", "*/package.json");
@@ -735,8 +865,123 @@ describe("repo conventions", () => {
     assert.deepEqual(offenders, [], "Return empty(c) from @/helpers/response.");
   });
 
+  test("no new use of what Prisma 8 drops", () => {
+    assert.deepEqual(
+      prisma8Forms(`
+        db.$extends({}); db.$use(fn); db.$queryRawTyped(q);
+        db.$queryRawUnsafe(q); db.$executeRawUnsafe(q);
+        find({ relationLoadStrategy: "join", omit: { a: true }, x: Prisma.skip });
+        update({ data: { a: { upsert: {} }, b: { set: [] } } });
+        find({ where: { tags: { has: "a" }, more: { hasSome: ids } } });
+        find({ where: { meta: { path: ["a"], equals: 1 } } });
+        find({ where: { meta: { array_contains: [1] } } });
+      `).sort(),
+      [
+        "$extends",
+        "$use",
+        "Prisma.skip",
+        "jsonFilter",
+        "jsonFilter",
+        "listFilter",
+        "listFilter",
+        "nestedUpsertOrSet",
+        "nestedUpsertOrSet",
+        "omit",
+        "rawUnsafe",
+        "rawUnsafe",
+        "relationLoadStrategy",
+        "typedSql",
+      ],
+    );
+    assert.deepEqual(
+      prisma8Forms(`
+        const cache = { has: (key) => true, set(key) {} };
+        route({ path: "/a" }); cache.set("a", 1); new URLSearchParams().has("a");
+        type Filter = { array_contains?: unknown[] };
+        save({ name, upsert: true }); grade({ row: { id, set: "lab" } });
+      `),
+      [],
+    );
+    assert.deepEqual(
+      prisma8Forms(`
+        find({ omit }); find({ where: { tags: { has } } });
+        find({ where: { tags: ids ? { hasSome } : undefined } });
+        find({ x: PrismaRaw.skip });
+      `).sort(),
+      ["Prisma.skip", "listFilter", "listFilter", "omit"],
+    );
+    assert.deepEqual(
+      prisma8Forms(`
+        view({ items, isEmpty: items.length === 0 });
+        view({ state: { isEmpty: true } });
+        make({ store: { set(key) {} }, other: { set: () => 1, has: (k) => k } });
+      `),
+      [],
+    );
+    const schema = (text) =>
+      prisma8SchemaForms([{ file: "a.prisma", text }]).map(({ form }) => form);
+    assert.deepEqual(
+      schema(
+        'view V {\n  id String\n}\nmodel A {\n  bs B[] @relation("x")\n}\nmodel B {\n  as A[] @relation("x")\n}\n',
+      ),
+      ["view", "implicitManyToMany"],
+    );
+    assert.deepEqual(
+      schema(
+        "model A {\n  bs B[]\n  tags String[]\n}\nmodel B {\n  a A @relation(fields: [aId], references: [id])\n}\n",
+      ),
+      [],
+      "one-to-many and scalar lists",
+    );
+
+    const sources = tracked("apps/core", "packages/database", "scripts").filter(
+      (file) =>
+        PRISMA_SOURCE.test(file) &&
+        SOURCE_FILE.test(file) &&
+        !NOT_SOURCE.test(file) &&
+        !TEST_SOURCE.test(file),
+    );
+    const schemas = tracked("packages/database/prisma/*.prisma").map(
+      (file) => ({
+        file,
+        text: read(file) ?? "",
+      }),
+    );
+    assert.ok(sources.length > 1000 && schemas.length > 5, "sources not found");
+    const counts = {};
+    const count = (form, file) => {
+      counts[form] ??= {};
+      counts[form][file] = (counts[form][file] ?? 0) + 1;
+    };
+    for (const file of sources) {
+      for (const form of prisma8Forms(read(file) ?? "")) count(form, file);
+    }
+    for (const { form, file } of prisma8SchemaForms(schemas)) count(form, file);
+
+    // Allowed: the shrink-only baseline plus the exceptions, each with a reason.
+    const { prisma8, prisma8Exceptions } = JSON.parse(read(BASELINE_FILE));
+    const allowed = structuredClone(prisma8);
+    for (const [form, byFile] of Object.entries(prisma8Exceptions)) {
+      for (const [file, exception] of Object.entries(byFile)) {
+        assert.ok(
+          exception.reason?.trim(),
+          `${BASELINE_FILE}: prisma8Exceptions ${form} ${file} needs a reason.`,
+        );
+        allowed[form] ??= {};
+        allowed[form][file] = (allowed[form][file] ?? 0) + exception.count;
+      }
+    }
+    assert.deepEqual(
+      counts,
+      allowed,
+      `Prisma 8 drops this form; write the query without it (docs/agents/core-data-access.md#prisma-8). When you remove one, lower its count in ${BASELINE_FILE}. If nothing else works, add it to prisma8Exceptions with a count and a reason.`,
+    );
+  });
+
   test("convention baselines only shrink", () => {
-    const { reexports, ...baseline } = JSON.parse(read(BASELINE_FILE));
+    const { reexports, prisma8, prisma8Exceptions, ...baseline } = JSON.parse(
+      read(BASELINE_FILE),
+    );
     const { sites, rejected, locations } = exemptions(
       WORKSPACE_SOURCES.map(({ file }) => file),
     );
@@ -791,6 +1036,16 @@ describe("repo conventions", () => {
         count <= (previous.reexports?.[file] ?? 0),
         `${BASELINE_FILE}: re-exports in ${file} grew to ${count} against ${baseRef}. It may only shrink.`,
       );
+    }
+    // Absent only on a base that predates this rule.
+    if (!previous.prisma8) return;
+    for (const [form, byFile] of Object.entries(prisma8)) {
+      for (const [file, count] of Object.entries(byFile)) {
+        assert.ok(
+          count <= (previous.prisma8[form]?.[file] ?? 0),
+          `${BASELINE_FILE}: prisma8 ${form} in ${file} grew to ${count} against ${baseRef}. It may only shrink; a new use goes in prisma8Exceptions.`,
+        );
+      }
     }
   });
 });

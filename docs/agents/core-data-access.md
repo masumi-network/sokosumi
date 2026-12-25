@@ -89,7 +89,20 @@ Mainnet and Preprod get one schema each beside `shared`; a Network model is one 
 - `src/lib/db/__tests__/unqualified-raw-sql.test.ts` reports bare table names. It is advisory: it fails nothing.
 - The prepare step of CI's job `Test Core PostgreSQL` fails on a bare table or type name in a raw SQL statement under the paths in `SOURCE_PATHS` ([`scripts/prepare-raw-sql.ts`](../../apps/core/scripts/prepare-raw-sql.ts)) that it can resolve and prepare. It resolves a statement whose `${…}` holes are the helpers above or bound values. Add a path there when its raw SQL is qualified.
 - That step skips commands PostgreSQL cannot prepare (for example `LOCK TABLE`) and statements with a fragment it cannot resolve. A bare name there fails only in a test that runs that SQL on the split layout.
-- The job is not a required check today: a failure turns it red and does not block a merge.
+- The job is a required check: a failure blocks the merge.
+
+## Prisma 8
+
+Prisma 8 drops some forms we can still write on Prisma 7, so their number only goes down. `scripts/ci/__tests__/repo-conventions.test.mjs` refuses a new one in Core, the database package and `scripts/` (tests and fixtures aside):
+
+- `$extends`, `$use`, TypedSQL, `relationLoadStrategy`, `Prisma.skip`
+- nested relation `upsert` or `set`
+- `omit` (list the fields with `select`)
+- `$queryRawUnsafe`, `$executeRawUnsafe` (use tagged `$queryRaw`)
+- JSON path filters and list filters (`has`, `hasSome`, `hasEvery`; `isEmpty` is not checked, as ordinary objects use the name)
+- `view` blocks and implicit many-to-many relations
+
+Existing uses are counted per file in `prisma8` in `scripts/ci/convention-baseline.json`; lower the count when you remove one. If nothing else works, or a use only moves to another file, add it to `prisma8Exceptions` there as `"<form>": { "<file>": { "count": 1, "reason": "…" } }`.
 
 ## Optional reads
 
