@@ -456,21 +456,41 @@ export interface MailboxDraft {
 }
 
 /**
- * Saves an email as a draft in the inbox, which sends nothing. Without an
- * idempotency key: a key would hand out a deleted draft's id again. An email
- * has one reply draft: for a second one Resend answers the first one's id and
- * changes nothing in it.
+ * Saves an email as a draft in the inbox, which sends nothing. With an
+ * idempotency key, a repeat within a day answers the same id, also once that
+ * draft is deleted, and a different draft is refused. An email has one reply
+ * draft: for a second one Resend answers the first one's id and changes
+ * nothing in it.
  */
 export async function createMailboxDraft(
   draft: MailboxDraft & (DraftedReply | { threadId?: never }),
   patience: LastLook,
+  idempotencyKey?: string,
 ): Promise<{ id: string }> {
   return ask("inbox draft create", patience, () =>
     resend().inboxes.drafts.create(
       // The SDK's type wants one content field, which a file alone is not.
       { ...draft, text: draft.text ?? null },
-      { signal: AbortSignal.timeout(SEND_ATTEMPT_MS) },
+      { signal: AbortSignal.timeout(SEND_ATTEMPT_MS), idempotencyKey },
     ),
+  );
+}
+
+/**
+ * What a new email's draft is made with; its first save then writes the text.
+ * Resend answers a repeated create with the same draft only when the request
+ * is the same, and by then the person may have typed more. Changing this needs
+ * a new key.
+ */
+export const EMPTY_MAILBOX_DRAFT = { subject: "New email" };
+
+/** The newest unsent drafts of an inbox, without their full text. */
+export function listInboxDrafts(
+  options: { inboxId: string; limit: number },
+  patience: Patience,
+) {
+  return ask("inbox draft list", patience, () =>
+    resend().inboxes.drafts.list(options),
   );
 }
 

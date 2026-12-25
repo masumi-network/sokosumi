@@ -92,6 +92,25 @@ export function parseReplyDraft(resendEmailId: string) {
   };
 }
 
+/** Which of these Resend drafts an unconfirmed send holds: only a repeat may send them. */
+export async function draftsBeingSent(
+  db: Pick<Prisma.TransactionClient, "mailboxEmail">,
+  mailboxId: string,
+  resendDraftIds: string[],
+): Promise<Set<string | undefined>> {
+  const rows = await db.mailboxEmail.findMany({
+    where: {
+      mailboxId,
+      resendEmailId: { startsWith: PENDING_REPLY_PREFIX },
+      OR: resendDraftIds.map((id) => ({ resendEmailId: { endsWith: id } })),
+    },
+    select: { resendEmailId: true },
+  });
+  return new Set(
+    rows.map((row) => parseReplyDraft(row.resendEmailId).resendDraftId),
+  );
+}
+
 /** What an email of ours is when it is no answer (`MailboxEmail.kind`). */
 export type MailboxEmailKind = "forward";
 

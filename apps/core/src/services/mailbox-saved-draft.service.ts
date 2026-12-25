@@ -1,6 +1,7 @@
 import {
   createMailboxDraft,
   deleteMailboxDraft,
+  EMPTY_MAILBOX_DRAFT,
   getMailboxDraft,
   isMailboxResendFailure,
   type Patience,
@@ -13,6 +14,7 @@ import {
   type MailboxFile,
   requireSendableFiles,
 } from "@/lib/mailbox/attachments";
+import { invalidateMailboxDraftList } from "@/lib/mailbox/cache";
 import { requireRecipients } from "@/lib/mailbox/recipients";
 import {
   dropSavedDraft,
@@ -147,7 +149,7 @@ async function claimed<T>(
       undo = await claim();
     });
   } catch (error) {
-    if (isMailboxResendFailure(error, "throttled", "refused", "gone"))
+    if (isMailboxResendFailure(error, "busy", "throttled", "refused", "gone"))
       await undo?.();
     throw error;
   }
@@ -260,6 +262,9 @@ async function updateSaved(
 const CLOCK_SKEW_MS = 5_000;
 const CREATE_MS = 90_000;
 
+const newDraftKey = (mailboxId: string, id: string) =>
+  `mailbox-draft:${mailboxId}:${id}`;
+
 const spaceless = (text: string | null) => (text ?? "").replace(/\s+/g, "");
 
 async function createSaved(
@@ -302,55 +307,72 @@ async function createSaved(
       return () => dropSavedDraft(mailbox.id, id);
     });
 
-  const draft = {
-    inboxId: mailbox.resendInboxId,
-    ...(to.length > 0 && { to }),
-    ...(cc.length > 0 && { cc }),
-    ...(bcc.length > 0 && { bcc }),
-    ...(!reply && input.subject && { subject: input.subject }),
-    ...(text && { text }),
-    ...(files.length > 0 && { attachments: files }),
-  };
-  // shortcut: a new email whose create got no answer can stay behind in Resend beside the next save's draft, revisit when Core lists Resend's drafts.
-  const created = await claimed(
-    () => (row ? raiseRevision(input, row) : insert()),
-    (beforeCall) =>
-      createMailboxDraft(
-        reply
-          ? {
-              ...draft,
-              threadId: reply.threadId,
-              replyToEmailId: reply.emailId,
-            }
-          : draft,
+  const claim = () => (row ? raiseRevision(input, row) : insert());
+  const confirm = (resendDraftId: string, editorUserId: string | null) =>
+    asMailboxReplier(caller, mailbox.id, (tx) =>
+      tx.mailboxSavedDraft.updateMany({
+        where: { id, mailboxId: mailbox.id },
+        data: { resendDraftId, editorUserId },
+      }),
+    );
+
+  if (!reply) {
+    // shortcut: a first save repeated more than a day after its create got no answer makes a second draft, revisit if Resend keeps keys for longer.
+    await claimed(claim, async (beforeCall) => {
+      const created = await createMailboxDraft(
+        { inboxId: mailbox.resendInboxId, ...EMPTY_MAILBOX_DRAFT },
         { ...AUTOSAVE, beforeCall },
-      ),
+        newDraftKey(mailbox.id, id),
+      );
+      await confirm(created.id, caller.userId);
+      await updateMailboxDraft(
+        { ...idsOf(mailbox, created.id), ...formContent(input, recipients) },
+        REST_OF_SAVE,
+      ).catch(async (error: unknown) => {
+        // The key answers with the same draft even once it is deleted.
+        if (!isMailboxResendFailure(error, "gone")) throw error;
+        await dropSavedDraft(mailbox.id, id);
+        throw savedDraftGone();
+      });
+    });
+    await invalidateMailboxDraftList(mailbox.id).catch(() => {});
+    return;
+  }
+
+  const created = await claimed(claim, (beforeCall) =>
+    createMailboxDraft(
+      {
+        inboxId: mailbox.resendInboxId,
+        ...(to.length > 0 && { to }),
+        ...(cc.length > 0 && { cc }),
+        ...(bcc.length > 0 && { bcc }),
+        ...(text && { text }),
+        ...(files.length > 0 && { attachments: files }),
+        threadId: reply.threadId,
+        replyToEmailId: reply.emailId,
+      },
+      { ...AUTOSAVE, beforeCall },
+    ),
   );
   let editorUserId: string | null = caller.userId;
-  if (reply) {
-    // The email may have had a draft: one made in Resend, or by an earlier try of ours.
-    const ids = idsOf(mailbox, created.id);
-    const kept = await readSavedDraft(mailbox.id, id, () =>
-      getMailboxDraft(ids, REST_OF_SAVE),
-    );
-    const { createdAt } = row ?? (await currentInfo(mailbox.id, id));
-    const age = new Date(kept.created_at).getTime() - createdAt.getTime();
-    const sameText = spaceless(kept.text) === spaceless(text);
-    const ours =
-      (text !== "" && sameText) || (age >= -CLOCK_SKEW_MS && age <= CREATE_MS);
-    if (!ours) editorUserId = null;
-    else if (row || !sameText)
-      await updateMailboxDraft(
-        { ...ids, ...formContent(input, recipients) },
-        REST_OF_SAVE,
-      );
-  }
-  await asMailboxReplier(caller, mailbox.id, (tx) =>
-    tx.mailboxSavedDraft.updateMany({
-      where: { id, mailboxId: mailbox.id },
-      data: { resendDraftId: created.id, editorUserId },
-    }),
+  // The email may have had a draft: one made in Resend, or by an earlier try of ours.
+  const ids = idsOf(mailbox, created.id);
+  const kept = await readSavedDraft(mailbox.id, id, () =>
+    getMailboxDraft(ids, REST_OF_SAVE),
   );
+  const { createdAt } = row ?? (await currentInfo(mailbox.id, id));
+  const age = new Date(kept.created_at).getTime() - createdAt.getTime();
+  const sameText = spaceless(kept.text) === spaceless(text);
+  const ours =
+    (text !== "" && sameText) || (age >= -CLOCK_SKEW_MS && age <= CREATE_MS);
+  if (!ours) editorUserId = null;
+  else if (row || !sameText)
+    await updateMailboxDraft(
+      { ...ids, ...formContent(input, recipients) },
+      REST_OF_SAVE,
+    );
+  await confirm(created.id, editorUserId);
+  await invalidateMailboxDraftList(mailbox.id).catch(() => {});
   // Someone wrote it in Resend: it is shown, and taken over if they want.
   if (!editorUserId) throw savedDraftChanged(await currentInfo(mailbox.id, id));
 }

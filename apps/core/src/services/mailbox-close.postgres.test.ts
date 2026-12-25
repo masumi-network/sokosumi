@@ -60,10 +60,12 @@ const failure = (statusCode: number | null) =>
   Object.assign(new Error("Resend inbox delete failed"), { statusCode });
 const UNFINISHED = "A Mailbox close did not finish";
 
-const listKeys = (mailboxId: string) =>
-  ["inbox", "received", "sent", "archive", "spam", "trash"].map(
+const listKeys = (mailboxId: string) => [
+  ...["inbox", "received", "sent", "archive", "spam", "trash"].map(
     (list) => `mailbox-list:${mailboxId}:${list}`,
-  );
+  ),
+  `mailbox-draft-list:${mailboxId}`,
+];
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&

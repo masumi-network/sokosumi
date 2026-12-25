@@ -76,6 +76,18 @@ export function findSavedDraft(
   });
 }
 
+/** Core's part of these Resend drafts, by their ids there. */
+export async function savedDraftsByResendId(
+  mailboxId: string,
+  resendDraftIds: string[],
+): Promise<Map<string | null, SavedDraftRow>> {
+  const rows = await prisma.mailboxSavedDraft.findMany({
+    where: { mailboxId, resendDraftId: { in: resendDraftIds } },
+    select: SELECT,
+  });
+  return new Map(rows.map((row) => [row.resendDraftId, row]));
+}
+
 /** The reply drafts of these threads, newest first. */
 export async function savedReplyDrafts(
   mailboxId: string,

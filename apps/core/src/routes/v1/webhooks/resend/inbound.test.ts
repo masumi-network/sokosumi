@@ -26,6 +26,7 @@ const m = vi.hoisted(() => ({
   inboxDeleted: vi.fn(),
   inboxUpdated: vi.fn(),
   folderUpdated: vi.fn(),
+  draftEvent: vi.fn(),
   delivery: vi.fn(),
 }));
 
@@ -59,6 +60,9 @@ vi.mock("@/services/mailbox-inbound.service", () => ({
   recordMailboxSentEmail: m.sent,
   reportDeletedMailboxInbox: m.inboxDeleted,
   followMailboxInbox: m.inboxUpdated,
+}));
+vi.mock("@/services/mailbox-draft-sync.service", () => ({
+  recordMailboxDraftEvent: m.draftEvent,
 }));
 vi.mock("@/services/mailbox-folder.service", () => ({
   followMailboxThreadFolder: m.folderUpdated,
@@ -118,6 +122,7 @@ beforeEach(() => {
   m.sent.mockReset().mockResolvedValue("recorded");
   m.inboxDeleted.mockReset().mockResolvedValue("reported");
   m.inboxUpdated.mockReset().mockResolvedValue("followed");
+  m.draftEvent.mockReset().mockResolvedValue(undefined);
   m.folderUpdated.mockReset().mockResolvedValue(undefined);
   m.delivery.mockReset().mockResolvedValue("not_mailbox");
 });
@@ -712,6 +717,56 @@ describe("a thread moved in Resend", () => {
     expect(m.dispatch).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ folder }),
     );
+  });
+});
+
+describe("a draft written, sent or deleted in Resend", () => {
+  // As documented at resend.com/docs/webhooks/inboxes/drafts.
+  const draft = (type: string, data: object = {}) => ({
+    type: `inbox.draft.${type}`,
+    created_at: "2026-12-25T10:00:00.000Z",
+    data: {
+      source: "dashboard",
+      inbox_id: MAILBOX_INBOX_ID,
+      draft_id: "draft-1",
+      ...data,
+    },
+  });
+  const deliver = (body: object) => app().request(URL, signedRequest(body));
+
+  it.each(["created", "updated", "sent", "deleted"])(
+    "passes on that it was %s",
+    async (type) => {
+      expect((await deliver(draft(type))).status).toBe(200);
+      expect(m.draftEvent).toHaveBeenCalledExactlyOnceWith({
+        type,
+        inboxId: MAILBOX_INBOX_ID,
+        draftId: "draft-1",
+        source: "dashboard",
+        createdAt: new Date("2026-12-25T10:00:00.000Z"),
+      });
+      expect(m.dispatch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("is ignored for Cuso's inbox", async () => {
+    const body = draft("created", { inbox_id: CUSO_INBOX_ID });
+    expect((await deliver(body)).status).toBe(200);
+    expect(m.draftEvent).not.toHaveBeenCalled();
+  });
+
+  it("is asked for again when it could not be followed", async () => {
+    expectCoreLog("warn", "Could not follow a Mailbox draft event yet");
+    m.draftEvent.mockRejectedValue(new Error("connection refused"));
+    expect((await deliver(draft("updated"))).status).toBe(503);
+  });
+
+  it("answers 200 when it names no draft", async () => {
+    expectCoreLog("error", "Ignored a draft event that does not parse");
+    expect((await deliver(draft("created", { draft_id: "" }))).status).toBe(
+      200,
+    );
+    expect(m.draftEvent).not.toHaveBeenCalled();
   });
 });
 

@@ -8801,6 +8801,28 @@ export type PostMailboxEmail = {
     };
 };
 
+export type MailboxDraftList = {
+    drafts: Array<MailboxDraftSummary>;
+    /**
+     * Resend has more drafts than are listed.
+     */
+    hasMore: boolean;
+    /**
+     * Set when the Mailbox's inbox was deleted in Resend.
+     */
+    inboxDeleted?: true;
+};
+
+export type MailboxDraftSummary = MailboxSavedDraft & {
+    threadId: string | null;
+    to: Array<string>;
+    subject: string;
+    /**
+     * The start of its text.
+     */
+    snippet: string;
+};
+
 export type MailboxDraftContent = MailboxSavedDraft & {
     threadId: string | null;
     to: Array<string>;
@@ -67719,6 +67741,111 @@ export type PostMailboxesByIdEmailsResponses = {
 };
 
 export type PostMailboxesByIdEmailsResponse = PostMailboxesByIdEmailsResponses[keyof PostMailboxesByIdEmailsResponses];
+
+export type GetMailboxesByIdDraftsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/drafts';
+};
+
+export type GetMailboxesByIdDraftsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdDraftsError = GetMailboxesByIdDraftsErrors[keyof GetMailboxesByIdDraftsErrors];
+
+export type GetMailboxesByIdDraftsResponses = {
+    /**
+     * Drafts
+     */
+    200: {
+        data: MailboxDraftList;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdDraftsResponse = GetMailboxesByIdDraftsResponses[keyof GetMailboxesByIdDraftsResponses];
 
 export type DeleteMailboxesByIdDraftsByDraftIdData = {
     body?: never;

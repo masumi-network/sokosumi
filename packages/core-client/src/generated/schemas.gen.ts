@@ -32156,6 +32156,71 @@ export const PostMailboxEmailSchema = {
     additionalProperties: false
 } as const;
 
+export const MailboxDraftListSchema = {
+    type: 'object',
+    properties: {
+        drafts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxDraftSummary'
+            }
+        },
+        hasMore: {
+            type: 'boolean',
+            description: 'Resend has more drafts than are listed.'
+        },
+        inboxDeleted: {
+            type: 'boolean',
+            enum: [
+                true
+            ],
+            description: 'Set when the Mailbox\'s inbox was deleted in Resend.'
+        }
+    },
+    required: [
+        'drafts',
+        'hasMore'
+    ]
+} as const;
+
+export const MailboxDraftSummarySchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/MailboxSavedDraft'
+        },
+        {
+            type: 'object',
+            properties: {
+                threadId: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                to: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                subject: {
+                    type: 'string'
+                },
+                snippet: {
+                    type: 'string',
+                    description: 'The start of its text.'
+                }
+            },
+            required: [
+                'threadId',
+                'to',
+                'subject',
+                'snippet'
+            ]
+        }
+    ]
+} as const;
+
 export const MailboxDraftContentSchema = {
     allOf: [
         {
