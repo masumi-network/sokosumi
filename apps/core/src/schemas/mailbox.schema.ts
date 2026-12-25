@@ -271,6 +271,11 @@ export const mailboxThreadSchema = z
       .describe(
         "The id of the newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.",
       ),
+    canMarkUnread: z
+      .boolean()
+      .describe(
+        "The unread route has an effect: the thread is not done and has received mail from after the caller's access began.",
+      ),
     notes: z
       .array(mailboxThreadNoteSchema)
       .optional()

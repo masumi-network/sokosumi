@@ -19016,7 +19016,9 @@
         "reopen": "Reopen",
         "assigneeChanged": "Someone else changed the assignee. Check it and try again.",
         "failed": "The change wasn't saved. Try again.",
-        "isDone": "Done"
+        "isDone": "Done",
+        "more": "More actions for this thread",
+        "markUnread": "Mark unread"
       }
     }
   },

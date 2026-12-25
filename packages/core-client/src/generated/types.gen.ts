@@ -8478,6 +8478,10 @@ export type MailboxThread = {
      */
     doneThrough: string | null;
     /**
+     * The unread route has an effect: the thread is not done and has received mail from after the caller's access began.
+     */
+    canMarkUnread: boolean;
+    /**
      * Internal notes, oldest first, never sent to anyone. Each is on one page: the one whose emails it falls between, the first when it is older than all, the last when it is newer.
      */
     notes?: Array<MailboxThreadNote>;
@@ -67594,6 +67598,75 @@ export type PostMailboxesByIdThreadsByThreadIdReadResponses = {
 };
 
 export type PostMailboxesByIdThreadsByThreadIdReadResponse = PostMailboxesByIdThreadsByThreadIdReadResponses[keyof PostMailboxesByIdThreadsByThreadIdReadResponses];
+
+export type PostMailboxesByIdThreadsByThreadIdUnreadData = {
+    body?: never;
+    path: {
+        id: string;
+        threadId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/unread';
+};
+
+export type PostMailboxesByIdThreadsByThreadIdUnreadErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostMailboxesByIdThreadsByThreadIdUnreadError = PostMailboxesByIdThreadsByThreadIdUnreadErrors[keyof PostMailboxesByIdThreadsByThreadIdUnreadErrors];
+
+export type PostMailboxesByIdThreadsByThreadIdUnreadResponses = {
+    /**
+     * Unread
+     */
+    204: void;
+};
+
+export type PostMailboxesByIdThreadsByThreadIdUnreadResponse = PostMailboxesByIdThreadsByThreadIdUnreadResponses[keyof PostMailboxesByIdThreadsByThreadIdUnreadResponses];
 
 export type PostMailboxesByIdThreadsByThreadIdNotesData = {
     body: PostMailboxThreadNote;

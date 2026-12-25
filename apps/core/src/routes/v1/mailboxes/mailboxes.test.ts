@@ -18,6 +18,7 @@ import mountNoteDelete from "./[id]/threads/[threadId]/notes/[noteId]/delete";
 import mountNotePost from "./[id]/threads/[threadId]/notes/post";
 import mountThreadPatch from "./[id]/threads/[threadId]/patch";
 import mountReadPost from "./[id]/threads/[threadId]/read/post";
+import mountUnreadPost from "./[id]/threads/[threadId]/unread/post";
 import mountThreadsGet from "./[id]/threads/get";
 import mountAvailability from "./availability/get";
 import mountGet from "./get";
@@ -47,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   unreadThreads: vi.fn(),
   readUntil: vi.fn(),
   markRead: vi.fn(),
+  markUnread: vi.fn(),
   mailboxEmailFindFirst: vi.fn(),
   mailboxEmailFindUnique: vi.fn(),
   threadStates: vi.fn(),
@@ -121,6 +123,7 @@ vi.mock("@/services/mailbox-unread.service", () => ({
   unreadThreads: mocks.unreadThreads,
   threadReadUntil: mocks.readUntil,
   markMailboxThreadRead: mocks.markRead,
+  markMailboxThreadUnread: mocks.markUnread,
 }));
 // Its rules run against PostgreSQL in `mailbox-thread.postgres.test.ts`.
 vi.mock("@/services/mailbox-thread.service", async (importOriginal) => ({
@@ -212,6 +215,7 @@ function createApp(
   mountEmailHtmlGet(app);
   mountAttachmentGet(app);
   mountReadPost(app);
+  mountUnreadPost(app);
   mountThreadPatch(app);
   mountNotePost(app);
   mountNoteDelete(app);
@@ -1818,7 +1822,10 @@ describe("Mailbox unread state", () => {
       (await (await app.request(`/${MAILBOX_ID}/threads/thread-1`)).json())
         .data;
     expect((await list()).threads).toMatchObject([{ unread: false }]);
-    expect(await thread()).toMatchObject({ unreadThrough: null });
+    expect(await thread()).toMatchObject({
+      unreadThrough: null,
+      canMarkUnread: false,
+    });
 
     // From the cache now: the unread state is never cached with the mail.
     mocks.unreadThreads.mockResolvedValue(
@@ -1828,7 +1835,10 @@ describe("Mailbox unread state", () => {
     expect(mocks.unreadThreads).toHaveBeenLastCalledWith(USER_ID, MAILBOX_ID, [
       "thread-1",
     ]);
-    mocks.readUntil.mockResolvedValue(new Date("2026-12-20T09:00:00.000Z"));
+    mocks.readUntil.mockResolvedValue({
+      readUntil: new Date("2026-12-20T09:00:00.000Z"),
+      canMarkUnread: true,
+    });
     mocks.mailboxEmailFindMany.mockImplementation(async ({ where }) =>
       "OR" in where || !where.resendEmailId
         ? []
@@ -1845,6 +1855,7 @@ describe("Mailbox unread state", () => {
     );
     expect(await thread()).toMatchObject({
       unreadThrough: THROUGH,
+      canMarkUnread: true,
       emails: [{ unread: true }],
     });
     expect(mocks.readUntil).toHaveBeenLastCalledWith(
@@ -1884,6 +1895,26 @@ describe("Mailbox unread state", () => {
     rosterLookup(USER_ID, [OTHER_MAILBOX_ID]);
     expect((await markRead(createApp(session))).status).toBe(404);
     expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+
+  it("marks a thread unread for its reader only, without asking Resend", async () => {
+    const markUnread = (auth: AuthenticationContext) =>
+      createApp(auth).request(`/${MAILBOX_ID}/threads/thread-1/unread`, {
+        method: "POST",
+      });
+    expect((await markUnread(session)).status).toBe(204);
+    expect(mocks.markUnread).toHaveBeenCalledExactlyOnceWith(
+      USER_ID,
+      MAILBOX_ID,
+      "thread-1",
+    );
+    expect(mocks.listInboxThreadMessages).not.toHaveBeenCalled();
+    mocks.markUnread.mockClear();
+    for (const [, auth] of refused)
+      expect((await markUnread(auth)).status).toBe(404);
+    rosterLookup(USER_ID, [OTHER_MAILBOX_ID]);
+    expect((await markUnread(session)).status).toBe(404);
+    expect(mocks.markUnread).not.toHaveBeenCalled();
   });
 
   it("refuses a time that is not one", async () => {

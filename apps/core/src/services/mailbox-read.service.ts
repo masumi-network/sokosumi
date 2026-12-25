@@ -709,6 +709,8 @@ export interface MailboxThreadEmailPage extends MailboxThreadState {
    * the thread done through. Null when it has none.
    */
   doneThrough: string | null;
+  /** Not on a done thread, or without received mail since their access began. */
+  canMarkUnread: boolean;
   /** Written between this page's first email and the next page's; the first page has all earlier ones too, the last all later ones. */
   notes: MailboxThreadNote[];
 }
@@ -831,7 +833,7 @@ export async function readMailboxThread(
       nextStartsAt: result.data[emails.length]?.received_at,
     };
   };
-  const [replies, readUntil] = await Promise.all([
+  const [replies, reading] = await Promise.all([
     threadReplies(
       prisma,
       { mailboxId: mailbox.id, resendThreadId: threadId },
@@ -916,8 +918,8 @@ export async function readMailboxThread(
     return (
       row?.direction === "inbound" &&
       row.guard === null &&
-      readUntil !== null &&
-      row.receivedAt > readUntil
+      reading !== null &&
+      row.receivedAt > reading.readUntil
     );
   };
   const senderName = (emailId: string) => {
@@ -1003,6 +1005,7 @@ export async function readMailboxThread(
         ? (received.toSorted((a, b) => b.at.getTime() - a.at.getTime())[0]
             ?.id ?? null)
         : null,
+    canMarkUnread: reading?.canMarkUnread ?? false,
     notes,
     ...(states.get(threadId) ?? OPEN_THREAD),
   };

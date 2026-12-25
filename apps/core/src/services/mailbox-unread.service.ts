@@ -85,16 +85,29 @@ export async function unreadThreads(
  * Where the person's reading of one thread stands: mail after this time is new
  * to them. Their read mark, the start of their access or what the thread is
  * done through, whichever is latest.
+ * And whether they can mark it unread: only with mail that counts once their
+ * read mark moves back, so not while it is done.
  * Null when they do not read the Mailbox.
  */
 export async function threadReadUntil(
   userId: string,
   mailboxId: string,
   threadId: string,
-): Promise<Date | null> {
-  const rows = await prisma.$queryRaw<{ readUntil: Date }[]>`
+): Promise<{ readUntil: Date; canMarkUnread: boolean } | null> {
+  const rows = await prisma.$queryRaw<
+    { readUntil: Date; canMarkUnread: boolean }[]
+  >`
     WITH b AS MATERIALIZED (${readableMailboxes(userId, [mailboxId])})
-    SELECT GREATEST(b."since", s."lastReadAt", d."doneThrough") AS "readUntil"
+    SELECT GREATEST(b."since", s."lastReadAt", d."doneThrough") AS "readUntil",
+      EXISTS (
+        SELECT 1
+        FROM ${sharedTable("mailbox_email")} e
+        WHERE e."mailboxId" = b."id"
+          AND e."resendThreadId" = ${threadId}
+          AND e."direction" = 'inbound'
+          AND e."guard" IS NULL
+          AND e."receivedAt" > GREATEST(b."since", d."doneThrough")
+      ) AS "canMarkUnread"
     FROM b
     LEFT JOIN ${sharedTable("mailbox_thread_read_state")} s
       ON s."userId" = ${userId}
@@ -104,7 +117,7 @@ export async function threadReadUntil(
       ON d."mailboxId" = b."id"
       AND d."resendThreadId" = ${threadId}
   `;
-  return rows[0]?.readUntil ?? null;
+  return rows[0] ?? null;
 }
 
 /**
@@ -151,4 +164,40 @@ export async function markMailboxThreadRead(
         WHERE s."lastReadAt" < EXCLUDED."lastReadAt"
     `;
   }, "The Mailbox changed at the same time. Try again.");
+}
+
+/**
+ * Makes the thread's newest email that counts unread again, for this person
+ * only: their read mark goes to just before it. Without a mark, or with one
+ * before that email, the thread is unread already.
+ * It takes no locks as the read mark does: it only moves back a row that is
+ * there, which gives nobody anything once their access has ended.
+ */
+export async function markMailboxThreadUnread(
+  userId: string,
+  mailboxId: string,
+  threadId: string,
+): Promise<void> {
+  await prisma.$executeRaw`
+    WITH b AS MATERIALIZED (${readableMailboxes(userId, [mailboxId])})
+    UPDATE ${sharedTable("mailbox_thread_read_state")} s
+    SET "lastReadAt" = n."at" - interval '1 millisecond'
+    FROM b
+    LEFT JOIN ${sharedTable("mailbox_thread")} d
+      ON d."mailboxId" = b."id"
+      AND d."resendThreadId" = ${threadId}
+    CROSS JOIN LATERAL (
+      SELECT max(e."receivedAt") AS "at"
+      FROM ${sharedTable("mailbox_email")} e
+      WHERE e."mailboxId" = b."id"
+        AND e."resendThreadId" = ${threadId}
+        AND e."direction" = 'inbound'
+        AND e."guard" IS NULL
+    ) n
+    WHERE s."userId" = ${userId}
+      AND s."mailboxId" = b."id"
+      AND s."resendThreadId" = ${threadId}
+      AND s."lastReadAt" >= n."at"
+      AND n."at" > GREATEST(b."since", d."doneThrough")
+  `;
 }

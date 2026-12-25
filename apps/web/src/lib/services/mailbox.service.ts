@@ -212,6 +212,10 @@ export const mailboxService = {
     await coreClient.postMailboxThreadRead(id, threadId, new Date(through));
   },
 
+  async markThreadUnread(id: string, threadId: string): Promise<void> {
+    await coreClient.postMailboxThreadUnread(id, threadId);
+  },
+
   /** The roster, or null for anyone who does not manage the Mailbox. */
   members(id: string): Promise<MailboxMember[] | null> {
     return unlessGone(coreClient.getMailboxMembers(id));

@@ -6,7 +6,7 @@ Every action has one place. Check this table before adding one. "Wide" means the
 
 - **Above the list**: what concerns the whole Mailbox. The view tabs (Inbox, Mine, Done, Sent), New email and, right above the rows, Search.
 - **List row**: state only (unread, caution, done, assignee). The row is one link, so it holds no buttons.
-- **Thread header**: what concerns the whole thread. Subject, assignee, Done or Reopen. Wide: it stays in view while the emails scroll. Narrow: it is at the top, below "All threads".
+- **Thread header**: what concerns the whole thread. Subject, assignee, Done or Reopen, then a "More" menu (⋮) for what is needed less often. The menu is there only when it holds something. Wide: it stays in view while the emails scroll. Narrow: it is at the top, below "All threads".
 - **Email header**: what answers that email. A reply icon and a ⋮ menu, both with a spoken name that says whose email it is. They only choose the email; the form opens at the end of the thread.
 - **End of the thread**: every reply and forward form, after the last email and above the reply bar, in the order of the emails, then the internal note form. An open form never moves. The first line of a reply or forward says which email it is about: sender and time. Never a floating window. Nothing while it is closed.
 - **Reply bar**: at the end of the thread, one slim box "Reply to <name>…" with labelled buttons beside it. It answers the newest received email that takes a reply, also when our own or automatic emails follow it. It stays while forms are open. Only on the last page of a long thread. A thread nobody can answer, such as one with only our own emails, still has it with Internal note alone.
@@ -30,17 +30,17 @@ An email has one reply and one forward at most, each with its own draft. Asking 
 | Assign              | Assignee's name on the row | Thread header                                                                        | Same                                                       | Who may reply. Readers see the name                                    |
 | Done, Reopen        | "Done" on the row in Mine  | Thread header; Done only on the last page, once the thread has a received email      | Same                                                       | Who may reply. Readers see the state                                   |
 | Mark read           | Bold with a dot until read | Happens on opening the last page                                                     | Same                                                       | Everyone, each for themselves                                          |
+| Mark unread         | –                          | Thread header, "More" menu. Leads back to the list. Not on a done thread             | Same                                                       | Everyone, each for themselves                                          |
 | Members and sharing | – (on "All mailboxes")     | –                                                                                    | Full page, without the list                                | Managers                                                               |
 
 ## Planned, not built and not shown
 
-| Action        | In the list                                                      | In the thread                              | Wide and narrow | Who                           |
-| ------------- | ---------------------------------------------------------------- | ------------------------------------------ | --------------- | ----------------------------- |
-| Archive       | –                                                                | Thread header, in a "More" menu after Done | Same            | Who may reply                 |
-| Delete        | –                                                                | Same menu, last, with a confirmation       | Same            | To decide                     |
-| Spam          | –                                                                | Same menu                                  | Same            | Who may reply                 |
-| Mark unread   | –                                                                | Same menu                                  | Same            | Everyone, each for themselves |
-| Saved drafts  | "Draft" on the row; drafts of new emails in a tab after Sent     | The form opens again where it was left     | Same            | Who wrote it                  |
-| Notifications | One switch per Mailbox, above the list beside the Mailbox's name | –                                          | Same            | Everyone, each for themselves |
+| Action        | In the list                                                      | In the thread                          | Wide and narrow | Who                           |
+| ------------- | ---------------------------------------------------------------- | -------------------------------------- | --------------- | ----------------------------- |
+| Archive       | –                                                                | Thread header, "More" menu             | Same            | Who may reply                 |
+| Delete        | –                                                                | Same menu, last, with a confirmation   | Same            | To decide                     |
+| Spam          | –                                                                | Same menu                              | Same            | Who may reply                 |
+| Saved drafts  | "Draft" on the row; drafts of new emails in a tab after Sent     | The form opens again where it was left | Same            | Who wrote it                  |
+| Notifications | One switch per Mailbox, above the list beside the Mailbox's name | –                                      | Same            | Everyone, each for themselves |
 
 Acting on several threads at once is not planned. It would need a checkbox before the row's link and a bar in place of the tabs.

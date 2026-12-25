@@ -26,6 +26,7 @@ import {
   postMailboxesByIdThreadsByThreadIdReply as corePostMailboxReply,
   postMailboxesByIdThreadsByThreadIdNotes as corePostMailboxThreadNote,
   postMailboxesByIdThreadsByThreadIdRead as corePostMailboxThreadRead,
+  postMailboxesByIdThreadsByThreadIdUnread as corePostMailboxThreadUnread,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
   type MailboxMember,
   type PatchMailboxThread,
@@ -224,6 +225,18 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to mark the thread read",
+      );
+    },
+    postMailboxThreadUnread(id: string, threadId: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePostMailboxThreadUnread({
+            client,
+            path: { id, threadId },
+            cache: "no-store",
+          }),
+        "Failed to mark the thread unread",
       );
     },
     postMailboxThreadNote(

@@ -167,9 +167,9 @@ const conflictDetails = z.object({
   answersKey: z.string().optional(),
 });
 
-const threadReadSchema = emailSchema
-  .omit({ emailId: true })
-  .extend({ through: z.iso.datetime() });
+const threadSchema = emailSchema.omit({ emailId: true });
+
+const threadReadSchema = threadSchema.extend({ through: z.iso.datetime() });
 
 /** Marks the thread read for this person, up to the mail they were shown. */
 export const markMailboxThreadReadAction = withSession<
@@ -189,7 +189,27 @@ export const markMailboxThreadReadAction = withSession<
   return toActionResult(ok({ read: true }));
 });
 
-const threadChangeSchema = emailSchema.omit({ emailId: true }).extend({
+/**
+ * Marks the thread unread for this person. It revalidates nothing: that would
+ * render the open thread again, which marks it read. The page leaves instead.
+ */
+export const markMailboxThreadUnreadAction = withSession<
+  AuthenticatedRequest & z.infer<typeof threadSchema>,
+  ActionResultDto<{ unread: true }, ActionError>
+>(async (params) => {
+  const parsed = threadSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId } = parsed.data;
+  try {
+    await mailboxService.markThreadUnread(mailboxId, threadId);
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+  return toActionResult(ok({ unread: true }));
+});
+
+const threadChangeSchema = threadSchema.extend({
   change: z.union([
     z.strictObject({
       assigneeUserId: userId.nullable(),

@@ -19016,7 +19016,9 @@
         "reopen": "Reabrir",
         "assigneeChanged": "Otra persona cambió el responsable. Compruébalo e inténtalo de nuevo.",
         "failed": "No se guardó el cambio. Inténtalo de nuevo.",
-        "isDone": "Hecho"
+        "isDone": "Hecho",
+        "more": "Más acciones para este hilo",
+        "markUnread": "Marcar como no leído"
       }
     }
   },

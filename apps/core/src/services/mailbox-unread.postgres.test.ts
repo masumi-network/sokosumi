@@ -17,7 +17,10 @@ import {
   setMailboxMember,
   setMailboxSharedWithEveryone,
 } from "./mailbox-roster.service";
-import { markMailboxThreadRead } from "./mailbox-unread.service";
+import {
+  markMailboxThreadRead,
+  markMailboxThreadUnread,
+} from "./mailbox-unread.service";
 
 vi.mock("@/middleware/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/middleware/auth")>()),
@@ -258,6 +261,16 @@ async function fixture() {
           .map((thread: { id: string }) => thread.id);
       },
       read,
+      /** Marks the thread unread; false where the page offers none. */
+      async markUnread(threadId = "one", mailboxId = sales) {
+        const path = `/${mailboxId}/threads/${threadId}`;
+        const { canMarkUnread } = await get(path);
+        const response = await app.request(`${path}/unread`, {
+          method: "POST",
+        });
+        expect(response.status).toBe(204);
+        return canMarkUnread;
+      },
       /** Whether each email of the thread is unread, oldest first. */
       async emails(threadId = "one", mailboxId = sales) {
         const { emails } = await get(`/${mailboxId}/threads/${threadId}`);
@@ -327,6 +340,84 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
 
     await mail(4);
     expect(await as(ann).unread()).toEqual(["one", "two"]);
+  });
+
+  it("marks only the newest received email that counts unread, for that person only", async () => {
+    const { person, onRoster, mail, as } = await fixture();
+    const [ann, ben] = [await person(), await person()];
+    await onRoster(ann);
+    await onRoster(ben);
+    await mail(1);
+    await mail(2);
+    await mail(3, { guard: "auto_submitted" });
+    await mail(4, { direction: "outbound" });
+    await mail(5, { thread: "two" });
+    for (const reader of [as(ann), as(ben)])
+      for (const thread of ["one", "two"]) await reader.open(thread);
+
+    // Twice: a second click changes nothing.
+    expect(await as(ann).markUnread()).toBe(true);
+    expect(await as(ann).markUnread()).toBe(true);
+    expect(await as(ann).emails()).toEqual([false, true, false, false]);
+    expect(await as(ann).unread()).toEqual(["one"]);
+    expect(await as(ben).counts()).toEqual({ sales: 0, press: 0 });
+    // The next visit reads it as usual.
+    expect(await as(ann).open()).toBe(at(2).toISOString());
+    expect(await as(ann).counts()).toEqual({ sales: 0, press: 0 });
+  });
+
+  it("leaves older unread mail of the thread unread", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    await mail(2);
+    await mail(3);
+    await as(ann).read(sales, "one", at(1).toISOString());
+    expect(await as(ann).markUnread()).toBe(true);
+    expect(await as(ann).emails()).toEqual([false, true, true]);
+  });
+
+  it("cannot mark unread what never counts: a done thread, mail from before the access, no received mail", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann, at(5));
+    await mail(6);
+    await as(ann).open();
+    await prisma.mailboxThread.create({
+      data: { mailboxId: sales, resendThreadId: "one", doneThrough: at(6) },
+    });
+    await mail(4, { thread: "two" });
+    await mail(7, { thread: "two", guard: "bounce" });
+    await as(ann).read(sales, "two", at(7).toISOString());
+    await mail(7, { thread: "three", direction: "outbound" });
+    const marks = () =>
+      prisma.mailboxThreadReadState.findMany({
+        where: { userId: ann },
+        orderBy: { resendThreadId: "asc" },
+      });
+    const before = await marks();
+    expect(before).toHaveLength(2);
+    for (const thread of ["one", "two", "three"])
+      expect(await as(ann).markUnread(thread)).toBe(false);
+    expect(await marks()).toEqual(before);
+    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
+  });
+
+  it("marks nothing unread for someone who no longer reads the Mailbox", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    await as(ann).open();
+    await prisma.mailboxMember.deleteMany({ where: { userId: ann } });
+    await markMailboxThreadUnread(ann, sales, "one");
+    expect(
+      await prisma.mailboxThreadReadState.findMany({
+        where: { userId: ann },
+        select: { lastReadAt: true },
+      }),
+    ).toEqual([{ lastReadAt: at(1) }]);
   });
 
   it("keeps one thread id apart in two Mailboxes", async () => {
