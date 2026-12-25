@@ -11,6 +11,8 @@ const service = vi.hoisted(() => ({
   replyTarget: vi.fn(),
   markThreadRead: vi.fn(),
   changeThread: vi.fn(),
+  saveNote: vi.fn(),
+  deleteNote: vi.fn(),
   reply: vi.fn(),
   sendNew: vi.fn(),
   forward: vi.fn(),
@@ -27,10 +29,12 @@ vi.mock("@/middleware/auth-middleware", () => ({
 
 import {
   changeMailboxThreadAction,
+  deleteMailboxNoteAction,
   getMailboxEmailHtmlAction,
   getMailboxReplyTargetAction,
   markMailboxThreadReadAction,
   removeMailboxMemberAction,
+  saveMailboxNoteAction,
   sendMailboxEmailAction,
   sendMailboxForwardAction,
   sendMailboxReplyAction,
@@ -122,6 +126,48 @@ describe("changeMailboxThreadAction", () => {
         changeMailboxThreadAction({ ...thread, change }),
       ).resolves.toMatchObject({ ok: false });
     expect(service.changeThread).not.toHaveBeenCalled();
+  });
+});
+
+describe("internal note actions", () => {
+  const note = { mailboxId, threadId: "th", noteId: mailboxId };
+
+  it("saves and deletes a note, and refreshes the Mailbox pages", async () => {
+    vi.mocked(revalidatePath).mockClear();
+    await expect(
+      saveMailboxNoteAction({ ...note, text: " Call Ann " }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(service.saveNote).toHaveBeenCalledWith(mailboxId, "th", {
+      id: mailboxId,
+      text: "Call Ann",
+    });
+    await expect(deleteMailboxNoteAction(note)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(service.deleteNote).toHaveBeenCalledWith(mailboxId, "th", mailboxId);
+    expect(revalidatePath).toHaveBeenCalledTimes(2);
+  });
+
+  it("says why Core took no note", async () => {
+    service.saveNote.mockRejectedValueOnce(
+      new CoreApiRequestError("full", { status: 422 }),
+    );
+    await expect(
+      saveMailboxNoteAction({ ...note, text: "Hi" }),
+    ).resolves.toMatchObject({ ok: false, error: { status: 422 } });
+  });
+
+  it("never sends an empty or too long note or a bad id", async () => {
+    service.saveNote.mockClear();
+    for (const change of [
+      { text: " " },
+      { text: "a".repeat(2_001) },
+      { text: "Hi", threadId: "../th" },
+    ])
+      await expect(
+        saveMailboxNoteAction({ ...note, ...change }),
+      ).resolves.toMatchObject({ ok: false });
+    expect(service.saveNote).not.toHaveBeenCalled();
   });
 });
 

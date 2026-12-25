@@ -14,7 +14,8 @@ import {
   EmailHeaderActions,
   ReplyBar,
 } from "./email-actions.client";
-import { elementId, emailCardClass } from "./email-side";
+import { elementId, emailCardClass, noteCardClass } from "./email-side";
+import { DeleteNote, NoteForm } from "./internal-note.client";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
 import { MailboxReply } from "./mailbox-reply.client";
 import { MarkThreadRead } from "./mark-thread-read.client";
@@ -224,6 +225,51 @@ export default async function MailboxThreadPage({
     ) : null;
   };
   const barActions = answered && actionsFor(answered);
+  // A Core deployed before this page sends no notes and takes none.
+  const canNote = mailbox?.access === "reply" && thread.notes !== undefined;
+  /** The notes written before this email; at -1 those after the last one. */
+  const notesBefore = (index: number) =>
+    thread.notes
+      ?.filter(
+        ({ createdAt }) =>
+          thread.emails.findIndex(
+            ({ receivedAt }) => new Date(receivedAt) > createdAt,
+          ) === index,
+      )
+      .map((note) => (
+        <li key={note.id} className="min-w-0 scroll-mt-4">
+          <div className={noteCardClass}>
+            <div
+              tabIndex={-1}
+              className="focus-visible:ring-ring flex flex-wrap items-baseline gap-x-3 rounded text-sm outline-none focus-visible:ring-2 md:flex-nowrap"
+            >
+              <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
+                <span className="font-medium">{t("Note.name")}</span>
+                <bdi>{note.author?.name ?? t("Note.deletedAccount")}</bdi>
+              </span>
+              <time
+                dateTime={note.createdAt.toISOString()}
+                className="text-muted-foreground shrink-0 text-xs max-md:order-last max-md:basis-full"
+              >
+                {format.dateTime(note.createdAt, "dateTimeMedium")}
+              </time>
+              {canNote && note.mine ? (
+                <DeleteNote
+                  mailboxId={id}
+                  threadId={threadId}
+                  noteId={note.id}
+                />
+              ) : null}
+            </div>
+            <p
+              dir="auto"
+              className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]"
+            >
+              {note.text}
+            </p>
+          </div>
+        </li>
+      )) ?? [];
 
   return (
     <>
@@ -265,7 +311,7 @@ export default async function MailboxThreadPage({
       </div>
       <EmailActionsProvider>
         <ol className="flex flex-col gap-4 @4xl/mail:**:scroll-mt-32">
-          {thread.emails.map((email, index) => {
+          {thread.emails.flatMap((email, index) => {
             const replyTo = email.replyTo.filter(
               (address) => address !== email.from,
             );
@@ -311,7 +357,7 @@ export default async function MailboxThreadPage({
             ) : (
               <p className="text-muted-foreground text-sm">{t("noText")}</p>
             );
-            return (
+            const card = (
               <li
                 key={email.id}
                 id={elementId(email.id)}
@@ -321,7 +367,7 @@ export default async function MailboxThreadPage({
                   {/* Takes the focus when the thread opens here. */}
                   <div
                     tabIndex={-1}
-                    className="flex flex-col gap-1 text-sm outline-none"
+                    className="focus-visible:ring-ring flex flex-col gap-1 rounded text-sm outline-none focus-visible:ring-2"
                   >
                     <div className="flex flex-wrap items-baseline gap-x-3 md:flex-nowrap">
                       <span className="sr-only">
@@ -468,10 +514,18 @@ export default async function MailboxThreadPage({
                 </div>
               </li>
             );
+            return [...notesBefore(index), card];
           })}
+          {notesBefore(-1)}
           {/* Always here, in the order of the emails: an open form never moves. */}
           {thread.emails.map(formsOf)}
-          {barActions ? <ReplyBar {...barActions.buttons} /> : null}
+          {canNote ? (
+            <NoteForm key={threadId} mailboxId={id} threadId={threadId} />
+          ) : null}
+          {/* A new note belongs on the last page, like an answer. */}
+          {barActions || (canNote && !thread.nextCursor) ? (
+            <ReplyBar {...barActions?.buttons} canNote={canNote} />
+          ) : null}
         </ol>
       </EmailActionsProvider>
       <OpenAtEmail

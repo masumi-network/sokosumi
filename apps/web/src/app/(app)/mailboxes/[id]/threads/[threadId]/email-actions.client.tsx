@@ -5,6 +5,7 @@ import {
   Forward,
   ReplyAll,
   Reply as ReplyIcon,
+  StickyNote,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
@@ -25,7 +26,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-type EmailAction = "reply" | "replyAll" | "forward";
+type EmailAction = "reply" | "replyAll" | "forward" | "note";
+
+/** The runner of the thread's note form; Resend's ids have no spaces. */
+export const NOTE_FORM = "internal note";
 
 export interface EmailAsk {
   action: EmailAction;
@@ -179,16 +183,21 @@ export function EmailHeaderActions({
   );
 }
 
-/** The end of the thread: answers the newest received email that takes a reply. */
+/**
+ * The end of the thread: answers the newest received email that takes a reply,
+ * if there is one, and adds an internal note.
+ */
 export function ReplyBar({
-  emailId,
-  name,
+  emailId = "",
+  name = "",
   canReply,
   canCopy,
   canForward,
-}: EmailActionsProps) {
+  canNote,
+}: Partial<EmailActionsProps> & { canNote?: boolean }) {
   const t = useTranslations("App.Mailboxes");
   const { ask, loading } = useAsk(emailId);
+  const { ask: askNote } = useAsk(NOTE_FORM);
   return (
     <li className="flex flex-wrap gap-2">
       {canReply ? (
@@ -219,6 +228,15 @@ export function ReplyBar({
         >
           <Forward aria-hidden />
           {t("Forward.open")}
+        </Button>
+      ) : null}
+      {canNote ? (
+        <Button
+          disabled={loading !== null}
+          onClick={(event) => void askNote("note", event.currentTarget)}
+        >
+          <StickyNote aria-hidden />
+          {t("Note.name")}
         </Button>
       ) : null}
     </li>

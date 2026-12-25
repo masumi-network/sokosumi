@@ -65,4 +65,16 @@ describe("Mailbox sends", () => {
       expect(await plain.json()).toEqual(message);
     },
   );
+
+  it("saves and deletes an internal note on its own address", async () => {
+    const note = { id: email.draftId, text: "Hi" };
+    await core.postMailboxThreadNote("mb", "th", note);
+    expect(sent(0).method).toBe("POST");
+    expect(sent(0).url).toMatch(/\/mailboxes\/mb\/threads\/th\/notes$/);
+    expect(await sent(0).json()).toEqual(note);
+    fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await core.deleteMailboxThreadNote("mb", "th", note.id);
+    expect(sent(1).method).toBe("DELETE");
+    expect(sent(1).url).toMatch(new RegExp(`/notes/${note.id}$`));
+  });
 });

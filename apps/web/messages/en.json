@@ -18870,11 +18870,37 @@
         "unreadable": "Not sent: a file can't be read any more. Remove it and attach it again.",
         "refused": "Not sent: the files or an address were refused."
       },
+      "Note": {
+        "name": "Internal note",
+        "hint": "Only people with access to this Mailbox see this. It is never sent.",
+        "label": "Your note",
+        "save": "Save note",
+        "cancel": "Cancel",
+        "saved": "Note saved.",
+        "full": "This thread can't hold more notes. Your text is kept so you can copy it.",
+        "gone": "You can't add notes to this thread any more. Your text is kept so you can copy it.",
+        "failed": "Saving wasn't confirmed. Your text is kept. Try again: the same text is saved only once.",
+        "deletedAccount": "Deleted account",
+        "delete": "Delete",
+        "deleteFailed": "The note couldn't be deleted, or it's already gone.",
+        "Discard": {
+          "title": "Discard this note?",
+          "description": "Your text will be lost.",
+          "keep": "Keep writing",
+          "confirm": "Discard"
+        },
+        "Delete": {
+          "title": "Delete this note?",
+          "description": "It will be gone for everyone, for good.",
+          "keep": "Keep note",
+          "confirm": "Delete note"
+        }
+      },
       "Forward": {
         "open": "Forward",
         "to": "To",
-        "note": "Note (optional)",
-        "noteHint": "The original email goes below your note.",
+        "note": "Message (optional)",
+        "noteHint": "The original email goes below your message.",
         "files": "These files go out too. Nobody has scanned them:",
         "send": "Forward email",
         "sendAgain": "Try again",
@@ -18887,14 +18913,14 @@
         "recipientInvalid": "{count, plural, =0 {One of these addresses} other {{addresses}}} can't be used. Check the spelling or remove it. Enter addresses without a name. Cuso can't be added.",
         "draftChanged": "An earlier version of this forward may already be out. Check with the people you sent it to. To send something else, cancel and forward again.",
         "unresolved": "An earlier {kind, select, forward {forward} other {reply}} of yours in this thread wasn't confirmed and may already be out. Check first, and forward this email only if you still want it.",
-        "paused": "New emails from this Mailbox are paused for now, and that includes forwards. Your note stays here so you can copy it.",
-        "busy": "Too many new emails right now. Your note is kept. Try again later.",
+        "paused": "New emails from this Mailbox are paused for now, and that includes forwards. Your message stays here so you can copy it.",
+        "busy": "Too many new emails right now. Your message is kept. Try again later.",
         "gone": "You can't forward from this Mailbox any more, or the email is gone.",
-        "invalid": "One of the addresses is wrong, or the note is too long.",
+        "invalid": "One of the addresses is wrong, or the message is too long.",
         "unconfirmed": "Sending wasn't confirmed. Try again without changing anything: it won't go out twice.",
         "Discard": {
           "title": "Discard this forward?",
-          "description": "The addresses and your note will be lost.",
+          "description": "The addresses and your message will be lost.",
           "keep": "Keep writing",
           "confirm": "Discard"
         }

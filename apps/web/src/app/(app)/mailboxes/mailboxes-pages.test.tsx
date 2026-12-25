@@ -70,6 +70,10 @@ vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
     </li>
   ),
 }));
+vi.mock("./[id]/threads/[threadId]/internal-note.client", () => ({
+  NoteForm: () => <li>note form</li>,
+  DeleteNote: ({ noteId }: { noteId: string }) => <p>{`delete ${noteId}`}</p>,
+}));
 vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
   MailboxEmailBody: ({ children }: { children: ReactNode }) => (
     <div data-testid="formattable">{children}</div>
@@ -1044,6 +1048,90 @@ describe("Mailbox pages", () => {
       list({ access: "reply" });
       await show(emails);
       expect(screen.queryByText(/^forward /)).toBeNull();
+    });
+
+    describe("internal notes", () => {
+      const note = (id: string, time: string, rest: object = {}) => ({
+        id,
+        author: { id: "u-2", name: "Bea", image: null },
+        text: `Note ${id}`,
+        createdAt: new Date(`2026-12-21T${time}:00.000Z`),
+        mine: false,
+        ...rest,
+      });
+      const showNotes = async (
+        emails: unknown[],
+        notes: unknown[] | undefined,
+        access = "reply",
+        nextCursor: string | null = null,
+      ) => {
+        service.list.mockResolvedValue({ mailboxes: [{ ...MAILBOX, access }] });
+        service.thread.mockResolvedValue({
+          emails,
+          notes,
+          unlisted: [],
+          nextCursor,
+        });
+        return render(await MailboxThreadPage(threadProps()));
+      };
+      const button = () => screen.queryByRole("button", { name: "Note.name" });
+
+      it("stands between the emails by time, apart from what a reply lists", async () => {
+        await showNotes(
+          [
+            email("e1"),
+            email("e2", { receivedAt: "2026-12-21T12:00:00.000Z" }),
+          ],
+          [
+            note("n1", "09:00"),
+            note("n2", "11:00", { author: null }),
+            note("n3", "13:00", { mine: true }),
+          ],
+        );
+        expect(
+          screen.getAllByText(/^(Text |Note )/).map((item) => item.textContent),
+        ).toEqual(["Note n1", "Text e1", "Note n2", "Text e2", "Note n3"]);
+        const card = screen.getByText("Note n2").closest("li");
+        expect(card).toHaveTextContent("Note.name");
+        expect(card).toHaveTextContent("Note.deletedAccount");
+        expect(screen.getByText("Note n1").closest("li")).toHaveTextContent(
+          "Bea",
+        );
+        // Only the reader's own can be deleted.
+        expect(
+          screen.getAllByText(/^delete /).map((item) => item.textContent),
+        ).toEqual(["delete n3"]);
+        for (const reply of screen.getAllByTestId("reply"))
+          expect(reply).toHaveAttribute("data-listed", "e1,e2");
+      });
+
+      it("shows a reader the cards only", async () => {
+        await showNotes(
+          [email("e1")],
+          [note("n1", "11:00", { mine: true })],
+          "read",
+        );
+        expect(screen.getByText("Note n1")).toBeInTheDocument();
+        expect(screen.queryByText(/^(delete |note form)/)).toBeNull();
+        expect(button()).toBeNull();
+      });
+
+      it("can be added where nothing can be answered, but not to an older Core", async () => {
+        const ours = [email("e1", { direction: "outbound" })];
+        const { unmount } = await showNotes(ours, []);
+        expect(button()).toBeInTheDocument();
+        expect(screen.getByText("note form")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Reply.bar" })).toBeNull();
+        unmount();
+        await showNotes(ours, undefined);
+        expect(button()).toBeNull();
+      });
+
+      it("is added on the last page, and keeps an open form when a page is added", async () => {
+        await showNotes([email("e1")], [], "reply", "c2");
+        expect(button()).toBeNull();
+        expect(screen.getByText("note form")).toBeInTheDocument();
+      });
     });
 
     it("keeps the reply form mounted when new mail adds a page", async () => {

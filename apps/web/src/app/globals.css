@@ -66,6 +66,7 @@
   --color-background-muted: var(--background-muted);
   --color-popover: var(--popover);
   --color-mail-ours: var(--mail-ours);
+  --color-mail-note: var(--mail-note);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
@@ -331,6 +332,12 @@
   --primary: #ff51ff; /* Iris Flower */
   /* Our emails in a Mailbox thread. The owner's exception to "never a tint". */
   --mail-ours: color-mix(in srgb, var(--primary) 12%, var(--background));
+  /* Internal notes in a Mailbox thread, unlike any email. Golden Yellow. */
+  --mail-note: color-mix(
+    in srgb,
+    var(--semantic-warning) 25%,
+    var(--background)
+  );
   --primary-foreground: #0c0c0c; /* Neutral 950 */
   --primary-hover: #ff51ff; /* Iris Flower */
   /* No hover pink: a primary keeps its fill and answers with the press. */
@@ -462,6 +469,11 @@
      on Neutral 950, so dark rests on this and hover lifts to full Iris. */
   --primary: #d141d1; /* Dark Iris */
   --mail-ours: color-mix(in srgb, var(--primary) 15%, var(--background));
+  --mail-note: color-mix(
+    in srgb,
+    var(--semantic-warning) 18%,
+    var(--background)
+  );
   --primary-foreground: #0c0c0c; /* Neutral 950 */
   --primary-hover: #ff51ff; /* Iris Flower */
   --secondary: #fafafa; /* Neutral 50 */
