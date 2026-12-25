@@ -67,7 +67,7 @@ Eight shared-schema tables, described in `packages/database/prisma/mailbox.prism
 
 ### API
 
-`/v1/mailboxes`: availability, list, threads (`view=open|mine|done` or `folder=inbox|sent|archive|spam|trash`), thread, assign, mark done or move (`PATCH …/threads/{threadId}`), who can be assigned (`assignees`), internal notes (`POST …/threads/{threadId}/notes`, `DELETE …/notes/{noteId}`; the thread lists them), mark read, mark unread, an email's formatted HTML, attachment download, reply target, reply, forward (`…/emails/{emailId}/forward`), new email (`emails`), saved drafts (`GET`, `PUT` and `DELETE …/drafts/{draftId}`, `POST …/drafts/{draftId}/take-over`), roster (`members`) and `PATCH { sharedWithEveryone }`. `/v1/admin/mailboxes`: list, free inboxes, check, connect, create, disconnect, close. Reply, new email and saving a draft take JSON, or `multipart/form-data` with the JSON in `message` and up to 5 `files`. All `no-store`, off the CLI and MCP.
+`/v1/mailboxes`: availability, list, threads (`view=open|mine|done` or `folder=inbox|sent|archive|spam|trash`), thread, assign, mark done or move (`PATCH …/threads/{threadId}`), who can be assigned (`assignees`), internal notes (`POST …/threads/{threadId}/notes`, `DELETE …/notes/{noteId}`; the thread lists them), mark read, mark unread, an email's formatted HTML, attachment download, reply target, reply, forward (`…/emails/{emailId}/forward`), new email (`emails`), saved drafts (`GET …/drafts`; `GET`, `PUT` and `DELETE …/drafts/{draftId}`, `POST …/drafts/{draftId}/take-over`), roster (`members`) and `PATCH { sharedWithEveryone }`. `/v1/admin/mailboxes`: list, free inboxes, check, connect, create, disconnect, close. Reply, new email and saving a draft take JSON, or `multipart/form-data` with the JSON in `message` and up to 5 `files`. All `no-store`, off the CLI and MCP.
 
 ### Webhook routing
 
@@ -82,6 +82,8 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 `inbox.email.sent` comes for every email that leaves an inbox, sent in Resend or by the app, and names no person. Core records it for the live Mailbox of that inbox and clears the cached lists and thread, so it shows on the next load and its bounces and spam reports count toward the pause. It takes no cap and no Resend call. The event and the app's own save come in either order: the save adds the person, the event adds the real thread of a new email.
 
 `inbox.thread.folder.updated` comes when a thread moved, through the API or in Resend. Core notes the folder of a live Mailbox's thread, unless it knows of something later; Cuso's inbox and unknown ones are ignored.
+
+`inbox.draft.created`, `inbox.draft.updated`, `inbox.draft.sent` and `inbox.draft.deleted` are optional: drafts work the same without them, only later (see Saved drafts). Core ignores them while `MAILBOX_COMPOSE_ENABLED` is off, for Cuso's inbox and for unknown ones. Created and updated are ignored too when their `source` is `api`, as that is Core itself, or missing. An update made in Resend raises the draft's revision and removes its writer, unless Core knows of a later change. A draft without a row gets one only after Resend says it is still unsent. Sent and deleted drop the row. So order and repeats do not matter.
 
 `inbox.deleted` comes when an inbox is deleted. For a live Mailbox Core clears its cached mail and logs a warning for the admins; the inbox of a close, Cuso's and unknown ones are ignored. The Mailbox is never closed by itself, since a close retires the address for good: an admin disconnects it to use the address again with a new inbox, or closes it. Without the event nobody is warned, but the page still finds out from Resend's 404 once the cached list is gone.
 
@@ -136,6 +138,8 @@ Core only; Web does not save drafts yet. Off with `MAILBOX_COMPOSE_ENABLED`. The
 - **One change at a time.** Resend compares no versions, so a save, take-over, discard or send holds a lock on the draft in Redis, and a second one answers 429. Core raises the revision before it asks Resend and takes it back only when Resend surely did nothing. After a 503 the save may have happened: the next one gets a 409 with the caller as writer and goes on from its revision.
 - **Access** is checked again after the wait for Resend's window, right before each change.
 - **Drafts from Resend.** An email has one reply draft in Resend too: creating a second returns the first, unchanged. When that one was written in Resend, Core keeps it, names no writer, and answers 409, so a person sees it before taking it over.
+- **First save of a new email.** Core makes the draft with a fixed content and an idempotency key from the draft's id, keeps its Resend id, then writes the text. A first save repeated after a lost answer so finds the same draft. It is one more call to Resend than a later save.
+- **List** (`GET …/drafts`), only for those who may reply: Resend's newest 100 unsent drafts, last changed first, cached for a minute and refreshed in the background, joined on each read with Core's rows, so a sent or discarded one is gone at once. A draft that Core does not know gets a row without a writer once it is 5 minutes old; until then it may be one of ours on its way. An unconfirmed first save, and a draft held by an unconfirmed send, are not listed.
 - **Sending** a reply or new email with `savedDraft` writes the final content into the draft and sends that draft, with the checks, caps and rows of any other send. Repeats send the same draft, which Resend sends once. A reply without it is a 409 while someone else writes a draft for that email. A draft that was sent or deleted in Resend is gone here at its next use.
 - **Budget.** All autosaves together take at most 1 of the 3 requests a second. A save that finds it used is a 429 and changes nothing.
 
@@ -228,8 +232,9 @@ Every received email that no loop guard caught has a reply icon in its header, o
 - A forward that went out while Resend's answer was lost comes back in its sent event without a kind. Until its sender repeats it, it counts as an answer: a teammate may be warned once too often, never too rarely.
 - If Resend puts a forward into another thread, the thread it came from says for up to an hour that it is out but not shown there.
 - An unconfirmed reply does not settle from the thread list. An unconfirmed new email shows nowhere; its sender is warned at the next one. A crash during a send can leave an unsent draft in Resend.
-- A new email whose first save got no answer can leave a second draft in Resend. Disconnecting a Mailbox leaves its drafts in Resend.
-- A text changed in Resend while someone writes the draft here is overwritten by their next save.
+- A new email's first save that got no answer and is repeated more than a day later makes a second draft, as Resend keeps an idempotency key that long. One discarded before it was confirmed can leave an empty draft "New email" in Resend, which Core does not list. Disconnecting a Mailbox leaves its drafts in Resend.
+- A text changed in Resend while someone writes the draft here is overwritten by their next save, unless `inbox.draft.updated` is on and came first.
+- The Drafts list ends at 100 and then says `hasMore`.
 - A failed email is named in its thread, not in the Sent list. Gmail reports few spam complaints, so the pause misses some. A failure is lost if Core still does not know its email after two minutes. A failed address counts once for the pause, also when several emails to it fail; three bad addresses on one email pause. An unconfirmed email that did go out reads "Sent in Resend" until its sender repeats it.
 - Core buffers one Resend page (up to 50 emails) before cutting it; bound this before general traffic. `htmlToText` is quadratic on hostile HTML, so input is cut to 100,000 characters.
 - Emails that share one time across a page break: a note of that very moment shows on the later page.
@@ -237,7 +242,7 @@ Every received email that no loop guard caught has a reply icon in its header, o
 
 ## Out of scope
 
-Personal Mailboxes; changing `To` on a reply, address suggestions, choosing the files of a forward, forwarding a whole thread or our own emails, rich text, adding files to a forward, attaching from Drive, downloading files we sent, saved drafts in Web and a list of them, saving a forward, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; push or email notifications, search in notes or across Mailboxes, search filters, labels, notifying an assignee, editing an internal note, mentions or files in one, deleting someone else's; remote or `cid:` images; malware scanning; the Apple app.
+Personal Mailboxes; changing `To` on a reply, address suggestions, choosing the files of a forward, forwarding a whole thread or our own emails, rich text, adding files to a forward, attaching from Drive, downloading files we sent, saved drafts and their list in Web, saving a forward, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; push or email notifications, search in notes or across Mailboxes, search filters, labels, notifying an assignee, editing an internal note, mentions or files in one, deleting someone else's; remote or `cid:` images; malware scanning; the Apple app.
 
 ## Unverified against real Resend
 
@@ -266,6 +271,8 @@ Tests use a fake Resend. Not checked live:
 - **Before `email.delivered` is added to the webhook**: its `data` holds `email_id`, `from` (the inbox's address) and `to` (a non-empty array) like the failure events, with `created_at` in ISO 8601, and `email_id` equals the id the thread lists (else no email says Delivered).
 - `inbox.deleted` carries `data.inbox_id` as documented, and getting a deleted inbox or listing its threads answers 404.
 - `inbox.updated` fires for a rename in the dashboard and through the API, with `data.inbox_id` (else the event is logged and the old name stays), and reading the inbox then already answers the new name. It also fires when forwarding is switched on (else nobody is warned).
+- **Before `inbox.draft.*` is added to the webhook**, on a sandbox inbox: `data` holds `inbox_id`, `draft_id` and `source`; Core's own creates, updates and sends carry `source: "api"` (else each autosave takes the draft from its writer); an edit in the dashboard carries another one; and opening a draft there without a change fires no update.
+- For the Drafts list: a repeated create with the same `Idempotency-Key` returns the first draft's id, `updated_at` moves with an edit in the dashboard, and sent drafts are not listed (known only from the public docs).
 - For saved drafts: what an edit in Resend's dashboard changes, and what deleting an inbox does to its drafts.
 - Listing threads takes `limit=100`.
 - Listing `folders=inbox,archive` returns both in one order, newest first, and pages with one cursor.

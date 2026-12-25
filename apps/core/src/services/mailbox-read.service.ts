@@ -2,9 +2,11 @@ import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
 
 import {
+  EMPTY_MAILBOX_DRAFT,
   getInbox,
   getInboxThreadMessage,
   isMailboxResendFailure,
+  listInboxDrafts,
   listInboxThreadMessages,
   listInboxThreads,
   type Patience,
@@ -32,7 +34,9 @@ import {
 } from "@/lib/mailbox/attachments";
 import {
   type CachedValue,
+  draftListCacheKey,
   listCacheKey,
+  MAILBOX_DRAFT_LIST_FRESH_MS,
   MAILBOX_LIST_FOLDERS,
   MAILBOX_THREAD_FRESH_MS,
   MAILBOX_THREAD_LIST_FRESH_MS,
@@ -48,9 +52,11 @@ import {
   type MailboxDeliveryProblem,
   type MailboxThreadFolder,
 } from "@/lib/mailbox/config";
-import { threadReplies } from "@/lib/mailbox/reply-draft";
+import { draftsBeingSent, threadReplies } from "@/lib/mailbox/reply-draft";
 import {
   type SavedDraftInfo,
+  savedDraftInfo,
+  savedDraftsByResendId,
   savedReplyDrafts,
 } from "@/lib/mailbox/saved-draft";
 import {
@@ -65,6 +71,7 @@ import {
   mailboxComposePauses,
   mailboxEmailDelivery,
 } from "./mailbox-delivery.service";
+import { adoptResendDrafts } from "./mailbox-draft-sync.service";
 import { currentThreadFolder, keptFolder } from "./mailbox-folder.service";
 import {
   listMailboxThreadNotes,
@@ -1079,6 +1086,123 @@ export async function threadHoldsReceivedMail(
     async () => null,
   );
   return Boolean(page?.emails.some(({ direction }) => direction === "inbound"));
+}
+
+/** Resend's largest page of drafts. */
+const DRAFT_PAGE = 100;
+/** Longer than any create, save or send of ours takes. */
+const DRAFT_SETTLED_MS = 5 * 60_000;
+
+interface ProviderDraft {
+  id: string;
+  to: string[];
+  subject: string;
+  snippet: string;
+}
+
+export interface MailboxDraftList {
+  drafts: (SavedDraftInfo &
+    Omit<ProviderDraft, "id"> & {
+      threadId: string | null;
+    })[];
+  hasMore: boolean;
+  inboxDeleted?: true;
+}
+
+/**
+ * Resend's newest drafts, and a row for each one Core did not know: written in
+ * Resend, and found here whether or not its webhook reports drafts.
+ */
+async function readProviderDrafts(
+  mailbox: ReadableInbox,
+  patience: Patience,
+): Promise<{ drafts: ProviderDraft[]; hasMore: boolean }> {
+  // Before Resend answers: one sent or discarded meanwhile is not new.
+  const known = new Set(
+    (
+      await prisma.mailboxSavedDraft.findMany({
+        where: { mailboxId: mailbox.id },
+        select: { resendDraftId: true },
+      })
+    ).map(({ resendDraftId }) => resendDraftId),
+  );
+  // shortcut: only the newest 100 drafts, add Resend's cursor when a Mailbox has more.
+  const page = await listInboxDrafts(
+    { inboxId: mailbox.resendInboxId, limit: DRAFT_PAGE },
+    patience,
+  );
+  const found = page.data.filter(
+    (draft) =>
+      !known.has(draft.id) &&
+      // A newer one may be ours, on its way out or into its row.
+      Date.now() - Date.parse(draft.updated_at) > DRAFT_SETTLED_MS &&
+      // A first save of ours that nobody confirmed left it empty.
+      !(
+        draft.subject === EMPTY_MAILBOX_DRAFT.subject &&
+        !draft.to?.length &&
+        !draft.snippet &&
+        draft.attachments.length === 0
+      ),
+  );
+  if (found.length > 0)
+    try {
+      const sending = await draftsBeingSent(
+        prisma,
+        mailbox.id,
+        found.map(({ id }) => id),
+      );
+      await adoptResendDrafts(
+        { id: mailbox.id, resendInboxId: mailbox.resendInboxId },
+        found.filter(({ id }) => !sending.has(id)),
+      );
+    } catch (error) {
+      // The others still show; the next refresh tries again.
+      warnRead(mailbox.id, error);
+    }
+  return {
+    drafts: page.data.map(({ id, to, subject, snippet }) => ({
+      id,
+      to: to ?? [],
+      subject: subject ?? "",
+      snippet: snippet ?? "",
+    })),
+    hasMore: page.has_more,
+  };
+}
+
+/** The unsent drafts of a Mailbox, last changed first. Only for those who may reply. */
+export async function listMailboxDrafts(
+  mailbox: ReadableInbox,
+): Promise<MailboxDraftList> {
+  let page: Awaited<ReturnType<typeof readProviderDrafts>> | null;
+  try {
+    page = await cachedRead({
+      key: draftListCacheKey(mailbox.id),
+      freshMs: MAILBOX_DRAFT_LIST_FRESH_MS,
+      mailboxId: mailbox.id,
+      load: (patience) => readProviderDrafts(mailbox, patience),
+    });
+  } catch (error) {
+    if (!isGone(error)) throw error;
+    if (await isInboxDeleted(mailbox))
+      return { drafts: [], hasMore: false, inboxDeleted: true };
+    throw readFailed(mailbox.id, error);
+  }
+  const { drafts = [], hasMore = false } = page ?? {};
+  // Never cached: one sent or discarded here has no row, so it is gone at once.
+  const rows = await savedDraftsByResendId(
+    mailbox.id,
+    drafts.map(({ id }) => id),
+  );
+  return {
+    drafts: drafts.flatMap(({ id, ...draft }) => {
+      const row = rows.get(id);
+      return row
+        ? [{ ...draft, ...savedDraftInfo(row), threadId: row.resendThreadId }]
+        : [];
+    }),
+    hasMore,
+  };
 }
 
 /** {@link coldRead}, or null when Resend does not know it. */

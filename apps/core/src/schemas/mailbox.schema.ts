@@ -578,6 +578,26 @@ export const mailboxDraftContentSchema = mailboxSavedDraftSchema
   })
   .openapi("MailboxDraftContent");
 
+export const mailboxDraftListSchema = z
+  .object({
+    drafts: z.array(
+      mailboxSavedDraftSchema
+        .extend({
+          threadId: z.string().nullable(),
+          to: z.array(z.string()),
+          subject: z.string(),
+          snippet: z.string().describe("The start of its text."),
+        })
+        .openapi("MailboxDraftSummary"),
+    ),
+    hasMore: z.boolean().describe("Resend has more drafts than are listed."),
+    inboxDeleted: z
+      .literal(true)
+      .optional()
+      .describe("Set when the Mailbox's inbox was deleted in Resend."),
+  })
+  .openapi("MailboxDraftList");
+
 export const postMailboxReplySchema = z
   .strictObject({
     inReplyToEmailId: resendIdSchema,

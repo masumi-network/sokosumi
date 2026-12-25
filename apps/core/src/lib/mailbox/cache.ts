@@ -4,6 +4,7 @@ import { getRedisRateLimitClient } from "@/lib/redis";
 
 /** Thread list freshness and thread content freshness (spec "Resend budget"). */
 export const MAILBOX_THREAD_LIST_FRESH_MS = 60_000;
+export const MAILBOX_DRAFT_LIST_FRESH_MS = 60_000;
 export const MAILBOX_THREAD_FRESH_MS = 10 * 60_000;
 /** Every cached copy expires within ten minutes (spec Q4). */
 const MAX_AGE_SECONDS = 600;
@@ -32,6 +33,11 @@ const MAILBOX_LISTS = Object.keys(MAILBOX_LIST_FOLDERS) as MailboxList[];
 
 const listCacheKeys = (mailboxId: string) =>
   MAILBOX_LISTS.map((list) => listCacheKey(mailboxId, list));
+
+/** Resend's newest drafts. Who writes one is Core's and never cached. */
+export function draftListCacheKey(mailboxId: string): string {
+  return `mailbox-draft-list:${mailboxId}`;
+}
 
 /** Holds one bounded page. Raise the version when the cached shape changes: a deploy meets the old values. */
 export function threadCacheKey(mailboxId: string, threadId: string): string {
@@ -118,8 +124,8 @@ export async function writeCachedThread<T>(
     JSON.stringify({ at: Date.now(), value } satisfies CachedValue<T>),
     MAX_AGE_SECONDS,
     threadId,
-    // The first page of each list takes one of the pages.
-    MAILBOX_CACHED_PAGES - MAILBOX_LISTS.length,
+    // The first page of each list and the drafts take one of the pages.
+    MAILBOX_CACHED_PAGES - MAILBOX_LISTS.length - 1,
     threadCacheKey(mailboxId, ""),
   );
 }
@@ -137,6 +143,15 @@ export async function invalidateMailboxThreadCaches(
   );
 }
 
+/** Drops the drafts list after a draft came up. One that went has no row left to show. */
+export async function invalidateMailboxDraftList(
+  mailboxId: string,
+): Promise<void> {
+  const redis = getRedisRateLimitClient();
+  if (redis?.status !== "ready") return;
+  await redis.del(draftListCacheKey(mailboxId));
+}
+
 /**
  * Drops a closed Mailbox's cached mail; throws unless Redis confirms it.
  * Reply targets are not indexed and expire on their own, within ten minutes.
@@ -146,6 +161,7 @@ export async function deleteMailboxCaches(mailboxId: string): Promise<void> {
     const threadIds = await redis.zrange(threadIndexKey(mailboxId), 0, -1);
     await redis.del(
       ...listCacheKeys(mailboxId),
+      draftListCacheKey(mailboxId),
       threadIndexKey(mailboxId),
       ...threadIds.map((threadId) => threadCacheKey(mailboxId, threadId)),
     );

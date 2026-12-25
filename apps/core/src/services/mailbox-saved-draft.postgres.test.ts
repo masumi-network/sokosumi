@@ -6,8 +6,9 @@ import { resolveMailboxCaller } from "@/lib/mailbox/access";
 import type { MailboxFile } from "@/lib/mailbox/attachments";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { expectCoreLog } from "@/test/core-log";
-
 import { sendNewMailboxEmail } from "./mailbox-compose.service";
+import { recordMailboxDraftEvent } from "./mailbox-draft-sync.service";
+import { listMailboxDrafts } from "./mailbox-read.service";
 import { sendMailboxReply } from "./mailbox-reply.service";
 import {
   discardMailboxDraft,
@@ -23,7 +24,8 @@ const ANN = vi.hoisted(() => "ann@customer.test");
 const resend = vi.hoisted(() => {
   interface Draft {
     id: string;
-    reply_to_email_id?: string;
+    thread_id?: string | null;
+    reply_to_email_id?: string | null;
     to: string[];
     cc: string[];
     bcc: string[];
@@ -32,9 +34,12 @@ const resend = vi.hoisted(() => {
     html: string | null;
     attachments: { filename: string; size: number }[];
     created_at: string;
+    updated_at: string;
     email_id: string | null;
   }
   const drafts = new Map<string, Draft>();
+  const keys = new Map<string, { id: string; body: string }>();
+  const count = { made: 0 };
   const failure = (statusCode: number | null, name = "application_error") =>
     Object.assign(new Error("CANARY-PROVIDER"), { name, statusCode });
   const get = (draftId: string) => {
@@ -54,19 +59,36 @@ const resend = vi.hoisted(() => {
     }));
   return {
     drafts,
+    keys,
+    count,
     failure,
     /** Runs before a call; a throw is its answer. */
     before: vi.fn(async (_call: string): Promise<void> => {}),
     /** Runs after a call took effect: a throw loses its answer. */
     after: vi.fn(async (_call: string): Promise<void> => {}),
     /* biome-ignore lint/suspicious/noExplicitAny: the SDK's own bodies. */
-    create({ replyToEmailId, attachments, ...draft }: any) {
+    create(input: any, key?: string) {
+      const {
+        inboxId: _,
+        threadId,
+        replyToEmailId,
+        attachments,
+        ...draft
+      } = input;
+      const body = JSON.stringify(input);
+      const repeated = key && keys.get(key);
+      if (repeated) {
+        if (repeated.body !== body) throw failure(409);
+        return { id: repeated.id };
+      }
       const kept = [...drafts.values()].find(
         ({ reply_to_email_id, email_id }) =>
           replyToEmailId && reply_to_email_id === replyToEmailId && !email_id,
       );
       if (kept) return { id: kept.id };
-      const id = `draft-${drafts.size + 1}`;
+      count.made += 1;
+      const id = `draft-${count.made}`;
+      if (key) keys.set(key, { id, body });
       drafts.set(id, {
         to: [],
         cc: [],
@@ -76,17 +98,28 @@ const resend = vi.hoisted(() => {
         html: null,
         ...draft,
         id,
-        reply_to_email_id: replyToEmailId,
+        thread_id: threadId ?? null,
+        reply_to_email_id: replyToEmailId ?? null,
         attachments: files(attachments),
         created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
         email_id: null,
       });
       return { id };
     },
+    list: ({ limit }: { limit: number }) => ({
+      data: [...drafts.values()]
+        .filter(({ email_id }) => !email_id)
+        .map(({ text, html: _, ...draft }) => ({ ...draft, snippet: text }))
+        .toSorted((a, b) => b.updated_at.localeCompare(a.updated_at))
+        .slice(0, limit),
+      has_more: false,
+    }),
     get: ({ draftId }: { draftId: string }) => ({ ...get(draftId) }),
     /* biome-ignore lint/suspicious/noExplicitAny: the SDK's own bodies. */
     update({ inboxId: _, draftId, attachments, ...changes }: any) {
       Object.assign(unsent(draftId), changes, {
+        updated_at: new Date().toISOString(),
         ...(changes.text !== undefined && { html: null }),
         ...(attachments && { attachments: files(attachments) }),
       });
@@ -121,16 +154,17 @@ vi.mock("@/config/env", async (importOriginal) => {
   };
 });
 vi.mock("resend", async () => {
-  type Call = "create" | "get" | "update" | "send" | "remove";
-  const call = (name: Call) => async (input: never) => {
+  type Call = "create" | "list" | "get" | "update" | "send" | "remove";
+  const call = (name: Call) => async (input: never, key?: string) => {
     await resend.before(name);
-    const answer = resend[name](input);
+    const answer = resend[name](input, key);
     await resend.after(name);
     return answer;
   };
   return (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
     reply: async () => ({ id: "sent-reply" }),
     createDraft: call("create"),
+    listDrafts: call("list"),
     getDraft: call("get"),
     updateDraft: call("update"),
     sendDraft: call("send"),
@@ -318,9 +352,37 @@ async function draftFixture() {
     mailbox,
     open,
     rows,
+    list: () => listMailboxDrafts(inbox),
+    event: (
+      type: "created" | "updated" | "sent" | "deleted",
+      draftId: string,
+      createdAt = new Date(),
+      source: string | null = "dashboard",
+    ) =>
+      recordMailboxDraftEvent({
+        type,
+        inboxId: inbox.resendInboxId,
+        draftId,
+        source,
+        createdAt,
+      }),
     mia: await person("mia"),
     leo: await person("leo"),
   };
+}
+
+const HOUR = 3_600_000;
+const NEW = { to: [ANN], subject: "Hello" };
+
+/** A draft somebody wrote in Resend an hour ago. */
+function writeInResend(draft: object = {}) {
+  const at = new Date(Date.now() - HOUR).toISOString();
+  const { id } = resend.create({ text: "Written in Resend", ...draft });
+  Object.assign(resend.drafts.get(id) ?? {}, {
+    created_at: at,
+    updated_at: at,
+  });
+  return id;
 }
 
 /** Holds one call to Resend until `go`. */
@@ -340,6 +402,8 @@ function holdNext(call: string) {
 describe.skipIf(!enabled)("Saved Mailbox drafts against PostgreSQL", () => {
   beforeEach(() => {
     resend.drafts.clear();
+    resend.keys.clear();
+    resend.count.made = 0;
     resend.before.mockReset().mockResolvedValue(undefined);
     resend.after.mockReset().mockResolvedValue(undefined);
     slots.autosave.mockReset().mockResolvedValue(true);
@@ -657,5 +721,226 @@ describe.skipIf(!enabled)("Saved Mailbox drafts against PostgreSQL", () => {
     expect(await mia.write({ id, revision: 1 })).toEqual({
       emailId: "sent-draft-1",
     });
+  });
+
+  it("keeps one draft in Resend when a new email's first save gets no answer and more was typed since", async () => {
+    const { mia, open, list } = await draftFixture();
+    const id = randomUUID();
+    expectCoreLog("warn", "A Mailbox draft was not confirmed", 2);
+    for (const lost of ["create", "update"]) {
+      resend.after.mockImplementation(async (call) => {
+        if (call === lost) throw resend.failure(null);
+      });
+      await expect(
+        mia.save(id, lost === "create" ? 0 : 1, "Dear", NEW),
+      ).rejects.toMatchObject({ status: 503 });
+    }
+    resend.after.mockResolvedValue(undefined);
+    expect(await mia.save(id, 2, "Dear Ann, more", NEW)).toMatchObject({
+      revision: 3,
+    });
+    expect(resend.drafts.size).toBe(1);
+    expect(await open(id, "reply")).toMatchObject({
+      to: [ANN],
+      subject: "Hello",
+      text: "Dear Ann, more",
+    });
+    expect((await list()).drafts).toHaveLength(1);
+  });
+
+  it("repeats a new email's first save as such when Resend was too busy for its text", async () => {
+    const { mia, rows } = await draftFixture();
+    const id = randomUUID();
+    resend.before.mockImplementation(async (call) => {
+      if (call === "update") throw resend.failure(429, "rate_limit_exceeded");
+    });
+    await expect(mia.save(id, 0, "Dear", NEW)).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(await rows()).toEqual([]);
+    resend.before.mockResolvedValue(undefined);
+    await mia.save(id, 0, "Dear", NEW);
+    expect([...resend.drafts.values()]).toMatchObject([{ text: "Dear" }]);
+  });
+
+  it("does not bring back a new email's draft deleted before its first save was confirmed", async () => {
+    const { mia, rows } = await draftFixture();
+    const id = randomUUID();
+    expectCoreLog("warn", "A Mailbox draft was not confirmed");
+    resend.after.mockRejectedValueOnce(resend.failure(null));
+    await expect(mia.save(id, 0, "Dear", NEW)).rejects.toMatchObject({
+      status: 503,
+    });
+    resend.drafts.clear();
+    await expect(mia.save(id, 1, "Dear", NEW)).rejects.toMatchObject(GONE);
+    expect(await rows()).toEqual([]);
+  });
+
+  it("lists replies and new emails, and those written in Resend without any event", async () => {
+    const { mia, leo, list } = await draftFixture();
+    const mine = randomUUID();
+    await mia.save(mine, 0, "Dear Ann", NEW);
+    writeInResend({ replyToEmailId: "email-1", threadId: "thread-1" });
+    const { drafts, hasMore } = await list();
+    expect(hasMore).toBe(false);
+    expect(drafts).toEqual([
+      expect.objectContaining({
+        id: mine,
+        editor: { id: mia.userId, name: "mia" },
+        threadId: null,
+        to: [ANN],
+        subject: "Hello",
+        snippet: "Dear Ann",
+      }),
+      expect.objectContaining({
+        editor: null,
+        emailId: "email-1",
+        threadId: "thread-1",
+        snippet: "Written in Resend",
+      }),
+    ]);
+    // The next read finds the same row, and it can be taken over and sent.
+    const found = drafts[1]?.id ?? "";
+    expect((await list()).drafts[1]?.id).toBe(found);
+    const { revision } = await leo.takeOver(found);
+    await leo.reply({ id: found, revision });
+    await mia.discard(mine, 1);
+    expect((await list()).drafts).toEqual([]);
+  });
+
+  it("lists no draft of ours that is on its way or was never confirmed", async () => {
+    const { mia, mailbox, list, rows } = await draftFixture();
+    // Just made by a direct send.
+    resend.create({ to: [ANN], text: "On its way" });
+    // Left by a first save nobody confirmed.
+    writeInResend({ subject: "New email", text: null });
+    // Held by a send whose answer was lost.
+    const held = writeInResend({ to: [ANN] });
+    await prisma.mailboxEmail.create({
+      data: {
+        mailboxId: mailbox.id,
+        resendThreadId: "draft:new",
+        resendEmailId: `draft:pending:hash:${held}`,
+        sentByUserId: mia.userId,
+        direction: "outbound",
+        senderCheck: "unchecked",
+        receivedAt: new Date(),
+      },
+    });
+    expect(await list()).toEqual({ drafts: [], hasMore: false });
+    expect(await rows()).toEqual([]);
+  });
+
+  it("does not list a draft again that was discarded while Resend answered", async () => {
+    const { mia, list, rows } = await draftFixture();
+    const id = randomUUID();
+    await mia.save(id, 0, "Dear Ann", NEW);
+    for (const draft of resend.drafts.values())
+      draft.updated_at = new Date(Date.now() - HOUR).toISOString();
+    resend.after.mockImplementationOnce(async () => {
+      await mia.discard(id, 1);
+    });
+    expect((await list()).drafts).toEqual([]);
+    expect(await rows()).toEqual([]);
+  });
+
+  it("follows a draft written in Resend whatever the order of its events", async () => {
+    const { event, rows, leo, mia } = await draftFixture();
+    const draftId = writeInResend();
+    const written = new Date(resend.drafts.get(draftId)?.updated_at ?? "");
+    const edited = new Date(Date.now() + 1_000);
+    await event("updated", draftId, written);
+    await event("created", draftId, written);
+    const [row] = await rows();
+    expect(row).toMatchObject({ editorUserId: null, revision: 1 });
+    const id = row?.id ?? "";
+    const { revision } = await leo.takeOver(id);
+
+    // An edit there: the writer here is stopped, once however often it comes.
+    await event("updated", draftId, edited);
+    await event("updated", draftId, edited);
+    await event("created", draftId, new Date(Date.now() - HOUR));
+    expect(await rows()).toMatchObject([
+      { editorUserId: null, revision: revision + 1 },
+    ]);
+    await expect(leo.save(id, revision, "Mine", NEW)).rejects.toMatchObject(
+      CHANGED,
+    );
+    expect(resend.drafts.get(draftId)?.text).toBe("Written in Resend");
+
+    resend.send({ draftId });
+    await event("sent", draftId);
+    await event("sent", draftId);
+    await event("updated", draftId, edited);
+    await event("created", draftId);
+    expect(await rows()).toEqual([]);
+    await expect(mia.takeOver(id)).rejects.toMatchObject(GONE);
+  });
+
+  it("keeps the writer's version when the events are of our own saves", async () => {
+    const { event, rows, mia } = await draftFixture();
+    const id = randomUUID();
+    await mia.save(id, 0, "Dear Ann", NEW);
+    const [draftId = ""] = resend.drafts.keys();
+    await event("created", draftId, new Date(Date.now() + 1_000), "api");
+    await event("updated", draftId, new Date(Date.now() + 1_000), "api");
+    // Without a source it may be ours as well.
+    await event("updated", draftId, new Date(Date.now() + 1_000), null);
+    expect(await mia.save(id, 1, "Dear Ann, more", NEW)).toMatchObject({
+      revision: 2,
+    });
+    // A draft of a direct send has no row, and gets none.
+    await event("created", writeInResend(), new Date(), "api");
+    expect(await rows()).toHaveLength(1);
+    await event("deleted", draftId, new Date(), "api");
+    expect(await rows()).toEqual([]);
+  });
+
+  it("sends once when the sent event drops the draft before the send's answer is known", async () => {
+    const { event, mia } = await draftFixture();
+    const id = randomUUID();
+    await mia.save(id, 0, "Dear Ann");
+    const [draftId = ""] = resend.drafts.keys();
+    const reply = randomUUID();
+    expectCoreLog("warn", "A Mailbox reply was not confirmed");
+    resend.after.mockImplementation(async (call) => {
+      if (call === "send") throw resend.failure(null);
+    });
+    resend.before.mockImplementation(async (call) => {
+      if (call === "send" && resend.drafts.get(draftId)?.email_id)
+        throw resend.failure(500);
+    });
+    await expect(mia.reply({ id, revision: 1 }, reply)).rejects.toMatchObject({
+      status: 503,
+    });
+    resend.after.mockResolvedValue(undefined);
+    resend.before.mockResolvedValue(undefined);
+    await event("sent", draftId, new Date(), "api");
+    expect(await mia.reply({ id, revision: 1 }, reply)).toEqual({
+      emailId: `sent-${draftId}`,
+    });
+  });
+
+  it("asks for an event again when Resend cannot say what became of the draft", async () => {
+    const { event, rows } = await draftFixture();
+    const draftId = writeInResend();
+    resend.before.mockRejectedValueOnce(resend.failure(500));
+    await expect(event("created", draftId)).rejects.toThrow();
+    await event("created", draftId);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it("ignores events while drafts are off, and of an inbox no live Mailbox has", async () => {
+    const { event, rows, mailbox } = await draftFixture();
+    const draftId = writeInResend();
+    compose.enabled = false;
+    await event("created", draftId);
+    compose.enabled = true;
+    await prisma.mailbox.update({
+      where: { id: mailbox.id },
+      data: { state: "CLOSING" },
+    });
+    await event("created", draftId);
+    expect(await rows()).toEqual([]);
   });
 });

@@ -15,6 +15,7 @@ import mountDraftDelete from "./[id]/drafts/[draftId]/delete";
 import mountDraftGet from "./[id]/drafts/[draftId]/get";
 import mountDraftPut from "./[id]/drafts/[draftId]/put";
 import mountDraftTakeOver from "./[id]/drafts/[draftId]/take-over/post";
+import mountDraftsGet from "./[id]/drafts/get";
 import mountAttachmentGet from "./[id]/threads/[threadId]/emails/[emailId]/attachments/[attachmentId]/get";
 import mountEmailHtmlGet from "./[id]/threads/[threadId]/emails/[emailId]/html/get";
 import mountThreadGet from "./[id]/threads/[threadId]/get";
@@ -63,6 +64,7 @@ const mocks = vi.hoisted(() => ({
   saveNote: vi.fn(),
   deleteNote: vi.fn(),
   savedDrafts: vi.fn(),
+  listDrafts: vi.fn(),
   openDraft: vi.fn(),
   saveDraft: vi.fn(),
   takeOverDraft: vi.fn(),
@@ -164,6 +166,7 @@ vi.mock("resend", async () =>
     searchInboxThreads: mocks.searchInboxThreads,
     listInboxThreadMessages: mocks.listInboxThreadMessages,
     getInboxThreadMessage: mocks.getInboxThreadMessage,
+    listDrafts: mocks.listDrafts,
   }),
 );
 vi.mock("@sokosumi/net", async (importOriginal) => ({
@@ -237,6 +240,7 @@ function createApp(
   mountNotePost(app);
   mountNoteDelete(app);
   mountAssigneesGet(app);
+  mountDraftsGet(app);
   mountDraftGet(app);
   mountDraftPut(app);
   mountDraftDelete(app);
@@ -1387,6 +1391,8 @@ describe("Mailbox reads: bounds and failures", () => {
       expect(
         (await app.request(`/${MAILBOX_ID}/threads?${query}`)).status,
       ).toBe(200);
+    mocks.listDrafts.mockResolvedValue({ has_more: false, data: [] });
+    expect((await app.request(`/${MAILBOX_ID}/drafts`)).status).toBe(200);
     for (let index = 0; index < 25; index += 1)
       expect(
         (await app.request(`/${MAILBOX_ID}/threads/thread-${index}`)).status,
@@ -2556,6 +2562,59 @@ describe("Mailbox saved drafts", () => {
     expect(mocks.discardDraft).toHaveBeenCalledWith(
       expect.objectContaining({ draftId: DRAFT_ID, revision: 1 }),
     );
+  });
+
+  // Its rules run against PostgreSQL in `mailbox-saved-draft.postgres.test.ts`.
+  it("lists for those who may reply, never stored", async () => {
+    mocks.savedDrafts.mockResolvedValue([
+      {
+        id: DRAFT_ID,
+        resendDraftId: "resend-draft-1",
+        resendThreadId: "thread-1",
+        repliedEmailId: "email-a",
+        editor: { id: USER_ID, name: "Ann" },
+        editorUserId: USER_ID,
+        revision: 1,
+        updatedAt: new Date(info.savedAt),
+      },
+    ]);
+    mocks.listDrafts.mockResolvedValue({
+      object: "list",
+      has_more: false,
+      data: [
+        {
+          id: "resend-draft-1",
+          to: ["ann@customer.test"],
+          subject: "Re: Hello",
+          snippet: "Dear Ann",
+          attachments: [],
+          updated_at: info.savedAt,
+        },
+      ],
+    });
+    const LIST = `/${MAILBOX_ID}/drafts`;
+    const answer = await call("GET", LIST);
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get("cache-control")).toBe("private, no-store");
+    expect((await answer.json()).data).toEqual({
+      drafts: [
+        {
+          ...info,
+          threadId: "thread-1",
+          to: ["ann@customer.test"],
+          subject: "Re: Hello",
+          snippet: "Dear Ann",
+        },
+      ],
+      hasMore: false,
+    });
+
+    rosterLookup(USER_ID);
+    expect((await call("GET", LIST)).status).toBe(403);
+    mocks.env.MAILBOX_COMPOSE_ENABLED = false;
+    onTestFinished(() => void (mocks.env.MAILBOX_COMPOSE_ENABLED = true));
+    expect((await call("GET", LIST)).status).toBe(404);
+    expect(mocks.listDrafts).toHaveBeenCalledOnce();
   });
 
   it("is only read by readers: 403 for every write", async () => {
