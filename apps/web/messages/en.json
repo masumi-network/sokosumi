@@ -18856,10 +18856,7 @@
         "invalid": "The subject or the message is empty or too long.",
         "unconfirmed": "Sending wasn't confirmed. Try again without changing anything: it won't go out twice.",
         "Discard": {
-          "title": "Discard this email?",
-          "description": "Your draft will be lost.",
-          "keep": "Keep writing",
-          "confirm": "Discard"
+          "title": "Discard this email?"
         }
       },
       "Files": {
@@ -18976,10 +18973,7 @@
         "sending": "Sending…",
         "sentStatus": "Sent",
         "Discard": {
-          "title": "Discard this reply?",
-          "description": "Your draft will be lost.",
-          "keep": "Keep writing",
-          "confirm": "Discard"
+          "title": "Discard this reply?"
         }
       },
       "Sharing": {
@@ -19036,7 +19030,8 @@
           "description": "It moves to the trash for everyone in this Mailbox and is deleted for good after 30 days. Until then you can move it back.",
           "keep": "Keep it",
           "confirm": "Delete"
-        }
+        },
+        "draftNotSaved": "Not every draft on this page is saved yet, so the thread stayed open. Try again."
       },
       "folders": "Folders",
       "archive": "Archive",
@@ -19050,6 +19045,43 @@
         "spamHint": "It takes no replies while it is here. Anyone who may reply can move it to the inbox.",
         "trash": "This thread is in the trash",
         "trashHint": "It is deleted for good 30 days after it was moved here. Anyone who may reply can move it to the inbox before then."
+      },
+      "drafts": "Drafts",
+      "draftsEmpty": "No drafts.",
+      "draftsMore": "Only the 100 newest drafts are shown.",
+      "Draft": {
+        "label": "Draft",
+        "savedAt": "saved {time}",
+        "open": "Open draft",
+        "close": "Close",
+        "noRecipient": "(no recipient)",
+        "saving": "Saving…",
+        "saved": "Draft saved",
+        "notSaved": "Not saved yet. It's tried again shortly.",
+        "notSavedOnLeave": "Your draft couldn't be saved. Go back to it and try again.",
+        "closeFailed": "Your draft isn't saved yet, so it stays open.",
+        "unsettled": "Not sent: your draft isn't saved yet. Try again.",
+        "openFailed": "The draft couldn't be loaded. Try again.",
+        "gone": "This draft was sent or discarded elsewhere. What you have here is saved as a new draft.",
+        "alreadyGone": "This draft was already sent or discarded.",
+        "writing": "{writer, select, me {You are writing this draft, saved {time}} other {{name} is writing, saved {time}} nobody {Changed in Resend, saved {time}}}",
+        "takeOver": "{writer, select, me {Edit} other {Take over}}",
+        "takeOverFailed": "The draft couldn't be taken over. Try again.",
+        "takeOverRefused": "This draft can't be edited here. Send it in Resend.",
+        "lost": "{writer, select, me {This draft was changed in another window.} nobody {This draft was changed in Resend.} other {{name} is writing this draft now.}} Your text is still here, but it's no longer saved. If you take the draft back, your text replaces the saved one.",
+        "takeBack": "Take it back",
+        "truncated": "This draft is too long to edit here. Send it in Resend.",
+        "formatted": "This draft has formatting. If you edit it here, only its plain text is kept.",
+        "keptFiles": "To add other files, remove these first.",
+        "removeFiles": "Remove all files",
+        "discardFailed": "The draft couldn't be discarded. Try again.",
+        "discardChanged": "Not discarded: the draft has changed. Open it again to see it.",
+        "Discard": {
+          "saved": "{writer, select, me {The draft is deleted for everyone.} nobody {The draft was last changed in Resend. It is deleted for everyone.} other {{name} is writing this draft. It is deleted for everyone.}}",
+          "typed": "What you typed here will be lost.",
+          "keep": "Keep it",
+          "confirm": "Discard"
+        }
       }
     }
   },

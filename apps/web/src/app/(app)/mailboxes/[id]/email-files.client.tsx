@@ -22,6 +22,7 @@ import {
   FileUploadList,
   FileUploadTrigger,
 } from "@/components/ui/file-upload";
+import { KeptFiles } from "./saved-draft.client";
 
 /** The files a person adds to one email. */
 export function useEmailFiles() {
@@ -88,6 +89,7 @@ export function EmailFilesField({
   canAttach,
   isLocked,
   size,
+  kept,
   send,
   cancel,
   children,
@@ -97,17 +99,23 @@ export function EmailFilesField({
   canAttach: boolean | undefined;
   isLocked: boolean;
   size?: ComponentProps<typeof Button>["size"];
+  /** The files a saved draft came with. Others can only be added without them. */
+  kept?: ComponentProps<typeof KeptFiles>;
   send: ReactNode;
   cancel: ReactNode;
   children: ReactNode;
 }) {
   const t = useTranslations("App.Mailboxes.Files");
   const attachRef = useRef<HTMLButtonElement>(null);
+  const keptFiles = kept?.files.length ? (
+    <KeptFiles {...kept} onRemove={isLocked ? undefined : kept.onRemove} />
+  ) : null;
   if (!canAttach)
     return (
       <>
         {children}
-        <div className="flex gap-2">
+        {keptFiles}
+        <div className="flex flex-wrap gap-2">
           {send}
           {cancel}
         </div>
@@ -120,13 +128,15 @@ export function EmailFilesField({
       value={files}
       onValueChange={change}
       multiple
-      disabled={isLocked}
+      disabled={isLocked || keptFiles !== null}
       label={t("attach")}
     >
       <FileUploadDropzone
         noClick
         // The fields inside take the focus.
         tabIndex={-1}
+        // It would disable everything inside for screen readers.
+        aria-disabled={undefined}
         // Locked, the fields and buttons inside still work.
         className="w-full items-stretch justify-start rounded-md border-0 p-0 select-auto hover:bg-transparent data-disabled:pointer-events-auto data-dragging:bg-card-background"
       >
@@ -138,6 +148,7 @@ export function EmailFilesField({
           onDrop={leaveText}
         >
           {children}
+          {keptFiles}
           <FileUploadList aria-label={t("list")}>
             {files.map((file, index) => (
               // Two files may share a name, and the list never reorders.

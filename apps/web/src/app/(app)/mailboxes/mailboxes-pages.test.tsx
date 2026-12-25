@@ -30,6 +30,8 @@ const {
     isEnabled: vi.fn(),
     list: vi.fn(),
     threads: vi.fn(),
+    drafts: vi.fn(),
+    draft: vi.fn(),
     search: vi.fn(),
     thread: vi.fn(),
     members: vi.fn(),
@@ -124,7 +126,18 @@ vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
   MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
 }));
 vi.mock("./[id]/new/mailbox-compose.client", () => ({
-  MailboxCompose: ({ from }: { from: string }) => <p>compose {from}</p>,
+  MailboxCompose: ({
+    from,
+    saved,
+  }: {
+    from: string;
+    saved?: { id: string } | string;
+  }) => (
+    <>
+      <p>compose {from}</p>
+      <p>saved {typeof saved === "object" ? saved.id : String(saved)}</p>
+    </>
+  ),
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
@@ -137,6 +150,9 @@ vi.mock("./[id]/compose-pause", () => ({
   ComposePause: ({ pause }: { pause: { reason: string } }) => (
     <p>paused: {pause.reason}</p>
   ),
+}));
+vi.mock("@/lib/auth/auth.server", () => ({
+  getSession: async () => ({ user: { id: "u1" } }),
 }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
@@ -203,6 +219,11 @@ const mailboxProps = (
 const MailboxPage = async (props: ReturnType<typeof mailboxProps>) =>
   ThreadList((await MailboxListPage(props)).props);
 
+const newProps = {
+  params: Promise.resolve({ id: "mb-1" }),
+  searchParams: Promise.resolve({}),
+};
+
 describe("Mailbox pages", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -244,7 +265,6 @@ describe("Mailbox pages", () => {
     expect(screen.queryByRole("link", { name: "newEmail" })).toBeNull();
     expect(screen.queryByRole("link", { name: "sent" })).toBeNull();
     unmount();
-    const newProps = { params: Promise.resolve({ id: "mb-1" }) };
     await expect(NewMailboxEmailPage(newProps)).rejects.toThrow(
       "NEXT_REDIRECT /mailboxes/mb-1",
     );
@@ -273,6 +293,89 @@ describe("Mailbox pages", () => {
     );
     render(await NewMailboxEmailPage(newProps));
     expect(screen.getByText("compose Team <team@cmo.xyz>")).toBeInTheDocument();
+  });
+
+  it("lists the drafts, each opening where it is written", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, canCompose: true }],
+    });
+    const draft = {
+      id: "d1",
+      emailId: null,
+      threadId: null,
+      revision: 1,
+      editor: { id: "u2", name: "Bob" },
+      savedAt: "2026-12-25T10:00:00.000Z",
+      to: ["ann@example.com"],
+      subject: "Offer",
+      snippet: "Dear Ann",
+    };
+    service.drafts.mockResolvedValue({
+      drafts: [
+        draft,
+        { ...draft, id: "d2", threadId: "th 9", emailId: "e1", subject: "Re" },
+      ],
+      hasMore: true,
+    });
+    render(await MailboxPage(mailboxProps(undefined, "drafts")));
+    expect(service.threads).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "drafts" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    const offer = screen.getByRole("link", { name: /Offer/ });
+    expect(offer).toHaveAttribute("href", "/mailboxes/mb-1/new?draft=d1");
+    expect(offer).toHaveTextContent("Draft.label · Bob");
+    expect(screen.getByRole("link", { name: /Re Dear/ })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/threads/th%209?list=folder%3Ddrafts",
+    );
+    expect(screen.getByText("draftsMore")).toBeInTheDocument();
+  });
+
+  it("opens a new email's draft, and says when it is gone or a reply", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, canCompose: true }],
+    });
+    const show = async () => {
+      const { unmount } = render(
+        await NewMailboxEmailPage({
+          ...newProps,
+          searchParams: Promise.resolve({ draft: "d1" }),
+        }),
+      );
+      const text = screen.getByText(/^saved /).textContent;
+      unmount();
+      return text;
+    };
+    service.draft.mockResolvedValueOnce({ id: "d1", emailId: null });
+    await expect(show()).resolves.toBe("saved d1");
+    service.draft.mockResolvedValueOnce({ id: "d1", emailId: "e1" });
+    await expect(show()).resolves.toBe("saved gone");
+    service.draft.mockRejectedValueOnce(
+      new CoreApiRequestError("gone", { status: 404 }),
+    );
+    await expect(show()).resolves.toBe("saved gone");
+    service.draft.mockRejectedValueOnce(
+      new CoreApiRequestError("down", { status: 503 }),
+    );
+    await expect(show()).resolves.toBe("saved failed");
+  });
+
+  it("names who writes a draft on the thread's row", async () => {
+    service.threads.mockResolvedValue({
+      threads: [
+        {
+          ...thread("th-1"),
+          draft: { editor: { id: "u2", name: "Bob" } },
+        },
+      ],
+      nextCursor: null,
+    });
+    render(await MailboxPage(mailboxProps()));
+    expect(screen.getByRole("link", { name: /th-1/ })).toHaveTextContent(
+      "Draft.label · Bob",
+    );
   });
 
   it("shows Mine only to those who may reply, and each tab's own empty text", async () => {
@@ -655,9 +758,7 @@ describe("Mailbox pages", () => {
     expect(screen.getByRole("link", { name: "newEmail" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "sent" })).toBeInTheDocument();
     unmount();
-    render(
-      await NewMailboxEmailPage({ params: Promise.resolve({ id: "mb-1" }) }),
-    );
+    render(await NewMailboxEmailPage(newProps));
     expect(screen.getByText("paused: bounced")).toBeInTheDocument();
     expect(screen.getByText(/^compose /)).toBeInTheDocument();
   });

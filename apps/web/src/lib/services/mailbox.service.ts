@@ -2,11 +2,14 @@ import "server-only";
 
 import type {
   MailboxAssignee,
+  MailboxDraftContent,
+  MailboxDraftList,
   MailboxEmailHtml,
   MailboxList,
   MailboxMember,
   MailboxReplySent,
   MailboxReplyTarget,
+  MailboxSavedDraft,
   MailboxThread,
   MailboxThreadPage,
   PatchMailboxThread,
@@ -14,6 +17,7 @@ import type {
   PostMailboxForward,
   PostMailboxReply,
   PostMailboxThreadNote,
+  PutMailboxDraft,
 } from "@sokosumi/core-client";
 import { cache } from "react";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
@@ -153,6 +157,39 @@ export const mailboxService = {
     files?: File[],
   ): Promise<MailboxReplySent> {
     return (await coreClient.postMailboxReply(id, threadId, reply, files)).data;
+  },
+
+  /** Null also for readers, who see no list of drafts. */
+  drafts(id: string): Promise<MailboxDraftList | null> {
+    return unlessGone(coreClient.getMailboxDrafts(id));
+  },
+
+  async draft(id: string, draftId: string): Promise<MailboxDraftContent> {
+    return (await coreClient.getMailboxDraft(id, draftId)).data;
+  },
+
+  async saveDraft(
+    id: string,
+    draftId: string,
+    draft: PutMailboxDraft,
+    files?: File[],
+  ): Promise<MailboxSavedDraft> {
+    return (await coreClient.putMailboxDraft(id, draftId, draft, files)).data;
+  },
+
+  async takeOverDraft(
+    id: string,
+    draftId: string,
+  ): Promise<MailboxDraftContent> {
+    return (await coreClient.postMailboxDraftTakeOver(id, draftId)).data;
+  },
+
+  async discardDraft(
+    id: string,
+    draftId: string,
+    revision: number,
+  ): Promise<void> {
+    await coreClient.deleteMailboxDraft(id, draftId, revision);
   },
 
   async sendNew(

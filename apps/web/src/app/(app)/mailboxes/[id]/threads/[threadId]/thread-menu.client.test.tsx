@@ -10,6 +10,7 @@ const {
   refreshUnread,
   toastError,
   toastSuccess,
+  saveOpenDrafts,
 } = vi.hoisted(() => {
   const calls: string[] = [];
   return {
@@ -23,11 +24,15 @@ const {
     refreshUnread: () => calls.push("counts"),
     toastError: vi.fn(),
     toastSuccess: vi.fn(),
+    saveOpenDrafts: vi.fn(),
   };
 });
 vi.mock("@/lib/actions/mailbox/action", () => ({
   markMailboxThreadUnreadAction: markUnread,
   moveMailboxThreadAction: move,
+}));
+vi.mock("@/hooks/effects/use-mailbox-draft-autosave", () => ({
+  saveOpenDrafts,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("sonner", () => ({
@@ -69,6 +74,22 @@ describe("ThreadMenu", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     calls.length = 0;
+    saveOpenDrafts.mockResolvedValue(true);
+  });
+
+  it("stays on the thread while a typed reply cannot be saved", async () => {
+    saveOpenDrafts.mockResolvedValue(false);
+    const user = await openMenu(null, true);
+    await user.click(screen.getByRole("menuitem", { name: "markUnread" }));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenLastCalledWith("draftNotSaved"),
+    );
+    await user.click(screen.getByRole("button", { name: "more" }));
+    await user.click(await screen.findByRole("menuitem", { name: "archive" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
+    expect(markUnread).not.toHaveBeenCalled();
+    expect(move).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
   });
 
   it("marks unread, then leaves for the list before it refreshes anything", async () => {

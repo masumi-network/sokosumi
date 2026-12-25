@@ -32,6 +32,15 @@ export function addressesOf({ added, typed }: AddressList): string[] {
   return unique([...added, typed.trim()].filter(Boolean));
 }
 
+/** A saved list, to go on with. */
+export const listOf = (added: string[]): AddressList => ({ added, typed: "" });
+
+/** What a draft can be saved with: a half-typed address waits for its end. */
+export const completeOf = (list: AddressList): string[] =>
+  addressesOf(list).filter((address) =>
+    /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(address),
+  );
+
 /** The copies of an email as Core takes them: no list when it is empty. */
 export function copiesOf(cc: AddressList, bcc: AddressList) {
   const lists = { cc: addressesOf(cc), bcc: addressesOf(bcc) };

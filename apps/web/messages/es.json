@@ -18856,10 +18856,7 @@
         "invalid": "El asunto o el mensaje está vacío o es demasiado largo.",
         "unconfirmed": "No se confirmó el envío. Inténtalo de nuevo sin cambiar nada: no se enviará dos veces.",
         "Discard": {
-          "title": "¿Descartar este correo?",
-          "description": "Perderás el borrador.",
-          "keep": "Seguir escribiendo",
-          "confirm": "Descartar"
+          "title": "¿Descartar este correo?"
         }
       },
       "Files": {
@@ -18976,10 +18973,7 @@
         "sending": "Enviando…",
         "sentStatus": "Enviada",
         "Discard": {
-          "title": "¿Descartar esta respuesta?",
-          "description": "Perderás el borrador.",
-          "keep": "Seguir escribiendo",
-          "confirm": "Descartar"
+          "title": "¿Descartar esta respuesta?"
         }
       },
       "Sharing": {
@@ -19036,7 +19030,8 @@
           "description": "Pasa a la papelera para todos en este buzón y se elimina definitivamente después de 30 días. Hasta entonces puedes recuperarlo.",
           "keep": "Conservar",
           "confirm": "Eliminar"
-        }
+        },
+        "draftNotSaved": "Aún no se han guardado todos los borradores de esta página, así que el hilo sigue abierto. Inténtalo de nuevo."
       },
       "folders": "Carpetas",
       "archive": "Archivo",
@@ -19050,6 +19045,43 @@
         "spamHint": "Aquí no se puede responder. Quien puede responder puede moverlo a Recibidos.",
         "trash": "Este hilo está en la papelera",
         "trashHint": "Se elimina definitivamente 30 días después de moverlo aquí. Quien puede responder puede moverlo antes a Recibidos."
+      },
+      "drafts": "Borradores",
+      "draftsEmpty": "No hay borradores.",
+      "draftsMore": "Solo se muestran los 100 borradores más recientes.",
+      "Draft": {
+        "label": "Borrador",
+        "savedAt": "guardado: {time}",
+        "open": "Abrir borrador",
+        "close": "Cerrar",
+        "noRecipient": "(sin destinatario)",
+        "saving": "Guardando…",
+        "saved": "Borrador guardado",
+        "notSaved": "Aún sin guardar. Se volverá a intentar en breve.",
+        "notSavedOnLeave": "No se pudo guardar tu borrador. Vuelve a él e inténtalo de nuevo.",
+        "closeFailed": "Tu borrador aún no está guardado, así que sigue abierto.",
+        "unsettled": "No se envió: tu borrador aún no está guardado. Inténtalo de nuevo.",
+        "openFailed": "No se pudo cargar el borrador. Inténtalo de nuevo.",
+        "gone": "Este borrador se envió o se descartó en otro lugar. Lo que tienes aquí se guarda como un borrador nuevo.",
+        "alreadyGone": "Este borrador ya se envió o se descartó.",
+        "writing": "{writer, select, me {Estás escribiendo este borrador, guardado {time}} other {{name} está escribiendo, guardado {time}} nobody {Modificado en Resend, guardado {time}}}",
+        "takeOver": "{writer, select, me {Editar} other {Tomar el relevo}}",
+        "takeOverFailed": "No se pudo tomar el relevo del borrador. Inténtalo de nuevo.",
+        "takeOverRefused": "Este borrador no se puede editar aquí. Envíalo en Resend.",
+        "lost": "{writer, select, me {Este borrador se modificó en otra ventana.} nobody {Este borrador se modificó en Resend.} other {{name} está escribiendo ahora este borrador.}} Tu texto sigue aquí, pero ya no se guarda. Si recuperas el borrador, tu texto sustituye al guardado.",
+        "takeBack": "Recuperar",
+        "truncated": "Este borrador es demasiado largo para editarlo aquí. Envíalo en Resend.",
+        "formatted": "Este borrador tiene formato. Si lo editas aquí, solo se conserva el texto sin formato.",
+        "keptFiles": "Para añadir otros archivos, quita primero estos.",
+        "removeFiles": "Quitar todos los archivos",
+        "discardFailed": "No se pudo descartar el borrador. Inténtalo de nuevo.",
+        "discardChanged": "No se descartó: el borrador ha cambiado. Ábrelo de nuevo para verlo.",
+        "Discard": {
+          "saved": "{writer, select, me {El borrador se elimina para todos.} nobody {El borrador se modificó por última vez en Resend. Se elimina para todos.} other {{name} está escribiendo este borrador. Se elimina para todos.}}",
+          "typed": "Se perderá lo que has escrito aquí.",
+          "keep": "Conservar",
+          "confirm": "Descartar"
+        }
       }
     }
   },

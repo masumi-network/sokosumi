@@ -18,6 +18,10 @@ const service = vi.hoisted(() => ({
   reply: vi.fn(),
   sendNew: vi.fn(),
   forward: vi.fn(),
+  draft: vi.fn(),
+  saveDraft: vi.fn(),
+  takeOverDraft: vi.fn(),
+  discardDraft: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
@@ -26,24 +30,30 @@ vi.mock(
   async () => import("@/lib/clients/core.request"),
 );
 vi.mock("@/middleware/auth-middleware", () => ({
-  withSession: (handler: (params: unknown) => Promise<unknown>) => handler,
+  withSession:
+    (handler: (params: unknown) => Promise<unknown>) => (params: object) =>
+      handler({ ...params, session: { user: { id: "u1" } } }),
 }));
 
 import {
   changeMailboxThreadAction,
   deleteMailboxNoteAction,
+  discardMailboxDraftAction,
+  getMailboxDraftAction,
   getMailboxEmailHtmlAction,
   getMailboxReplyTargetAction,
   markMailboxThreadReadAction,
   markMailboxThreadUnreadAction,
   moveMailboxThreadAction,
   removeMailboxMemberAction,
+  saveMailboxDraftAction,
   saveMailboxNoteAction,
   sendMailboxEmailAction,
   sendMailboxForwardAction,
   sendMailboxReplyAction,
   setMailboxMembersAction,
   setMailboxSharedWithEveryoneAction,
+  takeOverMailboxDraftAction,
 } from "./action";
 
 const mailboxId = "0193a5b0-0000-7000-8000-0000000000a1";
@@ -552,5 +562,64 @@ describe("sendMailboxForwardAction", () => {
       sendMailboxForwardAction({ ...forward, emailId: "../x" }),
     ).resolves.toMatchObject({ ok: false });
     expect(service.forward).not.toHaveBeenCalled();
+  });
+});
+
+describe("saved draft actions", () => {
+  const draftId = "0193a5b0-0000-7000-8000-0000000000d1";
+  const draft = { mailboxId, draftId };
+  const mine = { id: draftId, revision: 2, editor: { id: "u1", name: "Me" } };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("saves without a refresh of the open thread", async () => {
+    service.saveDraft.mockResolvedValue(mine);
+    const files = [new File(["a"], "a.txt")];
+    const reply = { threadId: "th", emailId: "e-1" };
+    const content = { revision: 1, reply, text: "", replaceFiles: true };
+    await expect(
+      saveMailboxDraftAction({ ...draft, ...content, files }),
+    ).resolves.toMatchObject({ ok: true, value: mine });
+    expect(service.saveDraft).toHaveBeenCalledWith(
+      mailboxId,
+      draftId,
+      content,
+      files,
+    );
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("says whose draft it is, also in a refusal", async () => {
+    service.draft.mockResolvedValue(mine);
+    await expect(getMailboxDraftAction(draft)).resolves.toMatchObject({
+      value: { isMine: true },
+    });
+    service.saveDraft.mockRejectedValue(
+      new CoreApiRequestError("changed", {
+        status: 409,
+        kind: "mailbox_saved_draft_changed",
+        details: { draft: { ...mine, editor: { id: "u2", name: "Bob" } } },
+      }),
+    );
+    await expect(
+      saveMailboxDraftAction({ ...draft, revision: 1, text: "Hi" }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { status: 409, draft: { isMine: false, editor: { name: "Bob" } } },
+    });
+  });
+
+  it("takes over and discards, and never asks Core for a bad id", async () => {
+    service.takeOverDraft.mockResolvedValue(mine);
+    await expect(takeOverMailboxDraftAction(draft)).resolves.toMatchObject({
+      value: { isMine: true, revision: 2 },
+    });
+    await discardMailboxDraftAction({ ...draft, revision: 2 });
+    expect(service.discardDraft).toHaveBeenCalledWith(mailboxId, draftId, 2);
+    expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+    await expect(
+      takeOverMailboxDraftAction({ ...draft, draftId: "../x" }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(service.takeOverDraft).toHaveBeenCalledOnce();
   });
 });
