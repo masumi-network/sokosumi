@@ -146,5 +146,104 @@
     "apps/web/src/lib/services/enterprise-contract-summary.service.ts": 1,
     "apps/web/src/lib/services/history.service.ts": 1,
     "packages/soko-bot/src/versions/cmo-video-shapes-skill.ts": 1
-  }
+  },
+  "prisma8": {
+    "implicitManyToMany": {
+      "packages/database/prisma/schema.prisma": 3
+    },
+    "jsonFilter": {
+      "apps/core/src/helpers/coworker.ts": 2,
+      "apps/core/src/helpers/data-table.ts": 1,
+      "apps/core/src/helpers/user-deletion-tasks.ts": 1,
+      "apps/core/src/lib/soko-bot/decision-receipts.ts": 1,
+      "apps/core/src/lib/soko-bot/done-check.ts": 2,
+      "apps/core/src/lib/soko-bot/request-chain.ts": 1,
+      "apps/core/src/services/calendar-invalidation-outbox.service.ts": 2,
+      "apps/core/src/services/cmo-admin-review.service.ts": 2,
+      "apps/core/src/services/cmo-apply-changes.service.ts": 2,
+      "apps/core/src/services/cmo-change-apply.service.ts": 3,
+      "apps/core/src/services/cmo-commercials.service.ts": 1,
+      "apps/core/src/services/cmo-competitors.service.ts": 1,
+      "apps/core/src/services/cmo-hiring.service.ts": 1,
+      "apps/core/src/services/cmo-media-maker.service.ts": 2,
+      "apps/core/src/services/cmo-overview.service.ts": 1,
+      "apps/core/src/services/cmo-posting-mode.service.ts": 1,
+      "apps/core/src/services/cmo-strategy.service.ts": 1,
+      "apps/core/src/services/contact-lists.service.ts": 1,
+      "apps/core/src/services/evals/eval-infrastructure.ts": 2,
+      "apps/core/src/services/image-studio-jobs.service.ts": 3,
+      "apps/core/src/services/project-seo-analysis-batches.ts": 2,
+      "apps/core/src/services/project-seo-operations.service.ts": 2,
+      "apps/core/src/services/project-seo-run-diff-baselines.ts": 2,
+      "apps/core/src/services/project-seo-statistics-cache.ts": 3,
+      "apps/core/src/services/project-seo-statistics-inspections.ts": 2,
+      "apps/core/src/services/seo-audit-brief-follow-up.ts": 5,
+      "apps/core/src/services/seo-audit-brief-priorities.ts": 1,
+      "apps/core/src/services/seo-audit-discovery.ts": 2,
+      "apps/core/src/services/seo-derived-ga4-followup.ts": 1,
+      "apps/core/src/services/seo-derived-site-evidence.ts": 2,
+      "apps/core/src/services/seo-impact-prepare.ts": 1,
+      "apps/core/src/services/seo-review-dismissals.ts": 2,
+      "apps/core/src/services/seo-task-pages.service.ts": 1,
+      "apps/core/src/services/social-account-sync.ts": 1,
+      "apps/core/src/services/social-posts.service.ts": 3,
+      "apps/core/src/services/soko-bot-billing.service.ts": 1,
+      "apps/core/src/services/soko-bot-events-sync.service.ts": 4,
+      "apps/core/src/services/soko-bot-outcome.service.ts": 1,
+      "apps/core/src/services/soko-bot-rhythms.service.ts": 2,
+      "apps/core/src/services/soko-bot-runtime/cmo.ts": 1,
+      "apps/core/src/services/soko-bot-runtime/delegated-poll.ts": 3,
+      "apps/core/src/services/soko-bot-runtime/workspace-files.ts": 1,
+      "apps/core/src/services/soko-bot-sandbox-turn.service.ts": 1
+    },
+    "listFilter": {
+      "apps/core/scripts/bench-coworker-chat.mts": 1,
+      "apps/core/src/helpers/access-control.ts": 2,
+      "apps/core/src/helpers/data-table.ts": 1,
+      "apps/core/src/routes/v1/chats/rooms/helpers.ts": 1,
+      "apps/core/src/routes/v1/coworkers/get.ts": 1,
+      "apps/core/src/routes/v1/tasks/schedules/assignees/get.ts": 1,
+      "apps/core/src/services/chat-signal-views.service.ts": 1,
+      "apps/core/src/services/cmo-media-maker.service.ts": 1,
+      "apps/core/src/services/cmo-pictures.service.ts": 1,
+      "apps/core/src/services/coworker-chat-runtime.service.ts": 1,
+      "apps/core/src/services/cuso-email-asks.service.ts": 1,
+      "apps/core/src/services/evals/eval-cmo-runner.ts": 1,
+      "apps/core/src/services/project-seo-action-impact.ts": 1,
+      "apps/core/src/services/project-seo-check-snapshot.ts": 1,
+      "apps/core/src/services/project-seo-import.service.ts": 1,
+      "apps/core/src/services/project-seo-operations.service.ts": 1,
+      "apps/core/src/services/project-seo-rank-sources.ts": 1,
+      "apps/core/src/services/project-seo-statistics-cache.ts": 1,
+      "apps/core/src/services/project-seo.service.ts": 1,
+      "apps/core/src/services/seo-audit-brief-follow-up.ts": 2,
+      "apps/core/src/services/seo-audit-brief-priorities.ts": 1,
+      "apps/core/src/services/seo-brief-landing-outcomes.ts": 1,
+      "apps/core/src/services/seo-connections.service.ts": 1,
+      "apps/core/src/services/seo-crawl-next.service.ts": 1,
+      "apps/core/src/services/seo-derived-ga4-followup.ts": 2,
+      "apps/core/src/services/seo-task-corrections.service.ts": 1,
+      "apps/core/src/services/seo-workspace-observations.ts": 1,
+      "apps/core/src/services/soko-bot-runtime/authorization.ts": 1
+    },
+    "nestedUpsertOrSet": {
+      "apps/core/src/lib/agent-catalog/admin.ts": 1,
+      "apps/core/src/services/agent-sync.service.ts": 1
+    },
+    "omit": {
+      "apps/core/src/services/project-seo-import.service.ts": 6,
+      "apps/core/src/services/soko-bot-control-plane.service.ts": 2
+    },
+    "rawUnsafe": {
+      "apps/core/src/lib/agent-catalog/admin.ts": 2,
+      "apps/core/src/routes/v1/chats/rooms/room-unread.ts": 9,
+      "apps/core/src/routes/v1/cmo/chat-unread.ts": 1,
+      "apps/core/src/services/chat-catch-up-summary.service.ts": 2,
+      "apps/core/src/services/chat-signal-views.service.ts": 4
+    },
+    "view": {
+      "packages/database/prisma/task.prisma": 1
+    }
+  },
+  "prisma8Exceptions": {}
 }
