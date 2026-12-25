@@ -104,6 +104,8 @@ export interface MailboxListItem {
   composePause: MailboxComposePause | null;
   /** Threads with mail the caller has not read, 100 at most; null when they cannot read it. */
   unreadThreadCount: number | null;
+  /** The caller switched new-mail alerts on. */
+  newMailAlerts: boolean;
 }
 
 /**
@@ -119,18 +121,23 @@ export async function listMailboxes({
   const composable = composeEnabled
     ? mailboxes.filter(({ access }) => access === "reply")
     : [];
-  const [unread, pauses] = await Promise.all([
-    countUnreadThreads(
-      userId,
-      mailboxes.filter(({ access }) => access).map(({ id }) => id),
-    ),
+  const readable = mailboxes.filter(({ access }) => access).map(({ id }) => id);
+  const [unread, pauses, alerting] = await Promise.all([
+    countUnreadThreads(userId, readable),
     composable.length > 0
       ? mailboxComposePauses(
           prisma,
           composable.map(({ id }) => id),
         )
       : new Map<string, MailboxComposePause>(),
+    readable.length > 0
+      ? prisma.mailboxNewMailSubscription.findMany({
+          where: { mailboxId: { in: readable }, member: { userId } },
+          select: { mailboxId: true },
+        })
+      : [],
   ]);
+  const alertingIds = new Set(alerting.map(({ mailboxId }) => mailboxId));
   // The count decides access again: a read lost since the first check is none.
   const listed = mailboxes
     .map((mailbox) =>
@@ -156,6 +163,7 @@ export async function listMailboxes({
         canAttach: access === "reply",
         composePause: (access === "reply" && pauses.get(id)) || null,
         unreadThreadCount: access ? (unread.get(id) ?? 0) : null,
+        newMailAlerts: access !== null && alertingIds.has(id),
       }),
     ),
     ...(canManage

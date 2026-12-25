@@ -28,7 +28,7 @@ export const USER_PREFERENCES_SELECT = {
 export const userPreferencesQuerySchema = z.object({
   includeMailbox: z.enum(["true", "false"]).optional().openapi({
     description:
-      "Include the Mailbox categories (MAILBOX_ATTENTION) in notificationPreferences. Left out by default, because installed clients refuse a category they do not know.",
+      "Include the Mailbox categories (MAILBOX_ATTENTION, MAILBOX_NEW_MAIL) in notificationPreferences. Left out by default, because installed clients refuse a category they do not know.",
     example: "true",
   }),
 });

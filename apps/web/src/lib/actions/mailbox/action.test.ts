@@ -7,6 +7,7 @@ const service = vi.hoisted(() => ({
   setMember: vi.fn(),
   removeMember: vi.fn(),
   setSharedWithEveryone: vi.fn(),
+  setNewMailAlerts: vi.fn(),
   emailHtml: vi.fn(),
   replyTarget: vi.fn(),
   markThreadRead: vi.fn(),
@@ -52,6 +53,7 @@ import {
   sendMailboxForwardAction,
   sendMailboxReplyAction,
   setMailboxMembersAction,
+  setMailboxNewMailAlertsAction,
   setMailboxSharedWithEveryoneAction,
   takeOverMailboxDraftAction,
 } from "./action";
@@ -338,6 +340,21 @@ describe("Mailbox roster actions", () => {
     await expect(
       setMailboxSharedWithEveryoneAction(request),
     ).resolves.toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+  });
+
+  it("switches the caller's new mail alerts, and returns Core's refusal", async () => {
+    const request = { mailboxId, newMailAlerts: true };
+    await expect(setMailboxNewMailAlertsAction(request)).resolves.toMatchObject(
+      { ok: true },
+    );
+    expect(service.setNewMailAlerts).toHaveBeenCalledWith(mailboxId, true);
+    expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+    service.setNewMailAlerts.mockRejectedValue(
+      new CoreApiRequestError("gone", { status: 404 }),
+    );
+    await expect(setMailboxNewMailAlertsAction(request)).resolves.toMatchObject(
+      { ok: false, error: { code: "NOT_FOUND" } },
+    );
   });
 });
 

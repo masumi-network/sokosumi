@@ -89,7 +89,9 @@ async function fixture() {
       slug: `mailbox-close-${suffix}`,
       members: { create: { userId: user.id, role: "member" } },
     },
+    include: { members: true },
   });
+  const memberId = organization.members[0].id;
   const workspace = await prisma.workspace.create({
     data: { organizationId: organization.id },
   });
@@ -105,6 +107,7 @@ async function fixture() {
       registrationReason: "Pilot",
       sharedWithEveryone: true,
       members: { create: { userId: user.id, access: "reply" } },
+      newMailSubscriptions: { create: { memberId } },
     },
   });
   onTestFinished(async () => {
@@ -173,6 +176,7 @@ async function fixture() {
         resendInboxId: `other-${suffix}`,
         state: "ACTIVE",
         members: { create: { userId: user.id, access: "reply" } },
+        newMailSubscriptions: { create: { memberId } },
         emails: {
           create: {
             resendEmailId: "other",
@@ -210,6 +214,7 @@ async function fixture() {
             reads: true,
             threads: true,
             notes: true,
+            newMailSubscriptions: true,
           },
         }),
       ).toMatchObject({
@@ -218,6 +223,7 @@ async function fixture() {
         reads: [{ userId: user.id }],
         threads: [{ resendThreadId: "thread" }],
         notes: [{ text: "Other" }],
+        newMailSubscriptions: [{ memberId }],
       });
   };
   return {
@@ -244,6 +250,7 @@ async function fixture() {
           reads: true,
           threads: true,
           notes: true,
+          newMailSubscriptions: true,
         },
       }),
   };
@@ -292,6 +299,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       reads: [],
       threads: [],
       notes: [],
+      newMailSubscriptions: [],
       registrationReason: `Pilot\nClosing, with inbox ${mailbox.inboxId}, by ${mailbox.userId}: Pilot over`,
     });
     const input = {
@@ -466,6 +474,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       reads: [],
       threads: [],
       notes: [],
+      newMailSubscriptions: [],
       emails: [{ mailboxId: mailbox.id }],
     });
     expect(await mailbox.alerts()).toBe(0);

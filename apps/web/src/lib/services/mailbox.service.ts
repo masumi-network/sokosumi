@@ -283,4 +283,8 @@ export const mailboxService = {
   async setSharedWithEveryone(id: string, shared: boolean): Promise<void> {
     await coreClient.patchMailbox(id, shared);
   },
+
+  async setNewMailAlerts(id: string, enabled: boolean): Promise<void> {
+    await coreClient.putMailboxNotifications(id, enabled);
+  },
 };

@@ -168,7 +168,7 @@ const CHAT_EMAIL_KEYS: ReadonlySet<string> = new Set([
 /**
  * The email to send for this notification, or null when it has none.
  *
- * Null for a chat key nobody mapped, and for a Mailbox note. Every task key reaches a template: the
+ * Null for a chat key nobody mapped, and for a Mailbox note or new mail. Every task key reaches a template: the
  * ones the attention list names, and the rest as an update, so a key added
  * later still reaches the reader who asked to hear about changes (SOK-1142).
  */
@@ -294,7 +294,7 @@ export async function buildNotificationEmail(
         }),
       );
 
-    // The only Mailbox email: an internal note reaches the default and sends none.
+    // The only Mailbox email: an internal note and new mail reach the default and send none.
     case MAILBOX_ASSIGNED_MESSAGE_KEY:
       return withRecipient(
         input,

@@ -49,9 +49,10 @@ const currentAssignee = (mailboxId: string) => PrismaRaw.sql`
 export async function mailboxThreadStates(
   mailboxId: string,
   threadIds: string[],
+  db: Pick<typeof prisma, "$queryRaw"> = prisma,
 ): Promise<Map<string, MailboxThreadState>> {
   if (threadIds.length === 0) return new Map();
-  const rows = await prisma.$queryRaw<
+  const rows = await db.$queryRaw<
     {
       threadId: string;
       assigneeId: string | null;

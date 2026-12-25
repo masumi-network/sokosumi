@@ -17,7 +17,10 @@ import {
   dispatchMailboxInboundEmail,
   type MailboxInboundOutcome,
 } from "@/services/mailbox-inbound.service";
-import { notifyMailboxAssigned } from "@/services/mailbox-notification.service";
+import {
+  notifyMailboxAssigned,
+  notifyMailboxNewMail,
+} from "@/services/mailbox-notification.service";
 import {
   removeMailboxMember,
   setMailboxMember,
@@ -367,6 +370,18 @@ async function fixture() {
         ).status,
       notes: async (cursor?: string) =>
         (await thread(cursor)).notes.map(({ text }: { text: string }) => text),
+      alertMe: async (newMailAlerts: boolean) =>
+        (
+          await app.request(`/${mailboxId}/notifications`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ newMailAlerts }),
+          })
+        ).status,
+      alerting: async () =>
+        (await get("/")).mailboxes.find(
+          ({ id }: { id: string }) => id === mailboxId,
+        )?.newMailAlerts,
       note: async (text: string, id: string = randomUUID()) =>
         await app.request(notesPath, {
           method: "POST",
@@ -1149,6 +1164,12 @@ describe.skipIf(!enabled)("Mailbox internal notes", () => {
 describe.skipIf(!enabled)("Mailbox alerts", () => {
   const ASSIGNED = "Notifications.Mailbox.assigned";
   const NOTE = "Notifications.Mailbox.noteAdded";
+  const LABELS: Record<string, string> = {
+    [ASSIGNED]: "assigned",
+    [NOTE]: "note",
+    "Notifications.Mailbox.newMail": "mail",
+    "Notifications.Mailbox.assignedNewMail": "assigned mail",
+  };
   /** Each alert as who, what and whether it is read, oldest first. */
   async function alerts(people: Record<string, string>) {
     expect(await drainWaitUntil()).toEqual([]);
@@ -1160,7 +1181,7 @@ describe.skipIf(!enabled)("Mailbox alerts", () => {
     return rows
       .map(
         (row) =>
-          `${name.get(row.userId)} ${row.messageKey === ASSIGNED ? "assigned" : "note"}${row.isRead ? " read" : ""}`,
+          `${name.get(row.userId)} ${LABELS[row.messageKey]}${row.isRead ? " read" : ""}`,
       )
       .sort();
   }
@@ -1348,4 +1369,170 @@ describe.skipIf(!enabled)("Mailbox alerts", () => {
       expect(await alerts({ ben })).toEqual([]);
     },
   );
+
+  /** An email arrives, and Core alerts about it as its webhook does. */
+  async function arrive(
+    f: Fixture,
+    hours: number,
+    row: Parameters<Fixture["mail"]>[1] = {},
+  ) {
+    const id = await f.mail(hours, row);
+    await notifyMailboxNewMail({ mailboxId: f.sales, threadId: "one" }, id);
+    return id;
+  }
+
+  it("tells who switched new mail on, once per thread until they read it", async () => {
+    const f = await fixture();
+    const ann = await f.person("Ann");
+    const ben = await f.person("Ben", "read");
+    const cem = await f.person("Cem", null);
+    const people = { ann, ben, cem };
+    expect(await f.as(ben).alerting()).toBe(false);
+    await arrive(f, 1);
+    expect(await alerts(people)).toEqual([]);
+
+    expect(await f.as(ben).alertMe(true)).toBe(204);
+    expect(await f.as(ben).alertMe(true)).toBe(204);
+    expect(await f.as(cem).alertMe(true)).toBe(404);
+    expect(await f.as(ben).alerting()).toBe(true);
+    expect(await f.as(ann).alerting()).toBe(false);
+    expect(await f.as(ben, f.press).alerting()).toBe(false);
+    const id = await arrive(f, 2);
+    expect(await alerts(people)).toEqual(["ben mail"]);
+    const row = await prisma.notification.findFirstOrThrow({
+      where: { userId: ben },
+    });
+    expect(row).toMatchObject({
+      referenceId: `${f.sales}:one`,
+      eventId: id,
+      inApp: true,
+    });
+    // No subject, sender or address: the row also goes out as push.
+    expect(JSON.parse(row.messageParams)).toEqual({ mailboxName: "sales" });
+    expect(
+      vi
+        .mocked(dispatchNotificationEmail)
+        .mock.calls.filter(([{ userId }]) => userId === ben),
+    ).toEqual([]);
+
+    await arrive(f, 3);
+    expect(await alerts(people)).toEqual(["ben mail"]);
+    expect(await f.as(ben).open()).toBe(204);
+    // Resend delivers an event again: they read this email already.
+    await notifyMailboxNewMail({ mailboxId: f.sales, threadId: "one" }, id);
+    expect(await alerts(people)).toEqual(["ben mail read"]);
+    await prisma.mailboxThreadReadState.updateMany({
+      where: { userId: ben },
+      data: { lastReadAt: at(3) },
+    });
+    await arrive(f, 4);
+    expect(await alerts(people)).toEqual(["ben mail", "ben mail read"]);
+
+    expect(await f.as(ben).alertMe(false)).toBe(204);
+    expect(await f.as(ben).alerting()).toBe(false);
+    await prisma.notification.deleteMany({ where: { userId: ben } });
+    await arrive(f, 5);
+    expect(await alerts(people)).toEqual([]);
+  });
+
+  it("tells only the assignee of an assigned thread, switched on or not", async () => {
+    const f = await fixture();
+    const ann = await f.person("Ann");
+    const ben = await f.person("Ben");
+    await f.as(ben).alertMe(true);
+    await f.mail(1);
+    await f.as(ann).assign(ann);
+    await arrive(f, 2);
+    expect(await alerts({ ann, ben })).toEqual(["ann assigned mail"]);
+    await f.as(ann).done();
+    expect(await alerts({ ann, ben })).toEqual(["ann assigned mail read"]);
+  });
+
+  it("says nothing about automatic mail, our own, or a thread in spam or trash", async () => {
+    const f = await fixture();
+    const ben = await f.person("Ben");
+    await f.as(ben).alertMe(true);
+    await arrive(f, 1, { guard: "auto_reply" });
+    await arrive(f, 2, { direction: "outbound" });
+    const { resendInboxId } = await prisma.mailbox.findUniqueOrThrow({
+      where: { id: f.sales },
+    });
+    for (const [index, folder] of (["spam", "trash"] as const).entries()) {
+      await followMailboxThreadFolder({
+        inboxId: resendInboxId ?? "",
+        threadId: "one",
+        folder,
+        createdAt: new Date(Date.now() + index),
+      });
+      await arrive(f, 3 + index);
+    }
+    expect(await alerts({ ben })).toEqual([]);
+  });
+
+  it("tells once about two emails at the same time", async () => {
+    const f = await fixture();
+    const ben = await f.person("Ben");
+    await f.as(ben).alertMe(true);
+    const ids = [await f.mail(1), await f.mail(2)];
+    await Promise.all(
+      ids.map((id) =>
+        notifyMailboxNewMail({ mailboxId: f.sales, threadId: "one" }, id),
+      ),
+    );
+    expect(await alerts({ ben })).toEqual(["ben mail"]);
+  });
+
+  it("tells nobody who is losing the Mailbox, and starts silent for who is added again", async () => {
+    const f = await fixture();
+    const ben = await f.person("Ben");
+    await f.as(ben).alertMe(true);
+    const id = await f.mail(1);
+    const [, end] = ending[0];
+    await during(end(f, ben), () =>
+      notifyMailboxNewMail({ mailboxId: f.sales, threadId: "one" }, id),
+    );
+    expect(await alerts({ ben })).toEqual([]);
+
+    await f.addToRoster(ben);
+    expect(await f.as(ben).alerting()).toBe(true);
+    const admin = await f.manager();
+    await arrive(f, 2);
+    expect(await alerts({ ben })).toEqual(["ben mail"]);
+    await admin.remove(ben);
+    expect(await alerts({ ben })).toEqual([]);
+    await admin.set(ben, "read");
+    expect(await f.as(ben).alerting()).toBe(false);
+  });
+
+  it("tells nobody who switches it off, or once someone takes the thread, at the same time", async () => {
+    const f = await fixture();
+    const ann = await f.person("Ann");
+    const ben = await f.person("Ben");
+    await f.as(ben).alertMe(true);
+    const id = await f.mail(1);
+    const tell = () =>
+      notifyMailboxNewMail({ mailboxId: f.sales, threadId: "one" }, id);
+    const lock = (tx: Parameters<Parameters<typeof during>[0]>[0]) =>
+      tx.$executeRaw`SELECT 1 FROM shared."mailbox" WHERE "id" = ${f.sales}::uuid FOR NO KEY UPDATE`;
+    await during(async (tx) => {
+      await lock(tx);
+      await tx.mailboxThread.create({
+        data: {
+          mailboxId: f.sales,
+          resendThreadId: "one",
+          assigneeUserId: ann,
+          assignedAt: new Date(),
+        },
+      });
+    }, tell);
+    expect(await alerts({ ann, ben })).toEqual([]);
+    await prisma.mailboxThread.deleteMany({ where: { mailboxId: f.sales } });
+    await during(async (tx) => {
+      await lock(tx);
+      await tx.mailboxNewMailSubscription.deleteMany({
+        where: { mailboxId: f.sales },
+      });
+    }, tell);
+    expect(await alerts({ ben })).toEqual([]);
+  });
 });

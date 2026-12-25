@@ -93,7 +93,7 @@ describe.skipIf(!enabled)("Calendar erasure against PostgreSQL", () => {
       const erasure = erasureDb.$transaction(
         async (tx) => {
           // The query-only extension preserves the transaction's model API.
-          const erasureTx = tx as Prisma.TransactionClient;
+          const erasureTx = tx as unknown as Prisma.TransactionClient;
           await lockCalendarErasureUser(erasureTx, user.id);
           await tx.$queryRaw`
             SELECT id FROM ${sharedTable("organization")}

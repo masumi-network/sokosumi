@@ -9837,7 +9837,9 @@
         "kindProjectUpdate": "Projekt-Updates",
         "kindProjectUpdateHint": "Ein Projekt wurde geschlossen oder benötigt einen weiteren Schließversuch.",
         "kindMailboxAttention": "Zuweisungen und Notizen in Postfächern",
-        "kindMailboxAttentionHint": "Jemand weist dir einen E-Mail-Verlauf zu oder ergänzt eine interne Notiz in einem Verlauf, an dem du arbeitest. Nur Zuweisungen kommen auch per E-Mail.",
+        "kindMailboxAttentionHint": "Jemand weist dir einen E-Mail-Verlauf zu, in einem dir zugewiesenen Verlauf kommt eine neue E-Mail an, oder jemand ergänzt eine interne Notiz in einem Verlauf, an dem du arbeitest. Nur Zuweisungen kommen auch per E-Mail.",
+        "kindMailboxNewMail": "Neue E-Mails in Postfächern",
+        "kindMailboxNewMailHint": "In einem Postfach, für das du Benachrichtigungen eingeschaltet hast, kommt eine neue E-Mail an. Ist der Verlauf zugewiesen, erfährt es nur die zuständige Person. E-Mails werden dafür nicht verschickt.",
         "kindChatRoomMessage": "Jede Nachricht in deinen Räumen",
         "kindChatRoomMessageHint": "Jeder Beitrag in einem Raum, in dem du bist. Standardmäßig aus.",
         "kindChatMention": "Erwähnungen",
@@ -18978,6 +18980,9 @@
           "title": "Diese Antwort verwerfen?"
         }
       },
+      "NewMailAlerts": {
+        "label": "Bei neuen E-Mails benachrichtigen"
+      },
       "Sharing": {
         "label": "Mit allen in der Organisation teilen",
         "on": "Alle in der Organisation mit bestätigter E-Mail-Adresse können lesen und antworten, auch frühere E-Mails. Neue Mitglieder erhalten den Zugriff beim Beitritt und verlieren ihn beim Austritt. Die Mitgliederliste bleibt erhalten und gilt wieder, sobald du dies ausschaltest.",
@@ -19397,7 +19402,9 @@
       },
       "Mailbox": {
         "assigned": "{actorName} hat dir einen Verlauf in {mailboxName} zugewiesen",
-        "noteAdded": "{actorName} hat eine Notiz zu einem Verlauf in {mailboxName} hinzugefügt"
+        "noteAdded": "{actorName} hat eine Notiz zu einem Verlauf in {mailboxName} hinzugefügt",
+        "newMail": "Neue E-Mail in {mailboxName}",
+        "assignedNewMail": "Neue E-Mail in einem dir zugewiesenen Verlauf in {mailboxName}"
       },
       "Chat": {
         "mentioned": "{authorName} hat dich in {roomName} erwähnt",

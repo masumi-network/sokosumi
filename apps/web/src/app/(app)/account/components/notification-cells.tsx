@@ -302,17 +302,21 @@ export function KindCells({
   }
 
   /**
-   * The email column on this row, which is one of two different things.
+   * The email column on this row, which is one of three different things.
    *
    * `EXTERNAL` is mail somebody else sends, always, and the cell says so
    * rather than offering a switch that reaches nothing (SOK-1142). `CHANNEL`
    * is already drawn, by the loop over `cellSpecs`, because that one is a
    * cell of the matrix like the two beside it and is written by the same
-   * path.
+   * path. `NONE` is never mailed, so the column is empty.
    */
   function emailCell() {
     if (kind.spec.email === "CHANNEL") {
       return null;
+    }
+    if (kind.spec.email === "NONE") {
+      // Keeps the other two cells under their column heads.
+      return <span className={CELL_TRACK} />;
     }
 
     return (

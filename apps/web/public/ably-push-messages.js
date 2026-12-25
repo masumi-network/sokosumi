@@ -101,6 +101,9 @@ globalThis.MESSAGES = {
       "{actorName} assigned you a thread in {mailboxName}",
     "Notifications.Mailbox.noteAdded":
       "{actorName} added a note to a thread in {mailboxName}",
+    "Notifications.Mailbox.newMail": "New mail in {mailboxName}",
+    "Notifications.Mailbox.assignedNewMail":
+      "New mail in a thread assigned to you in {mailboxName}",
     "Notifications.Chat.mentioned": "{authorName} mentioned you in {roomName}",
     "Notifications.Chat.mentionedDirect":
       "{authorName} mentioned you in a direct message",
@@ -205,6 +208,9 @@ globalThis.MESSAGES = {
       "{actorName} hat dir einen Verlauf in {mailboxName} zugewiesen",
     "Notifications.Mailbox.noteAdded":
       "{actorName} hat eine Notiz zu einem Verlauf in {mailboxName} hinzugefügt",
+    "Notifications.Mailbox.newMail": "Neue E-Mail in {mailboxName}",
+    "Notifications.Mailbox.assignedNewMail":
+      "Neue E-Mail in einem dir zugewiesenen Verlauf in {mailboxName}",
     "Notifications.Chat.mentioned":
       "{authorName} hat dich in {roomName} erwähnt",
     "Notifications.Chat.mentionedDirect":
@@ -310,6 +316,9 @@ globalThis.MESSAGES = {
       "{actorName} te asignó un hilo en {mailboxName}",
     "Notifications.Mailbox.noteAdded":
       "{actorName} añadió una nota a un hilo en {mailboxName}",
+    "Notifications.Mailbox.newMail": "Correo nuevo en {mailboxName}",
+    "Notifications.Mailbox.assignedNewMail":
+      "Correo nuevo en un hilo que tienes asignado en {mailboxName}",
     "Notifications.Chat.mentioned": "{authorName} te mencionó en {roomName}",
     "Notifications.Chat.mentionedDirect":
       "{authorName} te mencionó en un mensaje directo",

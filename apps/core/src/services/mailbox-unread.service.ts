@@ -1,3 +1,4 @@
+import type { Prisma as PrismaTypes } from "@sokosumi/database";
 import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { v7 as uuidv7 } from "uuid";
@@ -83,6 +84,22 @@ export async function unreadThreads(
   return new Map(rows.map(({ threadId, through }) => [threadId, through]));
 }
 
+/** Whether this email counts as unread for the person, read in the caller's transaction. */
+export async function isEmailUnread(
+  tx: PrismaTypes.TransactionClient,
+  userId: string,
+  mailboxId: string,
+  emailId: string,
+): Promise<boolean> {
+  const rows = await tx.$queryRaw<unknown[]>`
+    WITH b AS MATERIALIZED (${readableMailboxes(userId, [mailboxId])})
+    SELECT 1 FROM b CROSS JOIN LATERAL (
+      SELECT 1 ${unreadEmails(userId)} AND e."resendEmailId" = ${emailId}
+    ) t
+  `;
+  return rows.length > 0;
+}
+
 /**
  * Where the person's reading of one thread stands: mail after this time is new
  * to them. Their read mark, the start of their access or what the thread is
@@ -124,14 +141,38 @@ export async function threadReadUntil(
 }
 
 /**
+ * Waits for whatever is ending the person's access (a roster change, a leave,
+ * a close or a disconnect) and holds off the next, in `lockRoster`'s order.
+ * `alone` also keeps out everyone else who locks the Mailbox, such as an
+ * assignment, a read mark or another email's alerts. Read what the locks
+ * protect in a later statement: only that one sees what they waited for.
+ */
+export async function lockMailboxReader(
+  tx: PrismaTypes.TransactionClient,
+  userId: string,
+  mailboxId: string,
+  { alone = false } = {},
+): Promise<void> {
+  await tx.$executeRaw`
+    SELECT 1
+    FROM ${sharedTable("mailbox")} b
+    JOIN ${sharedTable("workspace")} w ON w."id" = b."workspaceId"
+    JOIN ${sharedTable("member")} m
+      ON m."organizationId" = w."organizationId" AND m."userId" = ${userId}
+    JOIN ${sharedTable("user")} u ON u."id" = m."userId"
+    WHERE b."id" = ${mailboxId}::uuid
+    FOR SHARE OF u, m
+    ${alone ? Prisma.sql`FOR NO KEY UPDATE OF b` : Prisma.sql`FOR SHARE OF b`}
+  `;
+}
+
+/**
  * Records that the person was shown the thread up to `through`, never moving
  * back. It stops at an email Core recorded, so it can neither hide later mail
  * nor store a thread the Mailbox does not have.
  *
- * The locks wait for whatever is ending the access (a roster change, a leave,
- * a close or a disconnect) and hold off the next, in `lockRoster`'s order. The
- * insert is its own statement so that it sees what the locks waited for, and
- * writes nothing once the person no longer reads the Mailbox.
+ * The insert is its own statement so that it sees what the locks waited for,
+ * and writes nothing once the person no longer reads the Mailbox.
  */
 export async function markMailboxThreadRead(
   userId: string,
@@ -140,16 +181,7 @@ export async function markMailboxThreadRead(
   through: string,
 ): Promise<void> {
   await retriedTransaction(async (tx) => {
-    await tx.$executeRaw`
-      SELECT 1
-      FROM ${sharedTable("mailbox")} b
-      JOIN ${sharedTable("workspace")} w ON w."id" = b."workspaceId"
-      JOIN ${sharedTable("member")} m
-        ON m."organizationId" = w."organizationId" AND m."userId" = ${userId}
-      JOIN ${sharedTable("user")} u ON u."id" = m."userId"
-      WHERE b."id" = ${mailboxId}::uuid
-      FOR SHARE OF u, m, b
-    `;
+    await lockMailboxReader(tx, userId, mailboxId);
     await tx.$executeRaw`
       WITH b AS (${readableMailboxes(userId, [mailboxId])})
       INSERT INTO ${sharedTable("mailbox_thread_read_state")} AS s

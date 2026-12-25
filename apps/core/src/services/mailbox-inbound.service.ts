@@ -7,6 +7,7 @@ import {
   type ResendThreadFolder,
   readMailboxRawEmail,
 } from "@/clients/mailbox-resend.client";
+import { afterResponse } from "@/helpers/after-response";
 import { verifyAlignedDkim } from "@/lib/cuso-email/dkim";
 import { loopGuardReason } from "@/lib/cuso-email/guards";
 import {
@@ -35,6 +36,7 @@ import {
   rescueFromTrash,
   settleReceivedThread,
 } from "./mailbox-folder.service";
+import { notifyMailboxNewMail } from "./mailbox-notification.service";
 
 export interface MailboxInboundEvent {
   inboxId: string;
@@ -239,6 +241,8 @@ async function handle(
     senderCheck: MailboxSenderCheck,
     guard: string | null,
     reason: string,
+    /** False over a limit: a flood of mail must not become a flood of alerts. */
+    alerts = true,
   ): Promise<MailboxInboundOutcome> => {
     const written = await recordMailboxEmail({
       mailboxId: mailbox.id,
@@ -254,7 +258,7 @@ async function handle(
       senderCheck,
       reason,
     });
-    if (written)
+    if (written) {
       try {
         await settleReceivedThread(
           { id: mailbox.id, resendInboxId: event.inboxId },
@@ -265,10 +269,18 @@ async function handle(
           () => {},
         );
       }
+      if (alerts && !guard)
+        afterResponse(() =>
+          notifyMailboxNewMail(
+            { mailboxId: mailbox.id, threadId: event.threadId },
+            event.emailId,
+          ),
+        );
+    }
     return written ? "recorded" : "closed";
   };
 
-  if (cap) return record("unchecked", null, `cap:${cap}`);
+  if (cap) return record("unchecked", null, `cap:${cap}`, false);
 
   const senderOver = async (from: string | null | undefined) => {
     try {
@@ -283,7 +295,7 @@ async function handle(
   if (event.from !== null) {
     const limit = await senderOver(event.from);
     if (limit.over)
-      return record("unchecked", null, `sender_limit:${limit.over}`);
+      return record("unchecked", null, `sender_limit:${limit.over}`, false);
     validSender = limit.validSender;
   }
 
@@ -306,7 +318,7 @@ async function handle(
   if (event.from === null) {
     const limit = await senderOver(email.from);
     if (limit.over)
-      return record("unchecked", null, `sender_limit:${limit.over}`);
+      return record("unchecked", null, `sender_limit:${limit.over}`, false);
     validSender = limit.validSender;
   }
 

@@ -9837,7 +9837,9 @@
         "kindProjectUpdate": "Novedades de proyectos",
         "kindProjectUpdateHint": "Un proyecto terminó de cerrarse o necesita otro intento de cierre.",
         "kindMailboxAttention": "Asignaciones y notas en buzones",
-        "kindMailboxAttentionHint": "Alguien te asigna un hilo de correo o añade una nota interna a uno en el que trabajas. Solo las asignaciones envían un email.",
+        "kindMailboxAttentionHint": "Alguien te asigna un hilo de correo, llega correo nuevo a uno que tienes asignado o alguien añade una nota interna a uno en el que trabajas. Solo las asignaciones envían un email.",
+        "kindMailboxNewMail": "Correo nuevo en buzones",
+        "kindMailboxNewMailHint": "Llega correo nuevo a un buzón cuyos avisos activaste. Si el hilo está asignado, solo se avisa a la persona asignada. No se envían correos.",
         "kindChatRoomMessage": "Todos los mensajes de tus salas",
         "kindChatRoomMessageHint": "Cualquier publicación en una sala a la que perteneces. Desactivado de forma predeterminada.",
         "kindChatMention": "Menciones",
@@ -18978,6 +18980,9 @@
           "title": "¿Descartar esta respuesta?"
         }
       },
+      "NewMailAlerts": {
+        "label": "Avisos de correo nuevo"
+      },
       "Sharing": {
         "label": "Compartir con toda la organización",
         "on": "Todas las personas de la organización con un correo verificado pueden leer y responder, incluido el correo anterior. Los nuevos miembros obtienen acceso al unirse y lo pierden al salir. La lista de miembros se conserva y vuelve a aplicarse cuando desactives esta opción.",
@@ -19397,7 +19402,9 @@
       },
       "Mailbox": {
         "assigned": "{actorName} te asignó un hilo en {mailboxName}",
-        "noteAdded": "{actorName} añadió una nota a un hilo en {mailboxName}"
+        "noteAdded": "{actorName} añadió una nota a un hilo en {mailboxName}",
+        "newMail": "Correo nuevo en {mailboxName}",
+        "assignedNewMail": "Correo nuevo en un hilo que tienes asignado en {mailboxName}"
       },
       "Chat": {
         "mentioned": "{authorName} te mencionó en {roomName}",

@@ -7,6 +7,7 @@ import {
   CHAT_MENTION_MESSAGE_KEY,
   CHAT_ROOM_MESSAGE_MESSAGE_KEY,
   isFollowUpMessageKey,
+  MAILBOX_NEW_MAIL_MESSAGE_KEY,
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EMAIL_CATEGORIES,
@@ -201,7 +202,9 @@ export function toNotificationCategory(
       return "SYSTEM";
     // Every Mailbox key, so one nobody mapped cannot push by default.
     case "MAILBOX":
-      return "MAILBOX_ATTENTION";
+      return messageKey === MAILBOX_NEW_MAIL_MESSAGE_KEY
+        ? "MAILBOX_NEW_MAIL"
+        : "MAILBOX_ATTENTION";
     case "CHAT":
       if (messageKey === CHAT_MENTION_MESSAGE_KEY) {
         return "CHAT_MENTION";

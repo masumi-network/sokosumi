@@ -31174,6 +31174,10 @@ export const MailboxSchema = {
                 'null'
             ],
             description: 'Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.'
+        },
+        newMailAlerts: {
+            type: 'boolean',
+            description: 'The caller is alerted about new mail in threads assigned to nobody. The assignee is alerted either way.'
         }
     },
     required: [
@@ -31185,7 +31189,8 @@ export const MailboxSchema = {
         'canCompose',
         'canAttach',
         'composePause',
-        'unreadThreadCount'
+        'unreadThreadCount',
+        'newMailAlerts'
     ]
 } as const;
 
@@ -32602,6 +32607,19 @@ export const PatchMailboxSchema = {
     additionalProperties: false
 } as const;
 
+export const PutMailboxNotificationsSchema = {
+    type: 'object',
+    properties: {
+        newMailAlerts: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'newMailAlerts'
+    ],
+    additionalProperties: false
+} as const;
+
 export const MailboxMemberSchema = {
     type: 'object',
     properties: {
@@ -33518,7 +33536,8 @@ export const NotificationPreferenceSchema = {
                 'BILLING_UPDATE',
                 'SYSTEM',
                 'FOLLOW_UP',
-                'MAILBOX_ATTENTION'
+                'MAILBOX_ATTENTION',
+                'MAILBOX_NEW_MAIL'
             ],
             description: 'What the notification is about',
             example: 'CHAT_MENTION'

@@ -9906,7 +9906,9 @@
         "kindProjectUpdate": "Project updates",
         "kindProjectUpdateHint": "A project finishes closing or needs another close attempt.",
         "kindMailboxAttention": "Mailbox assignments and notes",
-        "kindMailboxAttentionHint": "Someone assigns you an email thread, or adds an internal note to one you work on. Only assignments send an email.",
+        "kindMailboxAttentionHint": "Someone assigns you an email thread, new mail arrives in one assigned to you, or someone adds an internal note to one you work on. Only assignments send an email.",
+        "kindMailboxNewMail": "New mail in Mailboxes",
+        "kindMailboxNewMailHint": "New mail arrives in a Mailbox whose alerts you switched on. If a thread is assigned, only the assignee hears about it. No emails are sent.",
         "kindChatRoomMessage": "Every message in your rooms",
         "kindChatRoomMessageHint": "Anyone posts in a room you are in. Off unless you turn it on.",
         "kindChatMention": "Mentions",
@@ -18978,6 +18980,9 @@
           "title": "Discard this reply?"
         }
       },
+      "NewMailAlerts": {
+        "label": "New mail alerts"
+      },
       "Sharing": {
         "label": "Share with everyone in the organization",
         "on": "Everyone in the organization with a verified email can read and reply, earlier mail included. New members get access when they join and lose it when they leave. The member list is kept and applies again when you switch this off.",
@@ -19397,7 +19402,9 @@
       },
       "Mailbox": {
         "assigned": "{actorName} assigned you a thread in {mailboxName}",
-        "noteAdded": "{actorName} added a note to a thread in {mailboxName}"
+        "noteAdded": "{actorName} added a note to a thread in {mailboxName}",
+        "newMail": "New mail in {mailboxName}",
+        "assignedNewMail": "New mail in a thread assigned to you in {mailboxName}"
       },
       "Chat": {
         "mentioned": "{authorName} mentioned you in {roomName}",

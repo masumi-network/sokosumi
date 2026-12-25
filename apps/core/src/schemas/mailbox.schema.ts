@@ -64,6 +64,11 @@ export const mailboxSchema = z
       .describe(
         "Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.",
       ),
+    newMailAlerts: z
+      .boolean()
+      .describe(
+        "The caller is alerted about new mail in threads assigned to nobody. The assignee is alerted either way.",
+      ),
   })
   .openapi("Mailbox");
 
@@ -347,6 +352,10 @@ export const putMailboxMemberSchema = z
 export const patchMailboxSchema = z
   .strictObject({ sharedWithEveryone: z.boolean() })
   .openapi("PatchMailbox");
+
+export const putMailboxNotificationsSchema = z
+  .strictObject({ newMailAlerts: z.boolean() })
+  .openapi("PutMailboxNotifications");
 
 export const mailboxMemberParamsSchema = mailboxIdParamsSchema.extend({
   userId: z

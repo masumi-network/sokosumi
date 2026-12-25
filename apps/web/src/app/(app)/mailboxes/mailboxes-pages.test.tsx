@@ -67,6 +67,11 @@ vi.mock("@/lib/services/user.service", () => ({
 vi.mock("./[id]/members/mailbox-roster.client", () => ({
   MailboxRoster: () => <p>roster</p>,
 }));
+vi.mock("./[id]/new-mail-alerts.client", () => ({
+  NewMailAlerts: ({ enabled }: { enabled: boolean }) => (
+    <p>{`alerts ${enabled}`}</p>
+  ),
+}));
 vi.mock("./[id]/members/mailbox-sharing.client", () => ({
   MailboxSharing: () => <p>sharing</p>,
 }));
@@ -293,6 +298,18 @@ describe("Mailbox pages", () => {
     );
     render(await NewMailboxEmailPage(newProps));
     expect(screen.getByText("compose Team <team@cmo.xyz>")).toBeInTheDocument();
+  });
+
+  it("offers new-mail alerts to every reader, and none on a Core without them", async () => {
+    service.threads.mockResolvedValue({ threads: [], nextCursor: null });
+    const { unmount } = render(await MailboxPage(mailboxProps()));
+    expect(screen.queryByText(/^alerts/)).toBeNull();
+    unmount();
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, newMailAlerts: false }],
+    });
+    render(await MailboxPage(mailboxProps()));
+    expect(screen.getByText("alerts false")).toBeInTheDocument();
   });
 
   it("lists the drafts, each opening where it is written", async () => {

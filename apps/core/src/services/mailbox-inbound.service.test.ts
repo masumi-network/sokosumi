@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   finishDelivery: vi.fn(),
   releaseDelivery: vi.fn(),
   invalidate: vi.fn(),
+  alert: vi.fn(),
   counts: new Map<string, Set<string>>(),
   redisDown: false,
   windowCount: 0,
@@ -99,7 +100,12 @@ vi.mock("@/lib/redis-rate-limit", () => ({
 vi.mock("@/lib/mailbox/cache", () => ({
   invalidateMailboxThreadCaches: mocks.invalidate,
 }));
+// Who hears is tested in `mailbox-thread.postgres.test.ts`.
+vi.mock("./mailbox-notification.service", () => ({
+  notifyMailboxNewMail: mocks.alert,
+}));
 vi.mock("@/lib/evlog", () => ({
+  runAsBackgroundWork: (work: () => Promise<unknown>) => work(),
   recordCoreWarning: (...args: unknown[]) => mocks.warnings.push(args),
   tryUseLogger: () => ({ set: (fields: unknown) => mocks.logged.push(fields) }),
 }));
@@ -270,6 +276,99 @@ describe("an email sent from a Mailbox's inbox", () => {
     expect(await recordMailboxSentEmail(sent)).toBe("not_mailbox");
     expect(mocks.createMany).not.toHaveBeenCalled();
     expect(mocks.invalidate).not.toHaveBeenCalled();
+  });
+});
+
+describe("alerts about new mail", () => {
+  it("asks for them once the email is recorded, also when Resend could not be read", async () => {
+    await dispatchMailboxInboundEmail(event({ emailId: "email-1" }));
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith(
+      { mailboxId: MAILBOX_ID, threadId: "thread-1" },
+      "email-1",
+    );
+    mocks.getReceivedEmail.mockRejectedValue(
+      Object.assign(new Error("x"), { statusCode: 500 }),
+    );
+    await dispatchMailboxInboundEmail(event());
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+  });
+
+  it.each<[string, () => Partial<MailboxInboundEvent>]>([
+    [
+      "over the Mailbox cap",
+      () => {
+        mocks.knownThread.mockResolvedValue({ id: "row" });
+        mocks.counts.set(
+          `mailbox-inbound:mailbox:${MAILBOX_ID}`,
+          new Set(
+            Array.from({ length: MAILBOX_INBOUND_CAPS.mailbox }, (_, i) =>
+              String(i),
+            ),
+          ),
+        );
+        return {};
+      },
+    ],
+    [
+      "over a sender limit",
+      () => {
+        mocks.counts.set(
+          `mailbox-inbound:${MAILBOX_ID}:sender:${CANARY_ADDRESS}`,
+          new Set(
+            Array.from({ length: MAILBOX_SENDER_LIMITS.sender }, (_, i) =>
+              String(i),
+            ),
+          ),
+        );
+        return {};
+      },
+    ],
+    [
+      "over a sender limit known only from the email",
+      () => {
+        mocks.counts.set(
+          `mailbox-inbound:${MAILBOX_ID}:sender:${CANARY_ADDRESS}`,
+          new Set(
+            Array.from({ length: MAILBOX_SENDER_LIMITS.sender }, (_, i) =>
+              String(i),
+            ),
+          ),
+        );
+        return { from: null };
+      },
+    ],
+    [
+      "with Redis down",
+      () => {
+        mocks.redisDown = true;
+        return {};
+      },
+    ],
+    [
+      "that is automatic",
+      () => {
+        mocks.getReceivedEmail.mockResolvedValue({
+          ...receivedEmail(),
+          headers: { "Auto-Submitted": "auto-replied" },
+        });
+        return {};
+      },
+    ],
+  ])("asks for none about mail %s", async (_case, arrange) => {
+    expect(await dispatchMailboxInboundEmail(event(arrange()))).toBe(
+      "recorded",
+    );
+    expect(mocks.alert).not.toHaveBeenCalled();
+  });
+
+  it("asks for none about mail we sent", async () => {
+    await recordMailboxSentEmail({
+      inboxId: "inbox-a",
+      threadId: "thread-1",
+      emailId: "sent-1",
+      createdAt: new Date("2026-12-20T10:00:00Z"),
+    });
+    expect(mocks.alert).not.toHaveBeenCalled();
   });
 });
 

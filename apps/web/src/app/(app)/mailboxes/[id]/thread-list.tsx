@@ -27,6 +27,7 @@ import {
 } from "./list-query";
 import { MailboxFolders } from "./mailbox-folders.client";
 import { MailboxSearchForm } from "./mailbox-search-form.client";
+import { NewMailAlerts } from "./new-mail-alerts.client";
 import { ThreadLink } from "./thread-link.client";
 import { ViewTabs } from "./view-tabs.client";
 
@@ -126,6 +127,10 @@ export async function ThreadList({
         <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">
           <bdi>{mailbox.address}</bdi>
         </p>
+        {/* A Core deployed before this page sends none. */}
+        {mailbox.access && mailbox.newMailAlerts !== undefined ? (
+          <NewMailAlerts mailboxId={id} enabled={mailbox.newMailAlerts} />
+        ) : null}
       </div>
       {/* Also while paused: a page kept open would hide it for too long. */}
       {mailbox.canCompose && !page.inboxDeleted ? (

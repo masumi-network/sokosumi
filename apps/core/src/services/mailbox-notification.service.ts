@@ -1,10 +1,14 @@
 import { NotificationKind, type Prisma } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   MAILBOX_ASSIGNED_MESSAGE_KEY,
+  MAILBOX_ASSIGNED_NEW_MAIL_MESSAGE_KEY,
+  MAILBOX_NEW_MAIL_MESSAGE_KEY,
   MAILBOX_NOTE_ADDED_MESSAGE_KEY,
   mailboxNotificationReference,
 } from "@sokosumi/utils";
+import { v7 as uuidv7 } from "uuid";
 
 import { markAttentionRead } from "@/helpers/notification-read";
 import {
@@ -13,16 +17,18 @@ import {
   resolveDelivery,
 } from "@/helpers/notifications";
 import prisma from "@/lib/db/prisma";
+import { retriedTransaction } from "@/lib/db/transaction";
 import { type MailboxCaller, readableMailboxes } from "@/lib/mailbox/access";
 import { shownName } from "@/lib/mailbox/shown-name";
 import {
   asMailboxReplier,
   mailboxThreadStates,
 } from "./mailbox-thread.service";
+import { isEmailUnread, lockMailboxReader } from "./mailbox-unread.service";
 
 /**
- * Who hears about an assignment or an internal note. An alert names the
- * Mailbox and the teammate, never a subject, a sender, an address or the
+ * Who hears about an assignment, an internal note or new mail. An alert names
+ * the Mailbox and the teammate, never a subject, a sender, an address or the
  * note's text: it also goes out as push and email.
  */
 interface MailboxThreadRef {
@@ -177,6 +183,115 @@ export async function notifyMailboxNote(
   if (failures.length > 0) throw failures[0];
 }
 
+const NEW_MAIL_MESSAGE_KEYS = [
+  MAILBOX_ASSIGNED_NEW_MAIL_MESSAGE_KEY,
+  MAILBOX_NEW_MAIL_MESSAGE_KEY,
+];
+
+/**
+ * Tells the thread's assignee about an email that arrived, or without one
+ * everyone who switched new-mail alerts on. Only who counts the email as unread
+ * hears, so nobody does about automatic mail, our own, or a thread outside the
+ * inbox; and nobody again before they read the last such alert of the thread.
+ * shortcut: one transaction per person, write them as a set if hundreds ever
+ * switch one Mailbox on.
+ */
+export async function notifyMailboxNewMail(
+  { mailboxId, threadId }: MailboxThreadRef,
+  emailId: string,
+): Promise<void> {
+  const assigneeOf = async (db?: Prisma.TransactionClient) =>
+    (await mailboxThreadStates(mailboxId, [threadId], db)).get(threadId)
+      ?.assignee?.id;
+  const [mailbox, assigneeId] = await Promise.all([
+    prisma.mailbox.findUnique({
+      where: { id: mailboxId },
+      select: {
+        displayName: true,
+        workspaceId: true,
+        newMailSubscriptions: {
+          select: { member: { select: { userId: true } } },
+        },
+      },
+    }),
+    assigneeOf(),
+  ]);
+  const workspaceId = mailbox?.workspaceId;
+  if (!mailbox || !workspaceId) return;
+  const referenceId = mailboxNotificationReference(mailboxId, threadId);
+  const failures: unknown[] = [];
+  for (const userId of assigneeId
+    ? [assigneeId]
+    : mailbox.newMailSubscriptions.map(({ member }) => member.userId)) {
+    const input = {
+      messageKey: assigneeId
+        ? MAILBOX_ASSIGNED_NEW_MAIL_MESSAGE_KEY
+        : MAILBOX_NEW_MAIL_MESSAGE_KEY,
+      eventId: emailId,
+      messageParams: { mailboxName: mailbox.displayName },
+      userId,
+      workspaceId,
+      kind: NotificationKind.MAILBOX,
+      referenceId,
+      metadata: { workspaceId },
+    };
+    try {
+      // Asked before the transaction, which would hold its locks for the answer.
+      const delivery = await resolveDelivery(input);
+      await retriedTransaction(async (tx) => {
+        await lockMailboxReader(tx, userId, mailboxId, { alone: true });
+        if ((await assigneeOf(tx)) !== assigneeId) return;
+        if (
+          !assigneeId &&
+          !(await tx.mailboxNewMailSubscription.count({
+            where: { mailboxId, member: { userId } },
+          }))
+        )
+          return;
+        if (!(await isEmailUnread(tx, userId, mailboxId, emailId))) return;
+        const waiting = await tx.notification.count({
+          where: {
+            userId,
+            kind: NotificationKind.MAILBOX,
+            referenceId,
+            messageKey: { in: NEW_MAIL_MESSAGE_KEYS },
+            isRead: false,
+          },
+        });
+        if (waiting > 0) return;
+        await createNotification(input, tx, { ...delivery, email: false });
+      }, "The Mailbox changed at the same time. Try again.");
+    } catch (error) {
+      // The others still hear about it.
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
+}
+
+/** Switches the person's own new-mail alerts for a Mailbox they read. */
+export async function setMailboxNewMailAlerts(
+  userId: string,
+  mailboxId: string,
+  enabled: boolean,
+): Promise<void> {
+  await retriedTransaction(async (tx) => {
+    await lockMailboxReader(tx, userId, mailboxId);
+    if (enabled)
+      await tx.$executeRaw`
+        INSERT INTO ${sharedTable("mailbox_new_mail_subscription")}
+          ("id", "mailboxId", "memberId")
+        SELECT ${uuidv7()}::uuid, b."id", b."memberId"
+        FROM (${readableMailboxes(userId, [mailboxId])}) b
+        ON CONFLICT ("mailboxId", "memberId") DO NOTHING
+      `;
+    else
+      await tx.mailboxNewMailSubscription.deleteMany({
+        where: { mailboxId, member: { userId } },
+      });
+  }, "The Mailbox changed at the same time. Try again.");
+}
+
 /** Whether the person has an unread alert about the thread. */
 export async function hasUnreadMailboxNotification(
   { mailboxId, threadId }: MailboxThreadRef,
@@ -203,13 +318,18 @@ export async function clearMailboxNotifications(
     userId,
     NotificationKind.MAILBOX,
     mailboxNotificationReference(mailboxId, threadId),
-    [MAILBOX_ASSIGNED_MESSAGE_KEY, MAILBOX_NOTE_ADDED_MESSAGE_KEY],
+    [
+      MAILBOX_ASSIGNED_MESSAGE_KEY,
+      MAILBOX_NOTE_ADDED_MESSAGE_KEY,
+      ...NEW_MAIL_MESSAGE_KEYS,
+    ],
     "mailbox-thread-read",
   );
 }
 
 /**
- * Deletes the alerts of everyone who no longer reads the Mailbox. Run it in
+ * Deletes the alerts of everyone who no longer reads the Mailbox, and switches
+ * their new-mail alerts off, so being added again starts silent. Run it in
  * the transaction that ended the access, after that write and under its
  * Mailbox lock. Leaving the Organization deletes them in its own trigger.
  */
@@ -226,14 +346,27 @@ export async function deleteLostMailboxNotifications(
     distinct: ["userId"],
     select: { userId: true },
   });
-  const lost: string[] = [];
-  // One connection, so one after the other; a Mailbox alerts a few people.
-  for (const { userId } of alerted) {
-    const readable = await tx.$queryRaw<unknown[]>`
-      ${readableMailboxes(userId, [mailboxId])}
+  if (alerted.length > 0) {
+    const lost = await tx.$queryRaw<{ userId: string }[]>`
+      SELECT p."userId"
+      FROM unnest(${alerted.map(({ userId }) => userId)}::text[]) AS p("userId")
+      WHERE NOT EXISTS (
+        ${readableMailboxes(PrismaRaw.sql`p."userId"`, [mailboxId])}
+      )
     `;
-    if (readable.length === 0) lost.push(userId);
+    if (lost.length > 0)
+      await deleteNotifications(
+        { ...ofMailbox, userId: { in: lost.map(({ userId }) => userId) } },
+        tx,
+      );
   }
-  if (lost.length > 0)
-    await deleteNotifications({ ...ofMailbox, userId: { in: lost } }, tx);
+  await tx.$executeRaw`
+    DELETE FROM ${sharedTable("mailbox_new_mail_subscription")} n
+    USING ${sharedTable("member")} p
+    WHERE n."mailboxId" = ${mailboxId}::uuid
+      AND p."id" = n."memberId"
+      AND NOT EXISTS (
+        ${readableMailboxes(PrismaRaw.sql`p."userId"`, [mailboxId])}
+      )
+  `;
 }

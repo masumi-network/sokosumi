@@ -135,11 +135,14 @@ export async function resolveMailboxCaller(
  * unread mail starts. That is when their access did (on the roster, or once
  * both sharing and membership held, whichever came first), but never before
  * unread state shipped. LEAST and GREATEST skip nulls, so a missing grant
- * drops out.
+ * drops out. `userId` can be a column of the statement around it.
  */
-export function readableMailboxes(userId: string, mailboxIds: string[]) {
+export function readableMailboxes(
+  userId: string | Prisma.Sql,
+  mailboxIds: string[],
+) {
   return Prisma.sql`
-    SELECT b."id", GREATEST(b."unreadSince", LEAST(
+    SELECT b."id", m."id" AS "memberId", GREATEST(b."unreadSince", LEAST(
       r."createdAt",
       CASE WHEN b."sharedWithEveryone"
         THEN GREATEST(b."sharedWithEveryoneAt", m."createdAt") END

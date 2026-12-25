@@ -4,6 +4,13 @@ export const MAILBOX_ASSIGNED_MESSAGE_KEY = "Notifications.Mailbox.assigned";
 /** Somebody wrote an internal note on a conversation the reader takes part in. */
 export const MAILBOX_NOTE_ADDED_MESSAGE_KEY = "Notifications.Mailbox.noteAdded";
 
+/** New mail in a Mailbox whose new-mail alerts the reader switched on. */
+export const MAILBOX_NEW_MAIL_MESSAGE_KEY = "Notifications.Mailbox.newMail";
+
+/** New mail in a conversation assigned to the reader. */
+export const MAILBOX_ASSIGNED_NEW_MAIL_MESSAGE_KEY =
+  "Notifications.Mailbox.assignedNewMail";
+
 /** The conversation a Mailbox Notification points at: the Mailbox and its thread. */
 export function mailboxNotificationReference(
   mailboxId: string,
