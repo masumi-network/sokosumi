@@ -117,6 +117,41 @@ describe("Mailbox Resend helpers", () => {
     expectNoCanary(error);
   });
 
+  it("search with one slot, and keep the words out of a failure", async () => {
+    answer(422, {
+      name: "validation_error",
+      message: `provider says no to ${ADDRESS}`,
+      statusCode: 422,
+    });
+    const { searchInboxThreads } = await import("./mailbox-resend.client");
+
+    const error = await thrown(() =>
+      searchInboxThreads(
+        {
+          inboxId: "inbox-1",
+          query: ADDRESS,
+          folders: ["inbox", "archive", "sent"],
+          after: "thread-1",
+        },
+        NO_WAIT,
+      ),
+    );
+
+    const url = new URL(String(vi.mocked(fetch).mock.calls[0]?.[0]));
+    expect(url.pathname).toBe("/inboxes/inbox-1/threads/search");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      query: ADDRESS,
+      folders: "inbox,archive,sent",
+      after: "thread-1",
+    });
+    expect(redis.count).toHaveBeenCalledOnce();
+    expect(error).toMatchObject({
+      statusCode: 422,
+      message: "Resend inbox thread search failed",
+    });
+    expectNoCanary(error);
+  });
+
   it("keep the signed URL out of a refused download", async () => {
     answer(200, {
       object: "attachment",

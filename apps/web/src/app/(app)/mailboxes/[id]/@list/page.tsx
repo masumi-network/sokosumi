@@ -13,6 +13,7 @@ export default async function MailboxListPage({
     cursor?: string | string[];
     folder?: string | string[];
     view?: string | string[];
+    words?: string | string[];
   }>;
 }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);

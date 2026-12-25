@@ -8,10 +8,16 @@ import {
   listInboxThreads,
   type Patience,
   type ResendInboxMessagePage,
+  searchInboxThreads,
   streamReceivedEmailAttachment,
 } from "@/clients/mailbox-resend.client";
 import { getEnv } from "@/config/env";
-import { notFound, serviceUnavailable, tooManyRequests } from "@/helpers/error";
+import {
+  notFound,
+  serviceUnavailable,
+  tooManyRequests,
+  unprocessableEntity,
+} from "@/helpers/error";
 import { CUSO_EMAIL_ATTACHMENT_MAX_BYTES } from "@/lib/cuso-email/attachments";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
@@ -316,6 +322,16 @@ interface ProviderThreadPage {
   nextCursor: string | null;
 }
 
+/** Of a Resend thread, only what a summary shows. */
+const providerThread = (thread: ProviderThread): ProviderThread => ({
+  id: thread.id,
+  subject: thread.subject,
+  from: thread.from,
+  to: thread.to,
+  received_at: thread.received_at,
+  email_count: thread.email_count,
+});
+
 /** `open` and `done` are everyone's; `mine` is what the caller is assigned, done or not. */
 export type MailboxThreadView = "open" | "mine" | "done";
 
@@ -341,14 +357,7 @@ async function providerThreads(
       },
       patience,
     );
-    const threads: ProviderThread[] = page.data.map((thread) => ({
-      id: thread.id,
-      subject: thread.subject,
-      from: thread.from,
-      to: thread.to,
-      received_at: thread.received_at,
-      email_count: thread.email_count,
-    }));
+    const threads = page.data.map(providerThread);
     return {
       threads,
       nextCursor: page.has_more ? (threads.at(-1)?.id ?? null) : null,
@@ -442,11 +451,10 @@ export async function listMailboxThreads(
   folder: "inbox" | "sent" = "inbox",
   view?: MailboxThreadView,
 ): Promise<MailboxThreadPage> {
-  let page: ProviderThreadPage & { states?: Map<string, MailboxThreadState> };
-  try {
-    page = view
-      ? await filteredThreads(mailbox, userId, cursor, view)
-      : await providerThreads(
+  return summarizedThreads(mailbox, userId, () =>
+    view
+      ? filteredThreads(mailbox, userId, cursor, view)
+      : providerThreads(
           mailbox,
           folder === "sent"
             ? {
@@ -460,7 +468,72 @@ export async function listMailboxThreads(
                 folders: ["inbox", "archive"],
               },
           cursor,
+        ),
+  );
+}
+
+/**
+ * One page of the Mailbox's threads with an email that matches `q`, newest
+ * first, our own replies included. Resend searches; never cached. Without
+ * `withSentOnly` a thread shows only when Resend says it holds received mail,
+ * and no other one's id leaves as the cursor.
+ */
+export async function searchMailboxThreads(
+  mailbox: ReadableInbox,
+  userId: string,
+  q: string,
+  cursor: string | undefined,
+  withSentOnly: boolean,
+): Promise<MailboxThreadPage> {
+  return summarizedThreads(mailbox, userId, async () => {
+    const page = await coldRead(mailbox.id, async () => {
+      try {
+        return await searchInboxThreads(
+          {
+            inboxId: mailbox.resendInboxId,
+            query: q,
+            limit: withSentOnly ? THREAD_PAGE : VIEW_SCAN_PAGE,
+            // An email matches only when its own folder is named: without
+            // `sent`, words in our replies would not be found.
+            folders: ["inbox", "archive", "sent"],
+            ...(cursor ? { after: cursor } : {}),
+          },
+          CLICK,
         );
+      } catch (error) {
+        if (
+          isMailboxResendFailure(error, "refused") &&
+          (error.statusCode === 400 || error.statusCode === 422)
+        )
+          return null;
+        throw error;
+      }
+    });
+    if (!page) throw unprocessableEntity("Resend does not take this search");
+    const found = withSentOnly
+      ? page.data
+      : page.data.filter(
+          ({ folder }) => folder === "inbox" || folder === "archive",
+        );
+    const threads = found.slice(0, THREAD_PAGE).map(providerThread);
+    // shortcut: 100 sent-only matches in a row end a reader's search early,
+    // read on past them if that ever happens.
+    const more = page.has_more || found.length > threads.length;
+    return { threads, nextCursor: more ? (threads.at(-1)?.id ?? null) : null };
+  });
+}
+
+/** A page of threads as `read` finds it in Resend, with what Core knows of each. */
+async function summarizedThreads(
+  mailbox: ReadableInbox,
+  userId: string,
+  read: () => Promise<
+    ProviderThreadPage & { states?: Map<string, MailboxThreadState> }
+  >,
+): Promise<MailboxThreadPage> {
+  let page: Awaited<ReturnType<typeof read>>;
+  try {
+    page = await read();
   } catch (error) {
     if (!isGone(error)) throw error;
     if (await isInboxDeleted(mailbox))

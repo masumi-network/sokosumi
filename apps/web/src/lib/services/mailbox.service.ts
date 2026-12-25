@@ -106,6 +106,21 @@ export const mailboxService = {
     return unlessGone(coreClient.getMailboxThreads(id, view, cursor));
   },
 
+  /** `"refused"`: too long, or words Resend does not take. */
+  search(
+    id: string,
+    q: string,
+    cursor?: string,
+  ): Promise<MailboxThreadPage | "refused" | null> {
+    return unlessGone(coreClient.searchMailboxThreads(id, q, cursor)).catch(
+      (error: unknown) => {
+        if (error instanceof CoreApiRequestError && error.status === 422)
+          return "refused";
+        throw error;
+      },
+    );
+  },
+
   thread(
     id: string,
     threadId: string,

@@ -347,6 +347,14 @@ It contains, at minimum:
   one document (then Back): neither blocked path fires the trigger, and a
   normal route still does. **Not yet applied in GTM
   (2026-11-20).**
+- **Mailbox searches stay out of Google.** The words are in the page address
+  (`/mailboxes/<id>?words=`). Before the first tag loads and before each later
+  navigation, `src/lib/analytics/mailbox-search.ts` calls
+  `gtag("set", { page_location, page_referrer })` with the clean address. A tag
+  that sets `page_location` itself, or reads GTM's `Page URL`, `Page Query` or
+  `Referrer`, would bypass that. In Tag Assistant Preview, search in a Mailbox,
+  open a thread and leave: no GA4 or Ads hit may carry `words`. **Not yet
+  checked in GTM (2026-12-25).**
 
 Test changes with **Tag Assistant** (Preview) before publishing, and confirm
 storage-gated tags do not write analytics/ads cookies until consent is granted.

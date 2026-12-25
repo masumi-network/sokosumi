@@ -241,6 +241,18 @@ export function listInboxThreads(
   );
 }
 
+/** One page of the threads with an email that matches; paged with `after`. */
+export function searchInboxThreads(
+  options: Parameters<Resend["inboxes"]["threads"]["search"]>[0],
+  patience: Patience,
+) {
+  return ask("inbox thread search", patience, () =>
+    resend().inboxes.threads.search(options, {
+      signal: AbortSignal.timeout(INBOX_READ_TIMEOUT_MS),
+    }),
+  );
+}
+
 export type ResendInboxMessagePage = NonNullable<
   Awaited<ReturnType<Resend["inboxes"]["threads"]["emails"]["list"]>>["data"]
 >;

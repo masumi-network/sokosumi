@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { type ReactNode, Suspense } from "react";
+import { type ComponentProps, type ReactNode, Suspense } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const { getMailboxes } = vi.hoisted(() => ({ getMailboxes: vi.fn() }));
@@ -16,6 +16,7 @@ const { service, notFoundMock, redirectMock, refreshMock, selectedSegment } =
       isEnabled: vi.fn(),
       list: vi.fn(),
       threads: vi.fn(),
+      search: vi.fn(),
       thread: vi.fn(),
       members: vi.fn(),
       assignees: vi.fn(),
@@ -28,6 +29,9 @@ const { service, notFoundMock, redirectMock, refreshMock, selectedSegment } =
     }),
   }));
 
+vi.mock("next/form", () => ({
+  default: (props: ComponentProps<"form">) => <form {...props} />,
+}));
 vi.mock("next/navigation", () => ({
   notFound: notFoundMock,
   redirect: redirectMock,
@@ -114,6 +118,7 @@ import { CoreApiRequestError } from "@/lib/clients/core.browser.client";
 import MailboxListDefault from "./[id]/@list/default";
 import MailboxListPage from "./[id]/@list/page";
 import MailboxLayout from "./[id]/layout";
+import { MailboxSearchForm } from "./[id]/mailbox-search-form.client";
 import MailboxMembersPage from "./[id]/members/page";
 import NewMailboxEmailPage from "./[id]/new/page";
 import { generateMetadata as mailboxMetadata } from "./[id]/page";
@@ -157,9 +162,14 @@ const threadProps = (cursor?: string, list?: string) => ({
   searchParams: Promise.resolve({ cursor, list }),
 });
 
-const mailboxProps = (cursor?: string, folder?: string, view?: string) => ({
+const mailboxProps = (
+  cursor?: string,
+  folder?: string,
+  view?: string,
+  words?: string,
+) => ({
   params: Promise.resolve({ id: "mb-1" }),
-  searchParams: Promise.resolve({ cursor, folder, view }),
+  searchParams: Promise.resolve({ cursor, folder, view, words }),
 });
 
 /** This renderer cannot draw the async list the page returns. */
@@ -318,18 +328,22 @@ describe("Mailbox pages", () => {
     ["Mine", [undefined, undefined, "mine"], "view=mine"],
     ["Done", [undefined, undefined, "done"], "view=done"],
     ["an older page of Sent", ["c1", "sent"], "folder=sent&cursor=c1"],
+    [
+      "an older page of a search",
+      ["c1", undefined, undefined, "Q&A plan"],
+      "words=Q%26A+plan&cursor=c1",
+    ],
   ] as const)(
     "leads from a thread back to %s it was opened from",
-    async (_, [cursor, folder, view], list) => {
+    async (_, [cursor, folder, view, words], list) => {
       service.list.mockResolvedValue({
         mailboxes: [{ ...MAILBOX, access: "reply", canCompose: true }],
       });
-      service.threads.mockResolvedValue({
-        threads: [thread("th-1")],
-        nextCursor: null,
-      });
+      const listed = { threads: [thread("th-1")], nextCursor: null };
+      service.threads.mockResolvedValue(listed);
+      service.search.mockResolvedValue(listed);
       const opened = render(
-        await MailboxPage(mailboxProps(cursor, folder, view)),
+        await MailboxPage(mailboxProps(cursor, folder, view, words)),
       );
       const href = screen
         .getByRole("link", { name: /Subject th-1/ })
@@ -356,6 +370,76 @@ describe("Mailbox pages", () => {
       ).toBe(list);
     },
   );
+
+  describe("search", () => {
+    const search = (words?: string, cursor?: string) =>
+      MailboxPage(mailboxProps(cursor, undefined, undefined, words));
+    const field = () => screen.getByRole("searchbox", { name: "search" });
+
+    it("finds in the whole Mailbox, in no tab, and pages on", async () => {
+      service.search.mockResolvedValue({
+        threads: [{ ...thread("t1"), done: true }],
+        nextCursor: "c2",
+      });
+      render(await search("  offer ", "c1"));
+      expect(service.search).toHaveBeenCalledWith("mb-1", "offer", "c1");
+      expect(service.threads).not.toHaveBeenCalled();
+      expect(field()).toHaveValue("offer");
+      expect(screen.getByRole("link", { name: "done" })).not.toHaveAttribute(
+        "aria-current",
+      );
+      expect(
+        screen.getByRole("link", { name: /Subject t1/ }),
+      ).toHaveTextContent("Thread.isDone");
+      expect(
+        screen.getByRole("link", { name: "olderThreads" }),
+      ).toHaveAttribute("href", "/mailboxes/mb-1?words=offer&cursor=c2");
+      expect(
+        screen.getByRole("link", { name: "newestThreads" }),
+      ).toHaveAttribute("href", "/mailboxes/mb-1?words=offer");
+    });
+
+    it.each([
+      ["nothing found", { threads: [], nextCursor: null }, "searchEmpty"],
+      ["words Core refuses", "refused", "searchRefused"],
+    ])("says so for %s and keeps the words", async (_, found, text) => {
+      service.search.mockResolvedValue(found);
+      render(await search("offer"));
+      expect(screen.getByRole("status")).toHaveTextContent(text);
+      expect(field()).toHaveValue("offer");
+    });
+
+    it("shows the Inbox for an empty search", async () => {
+      service.threads.mockResolvedValue({ threads: [], nextCursor: null });
+      render(await search("  "));
+      expect(service.threads).toHaveBeenCalledWith("mb-1", "open", undefined);
+      expect(service.search).not.toHaveBeenCalled();
+    });
+
+    it("is busy from Enter until the result, keeps later typing, and empties with a tab", () => {
+      const form = (words?: string) => (
+        <MailboxSearchForm mailboxId="mb-1" label="search" search={words} />
+      );
+      const view = render(form());
+      const type = (value: string) =>
+        fireEvent.change(field(), { target: { value } });
+      expect(screen.getByRole("search")).toHaveAttribute(
+        "action",
+        "/mailboxes/mb-1",
+      );
+      expect(field()).toHaveAttribute("name", "words");
+      type("offer ");
+      expect(field()).not.toHaveAttribute("aria-busy");
+      fireEvent.submit(screen.getByRole("search"));
+      expect(field()).toHaveAttribute("aria-busy", "true");
+      type("offer 2");
+      view.rerender(form("offer"));
+      expect(field()).not.toHaveAttribute("aria-busy");
+      expect(field()).toHaveValue("offer 2");
+      view.rerender(form());
+      expect(field()).toHaveValue("");
+    });
+  });
 
   it("shows one pane at a time without room, and hides the list beside members at any width", async () => {
     const show = async (segment: string | null) => {
@@ -1150,7 +1234,12 @@ describe("Mailbox pages", () => {
     });
   });
 
-  it("reads the open Mailbox again when the polled count goes up", async () => {
+  it.each([
+    ["the open Mailbox again", "", 1],
+    ["no search again", "?words=offer", 0],
+  ])("reads %s when the polled count goes up", async (_, query, times) => {
+    window.history.replaceState(null, "", `/mailboxes/mb-1${query}`);
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
     service.threads.mockResolvedValue({ threads: [], nextCursor: null });
     getMailboxes.mockResolvedValue({
       data: { mailboxes: [{ id: "mb-1", unreadThreadCount: 2 }] },
@@ -1184,7 +1273,7 @@ describe("Mailbox pages", () => {
     );
     expect(refreshMock).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTimeAsync(60_010));
-    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(refreshMock).toHaveBeenCalledTimes(times);
   });
 
   it("offers a reply only to who may reply, and names who sent ours", async () => {
@@ -1367,6 +1456,20 @@ describe("Mailbox pages", () => {
         dialog.dataset.state = "open";
         document.body.append(dialog);
         return () => dialog.remove();
+      },
+    ],
+    [
+      "a search is shown",
+      () => {
+        window.history.replaceState(null, "", "?words=offer");
+        return () => window.history.replaceState(null, "", "/");
+      },
+    ],
+    [
+      "a thread opened from a search is shown",
+      () => {
+        window.history.replaceState(null, "", "?list=words%3Doffer");
+        return () => window.history.replaceState(null, "", "/");
       },
     ],
   ])("does not refresh on focus while %s", (_case, arrange) => {

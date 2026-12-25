@@ -66506,6 +66506,10 @@ export type GetMailboxesByIdThreadsData = {
          * Only the received threads that are open, assigned to the caller (done ones too), or done. Not with folder sent. An answer may be short or empty and still have a nextCursor.
          */
         view?: 'open' | 'mine' | 'done';
+        /**
+         * Only threads with an email that holds every word, at most 32. "exact phrase" and -word work. Not with folder sent or a view.
+         */
+        q?: string;
     };
     url: '/mailboxes/{id}/threads';
 };

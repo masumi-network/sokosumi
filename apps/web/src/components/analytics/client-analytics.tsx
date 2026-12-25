@@ -4,6 +4,8 @@ import type { SpeedInsights as SpeedInsightsComponent } from "@vercel/speed-insi
 import dynamic from "next/dynamic";
 import type { ComponentProps } from "react";
 
+import { withoutMailboxQuery } from "@/lib/analytics/mailbox-search";
+
 type BeforeSend = NonNullable<
   ComponentProps<typeof SpeedInsightsComponent>["beforeSend"]
 >;
@@ -21,6 +23,11 @@ const SpeedInsights = dynamic(
   { ssr: false },
 );
 
+const cleanAddress = <T extends { url: string }>(event: T): T => ({
+  ...event,
+  url: withoutMailboxQuery(event.url),
+});
+
 // The Speed Insights script loads after mount, which in a background tab is
 // after the tab becomes visible. Its web-vitals then treat the load as visible
 // from the start and report the hidden time as FCP/LCP (tens of seconds for a
@@ -29,12 +36,12 @@ const SpeedInsights = dynamic(
 const dropBackgroundTabLoads: BeforeSend = (event) =>
   performance.getEntriesByType("visibility-state")[0]?.name === "hidden"
     ? null
-    : event;
+    : cleanAddress(event);
 
 export function ClientAnalytics() {
   return (
     <>
-      <Analytics />
+      <Analytics beforeSend={cleanAddress} />
       <SpeedInsights beforeSend={dropBackgroundTabLoads} />
     </>
   );
