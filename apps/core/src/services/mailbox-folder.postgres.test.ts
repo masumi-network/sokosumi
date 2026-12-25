@@ -376,6 +376,25 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     expect(await f.kept()).toBeNull();
   });
 
+  it("leaves a thread alone when its move was refused before Resend was asked", async () => {
+    const f = await fixture();
+    const [ann, ben] = [await f.person("reply"), await f.person("reply")];
+    // While Ann waits: new mail, then Ben trashes the thread, then Ann loses access.
+    slot.take = async () => {
+      slot.take = async () => true;
+      await nextMoment();
+      expect(await f.receive(0, "inbox")).toBe("recorded");
+      expect(await ben.move("trash")).toBe(204);
+      await prisma.mailboxMember.deleteMany({ where: { userId: ann.id } });
+      return true;
+    };
+    expect(await ann.move("trash")).toBe(404);
+    expect(resend.moves).toBe(1);
+    expect(f.threads.get("one")).toBe("trash");
+    expect(await f.kept()).toBe("trash");
+    expectCoreLog("warn", OVER_CAP);
+  });
+
   it("answers a move Resend did not make, and notes nothing", async () => {
     const f = await fixture();
     const ann = await f.person("reply");

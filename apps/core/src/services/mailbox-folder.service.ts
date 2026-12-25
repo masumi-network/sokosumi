@@ -147,19 +147,27 @@ export async function moveMailboxThread(
 ): Promise<void> {
   // Resend's own event for the move is newer and repairs a note that failed.
   const at = new Date();
+  let asked = false;
   try {
     try {
       await moveInboxThread(
         { inboxId: mailbox.resendInboxId, threadId, folder },
-        { waitSeconds: 2, beforeCall: recheck },
+        {
+          waitSeconds: 2,
+          beforeCall: async () => {
+            await recheck();
+            asked = true;
+          },
+        },
       );
       await noteThreadFolder(mailbox, threadId, keptFolder(folder), at).catch(
         (error) =>
           warn(mailbox.id, "Could not note where a Mailbox thread went", error),
       );
     } finally {
-      // Also after a failure: Resend may have made the move all the same.
+      // Also after a failure, once Resend was asked: it may have made the move.
       if (
+        asked &&
         folder === "trash" &&
         (await prisma.mailboxEmail.findFirst({
           where: {
