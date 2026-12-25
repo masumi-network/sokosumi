@@ -23,7 +23,7 @@ const email = { mailboxId: "mb", threadId: "th", emailId: "e1" };
 function open() {
   render(
     <NextIntlClientProvider locale="en" messages={en}>
-      <MailboxEmailBody {...email}>
+      <MailboxEmailBody {...email} subject="Offer">
         <p>plain text</p>
       </MailboxEmailBody>
     </NextIntlClientProvider>,

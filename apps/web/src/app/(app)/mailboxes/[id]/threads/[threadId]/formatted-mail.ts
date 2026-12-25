@@ -1,5 +1,7 @@
 import DOMPurify from "dompurify";
 
+import { isForward } from "./quoted-text";
+
 /** Text, tables, lists and links. No styles, forms, media, SVG, frames or `area`. */
 const TAGS =
   "a abbr address article b bdi bdo big blockquote br caption center cite code col colgroup dd del dfn div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark ol p pre q s samp section small span strike strong sub sup table tbody td tfoot th thead time tr tt u ul wbr".split(
@@ -64,18 +66,72 @@ purify.addHook("afterSanitizeAttributes", (element) => {
 /** Only what is written here loads: nothing. It must stay the first element. */
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 
+interface QuoteFold {
+  subject: string;
+  show: string;
+  quoted: string;
+  unchecked: string;
+}
+
+/** Whether anything a reader sees comes after the element. */
+function isLast(element: Element): boolean {
+  for (let node: Node = element; node.parentNode; node = node.parentNode) {
+    for (let next = node.nextSibling; next; next = next.nextSibling) {
+      if (next.nodeType === Node.COMMENT_NODE) continue;
+      if (next.textContent?.trim()) return false;
+      if (
+        next instanceof Element &&
+        (next.matches("img,table,hr") || next.querySelector("img,table,hr"))
+      )
+        return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Folds the quote that ends an email, with `details`, which needs no script.
+ * Always marked as unchecked: the HTML is not compared with the thread.
+ */
+function foldQuote(body: HTMLElement, fold: QuoteFold) {
+  // A line per element: `textContent` would run a forward's marker into them.
+  if (isForward(fold.subject, body.innerHTML.replace(/<[^>]*>/g, "\n"))) return;
+  // The outermost of nested quotes comes first in the document.
+  const quote = [...body.querySelectorAll("blockquote")].find(isLast);
+  if (!quote) return;
+  const rest = body.cloneNode(true) as HTMLElement;
+  for (const copy of rest.querySelectorAll("blockquote")) copy.remove();
+  // An email that is nothing but its quote stays open.
+  if (!rest.textContent?.trim()) return;
+  const element = body.ownerDocument.createElement.bind(body.ownerDocument);
+  const details = element("details");
+  const summary = element("summary");
+  summary.setAttribute("aria-label", fold.show);
+  summary.title = fold.quoted;
+  summary.textContent = "•••";
+  const note = element("p");
+  note.textContent = fold.unchecked;
+  quote.replaceWith(details);
+  const history = element("div");
+  history.className = "quote";
+  history.append(note, quote);
+  details.append(summary, history);
+}
+
 /**
  * A stranger's HTML as a document for a sandboxed `srcdoc` frame (spec T10).
  * The cleaned markup names nothing to load or run. If something slips through,
  * the policy blocks loads, also by `object` and `embed`, and the frame's sandbox
  * blocks scripts and `meta refresh`, which no policy stops.
  */
-export function formattedMailDocument(html: string): string {
+export function formattedMailDocument(html: string, fold: QuoteFold): string {
   const body = purify.sanitize(html, {
+    RETURN_DOM: true,
     ALLOWED_TAGS: TAGS,
     ALLOWED_ATTR: ATTRIBUTES,
     ALLOW_ARIA_ATTR: false,
     ALLOW_DATA_ATTR: false,
-  });
-  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="color-scheme" content="light"><style>body{margin:16px;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%}</style></head><body>${body}</body></html>`;
+  }) as HTMLElement;
+  foldQuote(body, fold);
+  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="color-scheme" content="light"><style>body{margin:16px;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%}summary{cursor:pointer;width:fit-content;list-style:none;color:#666;border:1px solid #ccc;border-radius:6px;padding:2px 12px}summary::-webkit-details-marker{display:none}.quote{margin-top:8px;border-left:2px solid #ccc;padding-left:12px;color:#666;font-size:12px}.quote *{color:inherit!important;font-size:inherit!important}.quote blockquote{margin:0;border:0;padding:0}</style></head><body>${body.innerHTML}</body></html>`;
 }

@@ -1158,7 +1158,7 @@ describe("Mailbox pages", () => {
         email("e3", { unread: true }),
         email("e4", { unread: true }),
       ]);
-      expect(screen.queryByText("showQuoted")).toBeNull();
+      expect(screen.queryByLabelText("showQuoted")).toBeNull();
       for (const id of ["e1", "e2", "e3", "e4"])
         expect(screen.getByText(`Text ${id}`)).toBeVisible();
       expect(scrolledTo).toHaveBeenCalledExactlyOnceWith(
@@ -1210,7 +1210,7 @@ describe("Mailbox pages", () => {
       expect(screen.getByText("other@evil.test")).toBeVisible();
     });
 
-    it("folds a repeated quote, but never an answer around it or a changed one", async () => {
+    it("folds only the quote that ends a reply, and marks one it cannot match", async () => {
       const first = "Could you send us the offer for forty chairs by Friday?";
       await show([
         email("e1", { text: first }),
@@ -1218,22 +1218,20 @@ describe("Mailbox pages", () => {
         email("e3", { text: `> ${first}\nThe answer below.` }),
         email("e4", { text: `Hi\n> ${first.replace("forty", "fifty")}` }),
       ]);
-      const quotes = screen
-        .getAllByText("showQuoted")
+      const [matched, changed, ...others] = screen
+        .getAllByLabelText("showQuoted")
         .map((node) => node.closest("details"));
-      expect(quotes).toHaveLength(1);
-      expect(quotes[0]).not.toHaveAttribute("open");
-      expect(quotes[0]).toHaveTextContent(`> ${first}`);
-      expect(
-        screen.getByText(/^Here it is\.$/, { selector: "p" }),
-      ).toBeInTheDocument();
+      expect(others).toHaveLength(0);
+      expect(matched).not.toHaveAttribute("open");
+      expect(matched).toHaveTextContent(first);
+      expect(matched).not.toHaveTextContent(">");
+      expect(matched).not.toHaveTextContent("quotedUnchecked");
+      expect(changed).toHaveTextContent("quotedUnchecked");
+      expect(changed).toHaveTextContent("fifty chairs");
       expect(
         screen
           .getByText(/The answer below\./, { selector: "p" })
           .closest("details"),
-      ).toBeNull();
-      expect(
-        screen.getByText(/fifty chairs/, { selector: "p" }).closest("details"),
       ).toBeNull();
     });
 

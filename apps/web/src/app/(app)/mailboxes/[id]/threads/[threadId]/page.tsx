@@ -365,7 +365,8 @@ export default async function MailboxThreadPage({
             };
             const actions = actionsFor(email);
             const isOurs = email.direction === "outbound";
-            const { text, quoted } = splitQuotedText(
+            const { text, quoted, matched } = splitQuotedText(
+              email.subject,
               email.text,
               thread.emails.slice(0, index).map((earlier) => earlier.text),
             );
@@ -378,21 +379,25 @@ export default async function MailboxThreadPage({
                   {text}
                 </p>
                 {quoted ? (
-                  <details className="group/quote w-full min-w-0">
-                    <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 md:py-1 outline-none hover:underline focus-visible:ring-2">
-                      <span className="group-open/quote:hidden">
-                        {t("showQuoted")}
-                      </span>
-                      <span className="hidden group-open/quote:inline">
-                        {t("hideQuoted")}
-                      </span>
-                    </summary>
-                    <p
-                      dir="auto"
-                      className="text-muted-foreground mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  <details className="w-full min-w-0">
+                    <summary
+                      aria-label={t("showQuoted")}
+                      title={t("quotedText")}
+                      className="text-muted-foreground border-border bg-background focus-visible:ring-ring w-fit cursor-pointer list-none rounded-md border px-3 py-2 leading-none tracking-widest outline-none focus-visible:ring-2 md:py-1 [&::-webkit-details-marker]:hidden"
                     >
-                      {quoted}
-                    </p>
+                      •••
+                    </summary>
+                    <div className="border-border text-muted-foreground mt-2 flex flex-col gap-2 border-l-2 pl-3 text-xs">
+                      {matched ? null : (
+                        <p className="font-medium">{t("quotedUnchecked")}</p>
+                      )}
+                      <p
+                        dir="auto"
+                        className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+                      >
+                        {quoted}
+                      </p>
+                    </div>
                   </details>
                 ) : null}
               </div>
@@ -508,6 +513,7 @@ export default async function MailboxThreadPage({
                       mailboxId={id}
                       threadId={threadId}
                       emailId={email.id}
+                      subject={email.subject}
                     >
                       {plainText}
                     </MailboxEmailBody>
