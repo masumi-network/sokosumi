@@ -108,7 +108,17 @@ vi.mock("./[id]/threads/[threadId]/thread-state.client", () => ({
   ),
 }));
 vi.mock("./[id]/threads/[threadId]/thread-menu.client", () => ({
-  ThreadMenu: ({ backHref }: { backHref: string }) => <p>menu {backHref}</p>,
+  ThreadMenu: ({
+    backHref,
+    folder,
+  }: {
+    backHref: string;
+    folder?: string | null;
+  }) => (
+    <p>
+      menu {backHref} {String(folder)}
+    </p>
+  ),
 }));
 vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
   MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
@@ -296,6 +306,33 @@ describe("Mailbox pages", () => {
     );
   });
 
+  it.each(["archive", "spam", "trash"])(
+    "shows %s to everyone, from the folders menu",
+    async (folder) => {
+      service.threads.mockResolvedValue({ threads: [], nextCursor: null });
+      render(await MailboxPage(mailboxProps(undefined, folder)));
+      expect(service.threads).toHaveBeenLastCalledWith(
+        "mb-1",
+        folder,
+        undefined,
+      );
+      expect(screen.getByText(`${folder}Empty`)).toBeInTheDocument();
+      expect(document.querySelector("nav [aria-current]")).toBeNull();
+      const button = screen.getByRole("button", { name: `folders: ${folder}` });
+      fireEvent.keyDown(button, { key: "Enter" });
+      const items = await screen.findAllByRole("menuitem");
+      expect(items.map((item) => item.getAttribute("href"))).toEqual([
+        "/mailboxes/mb-1?folder=archive",
+        "/mailboxes/mb-1?folder=spam",
+        "/mailboxes/mb-1?folder=trash",
+      ]);
+      expect(screen.getByRole("menuitem", { name: folder })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    },
+  );
+
   it("shows the assignee, done outside the Done tab, and which thread is open", async () => {
     const assignee = { id: "u-1", name: "Bea", image: null };
     service.threads.mockResolvedValue({
@@ -345,6 +382,7 @@ describe("Mailbox pages", () => {
     ["Mine", [undefined, undefined, "mine"], "view=mine"],
     ["Done", [undefined, undefined, "done"], "view=done"],
     ["an older page of Sent", ["c1", "sent"], "folder=sent&cursor=c1"],
+    ["an older page of the trash", ["c1", "trash"], "folder=trash&cursor=c1"],
     [
       "an older page of a search",
       ["c1", undefined, undefined, "Q&A plan"],
@@ -548,7 +586,56 @@ describe("Mailbox pages", () => {
       threadId: "th-1",
       assignees: [],
     });
-    expect(screen.getByText("menu /mailboxes/mb-1")).toBeInTheDocument();
+    // Someone who only reads may not move it.
+    expect(
+      screen.getByText("menu /mailboxes/mb-1 undefined"),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the inbox", null, true],
+    ["the archive", "archive", true],
+    ["spam", "spam", false],
+    ["the trash", "trash", false],
+  ])("a thread in %s: menu, notice and replies", async (_, folder, answers) => {
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, access: "reply", canCompose: true }],
+    });
+    service.thread.mockResolvedValue({
+      emails: [
+        {
+          id: "e1",
+          direction: "inbound",
+          from: "a@example.com",
+          replyTo: [],
+          to: [],
+          cc: [],
+          subject: "Hello",
+          text: "Hi",
+          receivedAt: "2026-12-21T10:00:00.000Z",
+          guard: null,
+          forwardFiles: [],
+        },
+      ],
+      notes: [],
+      folder,
+      canMarkUnread: false,
+      nextCursor: null,
+    });
+    render(await MailboxThreadPage(threadProps()));
+    expect(
+      screen.getByText(`menu /mailboxes/mb-1 ${folder}`),
+    ).toBeInTheDocument();
+    const shown = answers ? 1 : 0;
+    expect(screen.queryAllByText("reply e1")).toHaveLength(shown);
+    expect(screen.queryAllByText("note form")).toHaveLength(shown);
+    expect(
+      screen.queryAllByRole("button", { name: /reply|forward|note/i }).length >
+        0,
+    ).toBe(answers);
+    expect(screen.queryAllByRole("status").map((el) => el.textContent)).toEqual(
+      answers ? [] : [`FolderNotice.${folder}FolderNotice.${folder}Hint`],
+    );
   });
 
   it("says why new emails are paused and still opens the form", async () => {

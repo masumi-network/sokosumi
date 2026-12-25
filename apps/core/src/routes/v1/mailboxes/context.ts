@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 
+import { getEnv } from "@/config/env";
 import { forbidden, notFound } from "@/helpers/error";
 import type { EnvVariables } from "@/lib/hono";
 import {
@@ -9,6 +10,7 @@ import {
   resolveMailboxCaller,
 } from "@/lib/mailbox/access";
 import type { MailboxAccess } from "@/lib/mailbox/config";
+import { threadHoldsReceivedMail } from "@/services/mailbox-read.service";
 
 /** Also fits a route whose own middleware adds variables. */
 type MailboxContext = Pick<Context<EnvVariables>, "header" | "var">;
@@ -75,11 +77,39 @@ export async function readThroughMailbox<T>(
     access,
   );
   const recheck = async () => {
-    const { mailbox: now } = await requireReadableMailbox(c, mailboxId, access);
+    // Not `access`: what was read can hold more than a reader may see.
+    const { mailbox: now } = await requireReadableMailbox(
+      c,
+      mailboxId,
+      mailbox.access ?? access,
+    );
     if (now.resendInboxId !== mailbox.resendInboxId)
       throw notFound("Not Found");
   };
   const mail = await read(mailbox, caller.userId, recheck);
   await recheck();
   return mail;
+}
+
+/** Threads with sent mail only show to those who may write new emails, as the sent folder does. */
+export function seesSentOnly({ access }: Pick<CallerMailbox, "access">) {
+  return access === "reply" && Boolean(getEnv().MAILBOX_COMPOSE_ENABLED);
+}
+
+/** {@link readThroughMailbox} for one thread: null, too, for sent mail only the caller may not see. */
+export function readMailboxThreadThrough<T>(
+  c: Context<EnvVariables>,
+  mailboxId: string,
+  threadId: string,
+  read: (
+    mailbox: CallerMailbox & { resendInboxId: string },
+    userId: string,
+  ) => Promise<T>,
+): Promise<T | null> {
+  return readThroughMailbox(c, mailboxId, async (mailbox, userId) =>
+    seesSentOnly(mailbox) ||
+    (await threadHoldsReceivedMail(mailbox, userId, threadId))
+      ? read(mailbox, userId)
+      : null,
+  );
 }

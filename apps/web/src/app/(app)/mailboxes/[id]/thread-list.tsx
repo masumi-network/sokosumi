@@ -20,7 +20,8 @@ import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { mailDateLabel } from "../mail-date-label";
 import { ComposePause } from "./compose-pause";
-import { listHref, listQuery } from "./list-query";
+import { listHref, listQuery, MAILBOX_FOLDERS } from "./list-query";
+import { MailboxFolders } from "./mailbox-folders.client";
 import { MailboxSearchForm } from "./mailbox-search-form.client";
 import { ThreadLink } from "./thread-link.client";
 
@@ -29,6 +30,9 @@ const VIEW_LABEL = {
   mine: "mine",
   done: "done",
   sent: "sent",
+  archive: "archive",
+  spam: "spam",
+  trash: "trash",
 } as const satisfies Record<MailboxView, string>;
 
 const EMPTY_LABEL = {
@@ -36,9 +40,12 @@ const EMPTY_LABEL = {
   mine: "mineEmpty",
   done: "doneEmpty",
   sent: "sentEmpty",
+  archive: "archiveEmpty",
+  spam: "spamEmpty",
+  trash: "trashEmpty",
 } as const satisfies Record<MailboxView, string>;
 
-/** A Mailbox's name, its tabs and one page of its threads, or of a search in all of them. */
+/** A Mailbox's name, its tabs and folders, and one page of its threads, or of a search in all of them. */
 export async function ThreadList({
   mailboxId: id,
   view,
@@ -114,25 +121,37 @@ export async function ThreadList({
       {page.inboxDeleted ? null : (
         <nav
           aria-label={t("views")}
-          className={cn(
-            SEGMENTED_TABS_LIST_CLASS_NAME,
-            "app-scrollbar shrink-0 overflow-x-auto",
-          )}
+          className="flex shrink-0 items-center gap-1"
         >
-          {views.map((option) => (
-            <Link
-              key={option}
-              href={listHref(id, listQuery(option))}
-              aria-current={isShown(option) ? "page" : undefined}
-              data-state={isShown(option) ? "active" : "inactive"}
-              className={cn(
-                SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-                "focus-visible:ring-ring flex-1 px-2 text-center whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-inset",
-              )}
-            >
-              {t(VIEW_LABEL[option])}
-            </Link>
-          ))}
+          <div
+            className={cn(
+              SEGMENTED_TABS_LIST_CLASS_NAME,
+              "app-scrollbar min-w-0 flex-1 overflow-x-auto",
+            )}
+          >
+            {views.map((option) => (
+              <Link
+                key={option}
+                href={listHref(id, listQuery(option))}
+                aria-current={isShown(option) ? "page" : undefined}
+                data-state={isShown(option) ? "active" : "inactive"}
+                className={cn(
+                  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
+                  "focus-visible:ring-ring flex-1 px-2 text-center whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                )}
+              >
+                {t(VIEW_LABEL[option])}
+              </Link>
+            ))}
+          </div>
+          <MailboxFolders
+            label={t("folders")}
+            folders={MAILBOX_FOLDERS.map((folder) => ({
+              label: t(VIEW_LABEL[folder]),
+              href: listHref(id, listQuery(folder)),
+              isShown: isShown(folder),
+            }))}
+          />
         </nav>
       )}
       {page.inboxDeleted ? null : (

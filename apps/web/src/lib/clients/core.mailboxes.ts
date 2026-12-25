@@ -29,6 +29,7 @@ import {
   postMailboxesByIdThreadsByThreadIdUnread as corePostMailboxThreadUnread,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
   type MailboxMember,
+  type MailboxThread,
   type PatchMailboxThread,
   type PostMailboxEmail,
   type PostMailboxForward,
@@ -55,8 +56,11 @@ function withFiles(files: File[] | undefined) {
   };
 }
 
-/** The tabs above the thread list; `open` is the inbox. */
-export type MailboxView = "open" | "mine" | "done" | "sent";
+/** Where a thread can be moved, besides the inbox. */
+export type MailboxFolder = NonNullable<MailboxThread["folder"]>;
+
+/** What the thread list can show; `open` is the inbox. */
+export type MailboxView = "open" | "mine" | "done" | "sent" | MailboxFolder;
 
 /** Shared Mailboxes and their rosters (ADR 0098). Every response is `no-store`. */
 export function createMailboxesClient(getClient: GetCoreClient) {
@@ -145,7 +149,9 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             client,
             path: { id },
             query:
-              view === "sent" ? { cursor, folder: view } : { cursor, view },
+              view === "open" || view === "mine" || view === "done"
+                ? { cursor, view }
+                : { cursor, folder: view },
             cache: "no-store",
           }),
         "Failed to load Mailbox threads",

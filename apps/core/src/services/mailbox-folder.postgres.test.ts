@@ -29,6 +29,7 @@ vi.mock("@/middleware/workspace", async (importOriginal) => ({
   workspaceContextMiddleware: (await import("@/test-fixtures/auth-middleware"))
     .stubAuthMiddleware,
 }));
+const compose = vi.hoisted(() => ({ enabled: true }));
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return {
@@ -36,7 +37,7 @@ vi.mock("@/config/env", async (importOriginal) => {
     getEnv: () => ({
       ...actual.getEnv(),
       MAILBOX_DOMAIN: "cmo.test",
-      MAILBOX_COMPOSE_ENABLED: true,
+      MAILBOX_COMPOSE_ENABLED: compose.enabled,
     }),
   };
 });
@@ -101,7 +102,9 @@ vi.mock("resend", async (importOriginal) => ({
       data: [
         {
           id: `mail-${input.threadId}`,
-          direction: "inbound",
+          direction: resend.sentOnly.has(input.threadId)
+            ? "outbound"
+            : "inbound",
           from: "ann@customer.test",
           to: [],
           cc: [],
@@ -112,6 +115,10 @@ vi.mock("resend", async (importOriginal) => ({
           received_at: new Date(Date.now() - HOUR_MS).toISOString(),
         },
       ],
+    }),
+    getInboxThreadMessage: async (input: { emailId: string }) => ({
+      id: input.emailId,
+      html: "<p>Hi</p>",
     }),
     getInboxThread: async (input: { inboxId: string; threadId: string }) => {
       const folder = resend.folders.get(input.inboxId)?.get(input.threadId);
@@ -171,6 +178,7 @@ async function fixture() {
     resend.fail = null;
     resend.during = async () => {};
     limits.cap = "mailbox";
+    compose.enabled = true;
     claims.clear();
     slot.take = async () => true;
     await prisma.mailbox.deleteMany({ where: { workspaceId: workspace.id } });
@@ -250,6 +258,15 @@ async function fixture() {
       patch,
       move: (folder: string, threadId?: string) => patch({ folder }, threadId),
       thread: () => data(`/${mailboxId}/threads/one`),
+      /** The answers for the thread and for its email's HTML. */
+      opens: async (threadId: string) => {
+        const path = `/${mailboxId}/threads/${threadId}`;
+        const [thread, html] = await Promise.all([
+          app.request(path),
+          app.request(`${path}/emails/mail-${threadId}/html`),
+        ]);
+        return [thread.status, html.status];
+      },
       list: async (query = ""): Promise<string[]> =>
         (await data(`/${mailboxId}/threads${query}`)).threads.map(
           (thread: { id: string }) => thread.id,
@@ -261,11 +278,11 @@ async function fixture() {
     };
   }
 
-  const record = (threadId: string, direction = "inbound") =>
+  const record = (mail: string, direction = "inbound", threadId = mail) =>
     prisma.mailboxEmail.create({
       data: {
         mailboxId,
-        resendEmailId: `mail-${threadId}`,
+        resendEmailId: `mail-${mail}`,
         resendThreadId: threadId,
         direction,
         senderCheck: "verified",
@@ -360,6 +377,69 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     await ann.move("trash");
     expect(await ann.list("?view=mine")).toEqual([]);
     expect(await ann.list("?view=done")).toEqual([]);
+  });
+
+  it("opens a thread with sent mail only for nobody who may not list it", async () => {
+    const f = await fixture();
+    const [ann, reader] = [await f.person("reply"), await f.person("read")];
+    f.threads.set("offer", "sent");
+    resend.sentOnly.add("offer");
+    await f.record("offer", "outbound");
+    // From before the Mailbox was connected: Core has no record of its mail.
+    f.threads.set("old", "archive");
+    for (const folder of ["sent", ...FOLDERS] as const) {
+      f.threads.set("offer", folder);
+      expect(await reader.opens("offer")).toEqual([404, 404]);
+      expect(await ann.opens("offer")).toEqual([200, 200]);
+    }
+    for (const person of [reader, ann])
+      for (const thread of ["one", "old"])
+        expect(await person.opens(thread)).toEqual([200, 200]);
+    compose.enabled = false;
+    expect(await ann.opens("offer")).toEqual([404, 404]);
+    // Received mail opens it to everyone.
+    await f.record("offer-answer", "inbound", "offer");
+    expect(await reader.opens("offer")).toEqual([200, 200]);
+  });
+
+  it("does not open it to someone who may only read by the time Resend answers", async () => {
+    const f = await fixture();
+    const ann = await f.person("reply");
+    f.threads.set("offer", "archive");
+    resend.sentOnly.add("offer");
+    slot.take = async () => {
+      await prisma.mailboxMember.updateMany({
+        where: { userId: ann.id },
+        data: { access: "read" },
+      });
+      return true;
+    };
+    expect(await ann.opens("offer")).toEqual([403, 403]);
+  });
+
+  it("shows archived work with sent mail only in Mine while new emails are on", async () => {
+    const f = await fixture();
+    const ann = await f.person("reply");
+    f.threads.set("offer", "archive");
+    resend.sentOnly.add("offer");
+    await f.record("offer", "outbound");
+    // The inbox holds received mail only, also when Core has no record of it.
+    f.threads.set("old", "inbox");
+    for (const threadId of ["one", "offer", "old"])
+      expect(
+        await ann.patch(
+          { assigneeUserId: ann.id, expectedAssigneeUserId: null },
+          threadId,
+        ),
+      ).toBe(204);
+    await ann.move("archive");
+    expect((await ann.list("?view=mine")).toSorted()).toEqual([
+      "offer",
+      "old",
+      "one",
+    ]);
+    compose.enabled = false;
+    expect((await ann.list("?view=mine")).toSorted()).toEqual(["old", "one"]);
   });
 
   it("moves only for those who may reply, until the call to Resend", async () => {

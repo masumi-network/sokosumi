@@ -209,6 +209,31 @@ export const markMailboxThreadUnreadAction = withSession<
   return toActionResult(ok({ unread: true }));
 });
 
+const threadMoveSchema = threadSchema.extend({
+  folder: z.enum(["inbox", "archive", "spam", "trash"]),
+});
+
+/**
+ * Moves the thread, for everyone. Like marking unread it revalidates nothing:
+ * the page leaves. After an error the move may have happened all the same;
+ * asking again is safe.
+ */
+export const moveMailboxThreadAction = withSession<
+  AuthenticatedRequest & z.infer<typeof threadMoveSchema>,
+  ActionResultDto<{ moved: true }, ActionError>
+>(async (params) => {
+  const parsed = threadMoveSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId, folder } = parsed.data;
+  try {
+    await mailboxService.changeThread(mailboxId, threadId, { folder });
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+  return toActionResult(ok({ moved: true }));
+});
+
 const threadChangeSchema = threadSchema.extend({
   change: z.union([
     z.strictObject({

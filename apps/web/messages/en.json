@@ -19018,7 +19018,38 @@
         "failed": "The change wasn't saved. Try again.",
         "isDone": "Done",
         "more": "More actions for this thread",
-        "markUnread": "Mark unread"
+        "markUnread": "Mark unread",
+        "archive": "Archive",
+        "reportSpam": "Report spam",
+        "moveToInbox": "Move to inbox",
+        "delete": "Delete",
+        "undo": "Undo",
+        "moveFailed": "The move couldn't be confirmed. Try again.",
+        "Moved": {
+          "inbox": "Moved to the inbox",
+          "archive": "Thread archived",
+          "spam": "Moved to spam",
+          "trash": "Moved to the trash"
+        },
+        "Delete": {
+          "title": "Delete this thread?",
+          "description": "It moves to the trash for everyone in this Mailbox and is deleted for good after 30 days. Until then you can move it back.",
+          "keep": "Keep it",
+          "confirm": "Delete"
+        }
+      },
+      "folders": "Folders",
+      "archive": "Archive",
+      "spam": "Spam",
+      "trash": "Trash",
+      "archiveEmpty": "No thread is archived.",
+      "spamEmpty": "No thread is in spam.",
+      "trashEmpty": "The trash is empty.",
+      "FolderNotice": {
+        "spam": "This thread is in spam",
+        "spamHint": "It takes no replies while it is here. Anyone who may reply can move it to the inbox.",
+        "trash": "This thread is in the trash",
+        "trashHint": "It is deleted for good 30 days after it was moved here. Anyone who may reply can move it to the inbox before then."
       }
     }
   },

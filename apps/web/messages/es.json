@@ -19018,7 +19018,38 @@
         "failed": "No se guardó el cambio. Inténtalo de nuevo.",
         "isDone": "Hecho",
         "more": "Más acciones para este hilo",
-        "markUnread": "Marcar como no leído"
+        "markUnread": "Marcar como no leído",
+        "archive": "Archivar",
+        "reportSpam": "Marcar como spam",
+        "moveToInbox": "Mover a Recibidos",
+        "delete": "Eliminar",
+        "undo": "Deshacer",
+        "moveFailed": "No se pudo confirmar el cambio de carpeta. Inténtalo de nuevo.",
+        "Moved": {
+          "inbox": "Movido a Recibidos",
+          "archive": "Hilo archivado",
+          "spam": "Movido a spam",
+          "trash": "Movido a la papelera"
+        },
+        "Delete": {
+          "title": "¿Eliminar este hilo?",
+          "description": "Pasa a la papelera para todos en este buzón y se elimina definitivamente después de 30 días. Hasta entonces puedes recuperarlo.",
+          "keep": "Conservar",
+          "confirm": "Eliminar"
+        }
+      },
+      "folders": "Carpetas",
+      "archive": "Archivo",
+      "spam": "Spam",
+      "trash": "Papelera",
+      "archiveEmpty": "No hay hilos archivados.",
+      "spamEmpty": "No hay hilos en spam.",
+      "trashEmpty": "La papelera está vacía.",
+      "FolderNotice": {
+        "spam": "Este hilo está en spam",
+        "spamHint": "Aquí no se puede responder. Quien puede responder puede moverlo a Recibidos.",
+        "trash": "Este hilo está en la papelera",
+        "trashHint": "Se elimina definitivamente 30 días después de moverlo aquí. Quien puede responder puede moverlo antes a Recibidos."
       }
     }
   },

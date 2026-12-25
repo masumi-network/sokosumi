@@ -445,8 +445,8 @@ async function scannedThreads(
  * state. `inbox` holds received mail only, `sent` the threads without any. A
  * `view` filters: `open` the inbox, `mine` and `done` the archive too, so
  * archiving hides no assigned work. The other folders can hold threads with
- * sent mail only; without `withSentOnly` one shows only when Core recorded mail
- * received in it. The inbox id comes from the Mailbox row, never the request.
+ * sent mail only; without `withSentOnly` one shows, also in `mine`, only when
+ * Core recorded mail received in it. The inbox id comes from the Mailbox row, never the request.
  */
 export async function listMailboxThreads(
   mailbox: ReadableInbox,
@@ -484,18 +484,23 @@ export async function listMailboxThreads(
           after,
         ),
       async (threads) => {
-        if (view === "mine")
-          return (_, { assignee }) => assignee?.id === userId;
         if (view === "done") return (_, { done }) => done;
-        if (folder === "inbox")
+        if (folder === "inbox" && view !== "mine")
           return (thread, { done }) =>
             thread.folder !== "archive" && !(view && done);
-        if (withSentOnly || folder === "sent") return () => true;
+        const isMine = (assignee: { id: string } | null) =>
+          view !== "mine" || assignee?.id === userId;
+        if (withSentOnly || folder === "sent")
+          return (_, { assignee }) => isMine(assignee);
         const received = await receivedThreads(
           mailbox.id,
           threads.map(({ id }) => id),
         );
-        return ({ id }) => received.has(id);
+        // What `mine` takes from the inbox was received, with or without a record.
+        return (thread, { assignee }) =>
+          isMine(assignee) &&
+          ((view === "mine" && thread.folder !== "archive") ||
+            received.has(thread.id));
       },
     );
     last = found.last;
@@ -1041,6 +1046,17 @@ export async function readMailboxThread(
     notes,
     ...state,
   };
+}
+
+/** Whether the thread holds received mail: by Core's rows, else, for mail from before the Mailbox was connected, by its first page. */
+export async function threadHoldsReceivedMail(
+  mailbox: ReadableInbox,
+  userId: string,
+  threadId: string,
+): Promise<boolean> {
+  if ((await receivedThreads(mailbox.id, [threadId])).size > 0) return true;
+  const page = await readMailboxThread(mailbox, userId, threadId, undefined);
+  return Boolean(page?.emails.some(({ direction }) => direction === "inbound"));
 }
 
 /** {@link coldRead}, or null when Resend does not know it. */
