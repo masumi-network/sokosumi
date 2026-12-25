@@ -1965,20 +1965,36 @@ describe("Mailbox thread state", () => {
   }
 
   /** Resend holds threads t0, t1, … and pages them as asked. */
-  function resendHolds(count: number) {
+  function resendHolds(count: number, archived: number[] = []) {
     mocks.listInboxThreads.mockImplementation(
-      async ({ limit, after }: { limit: number; after?: string }) => {
-        const from = after ? Number(after.slice(1)) + 1 : 0;
-        const to = Math.min(count, from + limit);
+      async ({
+        limit,
+        after,
+        folders,
+      }: {
+        limit: number;
+        after?: string;
+        folders: string[];
+      }) => {
+        const folder = (n: number) =>
+          archived.includes(n) ? "archive" : "inbox";
+        const all = Array.from({ length: count }, (_, n) => n).filter(
+          (n) => !archived.length || folders.includes(folder(n)),
+        );
+        const from = after ? all.indexOf(Number(after.slice(1))) + 1 : 0;
+        // Resend refuses a cursor that is not in the list asked for.
+        if (after && !from)
+          throw Object.assign(new Error("No"), { statusCode: 422 });
+        const held = all.slice(from, from + limit);
         return {
-          has_more: to < count,
-          data: Array.from({ length: to - from }, (_, index) => ({
-            id: `t${from + index}`,
+          has_more: from + limit < all.length,
+          data: held.map((n) => ({
+            id: `t${n}`,
             subject: "Hello",
             from: "ann@customer.test",
             received_at: "2026-12-20T10:00:00Z",
             to: [],
-            folder: "inbox",
+            folder: folder(n),
             email_count: 1,
           })),
         };
@@ -2008,7 +2024,7 @@ describe("Mailbox thread state", () => {
     };
   }
 
-  /** Done lists the archive too, where a thread can be hidden from the caller. */
+  /** A cursor on a thread hidden from the caller does not give away its id. */
   const standsOn = (cursor: string) => openSearchCursor(MAILBOX_ID, cursor);
 
   it("shows who has a thread and whether it is done, never from the cache", async () => {
@@ -2068,7 +2084,7 @@ describe("Mailbox thread state", () => {
     expect((await view("done")).nextCursor).toBeNull();
     resendHolds(101);
     mocks.cache.clear();
-    expect(await standsOn((await view("done")).nextCursor)).toBe("t99");
+    expect((await view("done")).nextCursor).toBe("t99");
   });
 
   it("asks Resend three times at most: an empty answer still goes on", async () => {
@@ -2076,7 +2092,7 @@ describe("Mailbox thread state", () => {
     states({ t120: { done: true }, t420: { done: true } });
     const first = await view("done");
     expect(first.ids).toEqual(["t120"]);
-    expect(await standsOn(first.nextCursor)).toBe("t299");
+    expect(first.nextCursor).toBe("t299");
     expect(mocks.listInboxThreads.mock.calls.map(([call]) => call)).toEqual([
       { inboxId: INBOX_ID, limit: 100, folders: ["inbox", "archive"] },
       expect.objectContaining({ after: "t99" }),
@@ -2089,7 +2105,51 @@ describe("Mailbox thread state", () => {
     states({});
     const empty = await view("done");
     expect(empty.ids).toEqual([]);
-    expect(await standsOn(empty.nextCursor)).toBe("t299");
+    expect(empty.nextCursor).toBe("t299");
+  });
+
+  it.each(["done", "mine"])(
+    "goes on in %s from the cursors of every release",
+    async (name) => {
+      resendHolds(150);
+      states({ t120: { assignee: ANN, done: true } });
+      const rest = { ids: ["t120"], nextCursor: null };
+      expect(await view(name, "t99")).toEqual(rest);
+      const sealed = await sealSearchCursor(MAILBOX_ID, "t99");
+      expect(await view(name, sealed)).toEqual(rest);
+    },
+  );
+
+  it.each(["view=open", "folder=inbox"])(
+    "goes on in %s after a thread in the archive, and lists none of it",
+    async (query) => {
+      // t19 ended a page of an earlier release, or was archived since.
+      resendHolds(150, [19, 30]);
+      const page = async (cursor?: string) => {
+        const response = await createApp(session).request(
+          `/${MAILBOX_ID}/threads?${query}${cursor ? `&cursor=${cursor}` : ""}`,
+        );
+        expect(response.status).toBe(200);
+        const { threads, nextCursor } = (await response.json()).data;
+        return { ids: threads.map(({ id }: { id: string }) => id), nextCursor };
+      };
+      expect((await page()).ids).not.toContain("t19");
+      const { ids, nextCursor } = await page("t19");
+      expect(ids[0]).toBe("t20");
+      expect(ids).not.toContain("t30");
+      expect((await page(nextCursor)).ids).not.toEqual([]);
+    },
+  );
+
+  it("seals a cursor on an archived thread with sent mail only", async () => {
+    resendHolds(350, [299]);
+    const hidden = (await view("done")).nextCursor;
+    expect(hidden).not.toBe("t299");
+    expect(await standsOn(hidden)).toBe("t299");
+    expect((await view("done", hidden)).nextCursor).toBeNull();
+    mocks.mailboxEmailFindMany.mockResolvedValue([{ resendThreadId: "t299" }]);
+    mocks.cache.clear();
+    expect((await view("done")).nextCursor).toBe("t299");
   });
 
   it("goes on looking for mine to the end: one assigned meanwhile may be older", async () => {
@@ -2118,7 +2178,7 @@ describe("Mailbox thread state", () => {
     states({ t5: { done: true } });
     const { ids, nextCursor } = await view("done");
     expect(ids).toEqual(["t5"]);
-    expect(await standsOn(nextCursor)).toBe("t99");
+    expect(nextCursor).toBe("t99");
   });
 
   it.each(["folder=sent", ...KEPT_FOLDERS])(

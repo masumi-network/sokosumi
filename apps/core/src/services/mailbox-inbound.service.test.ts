@@ -116,7 +116,7 @@ function event(
     threadId: "thread-1",
     emailId: `email-${Math.random()}`,
     from: `Ann <${CANARY_ADDRESS}>`,
-    folder: null,
+    folder: "inbox",
     svixId: `msg_${Math.random()}`,
     createdAt: new Date("2026-12-20T10:00:00Z"),
     ...overrides,

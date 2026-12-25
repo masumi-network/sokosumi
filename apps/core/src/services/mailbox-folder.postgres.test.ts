@@ -14,6 +14,7 @@ import mailboxRoutes from "@/routes/v1/mailboxes/index";
 import {
   fillMailboxThreadFolders,
   followMailboxThreadFolder,
+  settleReceivedThread,
 } from "@/services/mailbox-folder.service";
 import { dispatchMailboxInboundEmail } from "@/services/mailbox-inbound.service";
 import { expectCoreLog } from "@/test/core-log";
@@ -39,10 +40,24 @@ vi.mock("@/config/env", async (importOriginal) => {
     }),
   };
 });
-// Over a cap an email is recorded without reading it from Resend.
+// Over a cap an email is recorded without a claim or reading it from Resend;
+// under it, so is one over a sender limit, but with a claim.
+const limits = vi.hoisted(() => ({ cap: "mailbox" as "mailbox" | null }));
 vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
-  mailboxInboundCap: async () => "mailbox",
+  mailboxInboundCap: async () => limits.cap,
+  mailboxSenderLimit: async () => ({ over: "sender", validSender: true }),
+}));
+const claims = vi.hoisted(() => new Map<string, "running" | "done">());
+vi.mock("@/lib/cuso-email/redis", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/cuso-email/redis")>()),
+  claimDelivery: async (id: string) => {
+    const held = claims.get(id);
+    if (!held) claims.set(id, "running");
+    return held ?? "claimed";
+  },
+  finishDelivery: async (id: string) => void claims.set(id, "done"),
+  releaseDelivery: async (id: string) => void claims.delete(id),
 }));
 const slot = vi.hoisted(() => ({ take: async () => true }));
 vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
@@ -56,8 +71,10 @@ const resend = vi.hoisted(() => ({
   folders: new Map<string, Map<string, string>>(),
   sentOnly: new Set<string>(),
   moves: 0,
-  /** Throws instead of moving. */
+  /** Throws instead of reading or moving. */
   fail: null as number | null,
+  /** Runs while Resend handles a move, before it is made. */
+  during: async () => {},
 }));
 vi.mock("resend", async (importOriginal) => ({
   ...(await importOriginal<typeof import("resend")>()),
@@ -96,6 +113,12 @@ vi.mock("resend", async (importOriginal) => ({
         },
       ],
     }),
+    getInboxThread: async (input: { inboxId: string; threadId: string }) => {
+      const folder = resend.folders.get(input.inboxId)?.get(input.threadId);
+      const statusCode = folder ? resend.fail : 404;
+      if (statusCode) throw Object.assign(new Error("No"), { statusCode });
+      return { id: input.threadId, folder };
+    },
     moveInboxThread: async (input: {
       inboxId: string;
       threadId: string;
@@ -105,6 +128,9 @@ vi.mock("resend", async (importOriginal) => ({
       const threads = resend.folders.get(input.inboxId);
       const statusCode = threads?.has(input.threadId) ? resend.fail : 404;
       if (statusCode) throw Object.assign(new Error("No"), { statusCode });
+      const { during } = resend;
+      resend.during = async () => {};
+      await during();
       const back = resend.sentOnly.has(input.threadId) ? "sent" : "inbox";
       threads?.set(
         input.threadId,
@@ -141,6 +167,9 @@ async function fixture() {
     resend.folders.clear();
     resend.sentOnly.clear();
     resend.fail = null;
+    resend.during = async () => {};
+    limits.cap = "mailbox";
+    claims.clear();
     slot.take = async () => true;
     await prisma.mailbox.deleteMany({ where: { workspaceId: workspace.id } });
     await prisma.workspace.deleteMany({ where: { id: workspace.id } });
@@ -245,16 +274,22 @@ async function fixture() {
 
   return {
     mailboxId,
+    inboxId,
     threads,
     person,
     record,
     /** Resend's event for a received email. */
-    receive: (hoursAgo: number, folder: Folder | null, id = randomUUID()) =>
+    receive: (
+      hoursAgo: number,
+      folder: Folder | null,
+      id = randomUUID(),
+      threadId = "one",
+    ) =>
       dispatchMailboxInboundEmail({
         inboxId,
-        threadId: "one",
+        threadId,
         emailId: id,
-        from: null,
+        from: "ann@customer.test",
         folder,
         svixId: id,
         createdAt: ago(hoursAgo),
@@ -410,6 +445,148 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     expect(await f.kept()).toBeNull();
   });
 
+  it.each(["trash", null] as const)(
+    "brings mail back from a trash Core never heard of (event says %s)",
+    async (said) => {
+      expectCoreLog("warn", OVER_CAP);
+      const f = await fixture();
+      f.threads.set("one", "trash");
+      await f.receive(1, said);
+      expect(f.threads.get("one")).toBe("inbox");
+    },
+  );
+
+  it("brings newer mail back when word of the move to the trash comes late", async () => {
+    const f = await fixture();
+    // The recorded email is 10 hours old and still lies in the trash.
+    f.threads.set("one", "trash");
+    resend.fail = 500;
+    await expect(f.moved("trash", 11)).rejects.toThrow();
+    resend.fail = null;
+    await f.moved("trash", 11);
+    expect(f.threads.get("one")).toBe("inbox");
+    expect(await f.kept()).toBeNull();
+    // Repeated after someone put it there anew, it changes nothing.
+    f.threads.set("one", "trash");
+    await f.moved("trash", 0);
+    await f.moved("trash", 11);
+    expect(f.threads.get("one")).toBe("trash");
+    expect(await f.kept()).toBe("trash");
+  });
+
+  it.each(["trash", null] as const)(
+    "brings back a thread Core does not know, over the cap (event says %s)",
+    async (said) => {
+      expectCoreLog("warn", OVER_CAP, 3);
+      const f = await fixture();
+      f.threads.set("new", "trash");
+      f.threads.set("flood", "inbox");
+      const id = randomUUID();
+      resend.fail = 500;
+      await expect(f.receive(1, said, id, "new")).rejects.toThrow();
+      resend.fail = null;
+      expect(await f.receive(1, said, id, "new")).toBe("capped");
+      expect(f.threads.get("new")).toBe("inbox");
+      await f.receive(1, "inbox", randomUUID(), "flood");
+      expect(
+        await prisma.mailboxThread.count({
+          where: { mailboxId: f.mailboxId, resendThreadId: "flood" },
+        }),
+      ).toBe(0);
+    },
+  );
+
+  it("runs a claimed delivery again until its thread is back", async () => {
+    limits.cap = null;
+    const f = await fixture();
+    const id = randomUUID();
+    // Resend does not know the thread yet, then fails.
+    f.threads.delete("one");
+    await expect(f.receive(1, "trash", id)).rejects.toThrow();
+    f.threads.set("one", "trash");
+    resend.fail = 500;
+    await expect(f.receive(1, "trash", id)).rejects.toThrow();
+    resend.fail = null;
+    let overlapping: string | undefined;
+    resend.during = async () => {
+      overlapping = await f.receive(1, "trash", id);
+    };
+    expect(await f.receive(1, "trash", id)).toBe("recorded");
+    expect(overlapping).toBe("running");
+    expect(f.threads.get("one")).toBe("inbox");
+    expect(await f.receive(1, "trash", id)).toBe("duplicate");
+  });
+
+  it.each([
+    ["spam, as Core heard", "spam", true],
+    ["spam, before Core heard", "spam", false],
+    ["the trash anew", "trash", true],
+  ] as const)(
+    "leaves a thread moved to %s while the restore waits for Resend",
+    async (_case, folder, heard) => {
+      expectCoreLog("warn", OVER_CAP);
+      const f = await fixture();
+      f.threads.set("one", "trash");
+      await f.moved("trash", 5);
+      slot.take = async () => {
+        f.threads.set("one", folder);
+        if (heard) await f.moved(folder, 0);
+        return true;
+      };
+      await f.receive(1, "trash");
+      expect(resend.moves).toBe(0);
+      expect(f.threads.get("one")).toBe(folder);
+      expect(await f.kept()).toBe(folder);
+    },
+  );
+
+  it("lets a person's move to spam wait for a restore, and win", async () => {
+    expectCoreLog("warn", OVER_CAP);
+    const f = await fixture();
+    const ann = await f.person("reply");
+    f.threads.set("one", "trash");
+    let spam: Promise<number> | undefined;
+    resend.during = async () => {
+      spam = ann.move("spam");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    };
+    await f.receive(1, "trash");
+    expect(await spam).toBe(204);
+    expect(f.threads.get("one")).toBe("spam");
+    expect(await f.kept()).toBe("spam");
+  });
+
+  it("moves nothing in an inbox the Mailbox no longer has", async () => {
+    const f = await fixture();
+    f.threads.set("one", "trash");
+    const mail = {
+      threadId: "one",
+      folder: "trash",
+      createdAt: ago(1),
+    } as const;
+    const inbox = { id: f.mailboxId, resendInboxId: f.inboxId };
+    const disconnect = () =>
+      prisma.mailbox.update({
+        where: { id: f.mailboxId },
+        data: { resendInboxId: null },
+      });
+    // A disconnect waits for a move under way.
+    let left: Promise<unknown> | undefined;
+    let gone = false;
+    resend.during = async () => {
+      left = disconnect().then(() => (gone = true));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(gone).toBe(false);
+    };
+    await settleReceivedThread(inbox, mail);
+    await left;
+    expect(resend.moves).toBe(1);
+    f.threads.set("one", "trash");
+    // Mail newer than the move above, which would hold it back too.
+    await settleReceivedThread(inbox, { ...mail, createdAt: ago(-1) });
+    expect(resend.moves).toBe(1);
+  });
+
   it("follows an archived thread that Resend brought back with the email", async () => {
     expectCoreLog("warn", OVER_CAP);
     const f = await fixture();
@@ -427,6 +604,7 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
       expectCoreLog("warn", OVER_CAP);
       const f = await fixture();
       const reader = await f.person("read");
+      f.threads.set("one", "spam");
       await f.moved("spam", 5);
       await f.receive(1, said);
       expect(await f.kept()).toBe("spam");

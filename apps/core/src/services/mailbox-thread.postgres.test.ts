@@ -222,7 +222,7 @@ async function fixture() {
       threadId: "one",
       emailId: id,
       from: null,
-      folder: null,
+      folder: "inbox",
       svixId: id,
       createdAt: at(hours),
     });

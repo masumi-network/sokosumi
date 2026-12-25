@@ -10,6 +10,7 @@ export interface FakeMailboxResend {
   listInboxes?: Fake;
   listInboxThreads?: Fake;
   searchInboxThreads?: Fake;
+  getInboxThread?: Fake;
   /** Gets the ids and folder. */
   moveInboxThread?: Fake;
   listInboxThreadMessages?: Fake;
@@ -71,6 +72,7 @@ export function fakeResendSdk(fake: FakeMailboxResend) {
         },
         threads: {
           list: sdk(fake.listInboxThreads),
+          get: (ids: unknown) => sdk(fake.getInboxThread)(ids),
           update: (move: unknown) => sdk(fake.moveInboxThread)(move),
           search: (options: unknown) => sdk(fake.searchInboxThreads)(options),
           emails: {

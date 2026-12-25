@@ -381,6 +381,8 @@ async function providerThreads(
 
 type ScannedThreads = ProviderThreadPage & {
   states: Map<string, MailboxThreadState>;
+  /** The thread `nextCursor` names. */
+  last?: ProviderThread;
 };
 
 /**
@@ -401,6 +403,7 @@ async function scannedThreads(
   const threads: ProviderThread[] = [];
   const states: ScannedThreads["states"] = new Map();
   let after = cursor;
+  let last: ProviderThread | undefined;
   for (let call = 0; call < VIEW_SCAN_CALLS; call += 1) {
     let page: ProviderThreadPage;
     try {
@@ -425,14 +428,16 @@ async function scannedThreads(
         return {
           threads,
           states,
+          last: thread,
           nextCursor:
             thread === page.threads.at(-1) ? page.nextCursor : thread.id,
         };
     }
     if (page.nextCursor === null) return { threads, states, nextCursor: null };
     after = page.nextCursor;
+    last = page.threads.at(-1);
   }
-  return { threads, states, nextCursor: after ?? null };
+  return { threads, states, last, nextCursor: after ?? null };
 }
 
 /**
@@ -459,28 +464,48 @@ export async function listMailboxThreads(
 ): Promise<MailboxThreadPage> {
   const list = view === "mine" || view === "done" ? "received" : folder;
   // Elsewhere the cursor can stand on a thread the caller is not shown.
-  const sealed = list !== "inbox" && list !== "sent";
-  const start = sealed ? await openedCursor(mailbox.id, cursor) : cursor;
-  const page = await summarizedThreads(mailbox, userId, () =>
-    scannedThreads(
+  const sealed = list !== "inbox" && list !== "received" && list !== "sent";
+  // These lists' cursors are thread ids in every release, so a page opened
+  // before a deploy or a rollback goes on; only a hidden thread's is sealed.
+  const start = sealed
+    ? await openedCursor(mailbox.id, cursor)
+    : cursor && ((await openSearchCursor(mailbox.id, cursor)) ?? cursor);
+  let last: ProviderThread | undefined;
+  const page = await summarizedThreads(mailbox, userId, async () => {
+    const found = await scannedThreads(
       mailbox.id,
       start,
-      (after) => providerThreads(mailbox, list, after),
+      (after) =>
+        providerThreads(
+          mailbox,
+          // The cursor's thread may be in the archive: moved there since, or
+          // listed here by an earlier release.
+          list === "inbox" && after ? "received" : list,
+          after,
+        ),
       async (threads) => {
         if (view === "mine")
           return (_, { assignee }) => assignee?.id === userId;
-        if (view) return (_, { done }) => done === (view === "done");
-        if (withSentOnly || folder === "inbox" || folder === "sent")
-          return () => true;
+        if (view === "done") return (_, { done }) => done;
+        if (folder === "inbox")
+          return (thread, { done }) =>
+            thread.folder !== "archive" && !(view && done);
+        if (withSentOnly || folder === "sent") return () => true;
         const received = await receivedThreads(
           mailbox.id,
           threads.map(({ id }) => id),
         );
         return ({ id }) => received.has(id);
       },
-    ),
-  );
-  return sealed ? await withSealedCursor(mailbox.id, page) : page;
+    );
+    last = found.last;
+    return found;
+  });
+  const hidden =
+    last?.folder === "archive" &&
+    !withSentOnly &&
+    !(await receivedThreads(mailbox.id, [last.id])).has(last.id);
+  return sealed || hidden ? await withSealedCursor(mailbox.id, page) : page;
 }
 
 async function openedCursor(mailboxId: string, cursor: string | undefined) {

@@ -259,6 +259,18 @@ export function searchInboxThreads(
 /** A thread is in one folder; `sent` holds those with no received mail and cannot be chosen. */
 export type ResendThreadFolder = InboxMessageFolder;
 
+/** A thread of this inbox, with the folder it is in now. */
+export function getInboxThread(
+  input: { inboxId: string; threadId: string },
+  patience: Patience,
+) {
+  return ask("inbox thread get", patience, () =>
+    resend().inboxes.threads.get(input, {
+      signal: AbortSignal.timeout(INBOX_READ_TIMEOUT_MS),
+    }),
+  );
+}
+
 /**
  * Moves a thread of this inbox. A failure that is `unclear` may have moved it;
  * repeating a move is safe.

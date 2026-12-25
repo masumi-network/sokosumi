@@ -54,10 +54,8 @@ export type MailboxInboundOutcome =
   | "capped"
   | "recorded"
   /**
-   * Another attempt of the same delivery still runs and settles it; this one
-   * is acknowledged (spec T15). If that attempt died, nothing recovers the
-   * email's row: Resend does not retry after this 200. The email still shows
-   * in its thread, and only a manual replay after the lease checks it.
+   * Another attempt of the same delivery still runs and may yet fail or have
+   * died, so the route answers 503 and Resend asks again (spec T15).
    */
   | "running";
 
@@ -125,7 +123,8 @@ function warn(
  * (ADR 0098, spec "Webhook routing"). A limit, Resend or Redis never keeps it
  * from being recorded, `unchecked` then, but over a cap in a thread Core has
  * no record of. It throws, which the route answers 503 so Resend retries, when
- * Postgres fails or a trashed thread could not be moved back to the inbox.
+ * Postgres fails, or when a thread in the trash, or one whose event names no
+ * folder, could not be settled with Resend.
  */
 export async function dispatchMailboxInboundEmail(
   event: MailboxInboundEvent,
@@ -170,6 +169,13 @@ export async function dispatchMailboxInboundEmail(
       !(await isKnownThread(mailbox.id, event.threadId))
     ) {
       logOutcome({ ...ids, outcome: "capped", limit });
+      // Without a row too, mail must not stay in the trash, where Resend
+      // destroys it. Noting spam would write one.
+      if (event.folder !== "spam")
+        await settleReceivedThread(
+          { id: mailbox.id, resendInboxId: event.inboxId },
+          event,
+        );
       return "capped";
     }
     return handle(mailbox, event, limit);
@@ -184,7 +190,7 @@ export async function dispatchMailboxInboundEmail(
     return "duplicate";
   }
   if (claim === "running") {
-    // One attempt at a time spends the Resend budget; the running one settles it.
+    // One attempt at a time spends the Resend budget.
     logOutcome({ ...ids, outcome: "running" });
     return "running";
   }
