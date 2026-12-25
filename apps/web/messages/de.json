@@ -19016,7 +19016,9 @@
         "reopen": "Wieder öffnen",
         "assigneeChanged": "Jemand anderes hat die Zuständigkeit geändert. Prüfe sie und versuche es noch einmal.",
         "failed": "Die Änderung wurde nicht gespeichert. Versuche es noch einmal.",
-        "isDone": "Erledigt"
+        "isDone": "Erledigt",
+        "more": "Weitere Aktionen für diesen Verlauf",
+        "markUnread": "Als ungelesen markieren"
       }
     }
   },

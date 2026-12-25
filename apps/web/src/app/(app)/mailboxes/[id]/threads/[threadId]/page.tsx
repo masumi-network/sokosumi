@@ -22,6 +22,7 @@ import { MarkThreadRead } from "./mark-thread-read.client";
 import { MessageTeammate } from "./message-teammate.client";
 import { OpenAtEmail } from "./open-at-email.client";
 import { splitQuotedText } from "./quoted-text";
+import { ThreadMenu } from "./thread-menu.client";
 import { ThreadState } from "./thread-state.client";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
@@ -296,17 +297,27 @@ export default async function MailboxThreadPage({
           >
             <bdi>{subject}</bdi>
           </h1>
-          {/* A Core deployed before this page sends neither. */}
-          {thread.done === undefined ? null : (
-            <ThreadState
-              mailboxId={id}
-              threadId={threadId}
-              assignee={thread.assignee}
-              done={thread.done}
-              doneThrough={thread.doneThrough}
-              assignees={assignees}
-            />
-          )}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {/* A Core deployed before this page sends neither. */}
+            {thread.done === undefined ? null : (
+              <ThreadState
+                mailboxId={id}
+                threadId={threadId}
+                assignee={thread.assignee}
+                done={thread.done}
+                doneThrough={thread.doneThrough}
+                assignees={assignees}
+              />
+            )}
+            {/* Nor this one. */}
+            {thread.canMarkUnread ? (
+              <ThreadMenu
+                mailboxId={id}
+                threadId={threadId}
+                backHref={listHref(id, listQuery)}
+              />
+            ) : null}
+          </div>
         </div>
       </div>
       <EmailActionsProvider>

@@ -107,6 +107,9 @@ vi.mock("./[id]/threads/[threadId]/thread-state.client", () => ({
     <p data-testid="state">{JSON.stringify(props)}</p>
   ),
 }));
+vi.mock("./[id]/threads/[threadId]/thread-menu.client", () => ({
+  ThreadMenu: ({ backHref }: { backHref: string }) => <p>menu {backHref}</p>,
+}));
 vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
   MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
 }));
@@ -529,9 +532,14 @@ describe("Mailbox pages", () => {
     service.thread.mockResolvedValue(page);
     const { unmount } = render(await MailboxThreadPage(threadProps()));
     expect(screen.queryByTestId("state")).toBeNull();
+    expect(screen.queryByText(/^menu /)).toBeNull();
     unmount();
     const state = { assignee: null, done: false, doneThrough: "e1" };
-    service.thread.mockResolvedValue({ ...page, ...state });
+    service.thread.mockResolvedValue({
+      ...page,
+      ...state,
+      canMarkUnread: true,
+    });
     service.assignees.mockResolvedValue([]);
     render(await MailboxThreadPage(threadProps()));
     expect(JSON.parse(screen.getByTestId("state").textContent ?? "")).toEqual({
@@ -540,6 +548,7 @@ describe("Mailbox pages", () => {
       threadId: "th-1",
       assignees: [],
     });
+    expect(screen.getByText("menu /mailboxes/mb-1")).toBeInTheDocument();
   });
 
   it("says why new emails are paused and still opens the form", async () => {

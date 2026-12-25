@@ -10,6 +10,7 @@ const service = vi.hoisted(() => ({
   emailHtml: vi.fn(),
   replyTarget: vi.fn(),
   markThreadRead: vi.fn(),
+  markThreadUnread: vi.fn(),
   changeThread: vi.fn(),
   saveNote: vi.fn(),
   deleteNote: vi.fn(),
@@ -33,6 +34,7 @@ import {
   getMailboxEmailHtmlAction,
   getMailboxReplyTargetAction,
   markMailboxThreadReadAction,
+  markMailboxThreadUnreadAction,
   removeMailboxMemberAction,
   saveMailboxNoteAction,
   sendMailboxEmailAction,
@@ -78,6 +80,36 @@ describe("markMailboxThreadReadAction", () => {
       ).resolves.toMatchObject({ ok: false });
     expect(service.markThreadRead).not.toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("markMailboxThreadUnreadAction", () => {
+  const thread = { mailboxId, threadId: "th" };
+
+  it("marks the thread unread and refreshes nothing, or the open thread is read again", async () => {
+    vi.mocked(revalidatePath).mockClear();
+    await expect(markMailboxThreadUnreadAction(thread)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(service.markThreadUnread).toHaveBeenCalledExactlyOnceWith(
+      mailboxId,
+      "th",
+    );
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("says when Core refuses, and never sends a bad id", async () => {
+    service.markThreadUnread.mockRejectedValueOnce(
+      new CoreApiRequestError("gone", { status: 404 }),
+    );
+    await expect(markMailboxThreadUnreadAction(thread)).resolves.toMatchObject({
+      ok: false,
+    });
+    service.markThreadUnread.mockClear();
+    await expect(
+      markMailboxThreadUnreadAction({ ...thread, threadId: "../th" }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(service.markThreadUnread).not.toHaveBeenCalled();
   });
 });
 

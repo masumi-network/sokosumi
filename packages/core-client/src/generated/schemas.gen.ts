@@ -31364,6 +31364,10 @@ export const MailboxThreadSchema = {
             ],
             description: 'The id of the newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.'
         },
+        canMarkUnread: {
+            type: 'boolean',
+            description: 'The unread route has an effect: the thread is not done and has received mail from after the caller\'s access began.'
+        },
         notes: {
             type: 'array',
             items: {
@@ -31385,6 +31389,7 @@ export const MailboxThreadSchema = {
         'nextCursor',
         'unreadThrough',
         'doneThrough',
+        'canMarkUnread',
         'assignee',
         'done'
     ]
