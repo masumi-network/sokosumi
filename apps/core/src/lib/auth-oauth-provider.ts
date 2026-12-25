@@ -325,7 +325,8 @@ export function applyOAuthClientPolicy(
  * loopback address asks for consent on every authorization, whatever `prompt`
  * it sends. A loopback redirect cannot prove which program receives the code
  * (RFC 8252 section 8.6, ADR 0046), so an earlier consent does not answer for
- * a later request. MCP clients keep the provider's remembered consent.
+ * a later request. MCP clients keep the provider's remembered consent, except
+ * the CMO CLI, whose fixed client id any local program can send.
  */
 export async function requireLoopbackConsent(
   ctx: GenericEndpointContext,
@@ -354,11 +355,16 @@ export async function requireLoopbackConsent(
   if (
     client?.tokenEndpointAuthMethod !== "none" ||
     client.scopes?.includes(OAUTH_SCOPE_MCP) ||
-    client.scopes?.includes(OAUTH_SCOPE_CMO_MCP)
+    (client.scopes?.includes(OAUTH_SCOPE_CMO_MCP) &&
+      params.client_id !== getEnv().CMO_CLI_OAUTH_CLIENT_ID)
   ) {
     return;
   }
-  const prompts = new Set([...readScopeList(params.prompt), "consent"]);
+  // A repeated `prompt` arrives as an array.
+  const prompts = new Set([
+    ...[params.prompt].flat().flatMap(readScopeList),
+    "consent",
+  ]);
   return {
     context: { [source]: { ...params, prompt: [...prompts].join(" ") } },
   };

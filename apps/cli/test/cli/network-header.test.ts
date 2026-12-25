@@ -32,7 +32,8 @@ const NEVER_REACH_CORE: Readonly<Record<string, string>> = {
   update: "asks the package registry, never Core",
   "config set": "writes a home preference",
   "auth login": "OAuth requests only, which never carry the header (row 8)",
-  "auth logout": "clears the local credential store",
+  "auth logout":
+    "clears the local credential store; its OAuth revoke never carries the header",
 };
 
 const TASK = "22222222-2222-4222-8222-222222222222";

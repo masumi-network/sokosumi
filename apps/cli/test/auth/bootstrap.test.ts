@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, vi } from "vitest";
 
 import { AuthManager } from "../../src/auth/auth-manager.js";
 import {
@@ -615,3 +618,33 @@ for (const spelling of [
     );
   });
 }
+
+test("a host flag silences the notice about an ignored .env host", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "sokosumi-cli-bootstrap-"));
+  writeFileSync(
+    join(cwd, ".env"),
+    "SOKOSUMI_API_URL=https://cwd.example.test\nSOKOSUMI_AUTH_URL=https://cwd.example.test/auth",
+  );
+  vi.spyOn(process, "cwd").mockReturnValue(cwd);
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    for (const flags of [
+      {
+        apiUrl: "https://api.example.test",
+        authUrl: "https://auth.example.test",
+      },
+      { preprod: true, authUrl: "https://auth.example.test" },
+    ]) {
+      const session = bootstrapCliSession({
+        ...flags,
+        environment: {},
+        authManager: memoryAuthManager(),
+      });
+      assert.equal(session.config.apiUrl, flags.apiUrl ?? PREPROD_API_URL);
+    }
+    assert.deepEqual(stderr.mock.calls, []);
+  } finally {
+    vi.restoreAllMocks();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

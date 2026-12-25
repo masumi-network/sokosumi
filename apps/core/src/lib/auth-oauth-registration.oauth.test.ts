@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import {
   OAUTH_PROVIDER_SCOPES,
+  OAUTH_SCOPE_CMO_MCP,
   OAUTH_SCOPE_CORE_API,
   OAUTH_SCOPE_MCP,
   OAUTH_SCOPE_OFFLINE_ACCESS,
@@ -622,6 +623,7 @@ describe("consent for a public client on a loopback redirect", () => {
     );
     const location = new URL(response.headers.get("location") ?? "", CORE);
     if (location.href.startsWith(`${WEB}/oauth/consent`)) return "consent";
+    if (location.href.startsWith(`${WEB}/signin`)) return "login";
     return location.searchParams.get("code") ? "code" : "error";
   }
 
@@ -636,8 +638,9 @@ describe("consent for a public client on a loopback redirect", () => {
 
     expect(await destination()).toBe("consent");
     expect(await destination({ method: "POST" })).toBe("consent");
-    expect(await destination({ prompt: ["login", "login"] })).toBe("consent");
     expect(await destination({ prompt: ["none"] })).toBe("error");
+    expect(await destination({ prompt: ["none", "none"] })).toBe("error");
+    expect(await destination({ prompt: ["login", "login"] })).toBe("login");
   });
 
   it("asks even when the client row skips consent", async () => {
@@ -670,5 +673,26 @@ describe("consent for a public client on a loopback redirect", () => {
     await authorize(mcp);
 
     expect(await destination(mcp)).toBe("code");
+  });
+
+  it.each([
+    ["asks again for the CMO CLI", "cmo-cli-first-party", "consent"],
+    ["keeps the remembered consent of a CMO MCP client", "cmo-mcp", "code"],
+  ])("%s", async (_label, clientId, expected) => {
+    const cmo = {
+      clientId,
+      redirectUri: "http://127.0.0.1:49152/callback",
+      scope: `${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
+    };
+    insertClient({
+      clientId,
+      redirectUris: ["http://127.0.0.1/callback"],
+      scopes: cmo.scope.split(" "),
+    });
+    expect((await authorize(cmo)).code).toBeTruthy();
+
+    expect(await destination(cmo)).toBe(expected);
+    // The next sign-in still completes.
+    expect((await authorize(cmo)).code).toBeTruthy();
   });
 });
