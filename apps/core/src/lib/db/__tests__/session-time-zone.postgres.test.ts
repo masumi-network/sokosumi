@@ -115,7 +115,7 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
       return { workspaceId, userId, sokoBotId: null };
     }
 
-    it("dates a Mailbox note in UTC", async () => {
+    it("dates a Mailbox note and a saved draft in UTC", async () => {
       await inSession(async (tx, now) => {
         const { workspaceId, userId } = await owner(tx, now);
         const { id: mailboxId } = await tx.mailbox.create({
@@ -136,8 +136,12 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
             text: "Hi",
           },
         });
+        const draft = await tx.mailboxSavedDraft.create({
+          data: { id: randomUUID(), mailboxId, revision: 1 },
+        });
         // The column rounds to the millisecond, the read of `now` cuts it off.
-        expect(Math.abs(+createdAt - +now)).toBeLessThanOrEqual(1);
+        for (const at of [createdAt, draft.createdAt, draft.updatedAt])
+          expect(Math.abs(+at - +now)).toBeLessThanOrEqual(1);
       });
     });
 

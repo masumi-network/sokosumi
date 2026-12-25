@@ -11,6 +11,10 @@ import type { WorkspaceContext } from "@/middleware/workspace";
 import { expectCoreLog } from "@/test/core-log";
 
 import mountAssigneesGet from "./[id]/assignees/get";
+import mountDraftDelete from "./[id]/drafts/[draftId]/delete";
+import mountDraftGet from "./[id]/drafts/[draftId]/get";
+import mountDraftPut from "./[id]/drafts/[draftId]/put";
+import mountDraftTakeOver from "./[id]/drafts/[draftId]/take-over/post";
 import mountAttachmentGet from "./[id]/threads/[threadId]/emails/[emailId]/attachments/[attachmentId]/get";
 import mountEmailHtmlGet from "./[id]/threads/[threadId]/emails/[emailId]/html/get";
 import mountThreadGet from "./[id]/threads/[threadId]/get";
@@ -58,6 +62,11 @@ const mocks = vi.hoisted(() => ({
   notes: vi.fn(),
   saveNote: vi.fn(),
   deleteNote: vi.fn(),
+  savedDrafts: vi.fn(),
+  openDraft: vi.fn(),
+  saveDraft: vi.fn(),
+  takeOverDraft: vi.fn(),
+  discardDraft: vi.fn(),
   getInbox: vi.fn(),
   listInboxThreads: vi.fn(),
   searchInboxThreads: vi.fn(),
@@ -115,6 +124,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findUnique: mocks.mailboxEmailFindUnique,
     },
     mailboxEmailRecipient: { findMany: async () => [] },
+    mailboxSavedDraft: { findMany: mocks.savedDrafts },
   },
 }));
 // Its rules run against PostgreSQL in `mailbox-unread.postgres.test.ts`.
@@ -139,6 +149,13 @@ vi.mock("@/services/mailbox-note.service", () => ({
   listMailboxThreadNotes: mocks.notes,
   saveMailboxThreadNote: mocks.saveNote,
   deleteMailboxThreadNote: mocks.deleteNote,
+}));
+// Its rules run against PostgreSQL in `mailbox-saved-draft.postgres.test.ts`.
+vi.mock("@/services/mailbox-saved-draft.service", () => ({
+  openMailboxDraft: mocks.openDraft,
+  saveMailboxDraft: mocks.saveDraft,
+  takeOverMailboxDraft: mocks.takeOverDraft,
+  discardMailboxDraft: mocks.discardDraft,
 }));
 vi.mock("resend", async () =>
   (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
@@ -220,6 +237,10 @@ function createApp(
   mountNotePost(app);
   mountNoteDelete(app);
   mountAssigneesGet(app);
+  mountDraftGet(app);
+  mountDraftPut(app);
+  mountDraftDelete(app);
+  mountDraftTakeOver(app);
   return app;
 }
 
@@ -300,6 +321,7 @@ beforeEach(() => {
   mocks.readUntil.mockResolvedValue(null);
   mocks.threadStates.mockResolvedValue(new Map());
   mocks.notes.mockResolvedValue([]);
+  mocks.savedDrafts.mockResolvedValue([]);
   mocks.mailboxEmailFindFirst.mockResolvedValue(null);
   mocks.takeSlot.mockResolvedValue(true);
   mocks.getInbox.mockResolvedValue({ id: INBOX_ID });
@@ -682,6 +704,7 @@ describe("Mailbox threads", () => {
       unread: false,
       assignee: null,
       done: false,
+      draft: null,
       folder: null,
     });
     expect(JSON.stringify(body)).not.toContain("verified");
@@ -2457,5 +2480,148 @@ describe("Mailbox internal notes", () => {
     expect(await attempts(auth)).toEqual([404, 404]);
     expect(mocks.saveNote).not.toHaveBeenCalled();
     expect(mocks.deleteNote).not.toHaveBeenCalled();
+  });
+});
+
+describe("Mailbox saved drafts", () => {
+  const DRAFT_ID = "0f8f4a5e-7a0c-4f0e-9a55-3f3f0f6f2c12";
+  const PATH = `/${MAILBOX_ID}/drafts/${DRAFT_ID}`;
+  const info = {
+    id: DRAFT_ID,
+    emailId: "email-a",
+    editor: { id: USER_ID, name: "Ann" },
+    revision: 1,
+    savedAt: "2026-12-20T11:00:00.000Z",
+  };
+  const content = {
+    ...info,
+    threadId: "thread-1",
+    to: ["ann@customer.test"],
+    cc: [],
+    bcc: [],
+    subject: "Re: Hello",
+    text: "Dear Ann",
+    truncated: false,
+    formatted: false,
+    files: [],
+  };
+  const FORM = {
+    revision: 0,
+    reply: { threadId: "thread-1", emailId: "email-a" },
+    text: "Dear Ann",
+  };
+  const call = (
+    method: string,
+    path: string,
+    body?: unknown,
+    auth: AuthenticationContext = session,
+  ) =>
+    createApp(auth).request(path, {
+      method,
+      ...(body instanceof FormData
+        ? { body }
+        : body !== undefined && {
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+    });
+  const every = (auth?: AuthenticationContext) =>
+    Promise.all([
+      call("GET", PATH, undefined, auth),
+      call("PUT", PATH, FORM, auth),
+      call("POST", `${PATH}/take-over`, undefined, auth),
+      call("DELETE", `${PATH}?revision=1`, undefined, auth),
+    ]);
+  const statuses = async (auth?: AuthenticationContext) =>
+    (await every(auth)).map(({ status }) => status);
+  const nothingWritten = () => {
+    expect(mocks.saveDraft).not.toHaveBeenCalled();
+    expect(mocks.takeOverDraft).not.toHaveBeenCalled();
+    expect(mocks.discardDraft).not.toHaveBeenCalled();
+  };
+  beforeEach(() => {
+    rosterLookup(USER_ID, [], [MAILBOX_ID]);
+    mocks.openDraft.mockResolvedValue(content);
+    mocks.saveDraft.mockResolvedValue(info);
+    mocks.takeOverDraft.mockResolvedValue(content);
+  });
+
+  it("opens, saves, takes over and discards, never stored", async () => {
+    const answers = await every();
+    expect(answers.map(({ status }) => status)).toEqual([200, 200, 200, 204]);
+    for (const { headers } of answers)
+      expect(headers.get("cache-control")).toBe("private, no-store");
+    expect((await answers[0]?.json()).data).toEqual(content);
+    expect((await answers[1]?.json()).data).toEqual(info);
+    expect(mocks.discardDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ draftId: DRAFT_ID, revision: 1 }),
+    );
+  });
+
+  it("is only read by readers: 403 for every write", async () => {
+    rosterLookup(USER_ID);
+    expect(await statuses()).toEqual([200, 403, 403, 403]);
+    nothingWritten();
+  });
+
+  it("does not exist while composing is off", async () => {
+    mocks.env.MAILBOX_COMPOSE_ENABLED = false;
+    onTestFinished(() => void (mocks.env.MAILBOX_COMPOSE_ENABLED = true));
+    expect(await statuses()).toEqual([404, 404, 404, 404]);
+    // Nor for a member who only reads.
+    rosterLookup(USER_ID);
+    expect(await statuses()).toEqual([404, 404, 404, 404]);
+    nothingWritten();
+  });
+
+  it.each(refused)("does not exist for a %s", async (_kind, auth) => {
+    expect(await statuses(auth)).toEqual([404, 404, 404, 404]);
+    nothingWritten();
+  });
+
+  it("takes files only to replace the draft's", async () => {
+    const save = (message: unknown) => {
+      const form = new FormData();
+      form.set("message", JSON.stringify(message));
+      form.append("files", new File(["a"], "a.txt", { type: "text/plain" }));
+      return call("PUT", PATH, form);
+    };
+    expect((await save(FORM)).status).toBe(422);
+    expect(mocks.saveDraft).not.toHaveBeenCalled();
+    expect((await save({ ...FORM, replaceFiles: true })).status).toBe(200);
+    expect(mocks.saveDraft).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        replaceFiles: true,
+        files: [expect.objectContaining({ filename: "a.txt" })],
+      }),
+    );
+  });
+
+  it("refuses a reply that names its recipient or subject", async () => {
+    for (const more of [{ to: ["eve@x.test"] }, { subject: "Other" }])
+      expect((await call("PUT", PATH, { ...FORM, ...more })).status).toBe(422);
+    nothingWritten();
+  });
+
+  it("shows on its thread, fresh with a cached one and never in the cache", async () => {
+    const thread = async () =>
+      (await (await call("GET", `/${MAILBOX_ID}/threads/thread-1`)).json())
+        .data;
+    expect(await thread()).toMatchObject({ drafts: [] });
+    mocks.savedDrafts.mockResolvedValue([
+      {
+        id: DRAFT_ID,
+        resendThreadId: "thread-1",
+        repliedEmailId: "email-a",
+        revision: 1,
+        updatedAt: new Date(info.savedAt),
+        editor: info.editor,
+      },
+    ]);
+    expect(await thread()).toMatchObject({ drafts: [info] });
+    expect(mocks.listInboxThreadMessages).toHaveBeenCalledOnce();
+    expect(JSON.stringify([...mocks.cache])).not.toContain(DRAFT_ID);
+    const list = await (await call("GET", `/${MAILBOX_ID}/threads`)).json();
+    expect(list.data.threads).toMatchObject([{ id: "thread-1", draft: info }]);
   });
 });

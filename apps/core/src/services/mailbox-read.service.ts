@@ -50,6 +50,10 @@ import {
 } from "@/lib/mailbox/config";
 import { threadReplies } from "@/lib/mailbox/reply-draft";
 import {
+  type SavedDraftInfo,
+  savedReplyDrafts,
+} from "@/lib/mailbox/saved-draft";
+import {
   openSearchCursor,
   sealSearchCursor,
 } from "@/lib/mailbox/search-cursor";
@@ -637,9 +641,10 @@ async function summarizedThreads(
     throw readFailed(mailbox.id, error);
   }
   const threadIds = page.threads.map((thread) => thread.id);
-  const [caution, unread] = await Promise.all([
+  const [caution, unread, drafts] = await Promise.all([
     cautionThreads(mailbox.id, threadIds),
     unreadThreads(userId, mailbox.id, threadIds),
+    savedReplyDrafts(mailbox.id, { resendThreadId: { in: threadIds } }),
   ]);
   return {
     threads: page.threads.map((thread) => ({
@@ -653,6 +658,7 @@ async function summarizedThreads(
       unread: unread.has(thread.id),
       ...(page.states.get(thread.id) ?? OPEN_THREAD),
       folder: keptFolder(thread.folder),
+      draft: drafts.find(({ threadId }) => threadId === thread.id) ?? null,
     })),
     nextCursor: page.nextCursor,
   };
@@ -748,6 +754,8 @@ export interface MailboxThreadEmailPage extends MailboxThreadState {
   canMarkUnread: boolean;
   /** Written between this page's first email and the next page's; the first page has all earlier ones too, the last all later ones. */
   notes: MailboxThreadNote[];
+  /** Saved replies to its emails, newest first. */
+  drafts: SavedDraftInfo[];
 }
 
 interface ProviderEmailPage {
@@ -902,7 +910,7 @@ export async function readMailboxThread(
   }
   if (!page) return null;
   const pageStart = cursor ? Date.parse(page.emails[0]?.receivedAt ?? "") : 0;
-  const [rows, unread, states, notes, current] = await Promise.all([
+  const [rows, unread, states, drafts, notes, current] = await Promise.all([
     prisma.mailboxEmail.findMany({
       where: {
         mailboxId: mailbox.id,
@@ -940,6 +948,7 @@ export async function readMailboxThread(
       ? unreadThreads(userId, mailbox.id, [threadId])
       : null,
     mailboxThreadStates(mailbox.id, [threadId]),
+    savedReplyDrafts(mailbox.id, { resendThreadId: { in: [threadId] } }),
     // Read beside the cached page, so no note is ever in Redis.
     listMailboxThreadNotes({ mailboxId: mailbox.id, threadId }, userId, {
       from: new Date(pageStart),
@@ -1048,6 +1057,7 @@ export async function readMailboxThread(
         : null,
     canMarkUnread: folder === null && (reading?.canMarkUnread ?? false),
     notes,
+    drafts,
     ...state,
     folder,
   };

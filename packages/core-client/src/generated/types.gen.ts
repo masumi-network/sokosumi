@@ -8431,6 +8431,10 @@ export type MailboxThreadSummary = {
      * The thread has incoming mail the caller has not read.
      */
     unread: boolean;
+    /**
+     * The thread's newest saved reply draft; null for none.
+     */
+    draft?: MailboxSavedDraft | null;
     assignee: MailboxAssignee;
     /**
      * Marked done, and no mail was received since; else it is open.
@@ -8440,6 +8444,26 @@ export type MailboxThreadSummary = {
      * Where the thread was moved; null in the inbox and for one with sent mail only.
      */
     folder: 'archive' | 'spam' | 'trash' | null;
+};
+
+export type MailboxSavedDraft = {
+    id: string;
+    /**
+     * The email it answers; null for a new one.
+     */
+    emailId: string | null;
+    /**
+     * The only person who may save or send it, until someone takes it over; null for one written in Resend, and once that person's account is deleted.
+     */
+    editor: {
+        id: string;
+        name: string;
+    } | null;
+    /**
+     * Goes up with each save; send the last one seen back.
+     */
+    revision: number;
+    savedAt: Date;
 };
 
 /**
@@ -8489,6 +8513,10 @@ export type MailboxThread = {
      * Internal notes, oldest first, never sent to anyone. Each is on one page: the one whose emails it falls between, the first when it is older than all, the last when it is newer.
      */
     notes?: Array<MailboxThreadNote>;
+    /**
+     * Saved reply drafts to the thread's emails, newest first, without their content.
+     */
+    drafts?: Array<MailboxSavedDraft>;
     assignee: MailboxAssignee;
     /**
      * Marked done, and no mail was received since; else it is open.
@@ -8620,6 +8648,10 @@ export type MailboxReplyTarget = {
      * The From address, to warn when the reply goes to another one. It is not verified.
      */
     from: string | null;
+    /**
+     * The email's saved reply draft; null for none.
+     */
+    draft?: MailboxSavedDraft | null;
 };
 
 export type MailboxReplySent = {
@@ -8647,6 +8679,7 @@ export type MailboxReplyConflict = {
      * With kind mailbox_thread_answered: stands for the answers of others that shownIds did not name.
      */
     answersKey?: string;
+    draft?: MailboxSavedDraft & unknown;
     meta: {
         timestamp: Date;
         requestId: string;
@@ -8686,6 +8719,20 @@ export type PostMailboxReply = {
      * From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.
      */
     answersKey?: string;
+    /**
+     * The saved draft this sends; it is gone once the email is out.
+     */
+    savedDraft?: {
+        id: string;
+        /**
+         * The last one the sender saw.
+         */
+        revision: number;
+        /**
+         * true: the email has exactly the files of this request. Otherwise it has the draft's, and the request takes none.
+         */
+        replaceFiles?: boolean;
+    };
 };
 
 export type PostMailboxForward = {
@@ -8738,6 +8785,73 @@ export type PostMailboxEmail = {
      * From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.
      */
     unresolvedReplyId?: string;
+    /**
+     * The saved draft this sends; it is gone once the email is out.
+     */
+    savedDraft?: {
+        id: string;
+        /**
+         * The last one the sender saw.
+         */
+        revision: number;
+        /**
+         * true: the email has exactly the files of this request. Otherwise it has the draft's, and the request takes none.
+         */
+        replaceFiles?: boolean;
+    };
+};
+
+export type MailboxDraftContent = MailboxSavedDraft & {
+    threadId: string | null;
+    to: Array<string>;
+    cc: Array<string>;
+    bcc: Array<string>;
+    subject: string;
+    text: string;
+    /**
+     * The text goes on; such a draft cannot be taken over.
+     */
+    truncated: boolean;
+    /**
+     * It was formatted in Resend; saving it makes it plain text.
+     */
+    formatted: boolean;
+    files: Array<{
+        name: string;
+        size: number;
+    }>;
+};
+
+export type PutMailboxDraft = {
+    /**
+     * The last one the caller saw; 0 before the first save.
+     */
+    revision: number;
+    /**
+     * The email it answers, on every save; unset for a new email. Core picks its recipient and subject.
+     */
+    reply?: {
+        threadId: string;
+        emailId: string;
+    };
+    /**
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
+     */
+    to?: Array<string>;
+    /**
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
+     */
+    cc?: Array<string>;
+    /**
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
+     */
+    bcc?: Array<string>;
+    subject?: string;
+    text: string;
+    /**
+     * true: the draft has exactly the files of this request afterwards. Otherwise it keeps its own, and the request takes none.
+     */
+    replaceFiles?: boolean;
 };
 
 export type PostMailboxThreadRead = {
@@ -67605,6 +67719,496 @@ export type PostMailboxesByIdEmailsResponses = {
 };
 
 export type PostMailboxesByIdEmailsResponse = PostMailboxesByIdEmailsResponses[keyof PostMailboxesByIdEmailsResponses];
+
+export type DeleteMailboxesByIdDraftsByDraftIdData = {
+    body?: never;
+    path: {
+        id: string;
+        draftId: string;
+    };
+    query: {
+        /**
+         * The last one the caller saw.
+         */
+        revision: number;
+    };
+    url: '/mailboxes/{id}/drafts/{draftId}';
+};
+
+export type DeleteMailboxesByIdDraftsByDraftIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Someone else writes the draft, or it has a newer revision
+     */
+    409: MailboxReplyConflict;
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not confirmed; try again
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteMailboxesByIdDraftsByDraftIdError = DeleteMailboxesByIdDraftsByDraftIdErrors[keyof DeleteMailboxesByIdDraftsByDraftIdErrors];
+
+export type DeleteMailboxesByIdDraftsByDraftIdResponses = {
+    /**
+     * Discarded
+     */
+    204: void;
+};
+
+export type DeleteMailboxesByIdDraftsByDraftIdResponse = DeleteMailboxesByIdDraftsByDraftIdResponses[keyof DeleteMailboxesByIdDraftsByDraftIdResponses];
+
+export type GetMailboxesByIdDraftsByDraftIdData = {
+    body?: never;
+    path: {
+        id: string;
+        draftId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/drafts/{draftId}';
+};
+
+export type GetMailboxesByIdDraftsByDraftIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdDraftsByDraftIdError = GetMailboxesByIdDraftsByDraftIdErrors[keyof GetMailboxesByIdDraftsByDraftIdErrors];
+
+export type GetMailboxesByIdDraftsByDraftIdResponses = {
+    /**
+     * Draft
+     */
+    200: {
+        data: MailboxDraftContent;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdDraftsByDraftIdResponse = GetMailboxesByIdDraftsByDraftIdResponses[keyof GetMailboxesByIdDraftsByDraftIdResponses];
+
+export type PutMailboxesByIdDraftsByDraftIdData = {
+    body: PutMailboxDraft;
+    path: {
+        id: string;
+        draftId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/drafts/{draftId}';
+};
+
+export type PutMailboxesByIdDraftsByDraftIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Someone else writes the draft, or it has a newer revision
+     */
+    409: MailboxReplyConflict;
+    /**
+     * The files are too large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not confirmed; try again
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutMailboxesByIdDraftsByDraftIdError = PutMailboxesByIdDraftsByDraftIdErrors[keyof PutMailboxesByIdDraftsByDraftIdErrors];
+
+export type PutMailboxesByIdDraftsByDraftIdResponses = {
+    /**
+     * Draft saved
+     */
+    200: {
+        data: MailboxSavedDraft;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutMailboxesByIdDraftsByDraftIdResponse = PutMailboxesByIdDraftsByDraftIdResponses[keyof PutMailboxesByIdDraftsByDraftIdResponses];
+
+export type PostMailboxesByIdDraftsByDraftIdTakeOverData = {
+    body?: never;
+    path: {
+        id: string;
+        draftId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/drafts/{draftId}/take-over';
+};
+
+export type PostMailboxesByIdDraftsByDraftIdTakeOverErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The files are too large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not confirmed; try again
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostMailboxesByIdDraftsByDraftIdTakeOverError = PostMailboxesByIdDraftsByDraftIdTakeOverErrors[keyof PostMailboxesByIdDraftsByDraftIdTakeOverErrors];
+
+export type PostMailboxesByIdDraftsByDraftIdTakeOverResponses = {
+    /**
+     * Draft taken over
+     */
+    200: {
+        data: MailboxDraftContent;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostMailboxesByIdDraftsByDraftIdTakeOverResponse = PostMailboxesByIdDraftsByDraftIdTakeOverResponses[keyof PostMailboxesByIdDraftsByDraftIdTakeOverResponses];
 
 export type PostMailboxesByIdThreadsByThreadIdReadData = {
     body: PostMailboxThreadRead;

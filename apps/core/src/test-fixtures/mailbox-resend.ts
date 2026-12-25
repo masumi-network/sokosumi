@@ -25,6 +25,7 @@ export interface FakeMailboxResend {
   /** Gets the draft's ids with its `idempotencyKey` and `signal`. */
   sendDraft?: Fake;
   getDraft?: Fake;
+  updateDraft?: Fake;
   deleteDraft?: Fake;
   /** Answers a `ReceivedEmail`. */
   getReceivedEmail?: Fake;
@@ -68,6 +69,7 @@ export function fakeResendSdk(fake: FakeMailboxResend) {
           send: (draft: object, options: object) =>
             sdk(fake.sendDraft)({ ...draft, ...options }),
           get: sdk(fake.getDraft),
+          update: (draft: unknown) => sdk(fake.updateDraft)(draft),
           remove: sdk(fake.deleteDraft),
         },
         threads: {

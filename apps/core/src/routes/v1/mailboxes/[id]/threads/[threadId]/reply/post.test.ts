@@ -102,6 +102,11 @@ vi.mock("@/lib/db/prisma", () => {
     mailboxEmail,
     // The rows per recipient are under test in `mailbox-delivery.postgres.test.ts`.
     mailboxEmailRecipient: { findMany: async () => [] },
+    // Saved drafts are under test in `mailbox-saved-draft.postgres.test.ts`.
+    mailboxSavedDraft: {
+      findFirst: async () => null,
+      findMany: async () => [],
+    },
   };
   return {
     default: {
@@ -466,6 +471,7 @@ describe("reply from a Mailbox", () => {
       from: ANN,
       replyAll: [],
       leftOff: [],
+      draft: null,
     });
 
     const changed = await reply();
@@ -507,6 +513,7 @@ describe("replying to everyone", () => {
       from: ANN,
       replyAll: ["bob@x.test", "cy@x.test"],
       leftOff: ["cuso@cmo.test"],
+      draft: null,
     });
     expect(
       (await reply({ cc: ["bob@x.test"], bcc: ["cy@x.test"] })).status,

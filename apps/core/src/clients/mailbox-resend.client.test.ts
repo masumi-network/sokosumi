@@ -279,6 +279,43 @@ describe("Mailbox Resend helpers", () => {
     expect(JSON.parse(String(draft?.body)).attachments).toEqual([sent]);
   });
 
+  it("save a reply draft on its email, and leave its files alone in an update without any", async () => {
+    const { createMailboxDraft, updateMailboxDraft } = await import(
+      "./mailbox-resend.client"
+    );
+    answer(200, { id: "draft-1" });
+    await createMailboxDraft(
+      {
+        inboxId: "inbox-a",
+        threadId: "thread-1",
+        replyToEmailId: "email-1",
+        to: ["ann@x.test"],
+        text: "Hi",
+      },
+      NO_WAIT,
+    );
+    const [, created] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(JSON.parse(String(created?.body))).toEqual({
+      thread_id: "thread-1",
+      reply_to_email_id: "email-1",
+      to: ["ann@x.test"],
+      text: "Hi",
+    });
+
+    answer(200, { id: "draft-1" });
+    await updateMailboxDraft(
+      { inboxId: "inbox-a", draftId: "draft-1", cc: [], bcc: [], text: null },
+      NO_WAIT,
+    );
+    const [url, updated] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(String(url)).toMatch(/\/inboxes\/inbox-a\/drafts\/draft-1$/);
+    expect(JSON.parse(String(updated?.body))).toEqual({
+      cc: [],
+      bcc: [],
+      text: null,
+    });
+  });
+
   it("forward an email with its recipients and no files or subject of ours", async () => {
     answer(200, { id: "sent-1" });
     const { reserveMailboxForward } = await import("./mailbox-resend.client");
@@ -332,6 +369,30 @@ describe("the shared window", () => {
       expect(redis.count).toHaveBeenCalledOnce();
     }
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("leaves people two of three calls a second when autosaves use theirs", async () => {
+    answer(200, { id: "draft-1" });
+    const { getMailboxDraft } = await import("./mailbox-resend.client");
+    const counts = new Map<string, number>();
+    redis.count.mockReset().mockImplementation(async (key: string) => {
+      const name = key.replace(/:\d+$/, "");
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+      return counts.get(name);
+    });
+    const ids = { inboxId: "inbox-1", draftId: "draft-1" };
+    const autosave = { waitSeconds: 0, autosave: true };
+    await getMailboxDraft(ids, autosave);
+    for (let save = 0; save < 3; save += 1)
+      await expect(getMailboxDraft(ids, autosave)).rejects.toMatchObject({
+        failure: "busy",
+      });
+    await getMailboxDraft(ids, NO_WAIT);
+    await getMailboxDraft(ids, NO_WAIT);
+    await expect(getMailboxDraft(ids, NO_WAIT)).rejects.toMatchObject({
+      failure: "busy",
+    });
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it("gives an inbox read a deadline", async () => {

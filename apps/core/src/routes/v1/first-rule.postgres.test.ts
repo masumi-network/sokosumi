@@ -600,6 +600,7 @@ const NAMED_AS_GENERIC = [
   "contactId",
   "couponId",
   "decisionId",
+  "draftId",
   "emailId",
   "eveSessionId",
   "fileId",

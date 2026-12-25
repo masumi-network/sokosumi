@@ -106,6 +106,7 @@ export async function closeMailbox(
     await prisma.mailboxThreadReadState.deleteMany({ where: { mailboxId } });
     await prisma.mailboxThread.deleteMany({ where: { mailboxId } });
     await prisma.mailboxThreadNote.deleteMany({ where: { mailboxId } });
+    await prisma.mailboxSavedDraft.deleteMany({ where: { mailboxId } });
     await deleteMailboxCaches(mailboxId);
     // Last, so CLOSED means done. A CLOSED row that keeps its inbox id is an
     // unreconciled create (`mailbox-create.service.ts`).

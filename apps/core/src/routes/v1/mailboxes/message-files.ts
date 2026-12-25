@@ -52,6 +52,12 @@ export const messageWithFiles: [WithFiles, WithFiles] = [
   },
 ];
 
+/** Files the caller would believe saved or sent, though the draft keeps its own. */
+export function requireFilesTaken(files: File[], replaceFiles?: boolean) {
+  if (files.length > 0 && !replaceFiles)
+    throw unprocessableEntity("Files need replaceFiles");
+}
+
 /**
  * The two bodies {@link messageWithFiles} takes. The type names only JSON: that
  * is what reaches the handler.

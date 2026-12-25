@@ -4,6 +4,7 @@ import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { savedReplyDrafts } from "@/lib/mailbox/saved-draft";
 import {
   mailboxReplyTargetSchema,
   mailboxThreadEmailParamsSchema,
@@ -31,10 +32,14 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id, threadId, emailId } = c.req.valid("param");
-    const target = await readThroughMailbox(
+    const [target, [draft = null]] = await readThroughMailbox(
       c,
       id,
-      (mailbox) => readMailboxReplyTarget(mailbox, threadId, emailId),
+      (mailbox) =>
+        Promise.all([
+          readMailboxReplyTarget(mailbox, threadId, emailId),
+          savedReplyDrafts(mailbox.id, { repliedEmailId: emailId }),
+        ]),
       "reply",
     );
     if (!target) throw notFound("Not Found");
@@ -45,6 +50,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         replyAll: target.replyAll,
         leftOff: target.leftOff,
         from: target.from,
+        draft,
       }),
     );
   });

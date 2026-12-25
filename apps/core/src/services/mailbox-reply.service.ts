@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 
 import {
   getInboxThreadMessage,
+  getMailboxDraft,
   getMailboxReceivedEmail,
   isEmailRefusal,
   isMailboxResendFailure,
@@ -12,7 +13,9 @@ import {
   MailboxResendError,
   type Patience,
   readMailboxRawEmail,
+  reserveMailboxDraftSend,
   reserveMailboxReply,
+  updateMailboxDraft,
 } from "@/clients/mailbox-resend.client";
 import { getEnv } from "@/config/env";
 import {
@@ -29,7 +32,11 @@ import {
   type MailboxCaller,
   resolveMailboxCaller,
 } from "@/lib/mailbox/access";
-import { filesRefused, type MailboxFile } from "@/lib/mailbox/attachments";
+import {
+  filesRefused,
+  type MailboxFile,
+  requireSendableFiles,
+} from "@/lib/mailbox/attachments";
 import {
   invalidateMailboxThreadCaches,
   readCachedValue,
@@ -64,6 +71,16 @@ import {
   type ReplyTarget,
   replyTarget,
 } from "@/lib/mailbox/reply-target";
+import {
+  dropSavedDraft,
+  findSavedDraft,
+  readSavedDraft,
+  requireDraftWriter,
+  savedDraftChanged,
+  savedDraftGone,
+  savedDraftRefusal,
+  withSavedDraftLock,
+} from "@/lib/mailbox/saved-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { type AuthenticationContext, isPersonSession } from "@/middleware/auth";
 import { isActiveUser } from "@/middleware/auth-active-user";
@@ -164,6 +181,15 @@ export interface MailboxSendInput {
   draftId: string;
   /** The unconfirmed reply or new email the person chose to send past. */
   unresolvedReplyId?: string;
+  savedDraft?: SavedDraftToSend;
+}
+
+/** The saved draft this sends, as its writer last saw it. */
+export interface SavedDraftToSend {
+  id: string;
+  revision: number;
+  /** It goes out with exactly the request's files; otherwise with its own. */
+  replaceFiles?: boolean;
 }
 
 export interface MailboxReplyInput extends MailboxSendInput {
@@ -180,7 +206,7 @@ export interface MailboxReplyInput extends MailboxSendInput {
   answersKey?: string;
 }
 
-function takesNoReply() {
+export function takesNoReply() {
   return unprocessableEntity("This email cannot be replied to from here", {
     kind: CORE_API_ERROR_KINDS.MAILBOX_EMAIL_TAKES_NO_REPLY,
   });
@@ -277,11 +303,100 @@ function addedTo(target: ReplyTarget, addresses: string[]): string[] {
   return addresses.filter((address) => !known.has(address.toLowerCase()));
 }
 
+/** The saved draft's part of a draft's hash. */
+export function savedDraftContent(draft?: SavedDraftToSend): string[] {
+  if (!draft) return [];
+  const { id, revision, replaceFiles = false } = draft;
+  return [JSON.stringify({ savedDraft: [id, revision, replaceFiles] })];
+}
+
+/**
+ * Writes the final content into a saved draft and reserves its send. Resend
+ * sends a draft once, so a repeat sends the kept one as it is.
+ */
+export async function prepareSavedDraft(
+  input: MailboxSendInput,
+  savedDraft: SavedDraftToSend,
+  email: {
+    reply?: { threadId: string; emailId: string };
+    to: string[];
+    cc: string[];
+    bcc: string[];
+    /** Unset, the draft keeps its own: a reply's is the thread's. */
+    subject?: string;
+  },
+  idempotencyKey: string,
+  keptDraftId?: string,
+): ReturnType<MailboxSend["prepare"]> {
+  const { mailbox, caller, text, files = [] } = input;
+  const { reply, ...fields } = email;
+  const { id, revision, replaceFiles } = savedDraft;
+  const inboxId = mailbox.resendInboxId;
+  const row = await findSavedDraft(mailbox.id, { id });
+  if (row) {
+    if (
+      row.repliedEmailId !== (reply?.emailId ?? null) ||
+      row.resendThreadId !== (reply?.threadId ?? null)
+    )
+      throw savedDraftGone();
+    requireDraftWriter(row, caller.userId, revision);
+  }
+  let draftId = keptDraftId;
+  if (!draftId) {
+    if (!row) throw savedDraftGone();
+    // Its first save was never confirmed: the next one settles that.
+    if (!row.resendDraftId) throw savedDraftChanged(row);
+    const ids = { inboxId, draftId: row.resendDraftId };
+    const draft = await readSavedDraft(mailbox.id, id, () =>
+      getMailboxDraft(ids, REPLY),
+    );
+    if (!replaceFiles)
+      requireSendableFiles(
+        (draft.attachments ?? []).map(({ filename, size }) => ({
+          name: filename,
+          size,
+        })),
+      );
+    await updateMailboxDraft(
+      { ...ids, ...fields, text, ...(replaceFiles && { attachments: files }) },
+      { ...REPLY, beforeCall: () => requireReplyAccess(input, prisma) },
+    ).catch((error: unknown) => {
+      throw savedDraftRefusal(error, files.length > 0);
+    });
+    draftId = ids.draftId;
+  }
+  const ids = { inboxId, draftId };
+  const send = await reserveMailboxDraftSend(REPLY);
+  return {
+    resendDraftId: draftId,
+    send: async (budgetMs) => {
+      const outcome = await send(
+        { ...ids, reply: Boolean(reply), idempotencyKey },
+        budgetMs,
+      );
+      // A kept draft had an unknown outcome, which a refusal now does not settle.
+      return !keptDraftId && "refused" in outcome
+        ? { refused: savedDraftRefusal(outcome.refused, files.length > 0) }
+        : outcome;
+    },
+  };
+}
+
+/** Stops a reply past the draft someone else writes for the same email. */
+async function requireNoOtherDraft(
+  tx: Prisma.TransactionClient,
+  { mailbox, caller, emailId, savedDraft }: MailboxReplyInput,
+): Promise<void> {
+  if (savedDraft || !getEnv().MAILBOX_COMPOSE_ENABLED) return;
+  const row = await findSavedDraft(mailbox.id, { repliedEmailId: emailId }, tx);
+  if (row && row.editor?.id !== caller.userId) throw savedDraftChanged(row);
+}
+
 /** Sends one reply, and only to who the person saw. */
 export async function sendMailboxReply(
   input: MailboxReplyInput,
 ): Promise<{ emailId: string }> {
-  const { threadId, emailId, text, mailbox, files = [] } = input;
+  const { threadId, emailId, text, mailbox, savedDraft, files = [] } = input;
   const target = await requireSeenRecipient(input);
   const { recipient } = target;
   const { cc, bcc } = requireRecipients({
@@ -308,8 +423,11 @@ export async function sendMailboxReply(
       // Only when there are any: a draft from before them still repeats.
       ...(copies.length > 0 ? [JSON.stringify([cc, bcc])] : []),
       ...replyDraftFiles(files),
+      ...savedDraftContent(savedDraft),
     ],
-    repeatMs: REPEAT_MS,
+    // Resend sends a saved draft once, however late the repeat.
+    repeatMs: savedDraft ? undefined : REPEAT_MS,
+    savedDraftId: savedDraft?.id,
     cap: async (draft) => {
       const name = await mailboxReplyCap(draft);
       if (name) return { name, retryAfterSeconds: 3_600 };
@@ -317,9 +435,17 @@ export async function sendMailboxReply(
         ? mailboxComposeCap({ ...draft, recipients: added.length })
         : null;
     },
-    prepare: async (idempotencyKey) => {
+    prepare: async (idempotencyKey, keptDraftId) => {
       await requireAddedAllowed(prisma);
       await requireDomainsTakeMail(added);
+      if (savedDraft)
+        return prepareSavedDraft(
+          input,
+          savedDraft,
+          { reply: { threadId, emailId }, to: [recipient], cc, bcc },
+          idempotencyKey,
+          keptDraftId,
+        );
       const send = await reserveMailboxReply(REPLY);
       return {
         send: async (budgetMs) => {
@@ -347,6 +473,7 @@ export async function sendMailboxReply(
     recheck: async (tx) => {
       if (await isGuarded(tx, mailbox.id, emailId)) throw takesNoReply();
       await requireNoUnseenAnswer(tx, input);
+      await requireNoOtherDraft(tx, input);
       await requireAddedAllowed(tx);
     },
   });
@@ -364,6 +491,8 @@ export interface MailboxSend {
   content: string[];
   /** How long a repeat is safe; unset, always. */
   repeatMs?: number;
+  /** The saved draft it sends: locked for the send, gone once the email is out. */
+  savedDraftId?: string;
   cap: (
     draft: ReplyDraft,
   ) => Promise<{ name: string; retryAfterSeconds: number } | null>;
@@ -392,7 +521,17 @@ export interface MailboxSend {
  * in the thread until a repeat settles it or another one they chose to send
  * past it is out.
  */
-export async function sendOnce(
+export function sendOnce(
+  input: Omit<MailboxSendInput, "text">,
+  email: MailboxSend,
+): Promise<{ emailId: string }> {
+  const send = () => sendOneAtATime(input, email);
+  return email.savedDraftId
+    ? withSavedDraftLock(input.mailbox.id, email.savedDraftId, send)
+    : send();
+}
+
+async function sendOneAtATime(
   input: Omit<MailboxSendInput, "text">,
   email: MailboxSend,
 ): Promise<{ emailId: string }> {
@@ -545,6 +684,8 @@ async function sendLocked(
   /** Only an email that is out ends the warning about those it was sent past. */
   const settle = async (tx: Prisma.TransactionClient, emailId: string) => {
     await recordSentReply(tx, row, { id: emailId, receivedAt: new Date() });
+    if (email.savedDraftId)
+      await dropSavedDraft(mailbox.id, email.savedDraftId, tx);
     for (const reply of sentPast)
       await tx.mailboxEmail.updateMany({
         where: { id: reply.id, resendEmailId: reply.resendEmailId },

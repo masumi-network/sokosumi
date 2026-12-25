@@ -160,6 +160,16 @@ export function filesRefused(
   });
 }
 
+export function requireSendableFiles(
+  files: { name: string; size: number }[],
+): void {
+  const problem = mailboxFilesProblem(files);
+  if (problem === "tooLarge") throw filesTooLarge();
+  if (problem === "tooMany") throw filesRefused("Too many files");
+  if (problem === "empty") throw filesRefused("A file is empty");
+  if (problem) throw filesRefused("A file is of a type that cannot be sent");
+}
+
 /** The files a person adds, under the names they are sent with. */
 export async function readMailboxFiles(files: File[]): Promise<MailboxFile[]> {
   const named = files.map((file) => ({
@@ -167,11 +177,7 @@ export async function readMailboxFiles(files: File[]): Promise<MailboxFile[]> {
     name: safeFilename(file.name),
     size: file.size,
   }));
-  const problem = mailboxFilesProblem(named);
-  if (problem === "tooLarge") throw filesTooLarge();
-  if (problem === "tooMany") throw filesRefused("Too many files");
-  if (problem === "empty") throw filesRefused("A file is empty");
-  if (problem) throw filesRefused("A file is of a type that cannot be sent");
+  requireSendableFiles(named);
   return Promise.all(
     named.map(async ({ file, name }) => ({
       filename: name,

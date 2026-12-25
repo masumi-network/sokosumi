@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
  */
 const CLEANUP = {
   MailboxMember: { close: "delete", disconnect: "delete" },
+  MailboxSavedDraft: { close: "delete", disconnect: "delete" },
   MailboxThread: { close: "delete", disconnect: "delete" },
   MailboxThreadNote: { close: "delete", disconnect: "delete" },
   MailboxThreadReadState: { close: "delete", disconnect: "delete" },

@@ -65,6 +65,7 @@ model User {
   mailboxThreadReads      MailboxThreadReadState[] @relation("MailboxThreadReader")
   mailboxThreadsAssigned  MailboxThread[]         @relation("MailboxThreadAssignee")
   mailboxThreadNotes      MailboxThreadNote[]     @relation("MailboxThreadNoteAuthor")
+  mailboxDraftsSaved      MailboxSavedDraft[]     @relation("MailboxSavedDraftEditor")
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 
