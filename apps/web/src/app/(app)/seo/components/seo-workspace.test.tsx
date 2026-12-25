@@ -115,14 +115,14 @@ vi.mock("@/lib/auth/auth.client", () => ({
 
 const clients: QueryClient[] = [];
 const goalCopy = messages.App.Seo.setup.goal;
-// Unrelated run/schedule cases use an already connected account. Connection cases keep their own fixtures.
+// Unrelated run/schedule cases use an already connected Search Console account. Connection cases keep their own fixtures.
 function connectedSeoResponse(workspace: ProjectSeoWorkspace, url: string) {
   return Response.json(
     url.startsWith("/api/seo/connections/")
       ? {
           provider: url.endsWith("/ga4") ? "ga4" : "search_console",
           name: "Google",
-          status: "connected",
+          status: url.endsWith("/ga4") ? "not_connected" : "connected",
           source: "native",
         }
       : workspace,
@@ -5166,9 +5166,11 @@ describe("SEO workspace integration", () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     const read = vi.fn(async (url: string) =>
-      url.includes("/brief")
-        ? new Promise<Response>(() => {})
-        : connectedSeoResponse(workspace, url),
+      url.includes("/brief/suggestion")
+        ? new Response(null, { status: 503 })
+        : url.includes("/brief")
+          ? new Promise<Response>(() => {})
+          : connectedSeoResponse(workspace, url),
     );
     vi.stubGlobal("fetch", read);
     mutate.mockResolvedValue({ ok: true, value: null });
@@ -5207,7 +5209,7 @@ describe("SEO workspace integration", () => {
     expect(saveGoal).not.toHaveBeenCalled();
   });
 
-  it("discards consent to an old revision while its full-audit review is open", async () => {
+  it("blocks a changed revision while its full-audit review is open", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     const page = workspace.pages[0];
@@ -5229,10 +5231,9 @@ describe("SEO workspace integration", () => {
       await setup.findByRole("combobox", { name: goalCopy.question }),
     );
     await user.click(await screen.findByRole("option", { name: "Read" }));
-    await user.click(setup.getByRole("checkbox", { name: goalCopy.include }));
     await user.click(setup.getByRole("button", { name: "Run full audit" }));
     const review = within(await screen.findByRole("dialog"));
-    expect(review.getByRole("checkbox", { name: /Read/ })).toBeChecked();
+    expect(review.getByText("Read")).toBeVisible();
     await act(async () => {
       brief = {
         ...brief,
@@ -5244,24 +5245,20 @@ describe("SEO workspace integration", () => {
         brief,
       );
     });
-    expect(
-      await review.findByRole("checkbox", { name: /Subscribe/ }),
-    ).not.toBeChecked();
+    expect(await review.findByText("Subscribe")).toBeVisible();
     await user.click(review.getByRole("button", { name: "Run full audit" }));
     expect(mutate).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     await user.click(setup.getByRole("button", { name: "Run full audit" }));
     expect(
-      within(await screen.findByRole("dialog")).getByRole("checkbox", {
-        name: /Subscribe/,
-      }),
-    ).not.toBeChecked();
+      within(await screen.findByRole("dialog")).getByText("Subscribe"),
+    ).toBeVisible();
     expect(saveGoal).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
   });
 
   it.each(["viewer", "session", "scope"] as const)(
-    "discards the draft and consent when the %s changes during review",
+    "discards the draft when the %s changes during review",
     async (change) => {
       const user = userEvent.setup();
       const workspace = seoTestWorkspace();
@@ -5288,13 +5285,10 @@ describe("SEO workspace integration", () => {
         await setup.findByRole("combobox", { name: goalCopy.question }),
       );
       await user.click(await screen.findByRole("option", { name: "Buy" }));
-      await user.click(setup.getByRole("checkbox", { name: goalCopy.include }));
       await user.click(setup.getByRole("button", { name: "Run full audit" }));
       expect(
-        within(await screen.findByRole("dialog")).getByRole("checkbox", {
-          name: /Buy/,
-        }),
-      ).toBeChecked();
+        within(await screen.findByRole("dialog")).getByText("Buy"),
+      ).toBeVisible();
       if (change === "viewer") {
         viewer.userId = "another-owner";
         refreshViewer();
@@ -5334,7 +5328,7 @@ describe("SEO workspace integration", () => {
         currentSetup.getByRole("button", { name: "Run full audit" }),
       );
       const review = within(await screen.findByRole("dialog"));
-      expect(review.queryByRole("checkbox", { name: /Buy/ })).toBeNull();
+      expect(review.queryByText("Buy")).toBeNull();
       await user.click(review.getByRole("button", { name: "Run full audit" }));
       await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
       const body = mutate.mock.calls[0][0].command.body;
@@ -5376,31 +5370,32 @@ describe("SEO workspace integration", () => {
     await waitFor(() =>
       expect(setup.getByLabelText(goalCopy.question)).toHaveTextContent("Buy"),
     );
-    const share = setup.getByRole("checkbox", { name: goalCopy.include });
-    expect(share).not.toBeChecked();
-    await user.click(share);
+    expect(
+      setup.queryByRole("checkbox", { name: "Share this goal" }),
+    ).toBeNull();
     await user.click(advanced);
     expect(advanced).toHaveAttribute("aria-expanded", "false");
-    expect(setup.getByText("This audit will use “Buy”.")).toBeVisible();
+    // The goal stays in view while the fold is closed.
+    expect(setup.getByText("Page goal: Buy")).toBeVisible();
+    expect(setup.queryByLabelText(goalCopy.question)).toBeNull();
+
     const run = setup.getByRole("button", { name: "Run full audit" });
     await user.click(run);
     expect(saveGoal).not.toHaveBeenCalled();
     const review = within(await screen.findByRole("dialog"));
-    expect(review.getByRole("checkbox", { name: /Buy/ })).toBeChecked();
+    expect(review.getByText("Buy")).toBeVisible();
     expect(mutate).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     expect(saveGoal).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
 
-    // Include the goal in this new review explicitly.
+    // Reopening review includes the same goal.
     await user.click(advanced);
     const selector = await setup.findByRole("combobox", {
       name: goalCopy.question,
     });
     expect(selector).toHaveTextContent("Buy");
-    const include = setup.getByRole("checkbox", { name: goalCopy.include });
-    expect(include).not.toBeChecked();
-    await user.click(include);
+
     await user.click(run);
     const confirm = within(await screen.findByRole("dialog")).getByRole(
       "button",
@@ -5459,7 +5454,7 @@ describe("SEO workspace integration", () => {
     );
     await user.click(setup.getByRole("button", { name: "Run full audit" }));
     const review = within(await screen.findByRole("dialog"));
-    expect(review.queryByRole("checkbox", { name: /Buy/ })).toBeNull();
+    expect(review.queryByText("Buy")).toBeNull();
     expect(saveGoal).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
     mutate.mockResolvedValue({ ok: true, value: null });
@@ -5475,8 +5470,8 @@ describe("SEO workspace integration", () => {
   });
 
   it.each([false, true])(
-    "revokes public sharing for a changed goal while saving it in a full audit (share another page: %s)",
-    async (shareOtherPage) => {
+    "includes only goals in the current scope (second page included: %s)",
+    async (otherInScope) => {
       const user = userEvent.setup();
       const workspace = seoTestWorkspace();
       const other = workspace.pages[0];
@@ -5487,7 +5482,9 @@ describe("SEO workspace integration", () => {
       };
       // The workspace list is not the approved order of this scope.
       workspace.pages = [other, first];
-      workspace.scope.pageIds = [first.id, other.id];
+      workspace.scope.pageIds = otherInScope
+        ? [first.id, other.id]
+        : [first.id];
       const brief = {
         revision: 7,
         pages: [
@@ -5509,29 +5506,23 @@ describe("SEO workspace integration", () => {
       renderWorkspace(workspace);
       const setup = within(screen.getByTestId("seo-setup"));
       await user.click(await setup.findByRole("button", { name: "Advanced" }));
-      expect(await setup.findByText(first.url)).toBeVisible();
+      if (otherInScope) expect(await setup.findByText(first.url)).toBeVisible();
       expect(setup.getByLabelText(goalCopy.question)).toHaveTextContent("Buy");
       await user.click(setup.getByLabelText(goalCopy.question));
       await user.click(
         await screen.findByRole("option", { name: "Subscribe" }),
       );
-      await user.click(setup.getByRole("checkbox", { name: goalCopy.include }));
       await user.click(setup.getByRole("button", { name: "Run full audit" }));
       const dialog = within(await screen.findByRole("dialog"));
-      expect(dialog.getByRole("checkbox", { name: /Read/ })).not.toBeChecked();
-      const proposed = dialog.getByRole("checkbox", { name: /Subscribe/ });
-      expect(proposed).toBeChecked();
-      await user.click(proposed);
-      if (shareOtherPage)
-        await user.click(dialog.getByRole("checkbox", { name: /Read/ }));
+      expect(dialog.getByText("Subscribe")).toBeVisible();
+      expect(Boolean(dialog.queryByText("Read"))).toBe(otherInScope);
       await user.click(dialog.getByRole("button", { name: "Run full audit" }));
       await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
       const body = mutate.mock.calls[0][0].command.body;
-      if (shareOtherPage) {
-        expect(body.sharedBrief).toEqual({ pageIds: [other.id], revision: 7 });
-      } else {
-        expect(body).not.toHaveProperty("sharedBrief");
-      }
+      expect(body.sharedBrief).toEqual({
+        revision: 7,
+        pageIds: otherInScope ? [other.id, first.id] : [first.id],
+      });
       expect(body.setupGoal).toEqual({
         pageId: first.id,
         expectedRevision: 7,
@@ -5632,13 +5623,9 @@ describe("SEO workspace integration", () => {
       await screen.findByRole("button", { name: "Continue without Google" }),
     );
     const setup = within(screen.getByTestId("seo-setup"));
-    expect(
-      setup.queryByText("The audit detects the page goal from its content."),
-    ).toBeNull();
+    expect(setup.queryByText(goalCopy.automatic)).toBeNull();
     await user.click(await setup.findByRole("button", { name: "Advanced" }));
-    expect(
-      setup.queryByText("The audit detects the page goal from its content."),
-    ).toBeNull();
+    expect(setup.queryByText(goalCopy.automatic)).toBeNull();
     await user.click(
       await setup.findByRole("combobox", {
         name: goalCopy.question,
@@ -5646,15 +5633,13 @@ describe("SEO workspace integration", () => {
     );
     await user.click(await screen.findByRole("option", { name: "Read" }));
     expect(
-      setup.queryByRole("checkbox", { name: goalCopy.include }),
+      setup.queryByRole("checkbox", { name: "Share this goal" }),
     ).toBeNull();
     await user.click(setup.getByRole("button", { name: "Run page check" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(saveGoal).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
-    expect(
-      dialog.queryByText("Share page goals in this public task"),
-    ).toBeNull();
+    expect(dialog.queryByText(messages.App.Seo.brief.share)).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Start page check" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     expect(mutate.mock.calls[0][0].command.body.kind).toBe("page_check");
@@ -5833,7 +5818,7 @@ describe("SEO workspace integration", () => {
     await user.click(await screen.findByRole("option", { name: "Buy" }));
     expect(setup.getByText(goalCopy.pausedDraft)).toBeVisible();
     expect(
-      setup.queryByRole("checkbox", { name: goalCopy.include }),
+      setup.queryByRole("checkbox", { name: "Share this goal" }),
     ).toBeNull();
     expect(saveGoal).not.toHaveBeenCalled();
     expect(setup.queryByRole("button", { name: "Save page goal" })).toBeNull();
@@ -5942,6 +5927,7 @@ describe("SEO workspace integration", () => {
     await user.click(screen.getByRole("menuitem", { name: "Add a page" }));
     const addPage = screen.getByRole("dialog", { name: "Add a page" });
     expect(addPage).toBeVisible();
+    await user.click(within(addPage).getByText("Page details (optional)"));
     // A new page relates to the main page unless the user says it stands alone.
     expect(
       within(addPage).getByRole("combobox", { name: "Related to" }),
@@ -6608,7 +6594,7 @@ describe("SEO workspace integration", () => {
                   status: "available",
                   reason: null,
                   properties: [
-                    { id: "properties/123", name: "Current Google account" },
+                    { id: "properties/123", name: "example.com (GA4)" },
                   ],
                 }
               : workspace,
@@ -6617,7 +6603,7 @@ describe("SEO workspace integration", () => {
     );
     renderWorkspace(workspace);
     await openStatisticsSetup(userEvent);
-    expect(await screen.findByText("Current Google account")).toBeVisible();
+    expect(await screen.findByText("example.com (GA4)")).toBeVisible();
     // The accounts are one card; its one menu holds the rare account actions per source.
     await userEvent.click(
       await screen.findByRole("button", { name: "Google account options" }),
@@ -6635,7 +6621,7 @@ describe("SEO workspace integration", () => {
     expect(await screen.findByRole("alertdialog")).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(screen.getByText("Current Google account")).toBeVisible();
+    expect(screen.getByText("example.com (GA4)")).toBeVisible();
   });
 
   it("leads the chat examples with the question about Google's results when no keyword is in them", async () => {
@@ -6945,7 +6931,7 @@ describe("SEO workspace integration", () => {
     const dialog = screen.getByRole("dialog");
     expect(
       screen.getByText(
-        "The audit covers the pages you selected and can add up to 4 more pages of this site that fit your goal. It also checks indexing for other relevant pages, up to 10 pages total.",
+        "Your selection plus up to 4 related pages chosen automatically. Up to 10 internal links and 10 indexing checks.",
       ),
     ).toBeVisible();
     // The full audit reviews its pages and its price: it asks for no check type or keyword, its market sits

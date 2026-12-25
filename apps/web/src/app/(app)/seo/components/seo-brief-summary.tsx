@@ -1,16 +1,13 @@
 "use client";
 
 import type { SeoAuditBrief } from "@sokosumi/core-client";
-import { Plus } from "lucide-react";
+import { Plus, Target } from "lucide-react";
 import { useTimeZone, useTranslations } from "next-intl";
-import { useId } from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
 } from "@/components/ui/holder-surface";
-import { Label } from "@/components/ui/label";
 import { seoResultFormat } from "@/i18n/seo-result-messages";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
@@ -22,19 +19,20 @@ import {
 import { SeoPageLink, seoSiteUrl } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-function useBriefState(model: SeoWorkspaceModel, brief = model.brief?.data) {
+function useBriefState(
+  model: SeoWorkspaceModel,
+  brief = model.brief?.data,
+  workspace = model.data,
+) {
   // No brief and no failed read: the read is still running, so its button would not know its own label.
   const loading = brief === undefined && !model.brief?.error;
   // A failed read without a saved brief: the button retries the read instead of opening an empty editor.
   const failed = !brief?.revision && Boolean(model.brief?.error);
   const retrying = loading && model.brief?.retrying;
   const pageGoals = (brief?.pages ?? []).flatMap((goal) => {
-    if (
-      !model.data.scope.pageIds.includes(goal.pageId) ||
-      (!goal.role && !goal.action)
-    )
+    if (!workspace.scope.pageIds.includes(goal.pageId) || !goal.action)
       return [];
-    const page = model.data.pages.find((p) => p.id === goal.pageId);
+    const page = workspace.pages.find((p) => p.id === goal.pageId);
     return page ? [{ page, goal }] : [];
   });
   return { brief, loading, failed, retrying, pageGoals };
@@ -115,7 +113,7 @@ export function SeoBriefControl({
       type="button"
       size="sm"
       variant="ghost"
-      className="min-h-10 gap-1.5 text-xs md:min-h-8"
+      className="min-h-10 gap-1.5 max-sm:px-0 max-sm:has-[>svg]:px-0 md:min-h-8"
       onClick={edit}
     >
       <Plus className="size-3.5" />
@@ -124,78 +122,20 @@ export function SeoBriefControl({
   );
 }
 
-function SeoBriefShareFieldset({
-  model,
-  brief,
-  pageGoals,
-  setupGoal,
-  onShareChange,
-}: {
-  model: SeoWorkspaceModel;
-  brief: SeoAuditBrief;
-  pageGoals: ReturnType<typeof useBriefState>["pageGoals"];
-  setupGoal?: { pageId: string; revision: number } | null;
-  onShareChange?: () => void;
-}) {
-  const t = useTranslations("App.Seo");
-  const helpId = useId();
-  return (
-    <fieldset
-      key={`${brief.revision}:${model.setupScopeKey}:${model.setupGoalPageId ?? ""}`}
-      className="border-border space-y-2 rounded-lg border p-3.5"
-    >
-      <legend className="px-1 text-xs font-medium">{t("brief.share")}</legend>
-      <p id={helpId} className="text-muted-foreground text-xs">
-        {t("brief.shareHelp")}
-      </p>
-      <input type="hidden" name="sharedBriefRevision" value={brief.revision} />
-      {pageGoals.map(({ page, goal }) => (
-        <div key={page.id} className="flex items-start gap-2">
-          <Checkbox
-            name="sharedGoalPage"
-            value={page.id}
-            id={`seo-goal-${page.id}`}
-            defaultChecked={
-              setupGoal?.pageId === page.id &&
-              setupGoal.revision === brief.revision
-            }
-            onCheckedChange={onShareChange}
-            aria-describedby={helpId}
-          />
-          <Label htmlFor={`seo-goal-${page.id}`} className="grid min-w-0 gap-1">
-            <span className="break-all">{page.url}</span>
-            <span className="text-muted-foreground text-xs font-normal">
-              {[
-                goal.role && t(`brief.roles.${goal.role}`),
-                goal.action &&
-                  t(`brief.actions.${goal.action.replaceAll(" ", "_")}`),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-          </Label>
-        </div>
-      ))}
-    </fieldset>
-  );
-}
-
-/** Page-goal sharing checkboxes and brief read error rendered below the compact controls strip when present. */
 export function SeoBriefDetails({
   model,
+  workspace = model.data,
   brief: briefProp,
-  setupGoal,
-  onShareChange,
 }: {
   model: SeoWorkspaceModel;
+  workspace?: SeoWorkspaceModel["data"];
   brief?: SeoAuditBrief;
-  setupGoal?: { pageId: string; revision: number } | null;
-  onShareChange?: () => void;
 }) {
   const t = useTranslations("App.Seo");
   const { brief, failed, retrying, pageGoals } = useBriefState(
     model,
     briefProp,
+    workspace,
   );
   const showInlineRetry =
     !model.data.availableActions.canEdit && Boolean(model.brief?.reload);
@@ -225,13 +165,39 @@ export function SeoBriefDetails({
         </div>
       ) : null}
       {!!pageGoals.length && brief ? (
-        <SeoBriefShareFieldset
-          model={model}
-          brief={brief}
-          pageGoals={pageGoals}
-          setupGoal={setupGoal}
-          onShareChange={onShareChange}
-        />
+        <section className="space-y-1.5" aria-label={t("brief.share")}>
+          <input
+            type="hidden"
+            name="sharedBriefRevision"
+            value={brief.revision}
+          />
+          {pageGoals.map(({ page, goal }) => (
+            <div key={page.id} className="flex items-start gap-2 text-sm">
+              <input type="hidden" name="sharedGoalPage" value={page.id} />
+              <Target
+                aria-hidden
+                className="text-muted-foreground mt-0.5 size-4 shrink-0"
+              />
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <span className="font-semibold">
+                  {[
+                    goal.role && t(`brief.roles.${goal.role}`),
+                    goal.action &&
+                      t(`brief.actions.${goal.action.replaceAll(" ", "_")}`),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+                <bdi className="text-muted-foreground wrap-anywhere">
+                  {page.url.replace(/^https:\/\//, "")}
+                </bdi>
+              </div>
+            </div>
+          ))}
+          <p className="ps-6 text-muted-foreground text-xs">
+            {t("brief.shareHelp")}
+          </p>
+        </section>
       ) : null}
     </div>
   );

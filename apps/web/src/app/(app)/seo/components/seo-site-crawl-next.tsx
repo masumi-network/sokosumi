@@ -45,7 +45,7 @@ export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
-        <AlertDialogHeader>
+        <AlertDialogHeader className="text-start">
           <AlertDialogTitle>{t("title")}</AlertDialogTitle>
           <AlertDialogDescription>{t("body")}</AlertDialogDescription>
         </AlertDialogHeader>

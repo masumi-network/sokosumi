@@ -8,6 +8,7 @@ import {
   SEO_STRATEGY_TEXT_MAX_LENGTH,
   type SeoStrategyPayload,
   seoOtherRanking,
+  seoRankingMarkets,
   seoStrategyIntentDemand,
   seoStrategyMissingDemand,
   seoStrategyOpportunity,
@@ -33,6 +34,7 @@ const placeEase = {
 };
 /** The fields Core reads from a site report. Zod drops every other field of the strategy block. */
 const source = z.object({
+  rankingMarkets: seoRankingMarkets.optional().catch(undefined),
   pages: z.array(z.unknown()).optional().catch(undefined),
   selection: z
     .object({
@@ -169,6 +171,23 @@ export function publicSeoStrategy(
     else if (audited.has(canonical)) verifiedPages.set(page.n, canonical);
     pages.set(page.n, page.url);
   }
+  const start = verifiedPages.get(START_PAGE);
+  const host = start && new URL(start).hostname.replace(/^www\./, "");
+  const rankingMarkets = host
+    ? parsed.data.rankingMarkets?.map((market) => ({
+        ...market,
+        rows: market.rows.filter((row) => {
+          const url = webAddress(row.url);
+          if (!url) return false;
+          const target = new URL(url);
+          return (
+            !target.username &&
+            !target.password &&
+            (target.hostname === host || target.hostname.endsWith("." + host))
+          );
+        }),
+      }))
+    : undefined;
   const {
     verdict,
     why,
@@ -336,6 +355,7 @@ export function publicSeoStrategy(
       );
       return business ? { business } : {};
     })(),
+    ...(rankingMarkets && { rankingMarkets }),
     ...publicSeoMarkets(
       parsed.data.strategy,
       verifiedPages.get(START_PAGE),

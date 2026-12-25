@@ -20,9 +20,11 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoAgentButton } from "./seo-agent-button";
+import { CountryRankings } from "./seo-country-rankings";
 import { SeoDate, SeoPeriod } from "./seo-date";
 import {
-  seoCountryRegion,
+  countryName,
+  marketName,
   seoMarketEvidence,
   seoMarketsShown,
 } from "./seo-markets-model";
@@ -37,20 +39,6 @@ import {
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const COUNTRIES_SHOWN = 5;
-const regions = new Intl.DisplayNames(["en"], { type: "region" });
-const languages = new Intl.DisplayNames(["en"], { type: "language" });
-const countryName = (code: string) => {
-  const region = seoCountryRegion(code);
-  return /^[A-Z]{2}$/.test(region) ? (regions.of(region) ?? code) : code;
-};
-const marketName = (country: string, language: string) =>
-  [
-    countryName(country),
-    /^[a-z]{2,3}$/i.test(language)
-      ? (languages.of(language) ?? language)
-      : language,
-  ].join(" · ");
-
 export function SeoMarkets({
   data,
   pageId,
@@ -209,6 +197,13 @@ export function SeoMarkets({
         data-testid="seo-markets-card"
         className={cn(HOLDER_ITEM_CLASS, "min-w-0 space-y-5 p-4 text-sm")}
       >
+        {site?.rankingMarkets?.map((result) => (
+          <CountryRankings
+            key={result.countryCode}
+            result={result}
+            market={market}
+          />
+        ))}
         {internationalShare !== null &&
         primaryShare !== null &&
         primaryCountry ? (
@@ -289,13 +284,13 @@ export function SeoMarkets({
           <p className="text-muted-foreground text-sm">
             {t(`note.${note}`)} · <SeoDate day report value={site.observedAt} />
           </p>
-        ) : (
+        ) : !site?.rankingMarkets?.length ? (
           <p className="text-muted-foreground text-sm">{t("missing")}</p>
-        )}
+        ) : null}
 
         {countries && evidence ? (
           <div className="space-y-3 border-t pt-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="space-y-1">
               <h4 className="text-sm font-medium">{t("observed")}</h4>
               <p className="text-muted-foreground text-xs">
                 <SeoPeriod
@@ -311,7 +306,14 @@ export function SeoMarkets({
             ) : null}
             {foreign.length ? (
               <>
-                <Table className={SEO_STACKED_TABLE_CLASS}>
+                <Table
+                  className={cn(
+                    SEO_STACKED_TABLE_CLASS,
+                    "max-sm:[&_tbody_tr]:px-0",
+                    internationalShare === null &&
+                      "max-sm:[&_td:last-child:not(:empty)]:col-span-1",
+                  )}
+                >
                   <TableHeader>
                     <TableRow>
                       <TableHead scope="col">{t("countryColumn")}</TableHead>

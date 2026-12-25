@@ -828,6 +828,8 @@ src/app/(app)/seo/components/seo-promotion-places-model.ts#seoCommonEase|map|Map
 src/app/(app)/seo/components/seo-promotion-places-model.ts#seoPromotionGroups|map|Map|1
 src/app/(app)/seo/components/seo-rank-history-model.ts#seoRankHistory|map|Map|1
 src/app/(app)/seo/components/seo-rank-history-model.ts#seoRankHistory|map|Map|2
+src/app/(app)/seo/components/seo-ranking-extras.tsx#dismissed|storage|getItem|1
+src/app/(app)/seo/components/seo-ranking-extras.tsx#useRankingExtras/toggle|storage|setItem|1
 src/app/(app)/seo/components/seo-report-files-model.ts#seoReportVersions|map|Map|1
 src/app/(app)/seo/components/seo-report-files-model.ts#seoTaskReportFiles|map|Map|1
 src/app/(app)/seo/components/seo-report-history.ts#reportHypotheses|map|Map|1
@@ -870,6 +872,7 @@ src/app/(app)/seo/components/use-archive-seo-audit.ts#<module>|map|Map|1
 src/app/(app)/seo/components/use-create-seo-audit.ts#useCreateSeoAudit|map|Map|1
 src/app/(app)/seo/components/use-seo-analytics-line.ts#useSeoAnalyticsLine|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/use-seo-analytics-line.ts#useSeoAnalyticsLine|query-wrapper|useSeoConnectionStatus|2
+src/app/(app)/seo/components/use-seo-audit-analytics.ts#useSeoAuditAnalytics|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList/queryFn|map|Map|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList/read|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList|query|useQuery|1
@@ -907,6 +910,8 @@ src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles/mutationF
 src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles/mutationFn|query-client|setQueriesData|1
 src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles|map|Map|1
 src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles|query|useQuery|1
+src/app/(app)/seo/components/use-seo-setup-detection.ts#useSeoSetupCheck|query-wrapper|useSeoConnectionStatus|1
+src/app/(app)/seo/components/use-seo-setup-detection.ts#useSeoSetupCheck|query-wrapper|useSeoConnectionStatus|2
 src/app/(app)/seo/components/use-seo-site-traffic.ts#useSeoSiteTraffic/queryFn|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-site-traffic.ts#useSeoSiteTraffic|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/use-seo-site-traffic.ts#useSeoSiteTraffic|query|useQuery|1

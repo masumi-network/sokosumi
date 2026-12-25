@@ -93,37 +93,35 @@ export function SeoAnalysisSummary({
   );
 }
 
-/** Clickable market & Search Console pill button that toggles the one-off full audit options drawer. */
+/** Clickable market pill button that toggles the one-off full audit options drawer. */
 export function SeoFullAuditOptionsButton({
   controlsId,
   open,
   onToggle,
   countryCode,
   languageCode,
-  googleConnected,
+  detecting,
 }: {
   controlsId: string;
   open: boolean;
   onToggle: () => void;
   countryCode: string;
   languageCode: string;
-  googleConnected: boolean;
+  /** The page is still read: the market is not known yet. */
+  detecting: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const locale = useLocale();
-  const summary = [
-    seoMarketName(locale, countryCode, languageCode),
-    googleConnected ? t("analysis.searchConsoleOn") : null,
-  ]
-    .filter(Boolean)
-    .join("\u00a0·\u00a0");
+  const summary = detecting
+    ? t("analysis.marketDetecting")
+    : seoMarketName(locale, countryCode, languageCode);
   return (
     <Button
       type="button"
       variant={open ? "secondary" : "outline"}
       size="sm"
       className={cn(
-        "min-h-10 max-w-full justify-between gap-1.5 text-xs font-medium max-sm:w-full md:min-h-8",
+        "min-h-10 max-w-full justify-between gap-1.5 text-sm font-medium max-sm:w-full md:min-h-8",
         open && "border-foreground",
       )}
       aria-expanded={open}
@@ -149,43 +147,24 @@ export function SeoFullAuditOptionsButton({
   );
 }
 
-/** Calm muted scope footnote for the full audit dialog. */
+/** Calm muted scope footnote for the full audit dialog: what it covers and its limits, said once. */
 export function SeoFullAuditScopeNote({
-  oneOffFull,
-  googleConnected,
   sendsFocus,
   selectedPageCount,
 }: {
-  oneOffFull: boolean;
-  googleConnected: boolean;
   sendsFocus: boolean;
   selectedPageCount: number;
 }) {
   const t = useTranslations("App.Seo");
   return (
-    <div
-      className={cn(
-        "space-y-1",
-        oneOffFull
-          ? "text-muted-foreground text-xs leading-relaxed"
-          : "text-sm",
-      )}
-    >
-      <p>
-        {t("analysis.publicLinkScope", { limit: SEO_MAX_PAGES })}
-        {oneOffFull && googleConnected
-          ? ` ${t("analysis.googleShared")}`
-          : null}
-      </p>
-      {oneOffFull && !sendsFocus ? (
-        <p>
-          {t("analysis.relatedPages", {
+    <p className="text-muted-foreground text-xs leading-relaxed">
+      {sendsFocus
+        ? t("analysis.publicLinkScope", { limit: SEO_MAX_PAGES })
+        : t("analysis.relatedPages", {
             count: SEO_MAX_PAGES,
             added: seoFullAuditAutoPages(selectedPageCount),
           })}
-        </p>
-      ) : null}
-    </div>
+    </p>
   );
 }
 
@@ -221,8 +200,8 @@ export function SeoAnalysisPrice({
       page ? [page.url] : [],
     );
     return (
-      <div className="empty:hidden max-sm:text-center sm:me-auto">
-        <div className="flex items-center gap-2 max-sm:justify-center">
+      <div className="empty:hidden sm:me-auto">
+        <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
           <p
             className="text-foreground text-sm font-semibold tabular-nums"
             aria-live="polite"
@@ -253,7 +232,9 @@ export function SeoAnalysisPrice({
               side="top"
               align="start"
               container={container}
-              className="w-80 max-w-(--radix-popover-content-available-width) space-y-2.5 p-3.5 text-left"
+              collisionBoundary={container}
+              collisionPadding={8}
+              className="w-80 max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain space-y-2.5 p-3.5 text-left"
             >
               <p className="text-foreground text-xs font-semibold">
                 {t("analysis.costBreakdown.title")}
@@ -323,7 +304,7 @@ export function SeoAnalysisPrice({
   }
   return (
     <p
-      className="text-muted-foreground text-sm tabular-nums empty:hidden max-sm:text-center sm:me-auto"
+      className="text-muted-foreground text-sm tabular-nums empty:hidden sm:me-auto"
       aria-live="polite"
     >
       {monitor ? null : fallbackPrice}

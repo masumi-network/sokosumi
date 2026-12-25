@@ -41,7 +41,7 @@ import {
   seoOwnerWhere,
   sha256,
 } from "./project-seo-store";
-import { checkAuditGoogleAnalytics } from "./seo-audit-google-analytics";
+import { verifyRequestedAnalytics } from "./seo-audit-google-analytics";
 import {
   type AuditSearchConsoleProof,
   checkAuditSearchConsole,
@@ -73,6 +73,18 @@ export function seoAnalysisBatchChildren(
     throw badRequest("Choose each shared goal once from the audited pages");
   if (input.setupGoal && !inScope(input.setupGoal.pageId))
     throw badRequest("Set a goal for one of the audited pages");
+  // GA4 landing paths alone cannot distinguish different sites sharing the same path.
+  if (
+    input.requireAnalytics &&
+    new Set(
+      scopePages
+        .filter((p) => focus.includes(p.id))
+        .map((p) => seoAuditSiteHost(p.url)),
+    ).size > 1
+  )
+    throw badRequest(
+      "Choose focus pages on one site to use this Analytics property",
+    );
   const plan = seoAuditPlan(scopePages, focus);
   // Each focus page starts its own paid audit, so the per-audit URL check cannot see two encodings of one page:
   // a focus page in one audit and a secondary page in another one. The free page check has no URL check of its own.
@@ -282,7 +294,11 @@ export async function requestProjectSeoAnalysisBatch(
   // One optional GA4 check for the batch. Every full audit in it gets the same grant or none.
   const analyticsAccess = limited
     ? undefined
-    : await checkAuditGoogleAnalytics(actor, input.analyticsPropertyId);
+    : await verifyRequestedAnalytics(
+        actor,
+        input.analyticsPropertyId,
+        input.requireAnalytics,
+      );
   return serializableTransaction(async (tx) => {
     await requireLockedSeoOwner(tx, actor);
     await hooks.authorize?.(tx);

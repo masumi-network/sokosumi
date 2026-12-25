@@ -113,7 +113,7 @@ export function SeoConnectedAccount({
             trigger.current?.focus();
           }}
         >
-          <AlertDialogHeader>
+          <AlertDialogHeader className="text-start">
             <AlertDialogTitle>
               {t("connections.disconnectTitle", { provider: name })}
             </AlertDialogTitle>

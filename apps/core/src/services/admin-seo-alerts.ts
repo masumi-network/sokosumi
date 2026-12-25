@@ -106,7 +106,9 @@ function meteredAudit() {
   const newPrice = JSON.stringify(seoFullAuditPrice());
   const cappedPrice = JSON.stringify(seoFullAuditPrice(SEO_FULL_AUDIT_CREDITS));
   const lightPrice = JSON.stringify(SEO_LIGHT_AUDIT_PRICE);
-  return PrismaRaw.sql`coalesce((a.request -> 'price') IN (${newPrice}::jsonb, ${cappedPrice}::jsonb, ${lightPrice}::jsonb), false)`;
+  return PrismaRaw.sql`coalesce((a.request -> 'price') IN (${newPrice}::jsonb, ${cappedPrice}::jsonb, ${lightPrice}::jsonb)
+    OR (a.kind='audit_full' AND jsonb_typeof(a.request #> '{price,markets}')='array'
+      AND (CASE WHEN jsonb_typeof(a.request->'price')='object' THEN (a.request->'price')-'markets' END)='{"kind":"cost_plus","version":2,"minimumCredits":750,"marketMinimumCredits":500,"markupPercent":50}'::jsonb), false)`;
 }
 
 /** Project-only analyses predate named audits. Each is a distinct run. */

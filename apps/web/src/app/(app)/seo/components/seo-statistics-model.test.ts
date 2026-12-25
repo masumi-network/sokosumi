@@ -177,6 +177,9 @@ describe("SEO statistics presentation", () => {
         "https://awww.com/",
       ),
     ).toBe("properties/7");
+    // One property is no proof: the sync must not collect another site's visits.
+    expect(choose([properties[0]])).toBe("");
+    expect(choose([{ id: "properties/8", name: "example-staging" }])).toBe("");
     // A page address with no host names no property, and the search for it ends.
     expect(seoMatchingProperty("ga4", properties, "https://www./")).toBe("");
   });

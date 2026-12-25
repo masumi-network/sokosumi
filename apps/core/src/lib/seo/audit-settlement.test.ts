@@ -216,3 +216,63 @@ describe("operator recovery detail", () => {
     },
   );
 });
+
+describe("market pricing", () => {
+  const markets = [
+    { countryCode: "AT", languageCode: "de" },
+    { countryCode: "FR", languageCode: "fr" },
+  ];
+  const price = {
+    ...seoFullAuditPrice(),
+    version: 2,
+    markets,
+    marketMinimumCredits: 500,
+  };
+  const cost = {
+    ...receipt(3_500_001),
+    version: 2 as const,
+    gatewayMicroUsd: 5_000_001,
+    markets: markets.map((m, i) => ({
+      ...m,
+      delivered: i === 0,
+      microUsd: i ? 100000 : 3_400_001,
+    })),
+  };
+  it("applies markup and rounds once per successful country, absorbing the failed country's cost", () => {
+    expect(fullAuditCharge(cost, price)).toBe(751 + 511);
+    expect(
+      fullAuditCharge(
+        {
+          ...cost,
+          gatewayMicroUsd: 0,
+          markets: cost.markets.map((m) => ({ ...m, delivered: false })),
+        },
+        price,
+      ),
+    ).toBe(750);
+    expect(
+      fullAuditCharge(
+        {
+          ...cost,
+          dataForSeoMicroUsd: 20000,
+          markets: cost.markets.map((m) => ({
+            ...m,
+            delivered: true,
+            microUsd: 10000,
+          })),
+        },
+        price,
+      ),
+    ).toBe(1751);
+  });
+  it("refuses omissions, mismatched countries, mismatched versions and excessive allocations", () => {
+    for (const invalid of [
+      receipt(0),
+      { ...cost, markets: cost.markets.slice(1) },
+      { ...cost, markets: [...cost.markets].reverse() },
+      { ...cost, dataForSeoMicroUsd: 1 },
+    ])
+      expect(() => fullAuditCharge(invalid, price)).toThrow();
+    expect(() => fullAuditCharge(cost, seoFullAuditPrice())).toThrow();
+  });
+});

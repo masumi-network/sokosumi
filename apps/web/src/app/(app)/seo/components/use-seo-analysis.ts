@@ -1,9 +1,15 @@
 "use client";
 import type { CreateProjectSeoMonitorRequest } from "@sokosumi/core-client";
+import {
+  SEO_FULL_AUDIT_CREDITS,
+  SEO_MARKET_MIN_CREDITS,
+  seoFullAuditPrice,
+} from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { SeoActionError } from "@/lib/actions/seo/action";
+import { seoAnalyticsRefused } from "@/lib/seo/analytics-refusal";
 import {
   type SearchConsoleWarning,
   type SeoSearchConsolePropertyChoice,
@@ -39,7 +45,7 @@ import {
   seoMonitorTooOften,
   seoMonitorWhen,
 } from "./seo-monitor-model";
-import { savedSeoStatistics } from "./seo-statistics-model";
+import { useSeoAuditAnalytics } from "./use-seo-audit-analytics";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const SEO_ANALYSIS_LANGUAGE_PATTERN = /^[a-z]{2,3}(-[A-Z]{2})?$/;
@@ -81,6 +87,11 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       : null;
   const sendsFocus =
     focusPlan !== null && seoSendsFocusPages(workspace, focusPageIds);
+  const analytics = useSeoAuditAnalytics(workspace, {
+    enabled: kind === "audit_full",
+    pageIds: focusPlan ? focusPageIds : workspace.scope.pageIds,
+    viewerKey: model.viewerKey,
+  });
   // An opener names its check and the form keeps it: a check these pages or this service cannot run is refused.
   const refused = chosenKind !== null && !checks.includes(chosenKind);
   const modules = light
@@ -138,7 +149,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
   const staleGoal = Boolean(
     choice &&
       choice.revision !== brief?.revision &&
-      (choice.changed || (kind === "audit_full" && choice.share)),
+      (choice.changed || kind === "audit_full"),
   );
   const reviewGoal =
     choice && choice.revision === brief?.revision ? choice : null;
@@ -153,6 +164,8 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     /** The request Core refused, as it was sent: a retry sends it again, whatever the form says now. */
     form: FormData;
     focusPageIds: readonly string[];
+    /** Its Google Analytics property: the key of a limited retry must stay the key Core refused. */
+    analyticsPropertyId?: string;
     /** The audits of the refused request and their price: a retry runs those. */
     focusPlan: ReturnType<typeof seoFocusPlan> | null;
     /** Counts the refusals: each one asks afresh, also for the same focus page. */
@@ -173,6 +186,11 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     focus: readonly string[] = focusPageIds,
   ) {
     if (staleGoal || (selectingProperty && !allowLimited)) return;
+    // Google Analytics changed under the warning, or the reader has not decided yet: the form asks.
+    if (!allowLimited && !analytics.settled) {
+      setWarning(null);
+      return;
+    }
     // A full audit with no focus page left has nothing to audit.
     if (focusPlan !== null && !focus.length) return;
     setValidation(null);
@@ -216,8 +234,22 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         !monitor && kind === "audit_full"
           ? selectedBriefPages(form, reviewBrief, workspace.scope.pageIds)
           : undefined;
+      const markets = form.getAll("rankingMarket").map((value) => {
+        const [countryCode, languageCode] = String(value).split("-");
+        return { countryCode, languageCode };
+      });
       const request = {
         ...body,
+        ...(kind === "audit_full" &&
+          !monitor &&
+          markets.length > 0 && {
+            fullAuditPrice: {
+              ...seoFullAuditPrice(),
+              version: 2 as const,
+              marketMinimumCredits: SEO_MARKET_MIN_CREDITS,
+              markets,
+            } as const,
+          }),
         ...(light && { lightAudit: true as const }),
         ...(sends && { primaryPageIds: [...focus] }),
         ...(reviewGoal?.changed && {
@@ -231,6 +263,9 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       };
       // One choice covers the Google data a full audit adds to its report; a limited audit adds none.
       const includeGoogle = kind === "audit_full";
+      const analyticsPropertyId = allowLimited
+        ? warning?.analyticsPropertyId
+        : analytics.propertyId;
       const scope = model.setupScopeKey;
       const analysisKey = model.operationKey(
         JSON.stringify([
@@ -242,6 +277,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
                 "includePropertyTotals",
                 "includePageDiscovery",
                 "includeSitemaps",
+                analyticsPropertyId ?? "withoutAnalytics",
               ]
             : []),
         ]),
@@ -256,6 +292,12 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       }: SeoActionError) => {
         // Any answer that refuses the retry (credits, a conflict) keeps the warning and its request.
         refused = true;
+        if (seoAnalyticsRefused(kind)) {
+          setWarning(null);
+          analytics.refuse();
+          toast.error(t("analysis.analytics.refused"));
+          return true;
+        }
         const reason = seoSearchConsoleWarning(kind);
         if (!reason) return false;
         // A property chosen for a focus page answers only Core's question about that property.
@@ -267,6 +309,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
           choice,
           form,
           focusPageIds: focus,
+          analyticsPropertyId,
           focusPlan: focusPlan && seoFocusPlan(workspace, focus),
         }));
         return true;
@@ -282,10 +325,6 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       ].filter((entry) => focus.includes(entry.pageId));
       if (focusProperty) setFocusProperties(chosen);
       const property = model.statisticsSync?.searchConsolePropertyId;
-      const analyticsProperty = savedSeoStatistics(
-        workspace.metrics,
-        "ga4",
-      )?.propertyId;
       const analysis = {
         ...request,
         idempotencyKey: analysisKey,
@@ -297,10 +336,13 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
           }),
         ...(kind === "audit_full" &&
           property && { searchConsolePropertyId: property }),
-        // Optional: Core adds Google Analytics reads only when this property still checks out.
+        // The property the form names. Core refuses the request when it cannot read it, so no audit drops it unseen.
         ...(!allowLimited &&
           includeGoogle &&
-          analyticsProperty && { analyticsPropertyId: analyticsProperty }),
+          analyticsPropertyId && {
+            analyticsPropertyId,
+            requireAnalytics: true as const,
+          }),
         ...(!allowLimited &&
           sends &&
           chosen.length > 0 && { focusSearchConsoleProperties: chosen }),
@@ -383,6 +425,10 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     reviewGoal,
     staleGoal,
     warning: warning?.reason,
+    warningMinimum: warning?.form.has("rankingMarket")
+      ? SEO_FULL_AUDIT_CREDITS +
+        warning.form.getAll("rankingMarket").length * SEO_MARKET_MIN_CREDITS
+      : undefined,
     warningFocusPlan: warning?.focusPlan ?? null,
     refusal: warning?.refusal,
     /**
@@ -418,6 +464,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     reviewedConnection: () => setFocusProperties([]),
     serviceAvailable,
     selectingProperty,
+    analytics,
     canUsePaidSearchData,
     submit,
     workspace,

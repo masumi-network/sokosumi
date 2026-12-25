@@ -252,7 +252,7 @@ export const requestSeoAnalysisSchema = z
       .default(20),
     fullAuditCredits: z.literal(SEO_FULL_AUDIT_CREDITS).optional(),
     fullAuditPrice: seoCostPlusPriceSchema.optional().openapi({
-      description: `Required for \`kind: "audit_full"\`: \`{kind: "cost_plus", version: 1, minimumCredits: ${SEO_FULL_AUDIT_CREDITS}, markupPercent: ${SEO_FULL_AUDIT_MARKUP_PERCENT}}\`. The audit costs its provider cost plus ${SEO_FULL_AUDIT_MARKUP_PERCENT}%, at least ${SEO_FULL_AUDIT_CREDITS} credits. It has no credit cap: \`fullAuditLimits.usd\` bounds the provider cost. Leave out \`maxCredits\`. Confirm the price with the person first.`,
+      description: `Required for \`kind: "audit_full"\`: \`{kind: "cost_plus", version: 1, minimumCredits: ${SEO_FULL_AUDIT_CREDITS}, markupPercent: ${SEO_FULL_AUDIT_MARKUP_PERCENT}}\`. The audit costs its provider cost plus ${SEO_FULL_AUDIT_MARKUP_PERCENT}%, at least ${SEO_FULL_AUDIT_CREDITS} credits. It has no credit cap: \`fullAuditLimits.usd\` bounds the provider cost. Leave out \`maxCredits\`. For a single focus audit only, version 2 additionally requires marketMinimumCredits 500 and markets (up to two distinct additional countryCode and languageCode pairs). Each delivered market costs at least 500 credits or its verified cost plus 50%, whichever is higher. Confirm the price with the person first.`,
     }),
     ...auditSearchConsoleInputFields,
     ...publicSitemapInputFields,
@@ -275,6 +275,15 @@ export const requestSeoAnalysisSchema = z
     coworkerId: z.string().min(1).max(128).optional(),
   })
   .strict()
+  .refine(
+    (input) =>
+      input.fullAuditPrice?.version !== 2 ||
+      ((!input.primaryPageIds || input.primaryPageIds.length === 1) &&
+        input.fullAuditPrice.markets.every(
+          (m) => m.countryCode !== input.countryCode,
+        )),
+    "Choose extra countries only for a single focus audit and leave out the primary country",
+  )
   .refine(hasValidSeoLightAuditScope, SEO_LIGHT_AUDIT_SCOPE_MESSAGE)
   .refine(
     (input) =>

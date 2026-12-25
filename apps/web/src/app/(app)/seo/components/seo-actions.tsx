@@ -170,7 +170,7 @@ export function SeoActions({
               data-state={activeSection === id ? "on" : "off"}
               className={cn(
                 SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                "flex-none max-sm:h-10 max-sm:gap-1 max-sm:px-2.5 sm:px-4",
+                "max-sm:h-10 max-sm:gap-1 max-sm:px-2 sm:flex-none sm:px-4",
               )}
               onClick={() => selectSection(id)}
             >

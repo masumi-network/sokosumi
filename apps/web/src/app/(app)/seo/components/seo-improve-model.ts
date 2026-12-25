@@ -117,6 +117,26 @@ function connectedSources(data: ProjectSeoWorkspace) {
   };
 }
 
+function latestSeoCheck(data: ProjectSeoWorkspace) {
+  return data.observations.find(
+    ({ coverage }) =>
+      coverage.checked + coverage.skipped + coverage.failed > 0 ||
+      coverage.modules !== undefined,
+  );
+}
+
+export function seoHelpContext(
+  data: ProjectSeoWorkspace,
+  narrowed: boolean,
+  running: boolean,
+) {
+  const coverage = latestSeoCheck(data)?.coverage;
+  const gaps = seoCustomerAuditGaps(data, narrowed).filter(
+    (gap) => !running || gap.message !== "noCheck",
+  );
+  return { coverage, gaps, running };
+}
+
 /**
  * What the data of these pages leaves out, from what the workspace already holds: the Google sources with no
  * sync, the notes of the last sync, the search rows Google cut, the tests of the newest check without a result,
@@ -174,11 +194,7 @@ export function seoAuditGaps(
       fix: null,
     });
   // Observations come newest first; a statistics sync has no tests.
-  const newest = data.observations.find(
-    ({ coverage }) =>
-      coverage.checked + coverage.skipped + coverage.failed > 0 ||
-      coverage.modules !== undefined,
-  );
+  const newest = latestSeoCheck(data);
   // A date filter or a cut of the checks can hide a check: no check in view is then no proof of none.
   const partView = Boolean(
     data.scope.from || data.scope.to || data.history.evidenceLimited,

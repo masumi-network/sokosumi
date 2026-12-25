@@ -58,7 +58,7 @@ export function SeoStatisticsDialog({
           )?.focus();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle>{t("statistics.title")}</DialogTitle>
           <DialogDescription>{t("statistics.description")}</DialogDescription>
         </DialogHeader>

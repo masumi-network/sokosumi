@@ -6,6 +6,20 @@ export const SEO_UNKNOWN_COUNTRY = "ZZZ";
 /** The alpha-2 region of a stored country key: Kosovo stays Google's XKX, as it has no ISO alpha-2 code (XK is user-assigned). */
 export const seoCountryRegion = (key: string) => (key === "XKX" ? "XK" : key);
 
+const regions = new Intl.DisplayNames(["en"], { type: "region" });
+const languages = new Intl.DisplayNames(["en"], { type: "language" });
+export const countryName = (code: string) => {
+  const region = seoCountryRegion(code);
+  return /^[A-Z]{2}$/.test(region) ? (regions.of(region) ?? code) : code;
+};
+export const marketName = (country: string, language: string) =>
+  [
+    countryName(country),
+    /^[a-z]{2,3}$/i.test(language)
+      ? (languages.of(language) ?? language)
+      : language,
+  ].join(" · ");
+
 export function seoMarketEvidence(
   data: ProjectSeoWorkspace,
   pageId?: string | null,
@@ -41,6 +55,12 @@ export function seoMarketEvidence(
       )
       .map((e) => [e.taskId, e]),
   );
+  // The comparison may belong to an older full audit. Never borrow a more recent
+  // report's Google metrics, even if the country and selected URLs match.
+  const strategyTask = observations.find(
+    (o) => o.kind === "audit_full" && o.id === site?.observationId,
+  )?.sourceTaskId;
+  const rankingSearch = strategyTask ? captured.get(strategyTask) : undefined;
   const observation = observations.find(
     (o) =>
       o.kind === "audit_full" &&
@@ -118,6 +138,7 @@ export function seoMarketEvidence(
     page,
     pageUrl,
     evidence,
+    rankingSearch,
     foreign: foreignWithShare,
     primaryCountryCode,
     primaryRow,

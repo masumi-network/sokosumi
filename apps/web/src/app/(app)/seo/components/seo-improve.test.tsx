@@ -76,7 +76,7 @@ afterEach(() => {
 });
 
 describe("What the SEO agent can do", () => {
-  it("shows five short customer-facing limits and the audit data that is missing", async () => {
+  it("shows saved coverage, next steps and missing data with details on request", async () => {
     const user = userEvent.setup();
     const workspace = seoTestCheckedAudit();
     workspace.metrics = [seoTestMetric()];
@@ -86,19 +86,20 @@ describe("What the SEO agent can do", () => {
     expect(dialog.queryByText("Google update markers on charts")).toBeNull();
     expect(dialog.queryByText("Full-site crawl")).toBeNull();
     expect(dialog.queryByText("Site migration check")).toBeNull();
-    const summary = dialog
-      .getByRole("heading", { name: "What you handle" })
-      .closest("section");
-    expect(summary).not.toBeNull();
     expect(
-      within(summary as HTMLElement).getAllByRole("listitem"),
-    ).toHaveLength(5);
-    expect(
-      dialog.getByText("Apply edits, run a follow-up check and share reports."),
+      dialog.getByText("12 checks ran in the latest result."),
     ).toBeVisible();
-    // Search Console is synced, Google Analytics is not: one gap, with the words of the Traffic tab's button.
-    expect(dialog.getByText(/^No Google Analytics data/)).not.toBeVisible();
-    await user.click(dialog.getByText("Gaps in this audit"));
+    expect(
+      dialog.getByText(
+        "The agent never changes your site. You decide which edits to publish.",
+      ),
+    ).not.toBeVisible();
+    await user.click(dialog.getByText("How recommendations work"));
+    expect(
+      dialog.getByText(
+        "The agent never changes your site. You decide which edits to publish.",
+      ),
+    ).toBeVisible();
     expect(dialog.getByText(/^No Google Analytics data/)).toBeVisible();
     expect(dialog.queryByText(/^No Search Console data/)).toBeNull();
     expect(
@@ -108,7 +109,7 @@ describe("What the SEO agent can do", () => {
     ).toBeVisible();
     // What the owner can change now leads the dialog.
     expect(dialog.getAllByRole("heading", { level: 3 })[0]).toHaveTextContent(
-      "What it checks",
+      "Where to start",
     );
   });
 

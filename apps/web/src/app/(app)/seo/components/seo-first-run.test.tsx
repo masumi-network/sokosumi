@@ -123,6 +123,8 @@ function network(
   routes: {
     connection?: (provider: string) => object;
     properties?: { id: string; name: string }[] | (() => Reply);
+    suggestion?: object | (() => Reply);
+    brief?: object;
     chat?: (init?: RequestInit) => Reply;
     unfiltered?: ProjectSeoWorkspace | (() => Reply);
   } = {},
@@ -134,10 +136,11 @@ function network(
       const connection = pathname.match(/\/api\/seo\/connections\/(\w+)$/);
       if (connection)
         return Response.json(
-          routes.connection?.(connection[1]) ?? {
+          (await routes.connection?.(connection[1])) ?? {
             provider: connection[1],
             name: connection[1],
-            status: "connected",
+            // The properties below are those of Search Console.
+            status: connection[1] === "ga4" ? "not_connected" : "connected",
             source: "personal_assistant",
           },
         );
@@ -150,6 +153,12 @@ function network(
           properties: routes.properties ?? [],
         });
       }
+      if (pathname.endsWith("/brief") && routes.brief)
+        return Response.json(routes.brief);
+      if (pathname.endsWith("/brief/suggestion") && routes.suggestion)
+        return typeof routes.suggestion === "function"
+          ? routes.suggestion()
+          : Response.json(routes.suggestion);
       if (pathname.endsWith("/chat"))
         return (
           routes.chat?.(init) ??
@@ -324,6 +333,193 @@ describe("SEO audit first run", () => {
       idempotencyKey: bodies[1]?.idempotencyKey,
     });
     expect(bodies[2]).not.toHaveProperty("allowLimitedAudit");
+  });
+
+  it("keeps Continue disabled until both Google sources and the page read settle, including retries", async () => {
+    const workspace = seoTestWorkspace();
+    const ga = Promise.withResolvers<void>();
+    const first = Promise.withResolvers<Response>();
+    const retry = Promise.withResolvers<Response>();
+    let reads = 0;
+    network(workspace, {
+      connection: async (provider) => {
+        if (provider === "ga4") await ga.promise;
+        return {
+          provider,
+          name: provider,
+          status: "not_connected",
+          source: "none",
+        };
+      },
+      suggestion: () => (++reads === 1 ? first.promise : retry.promise),
+    });
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    const skip = () =>
+      setup.getByRole("button", { name: copy.setup.skipGoogle });
+    expect(skip()).toBeDisabled();
+    expect(
+      setup.getByRole("progressbar", { name: copy.connections.checking }),
+    ).toBeVisible();
+    ga.resolve();
+    expect(
+      await setup.findByRole("progressbar", {
+        name: copy.analysis.checkingPage,
+      }),
+    ).toBeVisible();
+    expect(skip()).toBeDisabled();
+    first.resolve(new Response(null, { status: 503 }));
+    const again = await setup.findByRole("button", {
+      name: copy.analysis.retryDetection,
+    });
+    expect(skip()).toBeEnabled();
+    await userEvent.setup().click(again);
+    await waitFor(() => expect(skip()).toBeDisabled());
+    retry.resolve(Response.json({ action: null, primaryLocale: "de-AT" }));
+    expect(await setup.findByText("Austria · German")).toBeVisible();
+    expect(setup.queryByRole("progressbar")).toBeNull();
+    expect(skip()).toBeEnabled();
+  });
+
+  it("allows another page read after a failed check without starting the audit", async () => {
+    const workspace = seoTestWorkspace();
+    let attempts = 0;
+    network(workspace, {
+      connection: (provider) => ({
+        provider,
+        name: provider,
+        status: "not_connected",
+        source: "none",
+      }),
+      suggestion: () =>
+        ++attempts === 1
+          ? new Response(null, { status: 503 })
+          : Response.json({ action: null, primaryLocale: "de-AT" }),
+    });
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    await userEvent.setup().click(
+      await setup.findByRole("button", {
+        name: copy.analysis.retryDetection,
+      }),
+    );
+    expect(await setup.findByText("Austria · German")).toBeVisible();
+    expect(attempts).toBe(2);
+    expect(setup.queryByRole("button", { name: "Run full audit" })).toBeNull();
+  });
+
+  it("shows page signals at the connection step without a Google account or an audit", async () => {
+    const workspace = seoTestWorkspace();
+    network(workspace, {
+      connection: (provider) => ({
+        provider,
+        name: provider,
+        status: "not_connected",
+        source: "none",
+      }),
+      suggestion: {
+        primaryLocale: "de",
+        locales: ["de", "fr", "it", "en", "es", "nl", "ja", "pt", "pl", "sv"],
+        alternatePages: [{ locale: "fr", url: "https://example.com/fr/" }],
+        shippingCountries: ["AT", "FR"],
+        marketAdvice: [
+          { countryCode: "FR", languageCode: "fr", reason: "shipping" },
+        ],
+        action: "buy",
+        sitemapUrl: "https://example.com/sitemap.xml",
+      },
+    });
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    expect(await setup.findByText("Austria · German")).toBeVisible();
+    expect(setup.getByText(copy.analysis.marketSuggested)).toBeVisible();
+    expect(
+      setup.getByText(/Optional ranking checks for France.*French.*500/),
+    ).toBeVisible();
+    expect(setup.getByText("Suggested goal · Buy")).toBeVisible();
+    await userEvent
+      .setup()
+      .click(setup.getByText("9 other languages detected"));
+    const french = setup.getByRole("link", { name: "French" });
+    expect(french).toHaveAttribute("href", "https://example.com/fr/");
+    expect(french).toHaveAttribute("target", "_blank");
+    expect(setup.queryByRole("link", { name: "Spanish" })).toBeNull();
+    expect(setup.getByText("Spanish")).toBeVisible();
+    expect(setup.getByText("Sitemap detected")).toBeVisible();
+    expect(setup.getByRole("button", { name: "Connect Google" })).toBeVisible();
+    expect(setup.queryByRole("button", { name: "Run full audit" })).toBeNull();
+  });
+
+  it("carries the goal, market and sitemap to review without adding paid markets", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const action = vi.mocked(mutateSeo);
+    action.mockReset().mockResolvedValue({ ok: true, value: null });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    network(workspace, {
+      connection: (provider) => ({
+        provider,
+        name: provider,
+        status: "not_connected",
+        source: "none",
+      }),
+      brief: { revision: 0, pages: [], followUps: [], priorities: [] },
+      suggestion: {
+        primaryLocale: "de",
+        locales: ["de", "fr"],
+        action: "buy",
+        sitemapUrl: "https://example.com/sitemap.xml",
+      },
+    });
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    await user.click(
+      await setup.findByRole("combobox", { name: "Suggested goal · Buy" }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Read" }));
+    await user.click(
+      setup.getByRole("button", { name: /Search market.*Germany/ }),
+    );
+    await user.click(setup.getByRole("combobox", { name: "Search country" }));
+    await user.click(screen.getByRole("option", { name: "France" }));
+    await user.click(setup.getByRole("combobox", { name: "Search language" }));
+    await user.click(screen.getByRole("option", { name: "French" }));
+    await user.click(
+      setup.getByRole("button", { name: copy.setup.skipGoogle }),
+    );
+    expect(await setup.findByText("Page goal: Read")).toBeVisible();
+    expect(
+      setup.queryByRole("checkbox", { name: "Share this goal" }),
+    ).toBeNull();
+    expect(setup.getByText("France · French")).toBeVisible();
+    await user.click(setup.getByRole("button", { name: "Run full audit" }));
+    const review = within(await screen.findByRole("dialog"));
+    expect(action).not.toHaveBeenCalled();
+    await user.click(review.getByRole("button", { name: "Run full audit" }));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+    const { command } = action.mock.calls[0][0];
+    if (command.kind !== "request_analysis") throw new Error(command.kind);
+    const { body } = command;
+    expect(body).toMatchObject({
+      countryCode: "FR",
+      languageCode: "fr",
+      setupGoal: { action: "read" },
+    });
+    expect(body.sharedBrief).toEqual({
+      revision: 0,
+      pageIds: [workspace.scope.pageIds[0]],
+    });
+    expect(body.publicSitemapUrl).toBe("https://example.com/sitemap.xml");
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) =>
+          String(url).includes("/brief/suggestion"),
+        ),
+    ).toHaveLength(1);
+    expect(body).not.toHaveProperty("fullAuditPrice.markets");
   });
 
   it("asks for Google before offering the first audit, then permits an explicit skip", async () => {
@@ -1129,6 +1325,7 @@ describe("SEO audit first run", () => {
     });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(setup.queryByRole("link", { name: pricing.url })).toBeNull();
+    expect(setup.queryByRole("button", { name: copy.addPage })).toBeNull();
     const requests = vi.mocked(fetch).mock.calls.length;
     toggle.focus();
     await user.keyboard("{Enter}");

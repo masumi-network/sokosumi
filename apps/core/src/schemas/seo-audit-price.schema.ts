@@ -1,11 +1,14 @@
 import { z } from "@hono/zod-openapi";
 import {
   SEO_CRAWL_NEXT_MIN_CREDITS,
+  SEO_EXTRA_MARKET_LIMIT,
   SEO_FULL_AUDIT_CREDITS,
   SEO_FULL_AUDIT_MARKUP_PERCENT,
   SEO_FULL_AUDIT_MAX_SECONDS,
   SEO_LIGHT_AUDIT_MIN_CREDITS,
+  SEO_MARKET_MIN_CREDITS,
   SEO_MIN_AUDIT_USD,
+  SEO_RANKING_LANGUAGES,
 } from "@sokosumi/utils";
 import { seoSnapshotIdSchema } from "./seo-site-crawl.schema";
 
@@ -17,7 +20,17 @@ export const seoFullAuditLimitsSchema = z
   })
   .strict();
 
-export const seoCostPlusPriceSchema = z.strictObject({
+export const seoRankingMarket = z
+  .strictObject({
+    countryCode: z.string().regex(/^[A-Z]{2}$/),
+    languageCode: z.string().regex(/^[a-z]{2}$/),
+  })
+  .refine(
+    (m) => SEO_RANKING_LANGUAGES[m.countryCode]?.includes(m.languageCode),
+    "Unsupported ranking market",
+  );
+
+const singlePrice = z.strictObject({
   kind: z.literal("cost_plus"),
   version: z.literal(1),
   minimumCredits: z.literal(SEO_FULL_AUDIT_CREDITS),
@@ -25,6 +38,22 @@ export const seoCostPlusPriceSchema = z.strictObject({
   // Only the separately purchased CMO subscription retains its fixed amount.
   maxCredits: z.literal(SEO_FULL_AUDIT_CREDITS).optional(),
 });
+
+export const seoCostPlusPriceSchema = z.union([
+  singlePrice,
+  singlePrice
+    .extend({
+      version: z.literal(2),
+      marketMinimumCredits: z.literal(SEO_MARKET_MIN_CREDITS),
+      markets: z.array(seoRankingMarket).min(1).max(SEO_EXTRA_MARKET_LIMIT),
+    })
+    .refine(
+      (p) =>
+        p.maxCredits === undefined &&
+        new Set(p.markets.map((m) => m.countryCode)).size === p.markets.length,
+      "Extra countries must be distinct and uncapped",
+    ),
+]);
 
 /** A crawl continuation's terms: the bot refuses any other, and there is no cap. */
 export const seoCrawlNextPriceSchema = z.strictObject({
@@ -45,7 +74,7 @@ export const SEO_LIGHT_AUDIT_PRICE = {
   markupPercent: SEO_FULL_AUDIT_MARKUP_PERCENT,
 } as const satisfies SeoLightAuditPrice;
 
-export const storedSeoFullAuditPriceSchema = z.discriminatedUnion("kind", [
+export const storedSeoFullAuditPriceSchema = z.union([
   z.strictObject({
     kind: z.literal("fixed"),
     credits: z.literal(SEO_FULL_AUDIT_CREDITS),
@@ -54,13 +83,29 @@ export const storedSeoFullAuditPriceSchema = z.discriminatedUnion("kind", [
 ]);
 
 const microUsd = z.number().int().nonnegative();
-export const seoFullAuditCostSchema = z.strictObject({
+const singleCost = z.strictObject({
   version: z.literal(1),
   gatewayMicroUsd: microUsd,
   directModelMicroUsd: microUsd,
   dataForSeoMicroUsd: microUsd,
   otherApiMicroUsd: microUsd,
 });
+
+export const seoFullAuditCostSchema = z.union([
+  singleCost,
+  singleCost.extend({
+    version: z.literal(2),
+    markets: z
+      .array(
+        seoRankingMarket.safeExtend({
+          delivered: z.boolean(),
+          microUsd: microUsd,
+        }),
+      )
+      .min(1)
+      .max(SEO_EXTRA_MARKET_LIMIT),
+  }),
+]);
 
 const SEO_COST_DETAIL_MAX_ROWS = 200;
 const SEO_COST_DETAIL_MAX_TEXT = 200;

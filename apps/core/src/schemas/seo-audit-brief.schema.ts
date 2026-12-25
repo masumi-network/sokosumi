@@ -27,6 +27,30 @@ export const seoBriefSuggestionSchema = z
     audience: z.string().max(120).optional(),
     sitemapUrl: z.url().max(2048).optional(),
     primaryLocale: z.string().optional(),
+    marketAdvice: z
+      .array(
+        z.strictObject({
+          countryCode: z.string(),
+          languageCode: z.string(),
+          reason: z.enum(["shipping", "regional", "traffic"]),
+        }),
+      )
+      .max(12)
+      .optional(),
+    /** Explicit destinations in priced product offers on this page. */
+    shippingCountries: z
+      .array(z.string().regex(/^[A-Z]{2}$/))
+      .max(32)
+      .optional(),
+    alternatePages: z
+      .array(
+        z.strictObject({
+          locale: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/),
+          url: z.url().max(2048),
+        }),
+      )
+      .max(12)
+      .optional(),
     locales: z
       .array(z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/))
       .max(12)

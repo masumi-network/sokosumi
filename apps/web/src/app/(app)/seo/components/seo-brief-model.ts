@@ -35,7 +35,6 @@ export type BriefPage = SaveSeoAuditBriefRequest["pages"][number];
 export type SeoSetupGoalChoice = Pick<BriefPage, "pageId" | "action"> & {
   revision: number;
   changed: boolean;
-  share: boolean;
 };
 
 /** Show the same single-page edit that Core will apply if this run starts. */
@@ -144,7 +143,7 @@ export function briefRequest(
   };
 }
 
-/** Only the explicit selections in this form belong to this run. Core resolves the private revision and validates them again. */
+/** Only the goals displayed for pages in this review belong to this run. Core resolves the private revision and validates them again. */
 export function selectedBriefPages(
   form: FormData,
   brief: SeoAuditBrief | undefined,
@@ -155,7 +154,7 @@ export function selectedBriefPages(
   if (!brief || form.get("sharedBriefRevision") !== String(brief.revision))
     throw new Error("The brief changed");
   const eligible = brief.pages
-    .filter((p) => scopeIds.includes(p.pageId) && (p.role || p.action))
+    .filter((p) => scopeIds.includes(p.pageId) && p.action)
     .map((p) => p.pageId);
   const selected = pageIds.map((id) => {
     if (typeof id !== "string" || !eligible.includes(id))

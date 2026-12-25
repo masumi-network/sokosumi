@@ -357,7 +357,7 @@ export function SeoWorkspaceMenu({
               manageTrigger.current?.focus();
             }}
           >
-            <DialogHeader>
+            <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
               <DialogTitle>
                 {fileView === "console"
                   ? t("reportFiles.consoleResults")

@@ -26,7 +26,10 @@ import {
   briefPriorities,
 } from "./seo-audit-brief-priorities";
 import { briefNamedOutcomes } from "./seo-brief-landing-outcomes";
-import { suggestSeoPageAction } from "./seo-brief-suggestion";
+import {
+  suggestRankingMarkets,
+  suggestSeoPageAction,
+} from "./seo-brief-suggestion";
 import { inspectSeoPage } from "./seo-page-signals";
 import { detectSetupSitemap } from "./seo-setup-sitemap";
 
@@ -110,13 +113,22 @@ export async function getSeoBriefSuggestion(actor: SeoActor, pageId: string) {
   await requireSeoOwner(actor);
   const [page] = await requireSeoPages(actor, [pageId]);
   const [signals, sitemapUrl] = await Promise.all([
-    inspectSeoPage(page.url),
+    inspectSeoPage(page.url).then(async (pageSignals) => {
+      const [marketAdvice, action] = await Promise.all([
+        suggestRankingMarkets(pageSignals),
+        pageSignals.action ?? suggestSeoPageAction(page.url),
+      ]);
+      return {
+        ...pageSignals,
+        action,
+        ...(marketAdvice.length && { marketAdvice }),
+      };
+    }),
     detectSetupSitemap(page.url),
   ]);
   return {
     ...signals,
     ...(sitemapUrl && { sitemapUrl }),
-    action: signals.action ?? (await suggestSeoPageAction(page.url)),
   };
 }
 

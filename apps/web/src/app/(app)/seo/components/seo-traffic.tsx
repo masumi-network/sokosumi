@@ -399,7 +399,7 @@ function SeoTrafficContent({
         onValueChange={(next) => select(next as SeoTrafficView)}
         // Selecting writes the URL, so arrow keys only move focus and Enter or Space selects.
         activationMode="manual"
-        className="gap-4"
+        className="gap-5"
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 [&:not(:has(>*:not(:empty)))]:hidden">
           {views.length > 1 ? (

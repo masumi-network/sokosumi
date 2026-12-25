@@ -44,27 +44,70 @@ const SEO_DOMAIN_MARKETS: Record<string, SeoMarket> = {
   uk: { countryCode: "GB", languageCode: "en" },
 };
 
-/**
- * The market a check opens on when no saved keyword names one, so the reader
- * does not have to choose: the newest check's market, then the country of the
- * first selected page's domain, then US English.
- */
-export function localeMarket(value: string, domain = ""): SeoMarket {
-  const [languageCode, region] = value.split("-");
-  const countryCode =
-    SEO_COUNTRIES.find((v) => v === region) ??
-    SEO_DOMAIN_MARKETS[domain]?.countryCode ??
-    (SEO_DOMAIN_MARKETS[languageCode]?.languageCode === languageCode
-      ? SEO_DOMAIN_MARKETS[languageCode]?.countryCode
-      : undefined) ??
-    "US";
-  return { countryCode, languageCode };
+/** Page language codes a search knows under another code: old Hebrew, and both written forms of Norwegian. */
+const SEARCH_LANGUAGE_CODES: Record<string, string> = {
+  iw: "he",
+  nb: "no",
+  nn: "no",
+};
+
+/** The country where most readers of a language live, if a check can search there: `ja` names Japan. */
+function likelyCountry(languageCode: string) {
+  try {
+    const { region } = new Intl.Locale(languageCode).maximize();
+    return SEO_COUNTRIES.find((country) => country === region);
+  } catch {
+    // A code Intl does not accept names no country.
+    return undefined;
+  }
 }
 
-export function seoDefaultMarket(
+/**
+ * The market a page locale names: its own region, then the site's country domain. A language alone gives only a
+ * likely country, which the reader has to check.
+ */
+export function localeMarket(
+  value: string,
+  domain = "",
+): { market: SeoMarket; countryGuessed: boolean } {
+  const [code, region] = value.split("-");
+  const languageCode = SEARCH_LANGUAGE_CODES[code] ?? code;
+  const countryCode =
+    SEO_COUNTRIES.find((country) => country === region) ??
+    SEO_DOMAIN_MARKETS[domain]?.countryCode;
+  return {
+    market: {
+      countryCode:
+        countryCode ??
+        likelyCountry(languageCode) ??
+        SEO_FALLBACK_MARKET.countryCode,
+      languageCode,
+    },
+    countryGuessed: !countryCode,
+  };
+}
+
+export interface SeoMarketDefault {
+  market: SeoMarket;
+  /** What names the market: an earlier check, the page's language, the site's country domain, or nothing. */
+  source: "check" | "page" | "domain" | "default" | "shipping" | "traffic";
+  /** The page names a language, and neither its region nor the site's domain names a supported country. */
+  countryGuessed?: boolean;
+}
+
+/**
+ * The market a check opens on when no saved keyword names one, so the reader
+ * does not have to choose: the newest check's market, then the page's own
+ * language, then the country of that page's domain, then US English.
+ * The automatic first page check stores US English without asking, so an earlier
+ * check in US English never outranks what the page says.
+ */
+export function seoMarketDefault(
   workspace: Pick<ProjectSeoWorkspace, "observations" | "pages" | "scope">,
   primaryLocale?: string,
-): SeoMarket {
+  /** The page the check starts on. */
+  pageUrl = seoScopePage(workspace)?.url,
+): SeoMarketDefault {
   let last: SeoMarket | null = null;
   let lastAt = Number.NEGATIVE_INFINITY;
   for (const row of workspace.observations) {
@@ -81,17 +124,27 @@ export function seoDefaultMarket(
       lastAt = at;
     }
   }
-  if (last) return last;
+  if (last && marketKey(last) !== marketKey(SEO_FALLBACK_MARKET))
+    return { market: last, source: "check" };
   let domain = "";
   try {
-    domain =
-      new URL(seoScopePage(workspace)?.url ?? "").hostname.split(".").at(-1) ??
-      "";
+    domain = new URL(pageUrl ?? "").hostname.split(".").at(-1) ?? "";
   } catch {
     // A page without a readable address names no country.
   }
-  if (primaryLocale) return localeMarket(primaryLocale, domain);
-  return SEO_DOMAIN_MARKETS[domain] ?? SEO_FALLBACK_MARKET;
+  if (primaryLocale)
+    return { ...localeMarket(primaryLocale, domain), source: "page" };
+  if (last) return { market: last, source: "default" };
+  const named = SEO_DOMAIN_MARKETS[domain];
+  return named
+    ? { market: named, source: "domain" }
+    : { market: SEO_FALLBACK_MARKET, source: "default" };
+}
+
+export function seoDefaultMarket(
+  ...args: Parameters<typeof seoMarketDefault>
+): SeoMarket {
+  return seoMarketDefault(...args).market;
 }
 
 export function initialSeoAnalysisMarket(

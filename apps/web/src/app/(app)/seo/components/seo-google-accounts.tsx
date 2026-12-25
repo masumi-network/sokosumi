@@ -227,7 +227,7 @@ function SeoGoogleAccountsCard({ onSettings }: GoogleAccountsProps) {
         >
           {asking ? (
             <>
-              <AlertDialogHeader>
+              <AlertDialogHeader className="text-start">
                 <AlertDialogTitle>
                   {t("connections.disconnectTitle", {
                     provider: name(asking),

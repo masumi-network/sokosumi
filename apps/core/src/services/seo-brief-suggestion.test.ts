@@ -61,3 +61,32 @@ describe("first audit page action", () => {
     ).toBeNull();
   });
 });
+
+it("requires a confident market decision and never sends audience text to the judge", async () => {
+  const { suggestRankingMarkets } = await import("./seo-brief-suggestion");
+  const page = {
+    action: "buy" as const,
+    locales: ["de-DE", "fr"],
+    primaryLocale: "de-DE",
+    shippingCountries: ["AT", "FR"],
+    audience: "private",
+  };
+  evaluator.mockResolvedValueOnce({
+    answers: { AT: { probability: 0.93 }, FR: { probability: 0.63 } },
+  });
+  const before = evaluator.mock.calls.length;
+  const [first, second] = await Promise.all([
+    suggestRankingMarkets(page),
+    suggestRankingMarkets({ ...page, audience: "other" }),
+  ]);
+  expect(evaluator.mock.calls.length - before).toBe(1);
+  expect(second).toEqual(first);
+  expect(first).toEqual([
+    { countryCode: "AT", languageCode: "de", reason: "shipping" },
+  ]);
+  expect(evaluator.mock.calls.at(-1)?.[0].state).not.toContain("private");
+  evaluator.mockRejectedValueOnce(new Error("timeout"));
+  expect(
+    await suggestRankingMarkets({ ...page, shippingCountries: ["FR"] }),
+  ).toEqual([]);
+});

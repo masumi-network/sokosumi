@@ -1,15 +1,15 @@
 "use client";
 import { useLocale, useTranslations } from "next-intl";
 import type { RefObject } from "react";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
-import { seoDefaultMarket } from "./seo-analysis-market-model";
-import { SeoField, SeoSelect, seoFieldHelpId } from "./seo-form-fields";
-import { SEO_COUNTRIES, SEO_DEVICES } from "./seo-form-model";
+import { localeMarket } from "./seo-analysis-market-model";
+import { SeoField, seoFieldHelpId } from "./seo-form-fields";
+import { SEO_DEVICES } from "./seo-form-model";
+import { seoCountryOptions, seoLanguageOptions } from "./seo-market-options";
+import { SeoMarketSelect } from "./seo-market-select";
 import type { useSeoAnalysisForm } from "./use-seo-analysis";
 import type { useSeoAnalysisMarket } from "./use-seo-analysis-market";
 export function useSeoAnalysisFields(
@@ -19,7 +19,6 @@ export function useSeoAnalysisFields(
   locales?: string[],
 ) {
   const t = useTranslations("App.Seo");
-  const lang = new Intl.DisplayNames([useLocale()], { type: "language" });
   // The keyword list of a check that reads one: a focused check keeps it under its fold, the custom check shows it.
   const keywordsField = (
     <SeoField
@@ -82,82 +81,100 @@ export function useSeoAnalysisFields(
     </fieldset>
   );
   const marketFields = (
-    <>
-      {locales && locales.length > 0 && (
-        <div className="space-y-1">
-          <p className="text-sm font-medium">
-            {t("setup.goal.primaryLanguage")}
-          </p>
-          <div className="flex flex-wrap gap-1">
-            {locales.map((code) => {
-              const next = seoDefaultMarket(
-                { ...form.workspace, observations: [] },
-                code,
-              );
-              const selected =
-                next.languageCode === market.languageCode &&
-                (!code.includes("-") ||
-                  next.countryCode === market.countryCode);
-              return (
-                <Button
-                  key={code}
-                  type="button"
-                  aria-pressed={selected}
-                  size="sm"
-                  variant={selected ? "secondary" : "outline"}
-                  onClick={() => {
-                    form.clearValidationError();
-                    market.setMarket(next);
-                  }}
-                >
-                  {lang.of(code)}
-                </Button>
-              );
-            })}
-          </div>
-          <p className="text-muted-foreground text-xs">
-            {t("setup.goal.compare")}
-          </p>
-        </div>
-      )}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <SeoField id="seo-analysis-country" label={t("analysis.country")}>
-          <SeoSelect
-            id="seo-analysis-country"
-            name="countryCode"
-            value={market.countryCode}
-            onValueChange={market.setCountryCode}
-            required
-            options={SEO_COUNTRIES.map((value) => ({
-              value,
-              label: value,
-            }))}
-          />
-        </SeoField>
-        <SeoField id="seo-analysis-language" label={t("analysis.language")}>
-          <Input
-            id="seo-analysis-language"
-            name="languageCode"
-            aria-invalid={form.invalidField === "language" || undefined}
-            aria-describedby={
-              form.invalidField === "language" && form.validationError
-                ? validationErrorId
-                : undefined
-            }
-            value={market.languageCode}
-            onChange={(event) => {
-              form.clearValidationError();
-              market.setLanguageCode(event.target.value);
-            }}
-            required
-            pattern="[a-z]{2,3}(-[A-Z]{2})?"
-            maxLength={6}
-          />
-        </SeoField>
-      </div>
-    </>
+    <SeoMarketFields
+      market={market}
+      locales={locales}
+      invalid={form.invalidField === "language"}
+      validationErrorId={form.validationError ? validationErrorId : undefined}
+      clearError={form.clearValidationError}
+    />
   );
   return { marketFields, keywordsField, competitorsField, devicesField };
+}
+
+export function SeoMarketFields({
+  market,
+  locales,
+  setup = false,
+  invalid,
+  validationErrorId,
+  clearError,
+}: {
+  market: Pick<
+    ReturnType<typeof useSeoAnalysisMarket>,
+    "countryCode" | "languageCode" | "setCountryCode" | "setLanguageCode"
+  > & { countryPending?: boolean; languagePending?: boolean };
+  locales?: string[];
+  setup?: boolean;
+  invalid?: boolean;
+  validationErrorId?: string;
+  clearError?: () => void;
+}) {
+  const t = useTranslations("App.Seo");
+  const countryId = setup ? "seo-setup-country" : "seo-analysis-country";
+  const languageId = setup ? "seo-setup-language" : "seo-analysis-language";
+  const locale = useLocale();
+  const found = [
+    ...new Set(locales?.map((code) => localeMarket(code).market.languageCode)),
+  ];
+  return (
+    <div
+      className={
+        setup
+          ? "grid min-w-0 grid-cols-1 gap-3 @min-[26rem]:grid-cols-2"
+          : "grid grid-cols-1 gap-3 sm:grid-cols-2"
+      }
+    >
+      <SeoField id={countryId} label={t("analysis.country")}>
+        <SeoMarketSelect
+          id={countryId}
+          name="countryCode"
+          label={t("analysis.country")}
+          value={market.countryCode}
+          options={seoCountryOptions(locale, market.countryCode)}
+          searchLabel={t("analysis.countrySearch")}
+          emptyLabel={t("analysis.countryEmpty")}
+          pendingLabel={
+            market.countryPending ? t("analysis.marketDetecting") : undefined
+          }
+          onValueChange={market.setCountryCode}
+        />
+      </SeoField>
+      <SeoField
+        id={languageId}
+        label={t("analysis.language")}
+        help={!setup && found.length > 1 ? t("setup.goal.compare") : undefined}
+      >
+        <SeoMarketSelect
+          id={languageId}
+          name="languageCode"
+          label={t("analysis.language")}
+          value={market.languageCode}
+          options={seoLanguageOptions(locale, market.languageCode)}
+          found={found}
+          foundLabel={t("analysis.languageFound")}
+          searchLabel={t("analysis.languageSearch")}
+          emptyLabel={t("analysis.languageEmpty")}
+          pendingLabel={
+            market.languagePending ? t("analysis.marketDetecting") : undefined
+          }
+          aria-invalid={invalid || undefined}
+          aria-describedby={
+            [
+              !setup && found.length > 1 && seoFieldHelpId(languageId),
+              invalid && validationErrorId,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
+          onValueChange={(value) => {
+            clearError?.();
+            market.setLanguageCode(value);
+          }}
+        />
+      </SeoField>
+    </div>
+  );
 }
 
 export function useAnalysisFocus(

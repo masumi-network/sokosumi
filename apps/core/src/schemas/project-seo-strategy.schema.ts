@@ -202,7 +202,74 @@ const strategyGroupsMax = 1000;
 export const SEO_DETECTED_BRAND_TERM_LIMIT = 10;
 
 /** The strategy results of a site audit that Core keeps. The helper checks each URL at import. */
+export const seoRankingMarkets = z
+  .array(
+    z.object({
+      countryCode: z.string().regex(/^[A-Z]{2}$/),
+      languageCode: z.string().regex(/^[a-z]{2,3}$/),
+      targeting: z.enum(["regional", "language", "unconfirmed"]).optional(),
+      visibility: z
+        .object({
+          top10: z.int().nonnegative().optional(),
+          next10: z.int().nonnegative().optional(),
+          visits: z.number().nonnegative().optional(),
+        })
+        .optional(),
+      rows: z
+        .array(
+          z.object({
+            keyword: z.string().min(1).max(2048),
+            intent: z
+              .enum([
+                "informational",
+                "commercial",
+                "transactional",
+                "navigational",
+              ])
+              .optional(),
+            otherLanguage: z.boolean().optional(),
+            difficulty: z.number().min(0).max(100).optional(),
+            formats: z
+              .array(
+                z.enum([
+                  "local_pack",
+                  "shopping",
+                  "video",
+                  "featured_snippet",
+                  "people_also_ask",
+                  "ai_overview",
+                  "images",
+                ]),
+              )
+              .max(7)
+              .optional(),
+            demand: z
+              .object({
+                through: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/),
+                previous: z.int().nonnegative(),
+                recent: z.int().nonnegative(),
+              })
+              .optional(),
+            primary: z
+              .object({
+                countryCode: z.string().regex(/^[A-Z]{2}$/),
+                position: z.int().positive(),
+                volume: z.number().nonnegative().nullable(),
+              })
+              .optional(),
+            position: z.number().positive(),
+            volume: z.number().nonnegative().nullable(),
+            url: z.string().max(8192),
+          }),
+        )
+        .max(100),
+    }),
+  )
+  .min(1)
+  .max(2);
+
 const seoStrategyFields = z.object({
+  rankingMarkets: seoRankingMarkets.optional(),
   markets: seoMarkets.optional(),
   marketNote: seoMarketNote.optional(),
   business: seoStrategyBusinessSchema.optional(),
@@ -268,6 +335,7 @@ const {
   missingDemandByIntent,
 } = seoStrategyFields.shape;
 export const seoStrategyPayloadSchema = seoStrategyFields.extend({
+  rankingMarkets: seoStrategyFields.shape.rankingMarkets.catch(undefined),
   markets: seoStrategyFields.shape.markets.catch(undefined),
   marketNote: seoStrategyFields.shape.marketNote.catch(undefined),
   business: seoStrategyFields.shape.business.catch(undefined),

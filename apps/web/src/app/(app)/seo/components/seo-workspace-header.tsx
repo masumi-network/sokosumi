@@ -74,7 +74,7 @@ export function SeoWorkspaceHeader({
           the header keeps the full room. */}
       <div
         className={cn(
-          "flex flex-wrap items-center gap-x-4 gap-y-2",
+          "flex min-h-10 flex-wrap items-center gap-x-4 gap-y-2",
           // Find opens in this row, so the row stays in view while it holds a query: the count and the steps
           // are still at hand after a step scrolls the page. The offsets are the ones the Find row uses.
           "has-[[data-page-search-toolbar]_input:not(:placeholder-shown)]:bg-background has-[[data-page-search-toolbar]_input:not(:placeholder-shown)]:sticky has-[[data-page-search-toolbar]_input:not(:placeholder-shown)]:-top-4 has-[[data-page-search-toolbar]_input:not(:placeholder-shown)]:z-10 md:has-[[data-page-search-toolbar]_input:not(:placeholder-shown)]:top-0",
@@ -122,7 +122,7 @@ export function SeoWorkspaceHeader({
             <h1 className="sr-only">{t("title")}</h1>
           )}
           {/* One page in view: its URL says more than a count. */}
-          <div className="ms-2 min-w-0 empty:hidden">
+          <div className="min-w-0 empty:hidden sm:ms-2">
             {pagePicker ? (
               // Both narrow the view, so they stand on one line.
               <div className="flex flex-wrap items-center gap-x-4">

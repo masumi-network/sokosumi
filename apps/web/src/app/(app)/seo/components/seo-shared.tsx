@@ -171,10 +171,17 @@ export function SeoSection({
   titleHidden?: boolean;
 }) {
   return (
-    <section lang={lang} className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}>
-      <div className={cn("space-y-0.5 px-2 pt-1", titleHidden && "sr-only")}>
+    <section
+      lang={lang}
+      className={cn(
+        HOLDER_CLASS,
+        "min-w-0",
+        description ? "space-y-3" : "space-y-2",
+      )}
+    >
+      <div className={cn("space-y-1 px-2 pt-1", titleHidden && "sr-only")}>
         {/* The button stands on the line of the title, on a phone too: a row of its own pushed the list down. */}
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Beside a button the title takes the room that is left and breaks inside it, so the button never drops to a
               row of its own. Its first line has the button's height, so the two share a middle line. */}
           <h2
@@ -540,15 +547,18 @@ export function SeoAddButton({
       size="sm"
       variant="ghost"
       aria-label={label}
-      // The plus alone keeps the 40 px width of an icon button.
+      // Keep the label when this is the only way to add the first item.
       className={cn(
         "max-sm:min-w-10",
+        lead && "max-sm:h-auto max-sm:min-h-10 max-sm:max-w-full",
         !lead && "sm:text-muted-foreground sm:focus-visible:text-foreground",
       )}
       onClick={onClick}
     >
       <Plus className="size-4" />
-      <span className="max-sm:hidden">{label}</span>
+      <span className={lead ? "max-sm:whitespace-normal" : "max-sm:hidden"}>
+        {label}
+      </span>
     </Button>
   );
 }

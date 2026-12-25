@@ -13,11 +13,10 @@ import {
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import {
   type SeoAuditGapFix,
-  seoCustomerAuditGaps,
-  seoCustomerLimitations,
+  seoHelpContext,
   seoViewNarrowed,
 } from "./seo-improve-model";
-import { seoRunAction } from "./seo-setup-model";
+import { seoCheckRunning, seoRunAction } from "./seo-setup-model";
 import { SEO_ROW_LIST_CLASS, SeoFoldSummary } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -42,8 +41,11 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo.improve");
   const result = useSeoResultTranslations("App.Seo.improve");
   const tSeo = useTranslations("App.Seo");
-  const limitations = seoCustomerLimitations();
-  const gaps = seoCustomerAuditGaps(model.data, seoViewNarrowed(model.filters));
+  const { coverage, gaps, running } = seoHelpContext(
+    model.data,
+    seoViewNarrowed(model.filters),
+    seoCheckRunning(model.data),
+  );
   // A run fix takes the header's words, so one run has one name.
   const run = seoRunAction(model.data);
   const fixLabel = (fix: SeoAuditGapFix) =>
@@ -63,35 +65,28 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
       }}
     >
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle>{t("catalog.title")}</DialogTitle>
-          {/* The title says it: the line stays for screen readers only. */}
-          <DialogDescription className="sr-only">
-            {t("catalog.help")}
+          <DialogDescription>
+            {running
+              ? t("catalog.running")
+              : coverage
+                ? t("catalog.result", { count: coverage.checked })
+                : t("catalog.help")}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-6">
+        <div className="space-y-4">
           <section className="space-y-2">
-            <h3 className="font-semibold text-sm">{t("catalog.checks")}</h3>
-            <ul className="list-disc space-y-2 ps-4 text-sm">
-              <li>{t("catalog.audit")}</li>
-              <li>{t("catalog.rankings")}</li>
-              <li>{t("catalog.traffic")}</li>
-            </ul>
+            <h3 className="font-semibold text-sm">
+              {t(coverage ? "catalog.next" : "catalog.checks")}
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              {t(coverage ? "catalog.after" : "catalog.audit")}
+            </p>
           </section>
-          <section className="space-y-2">
-            <h3 className="text-sm font-medium">{t("summary.title")}</h3>
-            <ul className="text-muted-foreground list-disc space-y-3 ps-4 text-sm">
-              {limitations.map((limitation) => (
-                <li key={limitation}>{t(`summary.${limitation}`)}</li>
-              ))}
-            </ul>
-          </section>
-          {/* Setup actions stay with their missing data source. With no gap the disclosure takes no room. */}
           {gaps.length ? (
-            <details className="border-t">
-              {/* The inset gives the focus ring room; the negative margin keeps the text on the column. */}
-              <SeoFoldSummary className="-mx-2 min-h-11 justify-between px-2 text-sm font-medium">
+            <details className="border-t" open={Boolean(coverage)}>
+              <SeoFoldSummary className="min-h-11 justify-between text-sm font-medium">
                 {t("gaps.title")}
               </SeoFoldSummary>
               <ul className={SEO_ROW_LIST_CLASS}>
@@ -119,6 +114,15 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
               </ul>
             </details>
           ) : null}
+          <details className="border-t">
+            <SeoFoldSummary className="min-h-11 justify-between text-sm font-medium">
+              {t("summary.title")}
+            </SeoFoldSummary>
+            <div className="text-muted-foreground space-y-2 text-sm">
+              <p>{t("summary.publishing")}</p>
+              <p>{t("catalog.traffic")}</p>
+            </div>
+          </details>
         </div>
       </DialogContent>
     </Dialog>

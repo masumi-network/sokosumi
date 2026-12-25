@@ -36,7 +36,10 @@ import {
   requestProjectSeoAnalysisInTransaction,
 } from "./project-seo-operations.service";
 import { requireSeoOwner, resolveSeoScope } from "./project-seo-store";
-import { checkAuditGoogleAnalytics } from "./seo-audit-google-analytics";
+import {
+  checkAuditGoogleAnalytics,
+  verifyRequestedAnalytics,
+} from "./seo-audit-google-analytics";
 import { checkAuditSearchConsole } from "./seo-audit-search-console";
 import {
   type ManualSeoRunApproval,
@@ -64,6 +67,8 @@ export async function createProjectSeoMonitor(
 ) {
   if (actor.sokoBotId)
     throw forbidden("A person must approve recurring public SEO work");
+  if (input.analysis.fullAuditPrice?.version === 2)
+    throw badRequest("Extra markets are available on one-off audits only");
   if (input.analysis.sharedBrief || input.analysis.setupGoal)
     throw badRequest("Choose page goals in a one-off check");
   requireSeoAnalysisDispatch();
@@ -114,6 +119,7 @@ export async function createProjectSeoMonitor(
   const {
     searchConsolePropertyId,
     analyticsPropertyId,
+    requireAnalytics,
     allowLimitedAudit,
     includeSitemaps,
     includePropertyTotals,
@@ -137,7 +143,11 @@ export async function createProjectSeoMonitor(
   if (access && includePropertyTotals) access.includePropertyTotals = true;
   if (access && includeSitemaps) access.includeSitemaps = true;
   const analyticsAccess = access
-    ? await checkAuditGoogleAnalytics(actor, analyticsPropertyId)
+    ? await verifyRequestedAnalytics(
+        actor,
+        analyticsPropertyId,
+        requireAnalytics,
+      )
     : undefined;
   const analysis = requestSeoAnalysisSchema.parse({
     ...publicAnalysis,
@@ -180,6 +190,7 @@ export async function createProjectSeoMonitor(
           searchConsolePropertyId,
           allowLimitedAudit,
           ...(analyticsPropertyId && { analyticsPropertyId }),
+          ...(requireAnalytics && { requireAnalytics }),
           ...(includePageDiscovery && { includePageDiscovery }),
           ...(includePropertyTotals && { includePropertyTotals }),
           ...(includeSitemaps && { includeSitemaps }),
