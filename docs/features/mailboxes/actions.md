@@ -44,8 +44,8 @@ An email has one reply and one forward at most, each with its own draft. A reply
 
 ## Planned, not built and not shown
 
-| Action        | In the list                                                      | In the thread | Wide and narrow | Who                           |
-| ------------- | ---------------------------------------------------------------- | ------------- | --------------- | ----------------------------- |
-| Notifications | One switch per Mailbox, above the list beside the Mailbox's name | –             | Same            | Everyone, each for themselves |
+| Action          | In the list                                                      | In the thread | Wide and narrow | Who                           |
+| --------------- | ---------------------------------------------------------------- | ------------- | --------------- | ----------------------------- |
+| New-mail alerts | One switch per Mailbox, above the list beside the Mailbox's name | –             | Same            | Everyone, each for themselves |
 
 Acting on several threads at once is not planned. It would need a checkbox before the row's link and a bar in place of the tabs.

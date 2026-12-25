@@ -1,5 +1,6 @@
 import { createRoute } from "@hono/zod-openapi";
 
+import { afterResponse } from "@/helpers/after-response";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
@@ -10,6 +11,7 @@ import {
   postMailboxThreadNoteSchema,
 } from "@/schemas/mailbox.schema";
 import { saveMailboxThreadNote } from "@/services/mailbox-note.service";
+import { notifyMailboxNote } from "@/services/mailbox-notification.service";
 import { mailboxHasThread } from "@/services/mailbox-read.service";
 import { requireReadableMailbox } from "../../../../context";
 
@@ -44,11 +46,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { caller, mailbox } = await requireReadableMailbox(c, id, "reply");
     if (!(await mailboxHasThread(mailbox, threadId)))
       throw notFound("Not Found");
-    const note = await saveMailboxThreadNote(
+    const thread = { mailboxId: mailbox.id, threadId };
+    const { note, isNew } = await saveMailboxThreadNote(
       caller,
-      { mailboxId: mailbox.id, threadId },
+      thread,
       c.req.valid("json"),
     );
+    if (isNew) afterResponse(() => notifyMailboxNote(caller, thread, note));
     return created(c, mailboxThreadNoteSchema.parse(note));
   });
 }

@@ -596,6 +596,7 @@ enum NotificationKind {
   BILLING
   SYSTEM
   CHAT
+  MAILBOX
 }
 
 /// One user's choice for one Notification category on one delivery channel.

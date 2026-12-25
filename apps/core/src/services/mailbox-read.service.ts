@@ -77,6 +77,7 @@ import {
   listMailboxThreadNotes,
   type MailboxThreadNote,
 } from "./mailbox-note.service";
+import { hasUnreadMailboxNotification } from "./mailbox-notification.service";
 import {
   type MailboxThreadState,
   mailboxThreadStates,
@@ -749,7 +750,8 @@ export interface MailboxThreadEmailPage extends MailboxThreadState {
   nextCursor: string | null;
   /**
    * On the last page only: the thread's newest unread email, to mark it read
-   * through, but no later than the newest email shown. Null when none is unread.
+   * through, but no later than the newest email shown. The newest shown when only
+   * an alert about the thread is unread. Null when nothing is unread.
    */
   unreadThrough: string | null;
   /**
@@ -917,52 +919,58 @@ export async function readMailboxThread(
   }
   if (!page) return null;
   const pageStart = cursor ? Date.parse(page.emails[0]?.receivedAt ?? "") : 0;
-  const [rows, unread, states, drafts, notes, current] = await Promise.all([
-    prisma.mailboxEmail.findMany({
-      where: {
-        mailboxId: mailbox.id,
-        resendEmailId: { in: page.emails.map((email) => email.id) },
-      },
-      select: {
-        resendEmailId: true,
-        direction: true,
-        guard: true,
-        deliveryProblem: true,
-        deliveredAt: true,
-        recipients: {
-          select: { recipient: true, problem: true, deliveredAt: true },
+  const [rows, unread, alerted, states, drafts, notes, current] =
+    await Promise.all([
+      prisma.mailboxEmail.findMany({
+        where: {
+          mailboxId: mailbox.id,
+          resendEmailId: { in: page.emails.map((email) => email.id) },
         },
-        receivedAt: true,
-        sentBy: {
-          select: {
-            id: true,
-            name: true,
-            members: {
-              where: {
-                organization: {
-                  workspace: { mailboxes: { some: { id: mailbox.id } } },
+        select: {
+          resendEmailId: true,
+          direction: true,
+          guard: true,
+          deliveryProblem: true,
+          deliveredAt: true,
+          recipients: {
+            select: { recipient: true, problem: true, deliveredAt: true },
+          },
+          receivedAt: true,
+          sentBy: {
+            select: {
+              id: true,
+              name: true,
+              members: {
+                where: {
+                  organization: {
+                    workspace: { mailboxes: { some: { id: mailbox.id } } },
+                  },
                 },
+                select: { id: true },
+                take: 1,
               },
-              select: { id: true },
-              take: 1,
             },
           },
         },
-      },
-    }),
-    // Only the last page marks the thread read: its reader is at the end.
-    page.nextCursor === null
-      ? unreadThreads(userId, mailbox.id, [threadId])
-      : null,
-    mailboxThreadStates(mailbox.id, [threadId]),
-    savedReplyDrafts(mailbox.id, { resendThreadId: { in: [threadId] } }),
-    // Read beside the cached page, so no note is ever in Redis.
-    listMailboxThreadNotes({ mailboxId: mailbox.id, threadId }, userId, {
-      from: new Date(pageStart),
-      before: page.nextStartsAt ? new Date(page.nextStartsAt) : undefined,
-    }),
-    readFolder(mailbox.resendInboxId, threadId),
-  ]);
+      }),
+      // Only the last page marks the thread read: its reader is at the end.
+      page.nextCursor === null
+        ? unreadThreads(userId, mailbox.id, [threadId])
+        : null,
+      page.nextCursor === null &&
+        hasUnreadMailboxNotification(
+          { mailboxId: mailbox.id, threadId },
+          userId,
+        ),
+      mailboxThreadStates(mailbox.id, [threadId]),
+      savedReplyDrafts(mailbox.id, { resendThreadId: { in: [threadId] } }),
+      // Read beside the cached page, so no note is ever in Redis.
+      listMailboxThreadNotes({ mailboxId: mailbox.id, threadId }, userId, {
+        from: new Date(pageStart),
+        before: page.nextStartsAt ? new Date(page.nextStartsAt) : undefined,
+      }),
+      readFolder(mailbox.resendInboxId, threadId),
+    ]);
   const state = states.get(threadId) ?? OPEN_THREAD;
   // The list shows Resend's folder, so the thread must not say another one.
   const folder = current ? keptFolder(current) : state.folder;
@@ -1056,7 +1064,9 @@ export async function readMailboxThread(
     nextCursor: page.nextCursor,
     unreadThrough: newestUnread
       ? new Date(Math.min(newestUnread.getTime(), newestShown)).toISOString()
-      : null,
+      : alerted
+        ? new Date(newestShown).toISOString()
+        : null,
     doneThrough:
       page.nextCursor === null
         ? (received.toSorted((a, b) => b.at.getTime() - a.at.getTime())[0]

@@ -62,6 +62,8 @@ const mocks = vi.hoisted(() => ({
   assign: vi.fn(),
   notes: vi.fn(),
   saveNote: vi.fn(),
+  notifyNote: vi.fn(),
+  clearAlerts: vi.fn(),
   deleteNote: vi.fn(),
   savedDrafts: vi.fn(),
   listDrafts: vi.fn(),
@@ -146,6 +148,12 @@ vi.mock("@/services/mailbox-thread.service", async (importOriginal) => ({
   listMailboxAssignees: mocks.assignees,
   setMailboxThreadDone: mocks.setDone,
   assignMailboxThread: mocks.assign,
+}));
+vi.mock("@/services/mailbox-notification.service", () => ({
+  hasUnreadMailboxNotification: async () => false,
+  clearMailboxNotifications: mocks.clearAlerts,
+  notifyMailboxAssigned: vi.fn(),
+  notifyMailboxNote: mocks.notifyNote,
 }));
 vi.mock("@/services/mailbox-note.service", () => ({
   listMailboxThreadNotes: mocks.notes,
@@ -2414,7 +2422,7 @@ describe("Mailbox internal notes", () => {
   beforeEach(() => {
     rosterLookup(USER_ID, [], [MAILBOX_ID]);
     mocks.mailboxEmailFindFirst.mockResolvedValue({ id: "row" });
-    mocks.saveNote.mockResolvedValue(note);
+    mocks.saveNote.mockResolvedValue({ note, isNew: true });
   });
 
   it("saves and deletes, never stored", async () => {
@@ -2428,6 +2436,13 @@ describe("Mailbox internal notes", () => {
       id: NOTE_ID,
       text: "Call them first",
     });
+    await vi.waitFor(() =>
+      expect(mocks.notifyNote).toHaveBeenCalledExactlyOnceWith(
+        caller,
+        thread,
+        note,
+      ),
+    );
     const deleted = await remove();
     expect(deleted.status).toBe(204);
     expect(deleted.headers.get("cache-control")).toBe("private, no-store");

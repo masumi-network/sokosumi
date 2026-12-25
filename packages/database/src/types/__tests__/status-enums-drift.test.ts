@@ -45,6 +45,7 @@ describe("status enum drift guard", () => {
       BILLING: "BILLING",
       SYSTEM: "SYSTEM",
       CHAT: "CHAT",
+      MAILBOX: "MAILBOX",
     });
   });
 

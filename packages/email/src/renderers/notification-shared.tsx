@@ -62,6 +62,7 @@ export function nameOr(
   fallbackKey:
     | "fallbackAuthorName"
     | "fallbackCoworkerName"
+    | "fallbackMailboxName"
     | "fallbackRoomName"
     | "fallbackTaskName"
     | "fallbackProjectName",

@@ -12,6 +12,7 @@ import {
   type Patience,
   type ResendThreadFolder,
 } from "@/clients/mailbox-resend.client";
+import { afterResponse } from "@/helpers/after-response";
 import { notFound, serviceUnavailable, tooManyRequests } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, tryUseLogger } from "@/lib/evlog";
@@ -24,6 +25,7 @@ import {
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 import { LOCK_TIMEOUT, RECORD_TRANSACTION } from "./mailbox-delivery.service";
+import { clearMailboxNotifications } from "./mailbox-notification.service";
 
 type InboxOfMailbox = { id: string; resendInboxId: string };
 
@@ -73,6 +75,7 @@ async function lockInbox(
  * Notes where Resend has kept the thread since `at`, unless Core knows of
  * something later. Received mail brings a thread back from archive and trash,
  * so an email newer than `at` is later too. The caller holds {@link lockInbox}.
+ * False when Core knew better.
  */
 async function writeThreadFolder(
   tx: Prisma.TransactionClient,
@@ -80,9 +83,9 @@ async function writeThreadFolder(
   threadId: string,
   folder: MailboxThreadFolder | null,
   at: Date,
-): Promise<void> {
+): Promise<boolean> {
   const since = PrismaRaw.sql`${at.toISOString()}::text::timestamp`;
-  await tx.$executeRaw`
+  const written = await tx.$executeRaw`
     INSERT INTO ${sharedTable("mailbox_thread")} AS d
       ("id", "mailboxId", "resendThreadId", "folder", "folderAt")
     SELECT ${uuidv7()}::uuid, ${mailboxId}::uuid, ${threadId}, ${folder}::text, ${since}
@@ -98,19 +101,29 @@ async function writeThreadFolder(
       DO UPDATE SET "folder" = EXCLUDED."folder", "folderAt" = EXCLUDED."folderAt"
       WHERE d."folderAt" IS NULL OR d."folderAt" <= EXCLUDED."folderAt"
   `;
+  return written > 0;
 }
 
-/** {@link writeThreadFolder} on its own. A Mailbox that is gone needs no note. */
-function noteThreadFolder(
+/**
+ * {@link writeThreadFolder} on its own. A Mailbox that is gone needs no note.
+ * In spam or trash the thread waits on nobody, so its alerts are read.
+ */
+async function noteThreadFolder(
   mailbox: InboxOfMailbox,
   threadId: string,
   folder: MailboxThreadFolder | null,
   at: Date,
 ): Promise<void> {
-  return prisma.$transaction(async (tx) => {
-    if (await lockInbox(tx, mailbox))
-      await writeThreadFolder(tx, mailbox.id, threadId, folder, at);
-  }, RECORD_TRANSACTION);
+  const written = await prisma.$transaction(
+    async (tx) =>
+      (await lockInbox(tx, mailbox)) &&
+      (await writeThreadFolder(tx, mailbox.id, threadId, folder, at)),
+    RECORD_TRANSACTION,
+  );
+  if (written && (folder === "spam" || folder === "trash"))
+    afterResponse(() =>
+      clearMailboxNotifications({ mailboxId: mailbox.id, threadId }, null),
+    );
 }
 
 /**

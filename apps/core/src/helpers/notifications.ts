@@ -632,8 +632,12 @@ export async function deletePendingVendorGrantNotifications(
   grantId: string,
   prismaClient: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<number> {
-  return deletePendingRequestNotifications(
-    { referenceId: grantId, messageKey: VENDOR_GRANT_PENDING_MESSAGE_KEY },
+  return deleteNotifications(
+    {
+      kind: NotificationKind.SYSTEM,
+      referenceId: grantId,
+      messageKey: VENDOR_GRANT_PENDING_MESSAGE_KEY,
+    },
     prismaClient,
   );
 }
@@ -646,8 +650,12 @@ export async function deletePendingCoworkerAccessNotifications(
   accessId: string,
   prismaClient: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<number> {
-  return deletePendingRequestNotifications(
-    { referenceId: accessId, messageKey: COWORKER_ACCESS_PENDING_MESSAGE_KEY },
+  return deleteNotifications(
+    {
+      kind: NotificationKind.SYSTEM,
+      referenceId: accessId,
+      messageKey: COWORKER_ACCESS_PENDING_MESSAGE_KEY,
+    },
     prismaClient,
   );
 }
@@ -661,12 +669,10 @@ export async function deletePendingCoworkerAccessNotifications(
  * that is still there. That reader gets no email about the request and the
  * row stays unread, which the follow-up sync reminds them of a day later.
  */
-async function deletePendingRequestNotifications(
-  request: { referenceId: string; messageKey: string },
+export async function deleteNotifications(
+  where: Prisma.NotificationWhereInput,
   prismaClient: Prisma.TransactionClient | typeof prisma,
 ): Promise<number> {
-  const where = { ...request, kind: NotificationKind.SYSTEM };
-
   // Takes the rows' locks before they are read. The dispatcher writes a
   // row's email onto it with an `isRead: false` of its own, so without this
   // it can land between the read and the delete: the read would miss the

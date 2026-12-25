@@ -429,6 +429,19 @@ export const NOTIFICATION_GROUPS: readonly GroupSpec[] = [
     presets: [],
   },
   {
+    id: "MAILBOX",
+    labelKey: "kindMailboxAttention",
+    kinds: [
+      {
+        category: "MAILBOX_ATTENTION",
+        labelKey: "kindMailboxAttention",
+        hintKey: "kindMailboxAttentionHint",
+        email: "CHANNEL",
+      },
+    ],
+    presets: [],
+  },
+  {
     id: "SYSTEM",
     labelKey: "kindSystem",
     kinds: [

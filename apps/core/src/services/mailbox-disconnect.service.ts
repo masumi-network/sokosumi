@@ -6,6 +6,7 @@ import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
 import { createCoreLogger } from "@/lib/evlog";
 import { MAILBOX_STATE } from "@/lib/mailbox/config";
+import { deleteLostMailboxNotifications } from "./mailbox-notification.service";
 
 /**
  * Every Mailbox that holds a Resend inbox, for a platform admin. One whose
@@ -79,6 +80,7 @@ export async function disconnectMailbox(
       select: { id: true },
     });
     await tx.mailboxMember.deleteMany({ where: { mailboxId: mailbox.id } });
+    await deleteLostMailboxNotifications(tx, mailbox.id);
     await tx.mailboxThreadReadState.deleteMany({
       where: { mailboxId: mailbox.id },
     });

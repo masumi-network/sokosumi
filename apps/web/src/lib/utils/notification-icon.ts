@@ -7,6 +7,7 @@ import {
   CircleCheck,
   CreditCard,
   type LucideIcon,
+  Mail,
   MessageCircle,
   TriangleAlert,
 } from "lucide-react";
@@ -28,6 +29,10 @@ export function getNotificationIcon(
 
   if (kind === "BILLING") {
     return CreditCard;
+  }
+
+  if (kind === "MAILBOX") {
+    return Mail;
   }
 
   if (kind === "JOB" || kind === "TASK" || kind === "PROJECT") {

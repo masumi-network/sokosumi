@@ -75,7 +75,8 @@
       "fallbackRoomName": "a conversation",
       "fallbackTaskName": "Your task",
       "fallbackCoworkerName": "a coworker",
-      "fallbackProjectName": "Your project"
+      "fallbackProjectName": "Your project",
+      "fallbackMailboxName": "your Mailbox"
     },
     "event": {
       "footer": "You're receiving this email because this notification is switched on in <settings>your notification settings</settings>.",
@@ -192,6 +193,12 @@
           "subject": "Sokosumi - {projectName} could not finish closing",
           "body": "{projectName} could not finish closing after repeated attempts. Open the project to review the problem and retry closing."
         }
+      },
+      "mailboxAssigned": {
+        "button": "Open thread",
+        "title": "Thread assigned to you",
+        "subject": "Sokosumi - {assignedBy} assigned you a thread in {mailboxName}",
+        "body": "{assignedBy} assigned you a thread in {mailboxName}."
       }
     },
     "followUp": {

@@ -9836,6 +9836,8 @@
         "kindTaskUpdateHint": "Cualquier otra cosa que informe una tarea, por ejemplo que falló o se canceló. No tienes que hacer nada.",
         "kindProjectUpdate": "Novedades de proyectos",
         "kindProjectUpdateHint": "Un proyecto terminó de cerrarse o necesita otro intento de cierre.",
+        "kindMailboxAttention": "Asignaciones y notas en buzones",
+        "kindMailboxAttentionHint": "Alguien te asigna un hilo de correo o añade una nota interna a uno en el que trabajas. Solo las asignaciones envían un email.",
         "kindChatRoomMessage": "Todos los mensajes de tus salas",
         "kindChatRoomMessageHint": "Cualquier publicación en una sala a la que perteneces. Desactivado de forma predeterminada.",
         "kindChatMention": "Menciones",
@@ -19392,6 +19394,10 @@
       "Project": {
         "closed": "{projectName} ya está cerrado",
         "closeFailed": "{projectName} no pudo terminar de cerrarse"
+      },
+      "Mailbox": {
+        "assigned": "{actorName} te asignó un hilo en {mailboxName}",
+        "noteAdded": "{actorName} añadió una nota a un hilo en {mailboxName}"
       },
       "Chat": {
         "mentioned": "{authorName} te mencionó en {roomName}",

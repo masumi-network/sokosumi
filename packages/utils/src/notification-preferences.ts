@@ -15,9 +15,18 @@ export const NOTIFICATION_CATEGORIES = [
   "BILLING_UPDATE",
   "SYSTEM",
   "FOLLOW_UP",
+  "MAILBOX_ATTENTION",
 ] as const;
 
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
+
+/**
+ * Left out of the preferences answer unless the client asks for them.
+ * Installed Apple apps decode the category as a closed enum, so one unknown
+ * value costs them the whole settings page.
+ */
+export const NOTIFICATION_MAILBOX_CATEGORIES: readonly NotificationCategory[] =
+  ["MAILBOX_ATTENTION"];
 
 /**
  * `IN_APP` is one column with two faces: feed kinds land in the Notification
@@ -65,6 +74,8 @@ export const NOTIFICATION_EMAIL_CATEGORIES: readonly NotificationCategory[] = [
   "BILLING_ATTENTION",
   "SYSTEM",
   "FOLLOW_UP",
+  // Assignments only: an internal note has no email (`buildNotificationEmail`).
+  "MAILBOX_ATTENTION",
 ];
 
 /**

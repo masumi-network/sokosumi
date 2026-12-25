@@ -146,6 +146,12 @@ export interface ProjectUpdateEmailProps extends NotificationEmailProps {
   outcome: "closed" | "closeFailed";
 }
 
+/** A Mailbox thread a teammate assigned to the reader. Names nothing of the mail. */
+export interface MailboxAssignedEmailProps extends NotificationEmailProps {
+  assignedBy?: null | string;
+  mailboxName?: null | string;
+}
+
 /** A task that finished. */
 export interface TaskCompletedEmailProps extends TaskEmailProps {
   seoResult?: boolean;

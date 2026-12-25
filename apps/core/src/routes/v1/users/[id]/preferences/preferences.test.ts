@@ -361,7 +361,9 @@ describe("user preferences routes", () => {
     });
     const app = createPreferencesApp(SESSION_USER);
 
-    const response = await app.request("http://localhost/me/preferences");
+    const response = await app.request(
+      "http://localhost/me/preferences?includeMailbox=true",
+    );
 
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -398,6 +400,54 @@ describe("user preferences routes", () => {
       ),
     ).toHaveLength(NOTIFICATION_EMAIL_CATEGORIES.length);
   });
+
+  /**
+   * Installed Apple apps decode a closed list of categories and lose every
+   * setting to one they do not know, so a new one is only for who asks.
+   */
+  it.each(["GET", "PATCH"])(
+    "answers %s with the Mailbox row only when asked",
+    async (method) => {
+      userFindUniqueMock.mockResolvedValue(PREFERENCES);
+      userUpdateMock.mockResolvedValue(PREFERENCES);
+      const app = createPreferencesApp(SESSION_USER);
+      const categories = async (query: string) => {
+        const path = `/me/preferences${query}`;
+        const response = await app.request(
+          method === "GET"
+            ? `http://localhost${path}`
+            : patchRequest(path, { pushOptIn: true }),
+        );
+        expect(response.status).toBe(200);
+        const { data } = await response.json();
+        return [
+          ...new Set(
+            data.notificationPreferences.map(
+              (cell: { category: string }) => cell.category,
+            ),
+          ),
+        ];
+      };
+
+      const today = [
+        "TASK_ATTENTION",
+        "TASK_COMPLETED",
+        "TASK_UPDATE",
+        "PROJECT_UPDATE",
+        "CHAT_MENTION",
+        "CHAT_DIRECT_MESSAGE",
+        "CHAT_ROOM_MESSAGE",
+        "BILLING_ATTENTION",
+        "BILLING_UPDATE",
+        "FOLLOW_UP",
+        "SYSTEM",
+      ];
+      expect((await categories("")).sort()).toEqual(today.sort());
+      expect((await categories("?includeMailbox=true")).sort()).toEqual(
+        [...today, "MAILBOX_ATTENTION"].sort(),
+      );
+    },
+  );
 
   it("writes one matrix cell on PATCH without touching the account flags", async () => {
     const app = createPreferencesApp(SESSION_USER);

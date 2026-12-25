@@ -215,7 +215,7 @@ export const userPreferencesResponseSchema = z.object({
   }),
   notificationPreferences: z.array(notificationPreferenceSchema).openapi({
     description:
-      "Every cell of the notification preference matrix, with defaults already applied",
+      "Every cell of the notification preference matrix, with defaults already applied. The Mailbox categories are left out unless includeMailbox=true",
   }),
 });
 

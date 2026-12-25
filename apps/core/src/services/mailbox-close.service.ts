@@ -13,6 +13,7 @@ import { createCoreLogger, recordCoreWarning } from "@/lib/evlog";
 import { deleteMailboxCaches } from "@/lib/mailbox/cache";
 import { MAILBOX_STATE } from "@/lib/mailbox/config";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { deleteLostMailboxNotifications } from "./mailbox-notification.service";
 import {
   OPERATOR,
   orRefuseBusy,
@@ -86,6 +87,7 @@ export async function closeMailbox(
         select: { id: true },
       });
       await tx.mailboxMember.deleteMany({ where: { mailboxId } });
+      await deleteLostMailboxNotifications(tx, mailboxId);
       return mailbox;
     },
     "The Mailbox changed at the same time. Try again.",

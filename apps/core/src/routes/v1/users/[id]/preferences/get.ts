@@ -15,6 +15,7 @@ import { userPreferencesResponseSchema } from "@/schemas/user.schema";
 import {
   toUserPreferencesResponse,
   USER_PREFERENCES_SELECT,
+  userPreferencesQuerySchema,
 } from "./preferences-select.js";
 
 const params = z.object({
@@ -27,7 +28,7 @@ const route = createRoute({
   description:
     "Get preferences: path `me` for the session user, or a user id when the caller may access that user's data.",
   tags: ["Users"],
-  request: { params },
+  request: { params, query: userPreferencesQuerySchema },
   responses: {
     200: jsonSuccessResponse(
       userPreferencesResponseSchema,
@@ -69,6 +70,6 @@ export default function mount(app: OpenAPIHonoWithAuth<UserRouteVariables>) {
       throw internalServerError("Failed to retrieve user");
     }
 
-    return ok(c, toUserPreferencesResponse(user));
+    return ok(c, toUserPreferencesResponse(user, c.req.valid("query")));
   });
 }
