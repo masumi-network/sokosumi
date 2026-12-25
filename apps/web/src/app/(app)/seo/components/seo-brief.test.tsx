@@ -99,7 +99,7 @@ it("includes only reviewed page IDs and rejects stale revisions and pages outsid
   expect(screen.queryByText(fixture.constraints!)).toBeNull();
   expect(
     screen.getByText(
-      /Only the URL, role and goal go to the SEO agent and task viewers/,
+      /Only the URL, role and goals go to the SEO agent and task viewers/,
     ),
   ).toBeVisible();
   expect(screen.getByText("Guide · Read")).toBeVisible();

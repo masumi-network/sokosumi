@@ -25,6 +25,11 @@ export const SEO_BRIEF_ACTIONS = [
   "read",
   "none",
 ] as const;
+export const SEO_SECONDARY_ACTIONS = [
+  "newsletter",
+  ...SEO_BRIEF_ACTIONS.filter((action) => action !== "none"),
+] as const;
+
 export const SEO_BRIEF_INDEX_INTENTS = ["index", "exclude", "unknown"] as const;
 export const SEO_BRIEF_PAGE_LIMIT = 10;
 export const SEO_BRIEF_TEXT_LIMIT = 300;
@@ -32,7 +37,10 @@ export const SEO_BRIEF_CONSTRAINTS_LIMIT = 600;
 export type BriefPage = SaveSeoAuditBriefRequest["pages"][number];
 
 /** The owner's uncommitted setup choice, bound to the private brief they read. */
-export type SeoSetupGoalChoice = Pick<BriefPage, "pageId" | "action"> & {
+export type SeoSetupGoalChoice = Pick<
+  BriefPage,
+  "pageId" | "action" | "secondaryAction"
+> & {
   revision: number;
   changed: boolean;
 };
@@ -50,6 +58,7 @@ export function briefForReview(
     pages: changeBriefPage(brief.pages, {
       ...page,
       action: goal.action,
+      secondaryAction: goal.secondaryAction,
       ...(page.action !== goal.action && { completionEvent: undefined }),
     }),
   };
@@ -77,14 +86,15 @@ export function briefDraft({
 export function suggestedBrief(
   initial: SeoAuditBrief,
   suggestion: (SeoBriefSuggestion & { pageId: string }) | null,
+  choice: SeoSetupGoalChoice | null = null,
 ) {
   const draft = briefDraft(initial);
-  if (!suggestion) return draft;
-  if (!initial.revision) {
+  if (suggestion && !initial.revision) {
     draft.audience ??= suggestion.audience ?? null;
     draft.objective ??= suggestion.objective ?? null;
   }
   if (
+    suggestion &&
     (suggestion.role || suggestion.action) &&
     !draft.pages.some((p) => p.pageId === suggestion.pageId) &&
     canSetBriefPage(draft.pages, suggestion.pageId)
@@ -94,6 +104,11 @@ export function suggestedBrief(
       role: suggestion.role ?? null,
       action: suggestion.action,
     });
+  }
+  if (choice?.changed && choice.revision === initial.revision) {
+    draft.pages =
+      briefForReview({ ...initial, pages: draft.pages }, choice)?.pages ??
+      draft.pages;
   }
   return draft;
 }
@@ -117,7 +132,22 @@ export function canSetBriefPage(pages: BriefPage[], pageId: string) {
   );
 }
 
+export function compatibleSecondary(
+  action: BriefPage["action"],
+  secondary: BriefPage["secondaryAction"],
+) {
+  return action && action !== "none" && action !== secondary
+    ? secondary
+    : undefined;
+}
+
 export function changeBriefPage(pages: BriefPage[], page: BriefPage) {
+  if (
+    page.secondaryAction &&
+    !compatibleSecondary(page.action, page.secondaryAction)
+  ) {
+    page = { ...page, secondaryAction: undefined };
+  }
   if (
     !page.role &&
     !page.job?.trim() &&

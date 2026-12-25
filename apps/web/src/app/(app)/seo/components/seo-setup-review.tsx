@@ -15,6 +15,7 @@ import {
   type SeoMarketDefault,
 } from "./seo-analysis-market-model";
 import { SEO_BRIEF_ACTIONS } from "./seo-brief-model";
+import { SeoSecondaryGoal } from "./seo-secondary-goal";
 import { seoMarketName } from "./seo-shared";
 import type { useSeoSetupGoal } from "./use-seo-setup-goal";
 
@@ -37,30 +38,37 @@ export function SeoGoalHeadline({
   if (!goal?.canEdit)
     return <p className="flex items-center gap-2">{content}</p>;
   return (
-    <Select
-      value={goal.action ?? "automatic"}
-      onValueChange={(value) =>
-        goal.choose(
-          SEO_BRIEF_ACTIONS.find((action) => action === value) ?? null,
-        )
-      }
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={children}
-        className="-ms-1.5 max-w-full cursor-pointer justify-start border-transparent px-1.5 py-1 hover:bg-accent dark:bg-transparent dark:hover:bg-accent data-[size=sm]:h-auto pointer-coarse:min-h-12"
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <Select
+        value={goal.action ?? "automatic"}
+        onValueChange={(value) =>
+          goal.choose(
+            SEO_BRIEF_ACTIONS.find((action) => action === value) ?? null,
+          )
+        }
       >
-        {content}
-      </SelectTrigger>
-      <SelectContent align="start">
-        <SelectItem value="automatic">{t("setup.goal.autoOption")}</SelectItem>
-        {SEO_BRIEF_ACTIONS.map((action) => (
-          <SelectItem key={action} value={action}>
-            {t(`brief.actions.${action.replaceAll(" ", "_")}`)}
+        <SelectTrigger
+          size="sm"
+          aria-label={children}
+          className="-ms-1.5 max-w-full cursor-pointer justify-start border-transparent px-1.5 py-1 hover:bg-accent dark:bg-transparent dark:hover:bg-accent data-[size=sm]:h-auto pointer-coarse:min-h-12"
+        >
+          {content}
+        </SelectTrigger>
+        <SelectContent align="start">
+          <SelectItem value="automatic">
+            {t("setup.goal.autoOption")}
           </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+          {SEO_BRIEF_ACTIONS.map((action) => (
+            <SelectItem key={action} value={action}>
+              {t(`brief.actions.${action.replaceAll(" ", "_")}`)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {goal.chooseSecondary && (
+        <SeoSecondaryGoal page={goal} onChange={goal.chooseSecondary} />
+      )}
+    </div>
   );
 }
 

@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { type BriefPage, briefPage, canSetBriefPage } from "./seo-brief-model";
+import {
+  type BriefPage,
+  briefPage,
+  canSetBriefPage,
+  compatibleSecondary,
+} from "./seo-brief-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 type Action = BriefPage["action"];
@@ -25,6 +30,7 @@ export function useSeoSetupGoal(
     pageId: string;
     revision: number;
     action: Action;
+    secondaryAction?: BriefPage["secondaryAction"];
   } | null>(null);
   // A local edit belongs to one viewer, selection, check type and brief revision.
   const current =
@@ -42,20 +48,32 @@ export function useSeoSetupGoal(
       ? model.setupGoalSuggestion.action
       : null;
   const action = current ? current.action : (saved.action ?? detected);
-  const changed = Boolean(brief) && action !== saved.action;
+  const secondaryAction = current
+    ? current.secondaryAction
+    : saved.secondaryAction;
+  const changed =
+    Boolean(brief) &&
+    (action !== saved.action || secondaryAction !== saved.secondaryAction);
 
-  function choose(action: Action) {
-    if (brief) setChoice({ scope, pageId, revision: brief.revision, action });
+  function update(action: Action, secondary: BriefPage["secondaryAction"]) {
+    if (brief)
+      setChoice({
+        scope,
+        pageId,
+        revision: brief.revision,
+        action,
+        secondaryAction: compatibleSecondary(action, secondary),
+      });
   }
+
+  const draft =
+    brief && (changed || (full && action))
+      ? { pageId, revision: brief.revision, action, secondaryAction, changed }
+      : undefined;
 
   function review() {
     if (!model.data.availableActions.canRequestAnalysis) return;
-    model.openAnalysis(
-      full ? "audit_full" : "page_check",
-      brief && (changed || (full && action))
-        ? { pageId, revision: brief.revision, action, changed }
-        : undefined,
-    );
+    model.openAnalysis(full ? "audit_full" : "page_check", draft);
   }
 
   return {
@@ -65,7 +83,12 @@ export function useSeoSetupGoal(
     action,
     role: saved.role,
     changed,
-    choose,
+    secondaryAction,
+    choose: (next: Action) => update(next, secondaryAction),
+    chooseSecondary: full
+      ? (next: BriefPage["secondaryAction"]) => update(action, next)
+      : undefined,
+    editBrief: () => model.setDialog("brief", draft),
     review,
   };
 }

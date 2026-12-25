@@ -257,6 +257,9 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
             pageId: reviewGoal.pageId,
             expectedRevision: reviewGoal.revision,
             action: reviewGoal.action,
+            ...(reviewGoal.secondaryAction && {
+              secondaryAction: reviewGoal.secondaryAction,
+            }),
           },
         }),
         ...(sharedBrief && { sharedBrief }),

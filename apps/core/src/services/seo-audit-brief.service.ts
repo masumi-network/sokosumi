@@ -199,10 +199,13 @@ export async function applySeoSetupGoal(
       role: null,
       job: null,
       action: goal.action,
+      ...(goal.secondaryAction && { secondaryAction: goal.secondaryAction }),
       indexIntent: "unknown",
     });
   } else {
     const page = { ...pages[index], action: goal.action };
+    if (goal.secondaryAction) page.secondaryAction = goal.secondaryAction;
+    else delete page.secondaryAction;
     if (pages[index]?.action !== goal.action) delete page.completionEvent;
     if (
       !page.action &&

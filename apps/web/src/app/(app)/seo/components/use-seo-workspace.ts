@@ -244,12 +244,12 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     setReviewGoal(null);
     if (dialog === "analysis") setDialogState(null);
   }
-  function setDialog(value: SeoDialog) {
+  function setDialog(value: SeoDialog, goal?: SeoSetupGoalChoice) {
     if (value === "analysis" && requireGoogleSetup()) return;
     setStatisticsSource(undefined);
     setKeywordDraft(null);
     setAnalysisKind(null);
-    setReviewGoal(null);
+    setReviewGoal(goal ? { ...goal, scopeKey: setupScopeKey } : null);
     setDialogState(value);
   }
   function openMonitor() {

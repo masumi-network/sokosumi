@@ -102,7 +102,9 @@ import {
   seoIdSchema,
   seoPageSchema,
   seoScopeSchema,
+  seoSecondaryAction,
   seoUrlSchema,
+  validSeoActions,
 } from "./seo-page.schema";
 import { workspaceSiteEvidenceFields } from "./seo-site-evidence.schema";
 import { workspaceSiteSearchConsoleFields } from "./seo-site-search-console.schema";
@@ -262,7 +264,12 @@ export const requestSeoAnalysisSchema = z
         pageId: seoIdSchema,
         expectedRevision: z.number().int().nonnegative(),
         action: seoBriefAction.nullable(),
+        secondaryAction: seoSecondaryAction.optional(),
       })
+      .refine(
+        validSeoActions,
+        "Choose a different primary goal before adding a secondary goal",
+      )
       .optional(),
     sharedBrief: z
       .strictObject({

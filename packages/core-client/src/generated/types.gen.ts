@@ -17326,6 +17326,7 @@ export type RequestProjectSeoAnalysisRequest = {
         pageId: string;
         expectedRevision: number;
         action: 'sign up' | 'buy' | 'contact sales' | 'book' | 'subscribe' | 'download' | 'call' | 'visit' | 'read' | 'none' | null;
+        secondaryAction?: 'sign up' | 'buy' | 'contact sales' | 'book' | 'subscribe' | 'download' | 'call' | 'visit' | 'read' | 'newsletter';
     };
     sharedBrief?: {
         revision: number;
@@ -17518,6 +17519,7 @@ export type SeoAuditBrief = {
         role: 'guide' | 'product' | 'pricing' | 'support' | 'comparison' | 'other' | null;
         job: string | null;
         action: 'sign up' | 'buy' | 'contact sales' | 'book' | 'subscribe' | 'download' | 'call' | 'visit' | 'read' | 'none' | null;
+        secondaryAction?: 'sign up' | 'buy' | 'contact sales' | 'book' | 'subscribe' | 'download' | 'call' | 'visit' | 'read' | 'newsletter';
         completionEvent?: string;
         indexIntent: 'index' | 'exclude' | 'unknown';
     }>;
@@ -17605,6 +17607,7 @@ export type SaveSeoAuditBriefRequest = {
         role: 'guide' | 'product' | 'pricing' | 'support' | 'comparison' | 'other' | null;
         job: string | null;
         action: 'sign up' | 'buy' | 'contact sales' | 'book' | 'subscribe' | 'download' | 'call' | 'visit' | 'read' | 'none' | null;
+        secondaryAction?: 'sign up' | 'buy' | 'contact sales' | 'book' | 'subscribe' | 'download' | 'call' | 'visit' | 'read' | 'newsletter';
         completionEvent?: string;
         indexIntent: 'index' | 'exclude' | 'unknown';
     }>;

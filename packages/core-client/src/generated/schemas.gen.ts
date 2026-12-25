@@ -71550,6 +71550,30 @@ export const RequestProjectSeoAnalysisRequestSchema = {
                         'none',
                         null
                     ]
+                },
+                secondaryAction: {
+                    anyOf: [
+                        {
+                            type: 'string',
+                            enum: [
+                                'sign up',
+                                'buy',
+                                'contact sales',
+                                'book',
+                                'subscribe',
+                                'download',
+                                'call',
+                                'visit',
+                                'read'
+                            ]
+                        },
+                        {
+                            type: 'string',
+                            enum: [
+                                'newsletter'
+                            ]
+                        }
+                    ]
                 }
             },
             required: [
@@ -72525,6 +72549,30 @@ export const SeoAuditBriefSchema = {
                             null
                         ]
                     },
+                    secondaryAction: {
+                        anyOf: [
+                            {
+                                type: 'string',
+                                enum: [
+                                    'sign up',
+                                    'buy',
+                                    'contact sales',
+                                    'book',
+                                    'subscribe',
+                                    'download',
+                                    'call',
+                                    'visit',
+                                    'read'
+                                ]
+                            },
+                            {
+                                type: 'string',
+                                enum: [
+                                    'newsletter'
+                                ]
+                            }
+                        ]
+                    },
                     completionEvent: {
                         type: 'string',
                         pattern: '^[A-Za-z][A-Za-z0-9_]{0,39}$'
@@ -73034,6 +73082,30 @@ export const SaveSeoAuditBriefRequestSchema = {
                             'read',
                             'none',
                             null
+                        ]
+                    },
+                    secondaryAction: {
+                        anyOf: [
+                            {
+                                type: 'string',
+                                enum: [
+                                    'sign up',
+                                    'buy',
+                                    'contact sales',
+                                    'book',
+                                    'subscribe',
+                                    'download',
+                                    'call',
+                                    'visit',
+                                    'read'
+                                ]
+                            },
+                            {
+                                type: 'string',
+                                enum: [
+                                    'newsletter'
+                                ]
+                            }
                         ]
                     },
                     completionEvent: {

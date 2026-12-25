@@ -29,6 +29,7 @@ import {
   SEO_BRIEF_PAGE_LIMIT,
   SEO_BRIEF_ROLES,
   SEO_BRIEF_TEXT_LIMIT,
+  SEO_SECONDARY_ACTIONS,
   suggestedBrief,
 } from "./seo-brief-model";
 import { SeoBriefFollowUp } from "./seo-brief-summary";
@@ -72,8 +73,11 @@ export function SeoBriefDialog({
         {model.brief.data ? (
           <BriefEditor
             initial={model.brief.data}
+            choice={model.reviewGoal}
             pages={model.data.pages}
-            selectedPage={model.addedId ?? model.filters.pageId}
+            selectedPage={
+              model.reviewGoal?.pageId ?? model.addedId ?? model.filters.pageId
+            }
             suggestion={model.setupGoalSuggestion}
             brief={model.brief}
             busy={busy}
@@ -103,6 +107,7 @@ export function SeoBriefDialog({
 
 function BriefEditor({
   initial,
+  choice,
   pages,
   selectedPage,
   suggestion,
@@ -112,6 +117,7 @@ function BriefEditor({
   close,
 }: {
   initial: SeoAuditBrief;
+  choice: SeoWorkspaceModel["reviewGoal"];
   pages: SavedPage[];
   selectedPage: string | null;
   suggestion: SeoWorkspaceModel["setupGoalSuggestion"];
@@ -122,7 +128,9 @@ function BriefEditor({
 }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
-  const [draft, setDraft] = useState(() => suggestedBrief(initial, suggestion));
+  const [draft, setDraft] = useState(() =>
+    suggestedBrief(initial, suggestion, choice),
+  );
   const [pageId, setPageId] = useState(selectedPage ?? pages[0]?.id ?? "");
   const [error, setError] = useState<"conflict" | "error" | null>(null);
   const saving = useRef(false);
@@ -285,6 +293,30 @@ function BriefEditor({
                       }
                     />
                   </SeoField>
+                  {page.action && page.action !== "none" && (
+                    <SeoField
+                      id="seo-brief-secondary"
+                      label={t("brief.secondaryAction")}
+                    >
+                      <SeoSelect
+                        id="seo-brief-secondary"
+                        value={page.secondaryAction ?? UNSET}
+                        options={optional(
+                          SEO_SECONDARY_ACTIONS.filter(
+                            (v) => v !== page.action,
+                          ),
+                          "actions",
+                        )}
+                        onValueChange={(v) =>
+                          editPage({
+                            secondaryAction: SEO_SECONDARY_ACTIONS.find(
+                              (x) => x === v,
+                            ),
+                          })
+                        }
+                      />
+                    </SeoField>
+                  )}
                   {allowsSeoCompletionEvent(page.action) && (
                     <SeoField
                       id="seo-brief-completion"
