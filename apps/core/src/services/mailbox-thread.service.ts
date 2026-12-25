@@ -7,6 +7,7 @@ import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
 import { type MailboxCaller, mailboxRepliers } from "@/lib/mailbox/access";
+import type { MailboxThreadFolder } from "@/lib/mailbox/config";
 
 export interface MailboxAssignee {
   id: string;
@@ -18,10 +19,16 @@ export interface MailboxAssignee {
 export interface MailboxThreadState {
   assignee: MailboxAssignee | null;
   done: boolean;
+  /** Where Resend keeps it; null in the inbox and for sent mail only. */
+  folder: MailboxThreadFolder | null;
 }
 
 /** A thread without a row. */
-export const OPEN_THREAD: MailboxThreadState = { assignee: null, done: false };
+export const OPEN_THREAD: MailboxThreadState = {
+  assignee: null,
+  done: false,
+  folder: null,
+};
 
 const CONFLICT = "The Mailbox changed at the same time. Try again.";
 
@@ -51,10 +58,11 @@ export async function mailboxThreadStates(
       name: string;
       image: string | null;
       done: boolean;
+      folder: MailboxThreadFolder | null;
     }[]
   >`
     SELECT d."resendThreadId" AS "threadId",
-      p."id" AS "assigneeId", p."name", p."image",
+      p."id" AS "assigneeId", p."name", p."image", d."folder",
       d."doneThrough" IS NOT NULL
         AND NOT EXISTS (
           SELECT 1 FROM ${sharedTable("mailbox_email")} e
@@ -70,9 +78,13 @@ export async function mailboxThreadStates(
       AND d."resendThreadId" = ANY(${threadIds}::text[])
   `;
   return new Map(
-    rows.map(({ threadId, assigneeId, name, image, done }) => [
+    rows.map(({ threadId, assigneeId, name, image, done, folder }) => [
       threadId,
-      { assignee: assigneeId ? { id: assigneeId, name, image } : null, done },
+      {
+        assignee: assigneeId ? { id: assigneeId, name, image } : null,
+        done,
+        folder,
+      },
     ]),
   );
 }

@@ -13,10 +13,14 @@ import {
 } from "@/lib/cuso-email/redis";
 import { recordCoreError, recordCoreWarning } from "@/lib/evlog";
 import { defaultValidationHook } from "@/lib/hono";
-import type { MailboxDeliveryProblem } from "@/lib/mailbox/config";
+import {
+  MAILBOX_THREAD_FOLDERS,
+  type MailboxDeliveryProblem,
+} from "@/lib/mailbox/config";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { handleCusoInboundEmail } from "@/services/cuso-email-inbound.service";
 import { recordMailboxDeliveryProblem } from "@/services/mailbox-delivery.service";
+import { followMailboxThreadFolder } from "@/services/mailbox-folder.service";
 import {
   dispatchMailboxInboundEmail,
   followMailboxInbox,
@@ -29,6 +33,13 @@ const resendId = z
   .string()
   .min(1)
   .refine((id) => !id.includes("\0"));
+
+const resendFolder = z.enum(["inbox", "sent", ...MAILBOX_THREAD_FOLDERS]);
+/** Absent when missing or unknown: Core then asks Resend. */
+const folderSchema = z
+  .object({ folder: resendFolder.nullish().catch(null) })
+  .nullish()
+  .catch(null);
 
 const eventSchema = z.object({
   type: z.enum(["inbox.email.received", "inbox.email.sent"]),
@@ -46,6 +57,7 @@ const eventSchema = z.object({
       })
       .partial()
       .nullish(),
+    thread: folderSchema,
   }),
 });
 
@@ -75,6 +87,17 @@ const inboxEventSchema = z.object({
   data: z.object({ inbox_id: resendId }),
 });
 
+/** A thread moved, by Core, a person or an agent in Resend. */
+const folderEventSchema = z.object({
+  type: z.literal("inbox.thread.folder.updated"),
+  created_at: z.iso.datetime({ offset: true }),
+  data: z.object({
+    inbox_id: resendId,
+    thread_id: resendId,
+    to: resendFolder,
+  }),
+});
+
 const INBOX_EMAIL_EVENTS = new Set<string>(eventSchema.shape.type.options);
 const DELIVERY_EVENTS = new Set<string>(deliveryEventSchema.shape.type.options);
 
@@ -101,7 +124,7 @@ const route = createRoute({
   tags: ["Webhooks"],
   security: [],
   description:
-    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox handler (ADR 0098): a live Mailbox's email is capped, checked and recorded, any other inbox is dropped, and a limit, Resend or Redis failure still answers 200. `inbox.email.sent` records the email for the live Mailbox that owns the inbox, whether the app or someone in Resend sent it, and is ignored for every other inbox, Cuso's included. `inbox.deleted` drops the cached mail of the live Mailbox that owns the inbox and logs a warning for the admins; it never closes the Mailbox. `inbox.updated` reads the inbox from Resend and gives that Mailbox the name it has now, and logs a warning when the inbox forwards its mail. `email.delivered`, `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` are noted on the email a live Mailbox sent and ignored for all other mail; one under two minutes old that names no email Core knows yet answers 503. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
+    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox handler (ADR 0098): a live Mailbox's email is capped, checked and recorded, any other inbox is dropped, and a limit, or a Resend or Redis failure while checking the sender, still answers 200; a delivery whose earlier attempt still runs answers 503. Its thread must then not be in the trash: Core asks Resend where it is when the event names the trash or no folder, or when Core knows the thread there, moves it back to the inbox from the trash, and answers 503 when that fails. `inbox.email.sent` records the email for the live Mailbox that owns the inbox, whether the app or someone in Resend sent it, and is ignored for every other inbox, Cuso's included. `inbox.thread.folder.updated` notes the folder of a live Mailbox's thread, unless Core knows of something later or of newer mail. `inbox.deleted` drops the cached mail of the live Mailbox that owns the inbox and logs a warning for the admins; it never closes the Mailbox. `inbox.updated` reads the inbox from Resend and gives that Mailbox the name it has now, and logs a warning when the inbox forwards its mail. `email.delivered`, `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` are noted on the email a live Mailbox sent and ignored for all other mail; one under two minutes old that names no email Core knows yet answers 503. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
   responses: {
     200: jsonSuccessResponse(z.object({ received: z.boolean() }), "Received"),
     401: jsonErrorResponse("Invalid webhook signature"),
@@ -231,6 +254,41 @@ app.openapi(route, async (c) => {
       });
     return ok(c, { received: true });
   }
+  if (payload?.type === "inbox.thread.folder.updated") {
+    const event = folderEventSchema.safeParse(payload);
+    if (!event.success) {
+      // A retry cannot fix it, so Resend gets its 200.
+      recordCoreError(
+        { operation: "mailbox_folder" },
+        {
+          message: "Ignored a thread folder event that does not parse",
+          why: `Resend sent an ${payload.type} payload Core does not know`,
+          fix: "Compare the event in Resend's webhook log with folderEventSchema in this route.",
+        },
+      );
+      return ok(c, { received: true });
+    }
+    const { data, created_at: createdAt } = event.data;
+    if (data.inbox_id !== env.CUSO_EMAIL_INBOX_ID)
+      await followMailboxThreadFolder({
+        inboxId: data.inbox_id,
+        threadId: data.thread_id,
+        folder: data.to,
+        createdAt: new Date(createdAt),
+      }).catch((error: unknown) => {
+        recordCoreWarning(
+          { operation: "mailbox_folder" },
+          {
+            message: "Could not record a Mailbox thread's folder yet",
+            why: "The database did not answer, or a send held the Mailbox",
+            fix: "None needed: Resend retries the webhook for about a day.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        );
+        return retryLater();
+      });
+    return ok(c, { received: true });
+  }
   if (!payload || !INBOX_EMAIL_EVENTS.has(payload.type))
     return ok(c, { received: true });
   const parsed = eventSchema.safeParse(payload);
@@ -254,18 +312,19 @@ app.openapi(route, async (c) => {
   // Cuso's inbox id is reserved even while his email is off, so it never
   // reaches a Mailbox.
   if (!env.CUSO_EMAIL_INBOX_ID || data.inbox_id !== env.CUSO_EMAIL_INBOX_ID) {
-    // Only a Postgres failure gets here as an error; Resend retries it.
+    // Postgres failed, or its thread was not settled; Resend retries it.
     const email = {
       inboxId: data.inbox_id,
       threadId: data.thread_id,
       emailId: data.email_id,
       createdAt: new Date(createdAt),
     };
-    await (sent
+    const outcome = await (sent
       ? recordMailboxSentEmail(email)
       : dispatchMailboxInboundEmail({
           ...email,
           from: data.email?.from ?? null,
+          folder: data.thread?.folder ?? null,
           svixId,
         })
     ).catch((error: unknown) => {
@@ -273,13 +332,15 @@ app.openapi(route, async (c) => {
         { operation: "mailbox_inbound" },
         {
           message: "Could not record a Mailbox email yet",
-          why: "The database did not answer, or a send held the Mailbox",
+          why: "The database did not answer, a send held the Mailbox, or Resend did not say where its thread is or move it out of the trash",
           fix: "None needed: Resend retries the webhook for about a day.",
         },
         { failure: messageSafeErrorFields(error) },
       );
       return retryLater();
     });
+    // The attempt that runs may still fail or have died.
+    if (outcome === "running") retryLater();
     return ok(c, { received: true });
   }
   if (sent) return ok(c, { received: true });

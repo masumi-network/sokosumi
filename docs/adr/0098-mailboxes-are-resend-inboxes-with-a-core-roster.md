@@ -34,5 +34,5 @@ A Mailbox is a shared team address on `cmo.xyz`. Each one is its own Resend Inbo
 - Closing or disconnecting a Mailbox deletes its internal notes for good; Resend has no copy.
 - Unread state is per person and counts threads, from Core's rows alone.
 - No view marks a sender as verified; the thread list carries a thread-wide caution and nothing else.
-- An overlapping webhook delivery is answered 200 and a running claim lapses after 5 minutes, so an attempt that dies after a retry was answered 200 leaves an email without a row, with no healing sync; it still shows from Resend.
+- An overlapping webhook delivery is answered 503 and a running claim lapses after 5 minutes, so Resend sends the event of an attempt that died again. An email whose webhook fails until Resend stops trying has no row, with no healing sync; it still shows from Resend.
 - Resend's thread grouping, which is undocumented, now decides the threads of every Mailbox as well as Cuso's.

@@ -25,6 +25,7 @@ const m = vi.hoisted(() => ({
   sent: vi.fn(),
   inboxDeleted: vi.fn(),
   inboxUpdated: vi.fn(),
+  folderUpdated: vi.fn(),
   delivery: vi.fn(),
 }));
 
@@ -58,6 +59,9 @@ vi.mock("@/services/mailbox-inbound.service", () => ({
   recordMailboxSentEmail: m.sent,
   reportDeletedMailboxInbox: m.inboxDeleted,
   followMailboxInbox: m.inboxUpdated,
+}));
+vi.mock("@/services/mailbox-folder.service", () => ({
+  followMailboxThreadFolder: m.folderUpdated,
 }));
 vi.mock("@/services/mailbox-delivery.service", () => ({
   recordMailboxDeliveryProblem: m.delivery,
@@ -114,6 +118,7 @@ beforeEach(() => {
   m.sent.mockReset().mockResolvedValue("recorded");
   m.inboxDeleted.mockReset().mockResolvedValue("reported");
   m.inboxUpdated.mockReset().mockResolvedValue("followed");
+  m.folderUpdated.mockReset().mockResolvedValue(undefined);
   m.delivery.mockReset().mockResolvedValue("not_mailbox");
 });
 
@@ -392,13 +397,13 @@ describe("POST /v1/webhooks/resend/inbound", () => {
     expect(response.status).toBe(503);
   });
 
-  it("answers 200 for a Mailbox delivery whose earlier attempt still runs (T15)", async () => {
+  it("answers 503 for a Mailbox delivery whose earlier attempt still runs (T15)", async () => {
     m.dispatch.mockResolvedValue("running");
     const response = await app().request(
       URL,
       signedRequest(inboxEmailReceivedEvent({ inbox_id: MAILBOX_INBOX_ID })),
     );
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(503);
   });
 
   it("hands Cuso's inbox to Cuso and never to the Mailbox dispatcher", async () => {
@@ -641,6 +646,72 @@ describe("an inbox renamed in Resend", () => {
     );
     expect((await deliver(updated(""))).status).toBe(200);
     expect(m.inboxUpdated).not.toHaveBeenCalled();
+  });
+});
+
+describe("a thread moved in Resend", () => {
+  // As documented at resend.com/docs/webhooks/inboxes/threads/folder-updated.
+  const moved = (data: object = {}) => ({
+    type: "inbox.thread.folder.updated",
+    created_at: "2026-12-25T10:00:00.000Z",
+    data: {
+      source: "api",
+      inbox_id: MAILBOX_INBOX_ID,
+      thread_id: "thread-1",
+      from: "inbox",
+      to: "archive",
+      ...data,
+    },
+  });
+  const deliver = (body: object) => app().request(URL, signedRequest(body));
+
+  it.each(["inbox", "sent", "archive", "spam", "trash"])(
+    "passes on that it is in %s now",
+    async (folder) => {
+      expect((await deliver(moved({ to: folder }))).status).toBe(200);
+      expect(m.folderUpdated).toHaveBeenCalledExactlyOnceWith({
+        inboxId: MAILBOX_INBOX_ID,
+        threadId: "thread-1",
+        folder,
+        createdAt: new Date("2026-12-25T10:00:00.000Z"),
+      });
+      expect(m.dispatch).not.toHaveBeenCalled();
+      expect(m.handle).not.toHaveBeenCalled();
+    },
+  );
+
+  it("is ignored for Cuso's inbox", async () => {
+    expect((await deliver(moved({ inbox_id: CUSO_INBOX_ID }))).status).toBe(
+      200,
+    );
+    expect(m.folderUpdated).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("is asked for again when the database does not answer", async () => {
+    expectCoreLog("warn", "Could not record a Mailbox thread's folder yet");
+    m.folderUpdated.mockRejectedValue(new Error("connection refused"));
+    expect((await deliver(moved())).status).toBe(503);
+  });
+
+  it("answers 200 for a folder Core does not know", async () => {
+    expectCoreLog("error", "Ignored a thread folder event that does not parse");
+    expect((await deliver(moved({ to: "attic" }))).status).toBe(200);
+    expect(m.folderUpdated).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the thread only", { email: { folder: "trash" } }, null],
+    ["the thread", { thread: { folder: "spam" } }, "spam"],
+    ["nowhere", {}, null],
+    ["an unknown name", { thread: { folder: "attic" } }, null],
+  ])("reads a received email's folder from %s", async (_, data, folder) => {
+    const event = inboxEmailReceivedEvent({ inbox_id: MAILBOX_INBOX_ID });
+    const body = { ...event, data: { ...event.data, ...data } };
+    expect((await deliver(body)).status).toBe(200);
+    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ folder }),
+    );
   });
 });
 

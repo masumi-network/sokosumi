@@ -350,10 +350,12 @@ describe("reply from a Mailbox", () => {
   });
 
   it("drops the thread's cached copies once the reply is out", async () => {
-    mocks.redis.set(`mailbox-threads:${MAILBOX_ID}`, "{}");
+    mocks.redis.set(`mailbox-list:${MAILBOX_ID}:inbox`, "{}");
     mocks.redis.set(`mailbox-thread:v6:${MAILBOX_ID}:thread-1`, "{}");
     await reply();
-    expect([...mocks.redis.keys()].join()).not.toMatch(/mailbox-threads?:/);
+    expect([...mocks.redis.keys()].join()).not.toMatch(
+      /mailbox-(list|thread):/,
+    );
   });
 
   it("lets anyone reply while the Mailbox is shared with everyone", async () => {
@@ -873,7 +875,7 @@ describe("a new email from a Mailbox", () => {
   }
 
   it("sends one draft from the Mailbox's inbox and records who sent it", async () => {
-    mocks.redis.set(`mailbox-sent:${MAILBOX_ID}`, "{}");
+    mocks.redis.set(`mailbox-list:${MAILBOX_ID}:sent`, "{}");
     const response = await compose();
     expect(response.status).toBe(201);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
@@ -898,7 +900,7 @@ describe("a new email from a Mailbox", () => {
       resendThreadId: "draft:new",
       sentByUserId: USER_ID,
     });
-    expect(mocks.redis.has(`mailbox-sent:${MAILBOX_ID}`)).toBe(false);
+    expect(mocks.redis.has(`mailbox-list:${MAILBOX_ID}:sent`)).toBe(false);
     const kept = JSON.stringify([...mocks.emails.values()]);
     expect(kept + JSON.stringify(coreLogEvents())).not.toContain("canary");
   });

@@ -1,5 +1,5 @@
 import { ssrfSafeStreamFetch } from "@sokosumi/net";
-import { Resend } from "resend";
+import { type InboxMessageFolder, Resend } from "resend";
 
 import {
   downloadReceivedEmailRaw,
@@ -251,6 +251,40 @@ export function searchInboxThreads(
 ) {
   return ask("inbox thread search", options, () =>
     resend().inboxes.threads.search(search, {
+      signal: AbortSignal.timeout(INBOX_READ_TIMEOUT_MS),
+    }),
+  );
+}
+
+/** A thread is in one folder; `sent` holds those with no received mail and cannot be chosen. */
+export type ResendThreadFolder = InboxMessageFolder;
+
+/** A thread of this inbox, with the folder it is in now. */
+export function getInboxThread(
+  input: { inboxId: string; threadId: string },
+  patience: Patience,
+) {
+  return ask("inbox thread get", patience, () =>
+    resend().inboxes.threads.get(input, {
+      signal: AbortSignal.timeout(INBOX_READ_TIMEOUT_MS),
+    }),
+  );
+}
+
+/**
+ * Moves a thread of this inbox. A failure that is `unclear` may have moved it;
+ * repeating a move is safe.
+ */
+export function moveInboxThread(
+  input: {
+    inboxId: string;
+    threadId: string;
+    folder: Exclude<ResendThreadFolder, "sent">;
+  },
+  options: Patience & { beforeCall: () => Promise<unknown> },
+) {
+  return ask("inbox thread move", options, () =>
+    resend().inboxes.threads.update(input, {
       signal: AbortSignal.timeout(INBOX_READ_TIMEOUT_MS),
     }),
   );

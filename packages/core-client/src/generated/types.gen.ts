@@ -8436,6 +8436,10 @@ export type MailboxThreadSummary = {
      * Marked done, and no mail was received since; else it is open.
      */
     done: boolean;
+    /**
+     * Where the thread was moved; null in the inbox and for one with sent mail only.
+     */
+    folder: 'archive' | 'spam' | 'trash' | null;
 };
 
 /**
@@ -8478,7 +8482,7 @@ export type MailboxThread = {
      */
     doneThrough: string | null;
     /**
-     * The unread route has an effect: the thread is not done and has received mail from after the caller's access began.
+     * The unread route has an effect: the thread is neither done nor moved to another folder, and has received mail from after the caller's access began.
      */
     canMarkUnread: boolean;
     /**
@@ -8490,6 +8494,10 @@ export type MailboxThread = {
      * Marked done, and no mail was received since; else it is open.
      */
     done: boolean;
+    /**
+     * Where the thread was moved; null in the inbox and for one with sent mail only.
+     */
+    folder: 'archive' | 'spam' | 'trash' | null;
 };
 
 export type MailboxThreadEmail = {
@@ -8774,6 +8782,11 @@ export type PatchMailboxThread = {
      * The doneThrough of the thread as it was shown, to mark it done; null opens it again.
      */
     doneThrough: string | null;
+} | {
+    /**
+     * Where to move the thread; inbox brings it back, one with sent mail only to the sent folder.
+     */
+    folder: 'inbox' | 'archive' | 'spam' | 'trash';
 };
 
 export type PostMailboxThreadNote = {
@@ -66503,15 +66516,15 @@ export type GetMailboxesByIdThreadsData = {
     query?: {
         cursor?: string;
         /**
-         * sent: the threads nobody has answered yet.
+         * sent: the threads nobody has answered yet. Resend destroys a thread 30 days after it went to trash.
          */
-        folder?: 'inbox' | 'sent';
+        folder?: 'inbox' | 'sent' | 'archive' | 'spam' | 'trash';
         /**
-         * Only the received threads that are open, assigned to the caller (done ones too), or done. Not with folder sent. An answer may be short or empty and still have a nextCursor.
+         * Only the threads that are open and in the inbox, or, archived ones included, assigned to the caller (done ones too) or done. Not with another folder. An answer may be short or empty and still have a nextCursor.
          */
         view?: 'open' | 'mine' | 'done';
         /**
-         * Only threads with an email that holds every word, at most 32. "exact phrase" and -word work. Not with folder sent or a view.
+         * Only threads with an email that holds every word, at most 32. "exact phrase" and -word work. Not with another folder or a view.
          */
         q?: string;
     };

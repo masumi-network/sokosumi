@@ -76,6 +76,8 @@ vi.mock("resend", async () =>
           subject: id,
           from: "ann@customer.test",
           received_at,
+          to: [],
+          folder: "inbox",
           email_count: 1,
         })),
       };
@@ -220,6 +222,7 @@ async function fixture() {
       threadId: "one",
       emailId: id,
       from: null,
+      folder: "inbox",
       svixId: id,
       createdAt: at(hours),
     });

@@ -173,13 +173,19 @@ model MailboxThread {
   /// Done up to the received email of this time; a newer one makes the thread
   /// open again by comparison. Null: open.
   doneThrough    DateTime?
+  /// Where Resend keeps the thread, as Core last heard: `archive`, `spam` or
+  /// `trash` (`mailbox_thread_folder_check` in SQL). Null: the inbox, sent mail
+  /// only, or never heard of.
+  folder         String?
+  /// When it got there; anything older that arrives later is ignored.
+  folderAt       DateTime?
 
   mailbox  Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
   assignee User?   @relation("MailboxThreadAssignee", fields: [assigneeUserId], references: [id], onDelete: SetNull)
 
   @@unique([mailboxId, resendThreadId])
-  /// With `doneThrough`, counting unread threads never visits the table.
-  @@index([mailboxId, resendThreadId, doneThrough], map: "mailbox_thread_unread_idx")
+  /// With `doneThrough` and `folder`, counting unread threads never visits the table.
+  @@index([mailboxId, resendThreadId, doneThrough, folder], map: "mailbox_thread_unread_idx")
   @@index([assigneeUserId, mailboxId])
   @@map("mailbox_thread")
 }

@@ -13,7 +13,8 @@ export const UNREAD_COUNT_LIMIT = 100;
  * The one unread rule, as FROM and WHERE beside a `readableMailboxes` row `b`:
  * `e` is a recorded inbound email the loop guards let through, newer than what
  * the person read of its thread, than the start of their access and than what
- * the thread is done through. An email without a row never counts (spec T4, T15).
+ * the thread is done through. A thread outside the inbox counts as done forever.
+ * An email without a row never counts (spec T4, T15).
  * The three `…_unread_idx` indexes hold every column it reads of them, in one
  * order: a merge of index-only scans.
  * The three times stay one condition: PostgreSQL takes each condition to keep a
@@ -33,7 +34,8 @@ function unreadEmails(userId: string) {
     WHERE e."mailboxId" = b."id"
       AND e."direction" = 'inbound'
       AND e."guard" IS NULL
-      AND e."receivedAt" > GREATEST(b."since", s."lastReadAt", d."doneThrough")`;
+      AND e."receivedAt" > GREATEST(b."since", s."lastReadAt",
+        CASE WHEN d."folder" IS NULL THEN d."doneThrough" ELSE 'infinity' END)`;
 }
 
 /**
@@ -86,7 +88,7 @@ export async function unreadThreads(
  * to them. Their read mark, the start of their access or what the thread is
  * done through, whichever is latest.
  * And whether they can mark it unread: only with mail that counts once their
- * read mark moves back, so not while it is done.
+ * read mark moves back, so not while it is done or outside the inbox.
  * Null when they do not read the Mailbox.
  */
 export async function threadReadUntil(
@@ -106,6 +108,7 @@ export async function threadReadUntil(
           AND e."resendThreadId" = ${threadId}
           AND e."direction" = 'inbound'
           AND e."guard" IS NULL
+          AND d."folder" IS NULL
           AND e."receivedAt" > GREATEST(b."since", d."doneThrough")
       ) AS "canMarkUnread"
     FROM b
@@ -198,6 +201,7 @@ export async function markMailboxThreadUnread(
       AND s."mailboxId" = b."id"
       AND s."resendThreadId" = ${threadId}
       AND s."lastReadAt" >= n."at"
+      AND d."folder" IS NULL
       AND n."at" > GREATEST(b."since", d."doneThrough")
   `;
 }

@@ -4,6 +4,7 @@ import {
   getMailboxReceivedEmail,
   isMailboxResendFailure,
   type Patience,
+  type ResendThreadFolder,
   readMailboxRawEmail,
 } from "@/clients/mailbox-resend.client";
 import { verifyAlignedDkim } from "@/lib/cuso-email/dkim";
@@ -30,6 +31,10 @@ import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 import { LOCK_TIMEOUT, RECORD_TRANSACTION } from "./mailbox-delivery.service";
+import {
+  rescueFromTrash,
+  settleReceivedThread,
+} from "./mailbox-folder.service";
 
 export interface MailboxInboundEvent {
   inboxId: string;
@@ -37,6 +42,8 @@ export interface MailboxInboundEvent {
   emailId: string;
   /** The event's `data.email.from`, when Resend sent it. */
   from: string | null;
+  /** The folder the event says its thread is in, when it does. */
+  folder: ResendThreadFolder | null;
   svixId: string;
   createdAt: Date;
 }
@@ -50,10 +57,8 @@ export type MailboxInboundOutcome =
   | "capped"
   | "recorded"
   /**
-   * Another attempt of the same delivery still runs and settles it; this one
-   * is acknowledged (spec T15). If that attempt died, nothing recovers the
-   * email's row: Resend does not retry after this 200. The email still shows
-   * in its thread, and only a manual replay after the lease checks it.
+   * Another attempt of the same delivery still runs and may yet fail or have
+   * died, so the route answers 503 and Resend asks again (spec T15).
    */
   | "running";
 
@@ -118,10 +123,11 @@ function warn(
 
 /**
  * Hands an inbound email to the Mailbox that owns its Resend inbox
- * (ADR 0098, spec "Webhook routing"). Never throws for a limit, Resend or
- * Redis: the email is recorded `unchecked`, or not at all over a cap in a
- * thread Core has no record of. Only a Postgres failure throws, which the
- * route answers 503 so Resend retries.
+ * (ADR 0098, spec "Webhook routing"). A limit, Resend or Redis never keeps it
+ * from being recorded, `unchecked` then, but over a cap in a thread Core has
+ * no record of. It throws, which the route answers 503 so Resend retries, when
+ * Postgres fails, or when Resend did not say whether the thread is in the trash
+ * or bring it out of there.
  */
 export async function dispatchMailboxInboundEmail(
   event: MailboxInboundEvent,
@@ -166,6 +172,13 @@ export async function dispatchMailboxInboundEmail(
       !(await isKnownThread(mailbox.id, event.threadId))
     ) {
       logOutcome({ ...ids, outcome: "capped", limit });
+      // Without a row too, mail must not stay in the trash, where Resend
+      // destroys it.
+      if (event.folder === null || event.folder === "trash")
+        await rescueFromTrash(
+          { id: mailbox.id, resendInboxId: event.inboxId },
+          event.threadId,
+        );
       return "capped";
     }
     return handle(mailbox, event, limit);
@@ -180,7 +193,7 @@ export async function dispatchMailboxInboundEmail(
     return "duplicate";
   }
   if (claim === "running") {
-    // One attempt at a time spends the Resend budget; the running one settles it.
+    // One attempt at a time spends the Resend budget.
     logOutcome({ ...ids, outcome: "running" });
     return "running";
   }
@@ -189,7 +202,7 @@ export async function dispatchMailboxInboundEmail(
   try {
     outcome = await handle(mailbox, event);
   } catch (error) {
-    // A Postgres failure: Resend's retry must find the delivery unclaimed.
+    // Resend's retry must find the delivery unclaimed.
     if (claim === "claimed")
       await releaseDelivery(event.svixId).catch(() => {});
     throw error;
@@ -242,9 +255,16 @@ async function handle(
       reason,
     });
     if (written)
-      await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
-        () => {},
-      );
+      try {
+        await settleReceivedThread(
+          { id: mailbox.id, resendInboxId: event.inboxId },
+          event,
+        );
+      } finally {
+        await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
+          () => {},
+        );
+      }
     return written ? "recorded" : "closed";
   };
 

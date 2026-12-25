@@ -97,3 +97,20 @@ DROP TABLE IF EXISTS shared."mailbox_thread_note";
 ```
 
 Once people have written notes, dropping the table destroys them. Code from before it ignores the table, so roll back the application, not the schema. While that code runs, a Mailbox it closes or disconnects keeps its notes, which are text people wrote: delete the rows of `CLOSED` Mailboxes afterwards.
+
+## Folders
+
+`20261225054517_mailbox_thread_folder` adds `folder` and `folderAt` to `mailbox_thread`, with a check on the folder's name, and builds `mailbox_thread_unread_idx` again with `folder` in it. It waits at most 5 seconds for each lock. After a failure, undo it, mark it rolled back and deploy again:
+
+```sql
+DROP INDEX IF EXISTS shared."mailbox_thread_unread_idx";
+ALTER TABLE shared."mailbox_thread"
+    DROP CONSTRAINT IF EXISTS "mailbox_thread_folder_check",
+    DROP COLUMN IF EXISTS "folder",
+    DROP COLUMN IF EXISTS "folderAt";
+CREATE INDEX "mailbox_thread_unread_idx" ON shared."mailbox_thread"("mailboxId", "resendThreadId", "doneThrough");
+```
+
+Code from before it ignores the columns, so roll back the application, not the schema. While that code runs, archived threads are listed and threads outside the inbox count as unread again.
+
+The migration fills nothing, since only Resend knows the folders. Threads that left the inbox before the release keep counting as unread until an operator runs `apps/core/scripts/mailbox-fill-folders.mts` once after the deploy, first with `--dry-run`. It reads from Resend, writes only `folder` and `folderAt`, and can be repeated. No deploy, job or script calls it.

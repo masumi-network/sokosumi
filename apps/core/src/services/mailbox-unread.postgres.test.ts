@@ -52,6 +52,8 @@ vi.mock("resend", async () =>
         subject: id,
         from: "ann@customer.test",
         received_at: "2026-12-20T10:00:00Z",
+        to: [],
+        folder: "inbox",
         email_count: 1,
       })),
     }),

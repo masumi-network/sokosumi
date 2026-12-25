@@ -1,3 +1,4 @@
+import type { ResendThreadFolder } from "@/clients/mailbox-resend.client";
 import { readCache, withRedis, writeCache } from "@/lib/cuso-email/redis";
 import { getRedisRateLimitClient } from "@/lib/redis";
 
@@ -7,24 +8,30 @@ export const MAILBOX_THREAD_FRESH_MS = 10 * 60_000;
 /** Every cached copy expires within ten minutes (spec Q4). */
 const MAX_AGE_SECONDS = 600;
 
+/** Which of Resend's folders each list of threads reads. */
+export const MAILBOX_LIST_FOLDERS = {
+  inbox: ["inbox"],
+  received: ["inbox", "archive"],
+  sent: ["sent"],
+  archive: ["archive"],
+  spam: ["spam"],
+  trash: ["trash"],
+} as const satisfies Record<string, readonly ResendThreadFolder[]>;
+export type MailboxList = keyof typeof MAILBOX_LIST_FOLDERS;
+
 /**
  * Keys always carry the Mailbox id: one thread id is shared by every inbox a
  * message reached (spec T2). Only a list's first page is cached, which keeps
  * at most one cached page per list.
  */
-export function threadListCacheKey(mailboxId: string): string {
-  return `mailbox-threads:${mailboxId}`;
+export function listCacheKey(mailboxId: string, list: MailboxList): string {
+  return `mailbox-list:${mailboxId}:${list}`;
 }
 
-/** The first page of the threads nobody has answered. */
-export function sentListCacheKey(mailboxId: string): string {
-  return `mailbox-sent:${mailboxId}`;
-}
+const MAILBOX_LISTS = Object.keys(MAILBOX_LIST_FOLDERS) as MailboxList[];
 
-/** The first 100 received threads, which `view` filters. */
-export function viewListCacheKey(mailboxId: string): string {
-  return `mailbox-views:${mailboxId}`;
-}
+const listCacheKeys = (mailboxId: string) =>
+  MAILBOX_LISTS.map((list) => listCacheKey(mailboxId, list));
 
 /** Holds one bounded page. Raise the version when the cached shape changes: a deploy meets the old values. */
 export function threadCacheKey(mailboxId: string, threadId: string): string {
@@ -66,7 +73,7 @@ export function writeCachedValue<T>(key: string, value: T): Promise<void> {
   );
 }
 
-/** Cached pages per Mailbox, the first page of its three lists included (spec "Resend budget"). */
+/** Cached pages per Mailbox, the first page of each list included (spec "Resend budget"). */
 export const MAILBOX_CACHED_PAGES = 20;
 
 function threadIndexKey(mailboxId: string): string {
@@ -112,12 +119,12 @@ export async function writeCachedThread<T>(
     MAX_AGE_SECONDS,
     threadId,
     // The first page of each list takes one of the pages.
-    MAILBOX_CACHED_PAGES - 3,
+    MAILBOX_CACHED_PAGES - MAILBOX_LISTS.length,
     threadCacheKey(mailboxId, ""),
   );
 }
 
-/** Drops a Mailbox's three lists and one thread after an email is recorded. */
+/** Drops a Mailbox's lists and one thread after an email is recorded or it moved. */
 export async function invalidateMailboxThreadCaches(
   mailboxId: string,
   threadId: string,
@@ -125,9 +132,7 @@ export async function invalidateMailboxThreadCaches(
   const redis = getRedisRateLimitClient();
   if (redis?.status !== "ready") return;
   await redis.del(
-    threadListCacheKey(mailboxId),
-    sentListCacheKey(mailboxId),
-    viewListCacheKey(mailboxId),
+    ...listCacheKeys(mailboxId),
     threadCacheKey(mailboxId, threadId),
   );
 }
@@ -140,9 +145,7 @@ export async function deleteMailboxCaches(mailboxId: string): Promise<void> {
   await withRedis(async (redis) => {
     const threadIds = await redis.zrange(threadIndexKey(mailboxId), 0, -1);
     await redis.del(
-      threadListCacheKey(mailboxId),
-      sentListCacheKey(mailboxId),
-      viewListCacheKey(mailboxId),
+      ...listCacheKeys(mailboxId),
       threadIndexKey(mailboxId),
       ...threadIds.map((threadId) => threadCacheKey(mailboxId, threadId)),
     );

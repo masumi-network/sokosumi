@@ -9,6 +9,7 @@ import {
   listInboxThreads,
   type Patience,
   type ResendInboxMessagePage,
+  type ResendThreadFolder,
   searchInboxThreads,
   streamReceivedEmailAttachment,
 } from "@/clients/mailbox-resend.client";
@@ -31,13 +32,13 @@ import {
 } from "@/lib/mailbox/attachments";
 import {
   type CachedValue,
+  listCacheKey,
+  MAILBOX_LIST_FOLDERS,
   MAILBOX_THREAD_FRESH_MS,
   MAILBOX_THREAD_LIST_FRESH_MS,
+  type MailboxList,
   readCachedValue,
-  sentListCacheKey,
   threadCacheKey,
-  threadListCacheKey,
-  viewListCacheKey,
   writeCachedThread,
   writeCachedValue,
 } from "@/lib/mailbox/cache";
@@ -45,6 +46,7 @@ import {
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
   type MailboxDeliveryProblem,
+  type MailboxThreadFolder,
 } from "@/lib/mailbox/config";
 import { threadReplies } from "@/lib/mailbox/reply-draft";
 import {
@@ -59,6 +61,7 @@ import {
   mailboxComposePauses,
   mailboxEmailDelivery,
 } from "./mailbox-delivery.service";
+import { keptFolder } from "./mailbox-folder.service";
 import {
   listMailboxThreadNotes,
   type MailboxThreadNote,
@@ -316,10 +319,10 @@ interface ProviderThread {
   id: string;
   subject: string | null;
   from: string | null;
-  /** Absent in a page cached before it was kept. */
-  to?: string[];
+  to: string[];
   received_at: string;
   email_count: number;
+  folder: ResendThreadFolder;
 }
 
 interface ProviderThreadPage {
@@ -335,6 +338,7 @@ const providerThread = (thread: ProviderThread): ProviderThread => ({
   to: thread.to,
   received_at: thread.received_at,
   email_count: thread.email_count,
+  folder: thread.folder,
 });
 
 /** `open` and `done` are everyone's; `mine` is what the caller is assigned, done or not. */
@@ -342,22 +346,18 @@ export type MailboxThreadView = "open" | "mine" | "done";
 
 type ReadableInbox = { id: string; resendInboxId: string };
 
-/** One Resend page of threads. A list's first page is cached under `key`. */
+/** One Resend page of a list's threads; the first one is cached. */
 async function providerThreads(
   mailbox: ReadableInbox,
-  list: {
-    key: string;
-    limit: number;
-    folders: ("inbox" | "archive" | "sent")[];
-  },
+  list: MailboxList,
   cursor: string | undefined,
 ): Promise<ProviderThreadPage> {
   const load = async (patience: Patience): Promise<ProviderThreadPage> => {
     const page = await listInboxThreads(
       {
         inboxId: mailbox.resendInboxId,
-        limit: list.limit,
-        folders: list.folders,
+        limit: list === "sent" ? THREAD_PAGE : VIEW_SCAN_PAGE,
+        folders: [...MAILBOX_LIST_FOLDERS[list]],
         ...(cursor ? { after: cursor } : {}),
       },
       patience,
@@ -371,7 +371,7 @@ async function providerThreads(
   const page = cursor
     ? await coldRead(mailbox.id, () => load(CLICK))
     : await cachedRead({
-        key: list.key,
+        key: listCacheKey(mailbox.id, list),
         freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
         mailboxId: mailbox.id,
         load,
@@ -379,29 +379,33 @@ async function providerThreads(
   return page ?? { threads: [], nextCursor: null };
 }
 
-const threadStates = (mailboxId: string, threads: ProviderThread[]) =>
-  mailboxThreadStates(
-    mailboxId,
-    threads.map(({ id }) => id),
-  );
+type ScannedThreads = ProviderThreadPage & {
+  states: Map<string, MailboxThreadState>;
+  /** The thread `nextCursor` names. */
+  last?: ProviderThread;
+};
 
 /**
- * Up to a page of the threads that `matching` keeps of those `read` finds.
+ * Up to a page of the threads that `matching` keeps of those `read` finds,
+ * with the state of each.
  * Resend cannot filter by what Core knows, so this reads on and stops after a
  * few calls: the answer may be short or empty and still have a next cursor,
  * the last thread examined.
  */
-async function scannedThreads<T extends ProviderThread>(
+async function scannedThreads(
+  mailboxId: string,
   cursor: string | undefined,
-  read: (
-    after: string | undefined,
-  ) => Promise<{ threads: T[]; nextCursor: string | null }>,
-  matching: (threads: T[]) => Promise<(thread: T) => boolean>,
-): Promise<ProviderThreadPage> {
-  const threads: T[] = [];
+  read: (after: string | undefined) => Promise<ProviderThreadPage>,
+  matching: (
+    threads: ProviderThread[],
+  ) => Promise<(thread: ProviderThread, state: MailboxThreadState) => boolean>,
+): Promise<ScannedThreads> {
+  const threads: ProviderThread[] = [];
+  const states: ScannedThreads["states"] = new Map();
   let after = cursor;
+  let last: ProviderThread | undefined;
   for (let call = 0; call < VIEW_SCAN_CALLS; call += 1) {
-    let page: Awaited<ReturnType<typeof read>>;
+    let page: ProviderThreadPage;
     try {
       page = await read(after);
     } catch (error) {
@@ -409,89 +413,116 @@ async function scannedThreads<T extends ProviderThread>(
       if (call === 0) throw error;
       break;
     }
-    const matches = await matching(page.threads);
+    const [matches, found] = await Promise.all([
+      matching(page.threads),
+      mailboxThreadStates(
+        mailboxId,
+        page.threads.map(({ id }) => id),
+      ),
+    ]);
+    for (const [id, state] of found) states.set(id, state);
     for (const thread of page.threads) {
-      if (!matches(thread)) continue;
+      if (!matches(thread, states.get(thread.id) ?? OPEN_THREAD)) continue;
       threads.push(thread);
       if (threads.length === THREAD_PAGE)
         return {
           threads,
+          states,
+          last: thread,
           nextCursor:
             thread === page.threads.at(-1) ? page.nextCursor : thread.id,
         };
     }
-    if (page.nextCursor === null) return { threads, nextCursor: null };
+    if (page.nextCursor === null) return { threads, states, nextCursor: null };
     after = page.nextCursor;
+    last = page.threads.at(-1);
   }
-  return { threads, nextCursor: after ?? null };
-}
-
-/** Up to a page of the received threads that `view` keeps. */
-async function filteredThreads(
-  mailbox: ReadableInbox,
-  userId: string,
-  cursor: string | undefined,
-  view: MailboxThreadView,
-): Promise<ProviderThreadPage & { states: Map<string, MailboxThreadState> }> {
-  const states = new Map<string, MailboxThreadState>();
-  const page = await scannedThreads(
-    cursor,
-    (after) =>
-      providerThreads(
-        mailbox,
-        {
-          key: viewListCacheKey(mailbox.id),
-          limit: VIEW_SCAN_PAGE,
-          folders: ["inbox", "archive"],
-        },
-        after,
-      ),
-    async (threads) => {
-      for (const [id, state] of await threadStates(mailbox.id, threads))
-        states.set(id, state);
-      return ({ id }) => {
-        const state = states.get(id) ?? OPEN_THREAD;
-        return view === "mine"
-          ? state.assignee?.id === userId
-          : state.done === (view === "done");
-      };
-    },
-  );
-  return { ...page, states };
+  return { threads, states, last, nextCursor: after ?? null };
 }
 
 /**
  * One page of a Mailbox's threads, newest first, with Core's sender checks and
- * state. `sent` holds those with no received mail, which `inbox` leaves out;
- * `inbox` holds the archived ones too, but no spam or trash. `view` filters
- * `inbox`. The inbox id comes from the Mailbox row, never the request.
+ * state. `inbox` holds received mail only, `sent` the threads without any. A
+ * `view` filters: `open` the inbox, `mine` and `done` the archive too, so
+ * archiving hides no assigned work. The other folders can hold threads with
+ * sent mail only; without `withSentOnly` one shows only when Core recorded mail
+ * received in it. The inbox id comes from the Mailbox row, never the request.
  */
 export async function listMailboxThreads(
   mailbox: ReadableInbox,
   userId: string,
   cursor: string | undefined,
-  folder: "inbox" | "sent" = "inbox",
-  view?: MailboxThreadView,
+  {
+    folder = "inbox",
+    view,
+    withSentOnly = false,
+  }: {
+    folder?: "inbox" | "sent" | MailboxThreadFolder;
+    view?: MailboxThreadView;
+    withSentOnly?: boolean;
+  } = {},
 ): Promise<MailboxThreadPage> {
-  return summarizedThreads(mailbox, userId, () =>
-    view
-      ? filteredThreads(mailbox, userId, cursor, view)
-      : providerThreads(
+  const list = view === "mine" || view === "done" ? "received" : folder;
+  // Elsewhere the cursor can stand on a thread the caller is not shown.
+  const sealed = list !== "inbox" && list !== "received" && list !== "sent";
+  // These lists' cursors are thread ids in every release, so a page opened
+  // before a deploy or a rollback goes on; only a hidden thread's is sealed.
+  const start = sealed
+    ? await openedCursor(mailbox.id, cursor)
+    : cursor && ((await openSearchCursor(mailbox.id, cursor)) ?? cursor);
+  let last: ProviderThread | undefined;
+  const page = await summarizedThreads(mailbox, userId, async () => {
+    const found = await scannedThreads(
+      mailbox.id,
+      start,
+      (after) =>
+        providerThreads(
           mailbox,
-          folder === "sent"
-            ? {
-                key: sentListCacheKey(mailbox.id),
-                limit: THREAD_PAGE,
-                folders: ["sent"],
-              }
-            : {
-                key: threadListCacheKey(mailbox.id),
-                limit: THREAD_PAGE,
-                folders: ["inbox", "archive"],
-              },
-          cursor,
+          // The cursor's thread may be in the archive: moved there since, or
+          // listed here by an earlier release.
+          list === "inbox" && after ? "received" : list,
+          after,
         ),
-  );
+      async (threads) => {
+        if (view === "mine")
+          return (_, { assignee }) => assignee?.id === userId;
+        if (view === "done") return (_, { done }) => done;
+        if (folder === "inbox")
+          return (thread, { done }) =>
+            thread.folder !== "archive" && !(view && done);
+        if (withSentOnly || folder === "sent") return () => true;
+        const received = await receivedThreads(
+          mailbox.id,
+          threads.map(({ id }) => id),
+        );
+        return ({ id }) => received.has(id);
+      },
+    );
+    last = found.last;
+    return found;
+  });
+  const hidden =
+    last?.folder === "archive" &&
+    !withSentOnly &&
+    !(await receivedThreads(mailbox.id, [last.id])).has(last.id);
+  return sealed || hidden ? await withSealedCursor(mailbox.id, page) : page;
+}
+
+async function openedCursor(mailboxId: string, cursor: string | undefined) {
+  const opened = cursor && (await openSearchCursor(mailboxId, cursor));
+  if (opened === null) throw unprocessableEntity("Unknown cursor");
+  return opened;
+}
+
+async function withSealedCursor(
+  mailboxId: string,
+  page: MailboxThreadPage,
+): Promise<MailboxThreadPage> {
+  return {
+    ...page,
+    nextCursor:
+      page.nextCursor && (await sealSearchCursor(mailboxId, page.nextCursor)),
+  };
 }
 
 /** Those of the threads Core recorded a received email in. */
@@ -529,10 +560,10 @@ export async function searchMailboxThreads(
   withSentOnly: boolean,
   recheck: () => Promise<unknown>,
 ): Promise<MailboxThreadPage> {
-  const start = cursor && (await openSearchCursor(mailbox.id, cursor));
-  if (start === null) throw unprocessableEntity("Unknown cursor");
+  const start = await openedCursor(mailbox.id, cursor);
   const page = await summarizedThreads(mailbox, userId, () =>
     scannedThreads(
+      mailbox.id,
       start,
       (after) =>
         coldRead(mailbox.id, async () => {
@@ -550,7 +581,7 @@ export async function searchMailboxThreads(
               { ...CLICK, beforeCall: recheck },
             );
             return {
-              threads: data,
+              threads: data.map(providerThread),
               nextCursor: has_more ? (data.at(-1)?.id ?? null) : null,
             };
           } catch (error) {
@@ -563,36 +594,35 @@ export async function searchMailboxThreads(
           }
         }),
       async (threads) => {
+        // Resend's search may lag behind a move Core knows of.
+        const removed = (state: MailboxThreadState) =>
+          state.folder === "spam" || state.folder === "trash";
         if (withSentOnly)
-          return ({ folder }) =>
-            folder === "inbox" || folder === "archive" || folder === "sent";
+          return ({ folder }, state) =>
+            !removed(state) &&
+            (folder === "inbox" || folder === "archive" || folder === "sent");
         const received = await receivedThreads(
           mailbox.id,
           threads.flatMap(({ id, folder }) =>
             folder === "archive" ? [id] : [],
           ),
         );
-        return ({ id, folder }) =>
-          folder === "inbox" || (folder === "archive" && received.has(id));
+        return ({ id, folder }, state) =>
+          !removed(state) &&
+          (folder === "inbox" || (folder === "archive" && received.has(id)));
       },
     ),
   );
-  return {
-    ...page,
-    nextCursor:
-      page.nextCursor && (await sealSearchCursor(mailbox.id, page.nextCursor)),
-  };
+  return await withSealedCursor(mailbox.id, page);
 }
 
 /** A page of threads as `read` finds it in Resend, with what Core knows of each. */
 async function summarizedThreads(
   mailbox: ReadableInbox,
   userId: string,
-  read: () => Promise<
-    ProviderThreadPage & { states?: Map<string, MailboxThreadState> }
-  >,
+  read: () => Promise<ScannedThreads>,
 ): Promise<MailboxThreadPage> {
-  let page: Awaited<ReturnType<typeof read>>;
+  let page: ScannedThreads;
   try {
     page = await read();
   } catch (error) {
@@ -602,22 +632,22 @@ async function summarizedThreads(
     throw readFailed(mailbox.id, error);
   }
   const threadIds = page.threads.map((thread) => thread.id);
-  const [caution, unread, states] = await Promise.all([
+  const [caution, unread] = await Promise.all([
     cautionThreads(mailbox.id, threadIds),
     unreadThreads(userId, mailbox.id, threadIds),
-    page.states ?? threadStates(mailbox.id, page.threads),
   ]);
   return {
     threads: page.threads.map((thread) => ({
       id: thread.id,
       subject: thread.subject ?? "",
       from: thread.from ?? "",
-      to: thread.to ?? [],
+      to: thread.to,
       receivedAt: thread.received_at,
       emailCount: thread.email_count,
       caution: caution.has(thread.id),
       unread: unread.has(thread.id),
-      ...(states.get(thread.id) ?? OPEN_THREAD),
+      ...(page.states.get(thread.id) ?? OPEN_THREAD),
+      folder: keptFolder(thread.folder),
     })),
     nextCursor: page.nextCursor,
   };
@@ -709,7 +739,7 @@ export interface MailboxThreadEmailPage extends MailboxThreadState {
    * the thread done through. Null when it has none.
    */
   doneThrough: string | null;
-  /** Not on a done thread, or without received mail since their access began. */
+  /** Not on a done thread, outside the inbox, or without received mail since their access began. */
   canMarkUnread: boolean;
   /** Written between this page's first email and the next page's; the first page has all earlier ones too, the last all later ones. */
   notes: MailboxThreadNote[];
@@ -910,6 +940,7 @@ export async function readMailboxThread(
       before: page.nextStartsAt ? new Date(page.nextStartsAt) : undefined,
     }),
   ]);
+  const state = states.get(threadId) ?? OPEN_THREAD;
   const newestUnread = unread?.get(threadId);
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
   // As in `unreadEmails`: recorded, inbound and past the loop guards.
@@ -918,6 +949,7 @@ export async function readMailboxThread(
     return (
       row?.direction === "inbound" &&
       row.guard === null &&
+      state.folder === null &&
       reading !== null &&
       row.receivedAt > reading.readUntil
     );
@@ -1007,7 +1039,7 @@ export async function readMailboxThread(
         : null,
     canMarkUnread: reading?.canMarkUnread ?? false,
     notes,
-    ...(states.get(threadId) ?? OPEN_THREAD),
+    ...state,
   };
 }
 
