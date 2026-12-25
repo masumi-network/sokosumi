@@ -1,5 +1,5 @@
 /** Mail clients wrap lines anew, so any white space counts as one space. */
-const words = (text: string) => text.replace(/\s+/g, " ").trim();
+export const words = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** Takes off the one quote mark a reply adds, when it marks every line. */
 const unmarked = (lines: string[]) =>
@@ -23,32 +23,76 @@ export function isForward(subject: string, text: string): boolean {
   return FORWARD_SUBJECT.test(subject) || FORWARD_MARKER.test(text);
 }
 
-/** The first line after the headers of an Outlook quote. */
-function afterHeaders(lines: string[]): number | null {
+/** The line Outlook may put above those headers. */
+const SEPARATOR_LINE =
+  /^\s*(_{5,}|-{2,}\s*(original message|ursprüngliche nachricht|mensaje original)\s*-{2,})\s*$/i;
+
+/**
+ * Whether the text is only what a mail client writes above a quote, like "On
+ * <date>, <name> wrote:". It must name a year or a time: "As Ann wrote:" is the
+ * writer's own.
+ */
+export function isQuoteIntro(text: string): boolean {
+  const line = words(text);
+  return (
+    line.length <= 400 &&
+    /^(on|am|el) /i.test(line) &&
+    /\b\d{4}\b|\d:\d\d/.test(line) &&
+    /(\bwrote|\bschrieb\b.*|\bescribió) ?:$/i.test(line)
+  );
+}
+
+/** The first line of what introduces the ">" block at `start`, else `start`. */
+function introStart(lines: string[], start: number): number {
+  let end = start;
+  while (end > 0 && !lines[end - 1]?.trim()) end -= 1;
+  // Mail clients wrap it over a few lines.
+  for (let from = end - 1; from >= Math.max(0, end - 4); from -= 1) {
+    if (!lines[from]?.trim()) break;
+    if (isQuoteIntro(lines.slice(from, end).join(" "))) return from;
+  }
+  return start;
+}
+
+interface History {
+  /** The first line of what introduces the quote. */
+  intro: number;
+  /** The first line of the quote. */
+  start: number;
+}
+
+/** What follows the headers of an Outlook quote. */
+function afterHeaders(lines: string[]): History | null {
   let headers: string[] = [];
   for (const [index, line] of lines.entries()) {
     if (HEADER_LINE.test(line)) headers.push(line);
     else if (
       headers.some((header) => SENDER_LINE.test(header)) &&
       headers.some((header) => SUBJECT_LINE.test(header))
-    )
-      return index;
-    else headers = [];
+    ) {
+      let intro = index - headers.length;
+      while (intro > 0 && !lines[intro - 1]?.trim()) intro -= 1;
+      return SEPARATOR_LINE.test(lines[intro - 1] ?? "")
+        ? { intro: intro - 1, start: index }
+        : { intro: index - headers.length, start: index };
+    } else headers = [];
   }
   return null;
 }
 
-/** The first line of the ">" block that ends the text. */
-function markedStart(lines: string[]): number | null {
+/** The ">" block that ends the text. */
+function markedBlock(lines: string[]): History | null {
   let start = lines.length;
   while (start > 0 && /^\s*(>|$)/.test(lines[start - 1] ?? "")) start -= 1;
   while (start < lines.length && !lines[start]?.trim()) start += 1;
-  return start < lines.length ? start : null;
+  return start < lines.length
+    ? { intro: introStart(lines, start), start }
+    : null;
 }
 
 export interface SplitText {
   text: string;
-  /** The history at the end, without its ">" marks. */
+  /** The history at the end and what introduces it, without ">" marks. */
   quoted: string | null;
   /** The quote is one whole earlier email, word for word. */
   matched: boolean;
@@ -67,15 +111,15 @@ export function splitQuotedText(
   const whole = { text, quoted: null, matched: false };
   if (isForward(subject, text)) return whole;
   const lines = text.split(/\r?\n/);
-  const start = afterHeaders(lines) ?? markedStart(lines);
-  if (start === null) return whole;
-  const own = lines.slice(0, start).join("\n").trimEnd();
-  const history = lines.slice(start);
-  const quote = words(unmarked(history).join("\n"));
+  const history = afterHeaders(lines) ?? markedBlock(lines);
+  if (!history) return whole;
+  const own = lines.slice(0, history.intro).join("\n").trimEnd();
+  const quote = words(unmarked(lines.slice(history.start)).join("\n"));
   if (!own || !quote) return whole;
   return {
     text: own,
-    quoted: history
+    quoted: lines
+      .slice(history.intro)
       .map((line) => line.replace(/^(\s*>)+ ?/, ""))
       .join("\n")
       .trim(),

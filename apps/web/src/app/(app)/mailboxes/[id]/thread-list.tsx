@@ -17,6 +17,7 @@ import {
 import { SEGMENTED_TAB_TRIGGER_CLASS_NAME } from "@/components/ui/tabs-classes";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
+import { mailboxNames } from "@/lib/utils/mailbox-names";
 import { mailDateLabel } from "../mail-date-label";
 import { ComposePause } from "./compose-pause";
 import {
@@ -95,6 +96,7 @@ export async function ThreadList({
   // Gone, another Workspace's or off the roster: drop it (spec, UI).
   if (!mailbox || !page) redirect("/mailboxes");
 
+  const names = mailboxNames(mailbox);
   const views: ListView[] = [
     "open",
     ...(mailbox.access === "reply" ? (["mine"] as const) : []),
@@ -114,22 +116,30 @@ export async function ThreadList({
 
   return (
     <>
+      {/* From md the sidebar lists every Mailbox, with its address. */}
       <div className="flex min-w-0 flex-col gap-1">
         <Link
           href="/mailboxes"
-          className="text-muted-foreground w-fit text-sm hover:underline"
+          className="text-muted-foreground w-fit text-sm hover:underline md:hidden"
         >
           {t("backToMailboxes")}
         </Link>
-        <h1 className="text-2xl font-light tracking-tight [overflow-wrap:anywhere]">
-          <bdi>{mailbox.displayName}</bdi>
-        </h1>
-        <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">
-          <bdi>{mailbox.address}</bdi>
-        </p>
-        {/* A Core deployed before this page sends none. */}
-        {mailbox.access && mailbox.newMailAlerts !== undefined ? (
-          <NewMailAlerts mailboxId={id} enabled={mailbox.newMailAlerts} />
+        <div className="flex items-start justify-between gap-2">
+          <h1
+            title={mailbox.address}
+            className="min-w-0 text-2xl font-light tracking-tight [overflow-wrap:anywhere]"
+          >
+            <bdi>{names.name}</bdi>
+          </h1>
+          {/* A Core deployed before this page sends none. */}
+          {mailbox.access && mailbox.newMailAlerts !== undefined ? (
+            <NewMailAlerts mailboxId={id} enabled={mailbox.newMailAlerts} />
+          ) : null}
+        </div>
+        {names.detail ? (
+          <p className="text-muted-foreground text-sm [overflow-wrap:anywhere] md:hidden">
+            <bdi>{names.detail}</bdi>
+          </p>
         ) : null}
       </div>
       {/* Also while paused: a page kept open would hide it for too long. */}

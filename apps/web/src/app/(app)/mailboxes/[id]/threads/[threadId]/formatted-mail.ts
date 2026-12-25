@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
 
-import { isForward } from "./quoted-text";
+import { isForward, isQuoteIntro, words } from "./quoted-text";
 
 /** Text, tables, lists and links. No styles, forms, media, SVG, frames or `area`. */
 const TAGS =
@@ -89,6 +89,22 @@ function isLast(element: Element): boolean {
   return true;
 }
 
+/** What introduces the quote right above it: one element, or one line of text. */
+function introOf(quote: Element): ChildNode[] {
+  const nodes: ChildNode[] = [];
+  let text = "";
+  for (let node = quote.previousSibling; node; node = node.previousSibling) {
+    const isBlock = node instanceof Element && node.matches("div,p,br");
+    // Past here stands another line, which may be the writer's own.
+    if (isBlock && text.trim()) break;
+    nodes.unshift(node);
+    text = `${node.textContent ?? ""}${text}`;
+    if (isQuoteIntro(text)) return nodes;
+    if (isBlock && text.trim()) break;
+  }
+  return [];
+}
+
 /**
  * Folds the quote that ends an email, with `details`, which needs no script.
  * Always marked as unchecked: the HTML is not compared with the thread.
@@ -101,8 +117,10 @@ function foldQuote(body: HTMLElement, fold: QuoteFold) {
   if (!quote) return;
   const rest = body.cloneNode(true) as HTMLElement;
   for (const copy of rest.querySelectorAll("blockquote")) copy.remove();
+  const intro = introOf(quote);
+  const introText = intro.map((node) => node.textContent ?? "").join("");
   // An email that is nothing but its quote stays open.
-  if (!rest.textContent?.trim()) return;
+  if (words(rest.textContent ?? "") === words(introText)) return;
   const element = body.ownerDocument.createElement.bind(body.ownerDocument);
   const details = element("details");
   const summary = element("summary");
@@ -114,7 +132,7 @@ function foldQuote(body: HTMLElement, fold: QuoteFold) {
   quote.replaceWith(details);
   const history = element("div");
   history.className = "quote";
-  history.append(note, quote);
+  history.append(note, ...intro, quote);
   details.append(summary, history);
 }
 

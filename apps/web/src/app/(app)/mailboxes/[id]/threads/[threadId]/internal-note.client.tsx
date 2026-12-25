@@ -29,6 +29,7 @@ import {
   deleteMailboxNoteAction,
   saveMailboxNoteAction,
 } from "@/lib/actions/mailbox/action";
+import { cn } from "@/lib/utils";
 import { NOTE_FORM, useEmailActionRunner } from "./email-actions.client";
 import { noteCardClass } from "./email-side";
 
@@ -121,7 +122,8 @@ export function NoteForm({ mailboxId, threadId }: NoteThread) {
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
         aria-labelledby={`${id}-title`}
-        className={noteCardClass}
+        data-form="note"
+        className={cn(noteCardClass, "*:max-w-3xl")}
       >
         <div className="flex flex-col gap-1 text-sm">
           <p id={`${id}-title`} className="font-medium">

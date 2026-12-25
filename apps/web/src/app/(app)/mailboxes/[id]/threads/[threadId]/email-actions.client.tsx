@@ -25,6 +25,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 
 type EmailAction = "reply" | "replyAll" | "forward" | "note";
 
@@ -183,9 +184,12 @@ export function EmailHeaderActions({
   );
 }
 
+const HIDDEN_BESIDE_EMAIL_FORM = "group-has-[[data-form=email]]/thread:hidden";
+
 /**
  * The end of the thread: answers the newest received email that takes a reply,
- * if there is one, and adds an internal note.
+ * if there is one, and adds an internal note. A button is hidden while its form
+ * is open above it. Not removed: the form gives the focus back to it.
  */
 export function ReplyBar({
   emailId = "",
@@ -203,7 +207,10 @@ export function ReplyBar({
       {canReply ? (
         <Button
           variant="outline"
-          className="text-muted-foreground min-w-0 flex-1 basis-60 justify-start font-normal"
+          className={cn(
+            HIDDEN_BESIDE_EMAIL_FORM,
+            "text-muted-foreground min-w-0 flex-1 basis-60 justify-start font-normal",
+          )}
           loading={loading === "reply"}
           disabled={loading !== null}
           onClick={(event) => void ask("reply", event.currentTarget)}
@@ -213,6 +220,7 @@ export function ReplyBar({
       ) : null}
       {canReply && canCopy ? (
         <Button
+          className={HIDDEN_BESIDE_EMAIL_FORM}
           loading={loading === "replyAll"}
           disabled={loading !== null}
           onClick={(event) => void ask("replyAll", event.currentTarget)}
@@ -223,6 +231,7 @@ export function ReplyBar({
       ) : null}
       {canForward ? (
         <Button
+          className={HIDDEN_BESIDE_EMAIL_FORM}
           disabled={loading !== null}
           onClick={(event) => void ask("forward", event.currentTarget)}
         >
@@ -232,6 +241,7 @@ export function ReplyBar({
       ) : null}
       {canNote ? (
         <Button
+          className="group-has-[[data-form=note]]/thread:hidden"
           disabled={loading !== null}
           onClick={(event) => void askNote("note", event.currentTarget)}
         >

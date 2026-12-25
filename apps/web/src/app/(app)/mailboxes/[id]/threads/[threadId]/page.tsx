@@ -233,6 +233,7 @@ export default async function MailboxThreadPage({
         key={email.id}
         name={actions.buttons.name}
         time={timeOf(email)}
+        isNewest={email.id === thread.emails.at(-1)?.id}
         forwardFiles={actions.forwardFiles}
         canCopy={mailbox.canCompose}
         mailboxAddress={mailbox.address}
@@ -284,7 +285,7 @@ export default async function MailboxThreadPage({
             </div>
             <p
               dir="auto"
-              className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]"
+              className="max-w-prose text-sm whitespace-pre-wrap [overflow-wrap:anywhere]"
             >
               {note.text}
             </p>
@@ -352,7 +353,7 @@ export default async function MailboxThreadPage({
         </Alert>
       ) : null}
       <EmailActionsProvider>
-        <ol className="flex flex-col gap-4 @4xl/mail:**:scroll-mt-32">
+        <ol className="group/thread flex flex-col gap-4 @4xl/mail:**:scroll-mt-32">
           {thread.emails.flatMap((email, index) => {
             const replyTo = email.replyTo.filter(
               (address) => address !== email.from,
@@ -374,7 +375,7 @@ export default async function MailboxThreadPage({
               <div className="flex min-w-0 flex-col items-start gap-2 text-sm">
                 <p
                   dir="auto"
-                  className="w-full whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  className="w-full max-w-prose whitespace-pre-wrap [overflow-wrap:anywhere]"
                 >
                   {text}
                 </p>
@@ -393,7 +394,7 @@ export default async function MailboxThreadPage({
                       )}
                       <p
                         dir="auto"
-                        className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+                        className="max-w-prose whitespace-pre-wrap [overflow-wrap:anywhere]"
                       >
                         {quoted}
                       </p>

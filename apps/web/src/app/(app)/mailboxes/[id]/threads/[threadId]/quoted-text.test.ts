@@ -14,12 +14,38 @@ const split = (text: string, earlier = [FIRST], subject = "Re: Offer") =>
   splitQuotedText(subject, text, earlier);
 
 describe("splitQuotedText", () => {
-  it("folds a quote of an earlier email without its marks, keeping the line that introduces it", () => {
+  it("folds a quote of an earlier email without its marks, with the line that introduces it", () => {
     expect(split(`Here it is.\n\n${INTRO}\n${quote(FIRST)}\n`)).toEqual({
-      text: `Here it is.\n\n${INTRO}`,
-      quoted: FIRST,
+      text: "Here it is.",
+      quoted: `${INTRO}\n${FIRST}`,
       matched: true,
     });
+  });
+
+  it.each([
+    [
+      "wrapped English",
+      "On Mon, 21 Dec 2026 at 10:00, Ann Example\n<ann@example.com>\nwrote:\n",
+    ],
+    ["German", "Am 21.12.2026 um 10:00 schrieb Ann <ann@example.com>:"],
+    ["Spanish", "El lun, 21 dic 2026 a las 10:00, Ann escribió:"],
+    [
+      "Outlook",
+      "-----Original Message-----\nFrom: Ann\nSent: Monday\nSubject: Offer",
+    ],
+  ])("folds the %s introduction with the quote", (_name, intro) => {
+    const quoted = intro.startsWith("--") ? FIRST : quote(FIRST);
+    const result = split(`Here it is.\n\n${intro}\n${quoted}`);
+    expect(result).toMatchObject({ text: "Here it is.", matched: true });
+    expect(result.quoted).toContain(intro);
+  });
+
+  it.each([
+    "As Ann wrote:",
+    "On 3 January works for us.\nAnn wrote:",
+    "On Mon, 21 Dec 2026 at 10:00 we met.",
+  ])("keeps the writer's own line above a quote visible: %s", (own) => {
+    expect(split(`${own}\n${quote(FIRST)}`).text).toBe(own);
   });
 
   it("knows a quote its mail client wrapped anew, and drops the marks of one inside another", () => {
@@ -36,8 +62,8 @@ describe("splitQuotedText", () => {
     ["Spanish", "De: Ann\nEnviado el: lunes\nPara: Sales\nAsunto: Oferta"],
   ])("folds Outlook history after its %s header lines", (_name, header) => {
     expect(split(`Here it is.\n\n${header}\n\n${FIRST}`)).toEqual({
-      text: `Here it is.\n\n${header}`,
-      quoted: FIRST,
+      text: "Here it is.",
+      quoted: `${header}\n\n${FIRST}`,
       matched: true,
     });
   });
@@ -70,6 +96,10 @@ describe("splitQuotedText", () => {
       `${quote("From: Ann\nSubject: Offer\nCan you?")}\nYes, by Thursday.`,
     ],
     ["an email that is nothing but a quote", quote(FIRST)],
+    [
+      "an email that is nothing but an introduced quote",
+      `${INTRO}\n${quote(FIRST)}`,
+    ],
     [
       "text that only looks like headers",
       "Booking\nDate: Friday\nTo: Ben\nCc: Ann\nSee you.",
