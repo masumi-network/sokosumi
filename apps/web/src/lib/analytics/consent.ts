@@ -31,7 +31,7 @@ interface StoredConsent extends ConsentChoice {
  * gtag() shim. GA/GTM only treat a pushed `arguments` object as a command, so
  * a plain array is ignored — we rebuild the arguments object via apply().
  */
-function gtag(...args: unknown[]): void {
+export function gtag(...args: unknown[]): void {
   if (typeof window === "undefined") return;
   const dataLayer = (window.dataLayer = window.dataLayer ?? []);
   function push() {

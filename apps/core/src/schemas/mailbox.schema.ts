@@ -577,6 +577,16 @@ export const mailboxThreadsQuerySchema = mailboxCursorQuerySchema.extend({
     .describe(
       "Only the received threads that are open, assigned to the caller (done ones too), or done. Not with folder sent. An answer may be short or empty and still have a nextCursor.",
     ),
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .refine((q) => q.split(/\s+/).length <= 32, "At most 32 words")
+    .optional()
+    .describe(
+      'Only threads with an email that holds every word, at most 32. "exact phrase" and -word work. Not with folder sent or a view.',
+    ),
 });
 
 const operatorReasonSchema = z.string().trim().min(1).max(500);

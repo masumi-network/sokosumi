@@ -66,6 +66,16 @@ describe("Mailbox sends", () => {
     },
   );
 
+  it("searches with the words and the page", async () => {
+    await core.searchMailboxThreads("mb", "Q&A", "c1");
+    const url = new URL(sent(0).url);
+    expect(url.pathname).toMatch(/\/mailboxes\/mb\/threads$/);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      q: "Q&A",
+      cursor: "c1",
+    });
+  });
+
   it("saves and deletes an internal note on its own address", async () => {
     const note = { id: email.draftId, text: "Hi" };
     await core.postMailboxThreadNote("mb", "th", note);

@@ -6,6 +6,7 @@ const { client } = vi.hoisted(() => ({
     getMailboxesAvailability: vi.fn(),
     getMailboxes: vi.fn(),
     getMailboxThreads: vi.fn(),
+    searchMailboxThreads: vi.fn(),
     getMailboxThread: vi.fn(),
     postMailboxThreadRead: vi.fn(),
   },
@@ -109,5 +110,18 @@ describe("mailboxService", () => {
       new CoreApiRequestError("busy", { status: 429 }),
     );
     await expect(mailboxService.threads("mb", "open")).rejects.toThrow("busy");
+  });
+
+  it("tells a refused search from a Mailbox that is gone and from a failure", async () => {
+    const fail = (status: number) =>
+      client.searchMailboxThreads.mockRejectedValueOnce(
+        new CoreApiRequestError("no", { status }),
+      );
+    fail(422);
+    await expect(mailboxService.search("mb", "a")).resolves.toBe("refused");
+    fail(404);
+    await expect(mailboxService.search("mb", "a")).resolves.toBeNull();
+    fail(429);
+    await expect(mailboxService.search("mb", "a")).rejects.toThrow("no");
   });
 });

@@ -241,6 +241,21 @@ export function listInboxThreads(
   );
 }
 
+/**
+ * One page of the threads with an email that matches; paged with `after`.
+ * `beforeCall` runs after the wait, as for {@link AdminCall}.
+ */
+export function searchInboxThreads(
+  search: Parameters<Resend["inboxes"]["threads"]["search"]>[0],
+  options: Patience & { beforeCall: () => Promise<unknown> },
+) {
+  return ask("inbox thread search", options, () =>
+    resend().inboxes.threads.search(search, {
+      signal: AbortSignal.timeout(INBOX_READ_TIMEOUT_MS),
+    }),
+  );
+}
+
 export type ResendInboxMessagePage = NonNullable<
   Awaited<ReturnType<Resend["inboxes"]["threads"]["emails"]["list"]>>["data"]
 >;

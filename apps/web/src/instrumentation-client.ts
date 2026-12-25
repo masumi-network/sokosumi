@@ -1,12 +1,17 @@
 import * as Sentry from "@sentry/nextjs";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { SENTRY_TUNNEL_PATH } from "@/config/sentry-tunnel";
+import {
+  hideSearchOnLoad,
+  hideSearchOnNavigation,
+  replayWithoutSearch,
+} from "@/lib/analytics/mailbox-search";
 import { notifyNavigationStart } from "@/lib/navigation/navigation-start";
 import { ablyAuthSessionIgnoreErrors } from "@/lib/sentry/ably-auth-session-errors";
 import { ablyChannelLifecycleIgnoreErrors } from "@/lib/sentry/ably-channel-lifecycle-errors";
 import { webSentryDataCollection } from "@/lib/sentry/data-collection";
 import { expectedClientNoiseIgnoreErrors } from "@/lib/sentry/expected-request-errors";
-import { redactResetPasswordToken } from "@/lib/sentry/reset-password-token-redaction";
+import { redactForSentry } from "@/lib/sentry/redaction";
 import {
   browserHistoryRateLimitIgnoreErrors,
   firefoxBridgeIgnoreErrors,
@@ -45,9 +50,9 @@ Sentry.init({
     ...expectedClientNoiseIgnoreErrors,
   ],
   beforeSend: beforeSendClientEvent,
-  beforeSendSpan: redactResetPasswordToken,
+  beforeSendSpan: redactForSentry,
 
-  integrations: [Sentry.replayIntegration({})],
+  integrations: replayWithoutSearch(() => Sentry.replayIntegration({})),
 
   tracesSampleRate: 0.005,
 
@@ -58,8 +63,11 @@ Sentry.init({
   debug: false,
 });
 
+hideSearchOnLoad();
+
 export function onRouterTransitionStart(url: string, navigationType: string) {
   try {
+    hideSearchOnNavigation(url);
     Sentry.captureRouterTransitionStart(url, navigationType);
   } finally {
     notifyNavigationStart(url);

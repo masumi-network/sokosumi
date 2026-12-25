@@ -4,7 +4,7 @@ Every action has one place. Check this table before adding one. "Wide" means the
 
 ## Places
 
-- **Above the list**: what concerns the whole Mailbox. The view tabs (Inbox, Mine, Done, Sent) and New email.
+- **Above the list**: what concerns the whole Mailbox. The view tabs (Inbox, Mine, Done, Sent), New email and, right above the rows, Search.
 - **List row**: state only (unread, caution, done, assignee). The row is one link, so it holds no buttons.
 - **Thread header**: what concerns the whole thread. Subject, assignee, Done or Reopen. Wide: it stays in view while the emails scroll. Narrow: it is at the top, below "All threads".
 - **Email header**: what answers that email. A reply icon and a ⋮ menu, both with a spoken name that says whose email it is. They only choose the email; the form opens at the end of the thread.
@@ -20,6 +20,7 @@ An email has one reply and one forward at most, each with its own draft. Asking 
 | ------------------- | -------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
 | New email           | Button above the list      | –                                                                                    | Wide: the form opens beside the list. Narrow: its own page | Who may reply, with `canCompose`                                       |
 | Switch view         | Tabs above the list        | –                                                                                    | Same; a tab closes the open thread                         | Inbox and Done: everyone. Mine: who may reply. Sent: with `canCompose` |
+| Search              | Field above the rows       | –                                                                                    | Same; a search closes the open thread                      | Everyone. Readers do not find threads with only sent mail              |
 | Reply               | –                          | Reply bar: the box. Header of each received email no loop guard caught: the icon     | Same                                                       | Who may reply                                                          |
 | Reply all           | –                          | Reply bar: button. Email header: ⋮ menu. In an open reply, only when it adds someone | Same                                                       | Who may reply, with `canCompose`                                       |
 | Forward             | –                          | Reply bar: button. Header of every received email: ⋮ menu                            | Same                                                       | Who may reply, with `canCompose`                                       |
@@ -35,7 +36,6 @@ An email has one reply and one forward at most, each with its own draft. Asking 
 
 | Action        | In the list                                                      | In the thread                              | Wide and narrow | Who                           |
 | ------------- | ---------------------------------------------------------------- | ------------------------------------------ | --------------- | ----------------------------- |
-| Search        | A field between the tabs and the rows                            | –                                          | Same            | Everyone                      |
 | Archive       | –                                                                | Thread header, in a "More" menu after Done | Same            | Who may reply                 |
 | Delete        | –                                                                | Same menu, last, with a confirmation       | Same            | To decide                     |
 | Spam          | –                                                                | Same menu                                  | Same            | Who may reply                 |

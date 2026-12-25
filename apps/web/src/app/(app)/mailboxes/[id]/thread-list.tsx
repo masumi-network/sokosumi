@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { mailDateLabel } from "../mail-date-label";
 import { ComposePause } from "./compose-pause";
 import { listHref, listQuery } from "./list-query";
+import { MailboxSearchForm } from "./mailbox-search-form.client";
 import { ThreadLink } from "./thread-link.client";
 
 const VIEW_LABEL = {
@@ -37,27 +38,33 @@ const EMPTY_LABEL = {
   sent: "sentEmpty",
 } as const satisfies Record<MailboxView, string>;
 
-/** A Mailbox's name, its tabs and one page of its threads. */
+/** A Mailbox's name, its tabs and one page of its threads, or of a search in all of them. */
 export async function ThreadList({
   mailboxId: id,
   view,
   cursor,
+  search,
   beside = false,
 }: {
   mailboxId: string;
   view: MailboxView;
   cursor?: string;
+  search?: string;
   /** Beside another page, which decides where a caller without access goes. */
   beside?: boolean;
 }) {
   // Request time first: Core reads carry a fresh request id.
   await connection();
-  const [list, page, t, format] = await Promise.all([
+  const [list, found, t, format] = await Promise.all([
     mailboxService.list(),
-    mailboxService.threads(id, view, cursor),
+    search
+      ? mailboxService.search(id, search, cursor)
+      : mailboxService.threads(id, view, cursor),
     getTranslations("App.Mailboxes"),
     getFormatter(),
   ]);
+  const refused = found === "refused";
+  const page = refused ? { threads: [], nextCursor: null } : found;
   const mailbox = list?.mailboxes.find((candidate) => candidate.id === id);
   if (beside && (!mailbox || !page)) return null;
   // Gate closed or not a Mailbox caller here: the feature does not exist.
@@ -71,6 +78,16 @@ export async function ThreadList({
     "done",
     ...(mailbox.canCompose ? (["sent"] as const) : []),
   ];
+
+  // A search covers the whole Mailbox, so no tab is the current one.
+  const isShown = (option: MailboxView) => !search && option === view;
+  const empty = refused
+    ? "searchRefused"
+    : page.nextCursor
+      ? "viewShort"
+      : search
+        ? "searchEmpty"
+        : EMPTY_LABEL[view];
 
   return (
     <>
@@ -106,8 +123,8 @@ export async function ThreadList({
             <Link
               key={option}
               href={listHref(id, listQuery(option))}
-              aria-current={option === view ? "page" : undefined}
-              data-state={option === view ? "active" : "inactive"}
+              aria-current={isShown(option) ? "page" : undefined}
+              data-state={isShown(option) ? "active" : "inactive"}
               className={cn(
                 SEGMENTED_TAB_TRIGGER_CLASS_NAME,
                 "focus-visible:ring-ring flex-1 px-2 text-center whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-inset",
@@ -118,6 +135,9 @@ export async function ThreadList({
           ))}
         </nav>
       )}
+      {page.inboxDeleted ? null : (
+        <MailboxSearchForm mailboxId={id} search={search} label={t("search")} />
+      )}
       {mailbox.composePause && !page.inboxDeleted ? (
         <ComposePause pause={mailbox.composePause} />
       ) : null}
@@ -127,15 +147,15 @@ export async function ThreadList({
           <AlertDescription>{t("inboxDeletedHint")}</AlertDescription>
         </Alert>
       ) : page.threads.length === 0 ? (
-        <p className="text-muted-foreground text-sm">
-          {t(page.nextCursor ? "viewShort" : EMPTY_LABEL[view])}
+        <p role="status" className="text-muted-foreground text-sm">
+          {t(empty)}
         </p>
       ) : (
         <ThreadRows
           mailboxId={id}
           threads={page.threads}
           view={view}
-          query={listQuery(view, cursor)}
+          query={listQuery(view, cursor, search)}
           t={t}
           format={format}
         />
@@ -143,7 +163,7 @@ export async function ThreadList({
       <nav aria-label={t("pagination")} className="flex gap-4 text-sm">
         {cursor ? (
           <Link
-            href={listHref(id, listQuery(view))}
+            href={listHref(id, listQuery(view, undefined, search))}
             className="hover:underline"
           >
             {t("newestThreads")}
@@ -151,7 +171,7 @@ export async function ThreadList({
         ) : null}
         {page.nextCursor ? (
           <Link
-            href={listHref(id, listQuery(view, page.nextCursor))}
+            href={listHref(id, listQuery(view, page.nextCursor, search))}
             className="hover:underline"
           >
             {t("olderThreads")}

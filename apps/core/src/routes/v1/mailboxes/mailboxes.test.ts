@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import {
+  openSearchCursor,
+  sealSearchCursor,
+} from "@/lib/mailbox/search-cursor";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
 import { expectCoreLog } from "@/test/core-log";
@@ -54,6 +58,7 @@ const mocks = vi.hoisted(() => ({
   deleteNote: vi.fn(),
   getInbox: vi.fn(),
   listInboxThreads: vi.fn(),
+  searchInboxThreads: vi.fn(),
   listInboxThreadMessages: vi.fn(),
   getInboxThreadMessage: vi.fn(),
   streamAttachment: vi.fn(),
@@ -136,6 +141,7 @@ vi.mock("resend", async () =>
   (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
     getInbox: mocks.getInbox,
     listInboxThreads: mocks.listInboxThreads,
+    searchInboxThreads: mocks.searchInboxThreads,
     listInboxThreadMessages: mocks.listInboxThreadMessages,
     getInboxThreadMessage: mocks.getInboxThreadMessage,
   }),
@@ -911,6 +917,238 @@ describe("Mailbox threads", () => {
     expect(mocks.listInboxThreads.mock.calls[0]?.[0]).toMatchObject({
       inboxId: INBOX_ID,
     });
+  });
+});
+
+describe("Mailbox search", () => {
+  const found = (id: string, folder?: string) => ({
+    id,
+    folder,
+    subject: "Offer",
+    from: "Ann <ann@customer.test>",
+    to: ["sales@cmo.test"],
+    received_at: "2026-12-20T10:00:00Z",
+    email_count: 1,
+  });
+  const answers = (data: unknown[], has_more = false) =>
+    mocks.searchInboxThreads.mockResolvedValue({ data, has_more });
+  const search = (query = "q=offer", auth: AuthenticationContext = session) =>
+    createApp(auth).request(`/${MAILBOX_ID}/threads?${query}`);
+  const ids = async (response: Response) =>
+    (await response.json()).data.threads.map(({ id }: { id: string }) => id);
+  const next = async (response: Response) =>
+    (await response.json()).data.nextCursor as string | null;
+  const cursorFor = (threadId: string) =>
+    sealSearchCursor(MAILBOX_ID, threadId);
+  /** Threads Core recorded an email in; the lookup must ask for received ones. */
+  const recorded = (rows: { id: string; direction: string }[]) =>
+    mocks.mailboxEmailFindMany.mockImplementation(async ({ where }) =>
+      rows
+        .filter(
+          ({ id, direction }) =>
+            where.mailboxId === MAILBOX_ID &&
+            where.resendThreadId.in.includes(id) &&
+            !where.senderCheck &&
+            (where.direction ?? direction) === direction,
+        )
+        .map(({ id }) => ({ resendThreadId: id })),
+    );
+
+  beforeEach(() => {
+    recorded([
+      { id: "archived", direction: "inbound" },
+      { id: "archived-sent-only", direction: "outbound" },
+    ]);
+    answers([
+      found("received", "inbox"),
+      found("sent-only", "sent"),
+      found("archived", "archive"),
+      found("archived-sent-only", "archive"),
+      found("unknown", "elsewhere"),
+      found("missing"),
+    ]);
+  });
+
+  it("finds sent-only threads for those who write, with Core's state, never cached", async () => {
+    rosterLookup(USER_ID, [], [MAILBOX_ID]);
+    mocks.threadStates.mockResolvedValue(
+      new Map([["received", { assignee: null, done: true }]]),
+    );
+    const response = await search(
+      `q=%20offer%20&cursor=${await cursorFor("thread-9")}`,
+    );
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const { threads } = (await response.json()).data;
+    expect(threads.map(({ id }: { id: string }) => id)).toEqual([
+      "received",
+      "sent-only",
+      "archived",
+      "archived-sent-only",
+    ]);
+    expect(threads[0]).toMatchObject({ id: "received", done: true });
+    expect(mocks.searchInboxThreads).toHaveBeenCalledExactlyOnceWith({
+      inboxId: INBOX_ID,
+      query: "offer",
+      limit: 20,
+      folders: ["inbox", "archive", "sent"],
+      after: "thread-9",
+    });
+    expect(mocks.takeSlot.mock.calls).toEqual([[2]]);
+    expect(mocks.cache.size).toBe(0);
+  });
+
+  it("gives a reader an archived thread only when Core recorded mail received in it", async () => {
+    expect(await ids(await search())).toEqual(["received", "archived"]);
+  });
+
+  it("gives nobody sent-only threads while new emails are off", async () => {
+    rosterLookup(USER_ID, [], [MAILBOX_ID]);
+    mocks.env.MAILBOX_COMPOSE_ENABLED = false;
+    onTestFinished(() => void (mocks.env.MAILBOX_COMPOSE_ENABLED = true));
+    expect(await ids(await search())).toEqual(["received", "archived"]);
+  });
+
+  it("reads on past pages a reader may not see, up to three", async () => {
+    mocks.searchInboxThreads
+      .mockResolvedValueOnce({ data: [found("s-1", "sent")], has_more: true })
+      .mockResolvedValueOnce({
+        data: [found("shown", "inbox")],
+        has_more: false,
+      });
+    const response = await search();
+    expect((await response.json()).data).toMatchObject({
+      threads: [{ id: "shown" }],
+      nextCursor: null,
+    });
+    expect(mocks.searchInboxThreads.mock.calls[1]?.[0].after).toBe("s-1");
+    expect(mocks.takeSlot.mock.calls).toEqual([[2], [2]]);
+  });
+
+  it("does not end on hidden threads, and hides their ids in the cursor", async () => {
+    answers([found("sent-only", "sent")], true);
+    const cursor = await next(await search());
+    expect(mocks.searchInboxThreads).toHaveBeenCalledTimes(3);
+    // The endpoint takes no longer one; Resend's ids are UUIDs.
+    expect((await cursorFor(MAILBOX_ID)).length).toBeLessThanOrEqual(200);
+    expect(cursor).not.toContain("sent-only");
+    expect(cursor).not.toContain(Buffer.from("sent-only").toString("hex"));
+    expect(await openSearchCursor(MAILBOX_ID, cursor ?? "")).toBe("sent-only");
+
+    await search(`q=offer&cursor=${cursor}`);
+    expect(mocks.searchInboxThreads.mock.calls[3]?.[0].after).toBe("sent-only");
+  });
+
+  it("goes on after the last thread shown when a page holds more", async () => {
+    answers(Array.from({ length: 21 }, (_, n) => found(`t-${n}`, "inbox")));
+    const cursor = await next(await search());
+    expect(await openSearchCursor(MAILBOX_ID, cursor ?? "")).toBe("t-19");
+  });
+
+  it("takes no cursor but its own for this Mailbox", async () => {
+    for (const cursor of [
+      "thread-9",
+      await sealSearchCursor(OTHER_MAILBOX_ID, "thread-9"),
+    ])
+      expect((await search(`q=offer&cursor=${cursor}`)).status).toBe(422);
+    expect(mocks.searchInboxThreads).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["only reads by now", () => rosterLookup(USER_ID), 403],
+    ["lost the Mailbox", () => rosterLookup("someone-else"), 404],
+    [
+      "has another inbox there",
+      () => {
+        mocks.mailboxes[0] = {
+          ...mocks.mailboxes[0],
+          resendInboxId: OTHER_INBOX_ID,
+        };
+      },
+      404,
+    ],
+  ])(
+    "asks Resend nothing for someone who %s after the wait",
+    async (_case, change, status) => {
+      rosterLookup(USER_ID, [], [MAILBOX_ID]);
+      mocks.takeSlot.mockImplementationOnce(async () => {
+        change();
+        return true;
+      });
+      expect((await search()).status).toBe(status);
+      expect(mocks.searchInboxThreads).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not read on for someone who lost the Mailbox between pages", async () => {
+    answers([found("sent-only", "sent")], true);
+    mocks.takeSlot
+      .mockResolvedValueOnce(true)
+      .mockImplementationOnce(async () => {
+        rosterLookup("someone-else");
+        return true;
+      });
+    expect((await search()).status).toBe(404);
+    expect(mocks.searchInboxThreads).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["only read by now", () => rosterLookup(USER_ID), 403],
+    ["lost the Mailbox", () => rosterLookup("someone-else"), 404],
+  ])(
+    "shows nothing to someone who %s while Resend searched",
+    async (_case, change, status) => {
+      rosterLookup(USER_ID, [], [MAILBOX_ID]);
+      mocks.searchInboxThreads.mockImplementationOnce(async () => {
+        change();
+        return { data: [found("sent-only", "sent")], has_more: false };
+      });
+      const response = await search();
+      expect(response.status).toBe(status);
+      expect(await response.text()).not.toContain("sent-only");
+    },
+  );
+
+  it.each(refused)("does not exist for a %s", async (_kind, auth) => {
+    expect((await search("q=offer", auth)).status).toBe(404);
+    expect(mocks.searchInboxThreads).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for a Mailbox the caller does not read", async () => {
+    rosterLookup("someone-else");
+    expect((await search()).status).toBe(404);
+    expect(mocks.searchInboxThreads).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "q=",
+    "q=%20%20",
+    `q=${"a".repeat(257)}`,
+    `q=${"a+".repeat(33)}`,
+    "q=offer&view=done",
+    "q=offer&folder=sent",
+  ])("refuses %s without asking Resend", async (query) => {
+    expect((await search(query)).status).toBe(422);
+    expect(mocks.searchInboxThreads).not.toHaveBeenCalled();
+  });
+
+  it("answers 429 when busy, and 422 for words Resend refuses", async () => {
+    mocks.takeSlot.mockResolvedValueOnce(false);
+    expect((await search()).status).toBe(429);
+    mocks.searchInboxThreads.mockRejectedValue(
+      Object.assign(new Error("Invalid query"), { statusCode: 422 }),
+    );
+    expect((await search()).status).toBe(422);
+  });
+
+  it("calls no inbox deleted for a dead cursor", async () => {
+    expectCoreLog("warn", "Could not refresh a Mailbox from Resend");
+    mocks.searchInboxThreads.mockRejectedValue(
+      Object.assign(new Error("Not found"), { statusCode: 404 }),
+    );
+    expect(
+      (await search(`q=offer&cursor=${await cursorFor("moved")}`)).status,
+    ).toBe(503);
+    expect(mocks.captureException).not.toHaveBeenCalled();
   });
 });
 
