@@ -109,6 +109,27 @@ const threadStateShape = {
     ),
 };
 
+export const mailboxSavedDraftSchema = z
+  .object({
+    id: z.uuid(),
+    emailId: z
+      .string()
+      .nullable()
+      .describe("The email it answers; null for a new one."),
+    editor: z
+      .object({ id: z.string(), name: z.string() })
+      .nullable()
+      .describe(
+        "The only person who may save or send it, until someone takes it over; null for one written in Resend, and once that person's account is deleted.",
+      ),
+    revision: z
+      .number()
+      .int()
+      .describe("Goes up with each save; send the last one seen back."),
+    savedAt: z.iso.datetime(),
+  })
+  .openapi("MailboxSavedDraft");
+
 export const mailboxThreadSummarySchema = z
   .object({
     id: z.string(),
@@ -127,6 +148,10 @@ export const mailboxThreadSummarySchema = z
     unread: z
       .boolean()
       .describe("The thread has incoming mail the caller has not read."),
+    draft: z
+      .union([mailboxSavedDraftSchema, z.null()])
+      .optional()
+      .describe("The thread's newest saved reply draft; null for none."),
     ...threadStateShape,
   })
   .openapi("MailboxThreadSummary");
@@ -289,6 +314,12 @@ export const mailboxThreadSchema = z
       .describe(
         "Internal notes, oldest first, never sent to anyone. Each is on one page: the one whose emails it falls between, the first when it is older than all, the last when it is newer.",
       ),
+    drafts: z
+      .array(mailboxSavedDraftSchema)
+      .optional()
+      .describe(
+        "Saved reply drafts to the thread's emails, newest first, without their content.",
+      ),
     ...threadStateShape,
   })
   .openapi("MailboxThread");
@@ -447,6 +478,10 @@ export const mailboxReplyTargetSchema = z
       .describe(
         "The From address, to warn when the reply goes to another one. It is not verified.",
       ),
+    draft: z
+      .union([mailboxSavedDraftSchema, z.null()])
+      .optional()
+      .describe("The email's saved reply draft; null for none."),
   })
   .openapi("MailboxReplyTarget");
 
@@ -457,6 +492,91 @@ const recipientsSchema = z
     "Plain addresses, without a name; at most 10 across to, cc and bcc.",
   );
 const TOO_MANY_RECIPIENTS = `At most ${MAILBOX_MAX_RECIPIENTS} recipients`;
+
+const savedDraftToSendSchema = z
+  .strictObject({
+    id: z.uuid(),
+    revision: z.int32().min(1).describe("The last one the sender saw."),
+    replaceFiles: z
+      .boolean()
+      .optional()
+      .describe(
+        "true: the email has exactly the files of this request. Otherwise it has the draft's, and the request takes none.",
+      ),
+  })
+  .describe("The saved draft this sends; it is gone once the email is out.");
+
+export const mailboxDraftParamsSchema = mailboxIdParamsSchema.extend({
+  draftId: z.uuid().openapi({ param: { name: "draftId", in: "path" } }),
+});
+
+export const mailboxDraftRevisionQuerySchema = z.object({
+  revision: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(2_147_483_647)
+    .describe("The last one the caller saw."),
+});
+
+export const putMailboxDraftSchema = z
+  .strictObject({
+    revision: z
+      .int32()
+      .min(0)
+      .describe("The last one the caller saw; 0 before the first save."),
+    reply: z
+      .strictObject({ threadId: resendIdSchema, emailId: resendIdSchema })
+      .optional()
+      .describe(
+        "The email it answers, on every save; unset for a new email. Core picks its recipient and subject.",
+      ),
+    to: recipientsSchema.optional(),
+    cc: recipientsSchema.optional(),
+    bcc: recipientsSchema.optional(),
+    subject: z
+      .string()
+      .trim()
+      .max(2_000)
+      .regex(/^[^\p{Cc}\u2028\u2029]*$/u)
+      .optional(),
+    text: z.string().max(50_000),
+    replaceFiles: z
+      .boolean()
+      .optional()
+      .describe(
+        "true: the draft has exactly the files of this request afterwards. Otherwise it keeps its own, and the request takes none.",
+      ),
+  })
+  .refine(
+    ({ reply, to, subject }) => !reply || (!to && subject === undefined),
+    "A reply takes no to and no subject",
+  )
+  .refine(
+    ({ reply, to = [], cc = [], bcc = [] }) =>
+      (reply ? 1 : to.length) + cc.length + bcc.length <=
+      MAILBOX_MAX_RECIPIENTS,
+    TOO_MANY_RECIPIENTS,
+  )
+  .openapi("PutMailboxDraft");
+
+export const mailboxDraftContentSchema = mailboxSavedDraftSchema
+  .extend({
+    threadId: z.string().nullable(),
+    to: z.array(z.string()),
+    cc: z.array(z.string()),
+    bcc: z.array(z.string()),
+    subject: z.string(),
+    text: z.string(),
+    truncated: z
+      .boolean()
+      .describe("The text goes on; such a draft cannot be taken over."),
+    formatted: z
+      .boolean()
+      .describe("It was formatted in Resend; saving it makes it plain text."),
+    files: z.array(z.object({ name: z.string(), size: z.number().int() })),
+  })
+  .openapi("MailboxDraftContent");
 
 export const postMailboxReplySchema = z
   .strictObject({
@@ -492,6 +612,7 @@ export const postMailboxReplySchema = z
       .describe(
         "From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.",
       ),
+    savedDraft: savedDraftToSendSchema.optional(),
   })
   .refine(
     ({ cc = [], bcc = [] }) =>
@@ -522,6 +643,7 @@ export const postMailboxEmailSchema = z
       .describe(
         "From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.",
       ),
+    savedDraft: savedDraftToSendSchema.optional(),
   })
   .refine(
     ({ to, cc = [], bcc = [] }) =>
@@ -587,6 +709,11 @@ export const mailboxReplyConflictSchema = errorResponseWithExtensionsSchema(
       .optional()
       .describe(
         "With kind mailbox_thread_answered: stands for the answers of others that shownIds did not name.",
+      ),
+    draft: mailboxSavedDraftSchema
+      .optional()
+      .describe(
+        "With kind mailbox_saved_draft_changed: the saved draft as it is now.",
       ),
   },
   "MailboxReplyConflict",

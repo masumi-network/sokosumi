@@ -9,6 +9,7 @@ import {
 import { getEnv } from "@/config/env";
 import type { MailboxFile } from "@/lib/mailbox/attachments";
 import {
+  takeMailboxAutosaveSlot,
   takeMailboxResendSlot,
   withRawDownloadSlot,
 } from "@/lib/mailbox/resend-window";
@@ -22,6 +23,8 @@ import {
 /** How long a call may wait for the window; 0 asks once and gives up. */
 export interface Patience {
   waitSeconds: number;
+  /** Nobody clicked: it asks out of the autosaves' share. */
+  autosave?: boolean;
 }
 
 /**
@@ -125,8 +128,12 @@ function resend(): Resend {
   return resendClient;
 }
 
-async function takeSlot(operation: string, { waitSeconds }: Patience) {
-  if (!(await takeMailboxResendSlot(waitSeconds)))
+async function takeSlot(
+  operation: string,
+  { waitSeconds, autosave }: Patience,
+) {
+  const take = autosave ? takeMailboxAutosaveSlot : takeMailboxResendSlot;
+  if (!(await take(waitSeconds)))
     throw new MailboxResendError(operation, "busy");
 }
 
@@ -141,10 +148,15 @@ async function answered<T>(
   }
 }
 
-/** One slot, then one request. `beforeCall` runs between them and may throw. */
+/** `beforeCall` runs between the slot and the request, and may throw. */
+interface LastLook extends Patience {
+  beforeCall?: () => Promise<unknown>;
+}
+
+/** One slot, then one request. */
 async function ask<T>(
   operation: string,
-  options: Patience & { beforeCall?: () => Promise<unknown> },
+  options: LastLook,
   request: () => Promise<{ data: T | null; error: unknown }>,
   fail = failed,
 ): Promise<T> {
@@ -427,26 +439,78 @@ export interface MailboxForward {
   idempotencyKey: string;
 }
 
+/** The email a draft answers. */
+interface DraftedReply {
+  threadId: string;
+  replyToEmailId: string;
+}
+
 export interface MailboxDraft {
   inboxId: string;
-  to: string[];
+  to?: string[];
   cc?: string[];
   bcc?: string[];
-  subject: string;
-  text: string;
+  subject?: string;
+  text?: string;
   attachments?: MailboxFile[];
 }
 
 /**
- * Saves a new email as a draft in the inbox, which sends nothing. Without an
- * idempotency key: a key would hand out a deleted draft's id again.
+ * Saves an email as a draft in the inbox, which sends nothing. Without an
+ * idempotency key: a key would hand out a deleted draft's id again. An email
+ * has one reply draft: for a second one Resend answers the first one's id and
+ * changes nothing in it.
  */
 export async function createMailboxDraft(
-  draft: MailboxDraft,
-  patience: Patience,
+  draft: MailboxDraft & (DraftedReply | { threadId?: never }),
+  patience: LastLook,
 ): Promise<{ id: string }> {
   return ask("inbox draft create", patience, () =>
-    resend().inboxes.drafts.create(draft, {
+    resend().inboxes.drafts.create(
+      // The SDK's type wants one content field, which a file alone is not.
+      { ...draft, text: draft.text ?? null },
+      { signal: AbortSignal.timeout(SEND_ATTEMPT_MS) },
+    ),
+  );
+}
+
+interface DraftIds {
+  inboxId: string;
+  draftId: string;
+}
+
+/** A draft with its content. `email_id` is set once it is out. */
+export type ResendDraft = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["drafts"]["get"]>>["data"]
+>;
+
+export function getMailboxDraft(
+  draft: DraftIds,
+  patience: Patience,
+): Promise<ResendDraft> {
+  return ask("inbox draft get", patience, () =>
+    resend().inboxes.drafts.get(draft),
+  );
+}
+
+/**
+ * Changes only the fields it is given, but a `text` also drops any HTML. The
+ * files are one field: the given ones replace all. 409 once the draft is out.
+ */
+export async function updateMailboxDraft(
+  draft: DraftIds & {
+    to?: string[];
+    cc: string[];
+    bcc: string[];
+    /** Null clears it, like `text`. */
+    subject?: string | null;
+    text: string | null;
+    attachments?: MailboxFile[];
+  },
+  patience: LastLook,
+): Promise<void> {
+  await ask("inbox draft update", patience, () =>
+    resend().inboxes.drafts.update(draft, {
       signal: AbortSignal.timeout(SEND_ATTEMPT_MS),
     }),
   );
@@ -454,8 +518,8 @@ export async function createMailboxDraft(
 
 /** Deletes a draft that was not sent, so its text does not stay behind. */
 export async function deleteMailboxDraft(
-  draft: { inboxId: string; draftId: string },
-  patience: Patience,
+  draft: DraftIds,
+  patience: LastLook,
 ): Promise<void> {
   await ask("inbox draft delete", patience, () =>
     resend().inboxes.drafts.remove(draft, {
@@ -495,13 +559,13 @@ export async function reserveMailboxForward(
   return reserveSend("inbox forward", patience, sendForward);
 }
 
-export interface MailboxDraftSend {
-  inboxId: string;
-  draftId: string;
+export interface MailboxDraftSend extends DraftIds {
+  /** It answers an email. */
+  reply?: boolean;
   idempotencyKey: string;
 }
 
-/** {@link reserveMailboxReply} for a draft that starts a thread. */
+/** {@link reserveMailboxReply} for a draft. */
 export async function reserveMailboxDraftSend(
   patience: Patience,
 ): Promise<
@@ -557,6 +621,9 @@ async function sendUntilClear(
   }
 }
 
+/** No out-of-office answers a Mailbox. No `Auto-Submitted`: a person wrote this (RFC 3834). */
+const REPLY_HEADERS = { "X-Auto-Response-Suppress": "OOF, AutoReply" };
+
 /**
  * A person's plain-text reply from a Mailbox. Resend picks who To names from
  * the email it answers and sends from the inbox's address; only Cc and Bcc can
@@ -573,8 +640,7 @@ async function sendReply(
     resend().inboxes.threads.emails.reply(
       {
         ...payload,
-        // No out-of-office answers a Mailbox. No `Auto-Submitted`: a person wrote this (RFC 3834).
-        headers: { "X-Auto-Response-Suppress": "OOF, AutoReply" },
+        headers: REPLY_HEADERS,
       },
       { idempotencyKey, signal },
     ),
@@ -599,24 +665,24 @@ async function sendForward(
 /**
  * Sends a draft from the inbox's address. Resend sends one draft once, ever,
  * and answers 409 for one that is out or being sent; the draft then names the
- * email. No headers: an out-of-office answer to a first email is worth reading.
+ * email. A new one has no headers: an out-of-office answer to it is worth reading.
  */
 async function sendDraft(
-  { inboxId, draftId, idempotencyKey }: MailboxDraftSend,
+  { inboxId, draftId, reply, idempotencyKey }: MailboxDraftSend,
   signal: AbortSignal,
   patience: Patience,
 ): Promise<SendAnswer> {
   const { data, error } = await answered(() =>
     resend().inboxes.drafts.send(
-      { inboxId, draftId },
+      { inboxId, draftId, ...(reply && { headers: REPLY_HEADERS }) },
       { idempotencyKey, signal },
     ),
   );
   if (data?.id) return { id: data.id };
   const failure = failed("inbox draft send", error);
   if (failure.statusCode !== 409) return { error: failure };
-  const draft = await ask("inbox draft get", patience, () =>
-    resend().inboxes.drafts.get({ inboxId, draftId }),
-  ).catch(() => null);
+  const draft = await getMailboxDraft({ inboxId, draftId }, patience).catch(
+    () => null,
+  );
   return draft?.email_id ? { id: draft.email_id } : { error: failure };
 }

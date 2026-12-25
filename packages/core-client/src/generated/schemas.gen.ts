@@ -31251,6 +31251,17 @@ export const MailboxThreadSummarySchema = {
             type: 'boolean',
             description: 'The thread has incoming mail the caller has not read.'
         },
+        draft: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/MailboxSavedDraft'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The thread\'s newest saved reply draft; null for none.'
+        },
         assignee: {
             $ref: '#/components/schemas/MailboxAssignee'
         },
@@ -31284,6 +31295,57 @@ export const MailboxThreadSummarySchema = {
         'assignee',
         'done',
         'folder'
+    ]
+} as const;
+
+export const MailboxSavedDraftSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        emailId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The email it answers; null for a new one.'
+        },
+        editor: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                name: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'name'
+            ],
+            description: 'The only person who may save or send it, until someone takes it over; null for one written in Resend, and once that person\'s account is deleted.'
+        },
+        revision: {
+            type: 'integer',
+            description: 'Goes up with each save; send the last one seen back.'
+        },
+        savedAt: {
+            type: 'string',
+            format: 'date-time'
+        }
+    },
+    required: [
+        'id',
+        'emailId',
+        'editor',
+        'revision',
+        'savedAt'
     ]
 } as const;
 
@@ -31388,6 +31450,13 @@ export const MailboxThreadSchema = {
                 $ref: '#/components/schemas/MailboxThreadNote'
             },
             description: 'Internal notes, oldest first, never sent to anyone. Each is on one page: the one whose emails it falls between, the first when it is older than all, the last when it is newer.'
+        },
+        drafts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxSavedDraft'
+            },
+            description: 'Saved reply drafts to the thread\'s emails, newest first, without their content.'
         },
         assignee: {
             $ref: '#/components/schemas/MailboxAssignee'
@@ -31719,6 +31788,17 @@ export const MailboxReplyTargetSchema = {
                 'null'
             ],
             description: 'The From address, to warn when the reply goes to another one. It is not verified.'
+        },
+        draft: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/MailboxSavedDraft'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The email\'s saved reply draft; null for none.'
         }
     },
     required: [
@@ -31782,6 +31862,16 @@ export const MailboxReplyConflictSchema = {
         answersKey: {
             type: 'string',
             description: 'With kind mailbox_thread_answered: stands for the answers of others that shownIds did not name.'
+        },
+        draft: {
+            allOf: [
+                {
+                    $ref: '#/components/schemas/MailboxSavedDraft'
+                },
+                {
+                    description: 'With kind mailbox_saved_draft_changed: the saved draft as it is now.'
+                }
+            ]
         },
         meta: {
             type: 'object',
@@ -31885,6 +31975,30 @@ export const PostMailboxReplySchema = {
             type: 'string',
             maxLength: 64,
             description: 'From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.'
+        },
+        savedDraft: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                revision: {
+                    type: 'number',
+                    minimum: 1,
+                    description: 'The last one the sender saw.'
+                },
+                replaceFiles: {
+                    type: 'boolean',
+                    description: 'true: the email has exactly the files of this request. Otherwise it has the draft\'s, and the request takes none.'
+                }
+            },
+            required: [
+                'id',
+                'revision'
+            ],
+            additionalProperties: false,
+            description: 'The saved draft this sends; it is gone once the email is out.'
         }
     },
     required: [
@@ -32007,6 +32121,30 @@ export const PostMailboxEmailSchema = {
             type: 'string',
             format: 'uuid',
             description: 'From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.'
+        },
+        savedDraft: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                revision: {
+                    type: 'number',
+                    minimum: 1,
+                    description: 'The last one the sender saw.'
+                },
+                replaceFiles: {
+                    type: 'boolean',
+                    description: 'true: the email has exactly the files of this request. Otherwise it has the draft\'s, and the request takes none.'
+                }
+            },
+            required: [
+                'id',
+                'revision'
+            ],
+            additionalProperties: false,
+            description: 'The saved draft this sends; it is gone once the email is out.'
         }
     },
     required: [
@@ -32014,6 +32152,164 @@ export const PostMailboxEmailSchema = {
         'subject',
         'text',
         'draftId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const MailboxDraftContentSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/MailboxSavedDraft'
+        },
+        {
+            type: 'object',
+            properties: {
+                threadId: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                to: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                cc: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                bcc: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                subject: {
+                    type: 'string'
+                },
+                text: {
+                    type: 'string'
+                },
+                truncated: {
+                    type: 'boolean',
+                    description: 'The text goes on; such a draft cannot be taken over.'
+                },
+                formatted: {
+                    type: 'boolean',
+                    description: 'It was formatted in Resend; saving it makes it plain text.'
+                },
+                files: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            name: {
+                                type: 'string'
+                            },
+                            size: {
+                                type: 'integer'
+                            }
+                        },
+                        required: [
+                            'name',
+                            'size'
+                        ]
+                    }
+                }
+            },
+            required: [
+                'threadId',
+                'to',
+                'cc',
+                'bcc',
+                'subject',
+                'text',
+                'truncated',
+                'formatted',
+                'files'
+            ]
+        }
+    ]
+} as const;
+
+export const PutMailboxDraftSchema = {
+    type: 'object',
+    properties: {
+        revision: {
+            type: 'number',
+            minimum: 0,
+            description: 'The last one the caller saw; 0 before the first save.'
+        },
+        reply: {
+            type: 'object',
+            properties: {
+                threadId: {
+                    type: 'string',
+                    pattern: '^[A-Za-z0-9_-]{1,200}$'
+                },
+                emailId: {
+                    type: 'string',
+                    pattern: '^[A-Za-z0-9_-]{1,200}$'
+                }
+            },
+            required: [
+                'threadId',
+                'emailId'
+            ],
+            additionalProperties: false,
+            description: 'The email it answers, on every save; unset for a new email. Core picks its recipient and subject.'
+        },
+        to: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        bcc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        subject: {
+            type: 'string',
+            maxLength: 2000,
+            pattern: '^[^\\p{Cc}\ \ ]*$/u'
+        },
+        text: {
+            type: 'string',
+            maxLength: 50000
+        },
+        replaceFiles: {
+            type: 'boolean',
+            description: 'true: the draft has exactly the files of this request afterwards. Otherwise it keeps its own, and the request takes none.'
+        }
+    },
+    required: [
+        'revision',
+        'text'
     ],
     additionalProperties: false
 } as const;

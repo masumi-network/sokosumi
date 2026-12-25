@@ -114,3 +114,13 @@ CREATE INDEX "mailbox_thread_unread_idx" ON shared."mailbox_thread"("mailboxId",
 Code from before it ignores the columns, so roll back the application, not the schema. While that code runs, archived threads are listed and threads outside the inbox count as unread again.
 
 The migration fills nothing, since only Resend knows the folders. Threads that left the inbox before the release keep counting as unread until an operator runs `apps/core/scripts/mailbox-fill-folders.mts` once after the deploy, first with `--dry-run`. It reads from Resend, writes only `folder` and `folderAt`, and can be repeated. No deploy, job or script calls it.
+
+## Saved drafts
+
+`20261225120000_mailbox_saved_draft` creates the empty table `mailbox_saved_draft` with its indexes. Its foreign keys lock `mailbox` and `user` for a catalog change, for which each waits at most 5 seconds. After a failure, undo it, mark it rolled back and deploy again:
+
+```sql
+DROP TABLE IF EXISTS shared."mailbox_saved_draft";
+```
+
+Once people have saved drafts, dropping the table loses who writes them; the drafts themselves stay in Resend. Code from before it ignores the table, so roll back the application, not the schema. While that code runs, nobody is told about a draft someone else writes, and a Mailbox it closes or disconnects keeps its rows, which hold only ids and times.

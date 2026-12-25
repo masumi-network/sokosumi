@@ -75,6 +75,10 @@ export const CORE_API_ERROR_KINDS = {
   MAILBOX_ASSIGNEE_CHANGED: "mailbox_assignee_changed",
   /** The draft was sent, or may have been, with another text, other recipients or other files. */
   MAILBOX_DRAFT_CHANGED: "mailbox_draft_changed",
+  /** Someone else writes the saved draft now, or it was saved in another window. */
+  MAILBOX_SAVED_DRAFT_CHANGED: "mailbox_saved_draft_changed",
+  /** The saved draft was sent or discarded. */
+  MAILBOX_SAVED_DRAFT_GONE: "mailbox_saved_draft_gone",
   /** Not a plain email address, or it takes no mail, is Cuso's, or Resend refuses to send to it; `recipients` lists which, when known. */
   MAILBOX_RECIPIENT_INVALID: "mailbox_recipient_invalid",
   /** An earlier reply of the person in the thread, or new email, may be out; `unresolvedReplyId` names it, and `unresolvedKind` says when it is a forward. */

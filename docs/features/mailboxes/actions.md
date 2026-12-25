@@ -43,7 +43,7 @@ An email has one reply and one forward at most, each with its own draft. Asking 
 
 | Action        | In the list                                                      | In the thread                          | Wide and narrow | Who                           |
 | ------------- | ---------------------------------------------------------------- | -------------------------------------- | --------------- | ----------------------------- |
-| Saved drafts  | "Draft" on the row; drafts of new emails in a tab after Sent     | The form opens again where it was left | Same            | Who wrote it                  |
+| Saved drafts  | "Draft" on the row; drafts of new emails in a tab after Sent     | The form opens again where it was left | Same            | Who may reply; one at a time  |
 | Notifications | One switch per Mailbox, above the list beside the Mailbox's name | –                                      | Same            | Everyone, each for themselves |
 
 Acting on several threads at once is not planned. It would need a checkbox before the row's link and a bar in place of the tabs.

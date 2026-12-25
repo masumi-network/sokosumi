@@ -19,16 +19,36 @@ async function takeSlot(): Promise<boolean> {
   return typeof count === "number" && count <= MAILBOX_RESEND_PER_SECOND;
 }
 
+/** One of the three for all autosaves together, so that people always get the others. */
+async function takeAutosaveSlot(): Promise<boolean> {
+  const second = Math.floor(Date.now() / 1_000);
+  const count = await incrementRedisRateLimit(
+    `mailbox-autosave-window:${second}`,
+    2,
+  );
+  return count === 1 && takeSlot();
+}
+
 /**
  * Takes one slot of the window. With 0 `waitSeconds` it asks once; otherwise
  * once in each of that many seconds, and is false after the last has passed.
  */
-export async function takeMailboxResendSlot(
+export function takeMailboxResendSlot(waitSeconds: number): Promise<boolean> {
+  return takeWithin(waitSeconds, takeSlot);
+}
+
+/** {@link takeMailboxResendSlot} out of the autosaves' share. */
+export function takeMailboxAutosaveSlot(waitSeconds: number): Promise<boolean> {
+  return takeWithin(waitSeconds, takeAutosaveSlot);
+}
+
+async function takeWithin(
   waitSeconds: number,
+  take: () => Promise<boolean>,
 ): Promise<boolean> {
-  if (waitSeconds === 0) return takeSlot();
+  if (waitSeconds === 0) return take();
   for (let attempt = 0; attempt < waitSeconds; attempt += 1) {
-    if (await takeSlot()) return true;
+    if (await take()) return true;
     await new Promise((resolve) =>
       setTimeout(resolve, 1_000 - (Date.now() % 1_000)),
     );

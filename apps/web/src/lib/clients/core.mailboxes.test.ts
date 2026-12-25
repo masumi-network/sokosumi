@@ -33,7 +33,7 @@ describe("Mailbox sends", () => {
     fetch.mockReset();
     fetch.mockImplementation(async () =>
       Response.json({
-        data: {},
+        data: { threads: [] },
         meta: { timestamp: "2026-12-24T10:00:00.000Z", requestId: "r" },
       }),
     );

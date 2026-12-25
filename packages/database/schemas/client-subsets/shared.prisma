@@ -1916,6 +1916,7 @@ model Mailbox {
   reads     MailboxThreadReadState[]
   threads   MailboxThread[]
   notes     MailboxThreadNote[]
+  drafts    MailboxSavedDraft[]
 
   @@index([workspaceId, state])
   @@index([createdByUserId])
@@ -2087,6 +2088,38 @@ model MailboxThreadNote {
   @@index([mailboxId, resendThreadId, createdAt])
   @@index([authorUserId])
   @@map("mailbox_thread_note")
+}
+
+
+/// A draft a person saved, so it opens again where it was left. Resend keeps
+/// its content; this row says which draft it is, who writes it and since when.
+/// Deleted once it is sent or discarded.
+model MailboxSavedDraft {
+  /// Made by the browser, one per form: a repeated first save keeps one draft.
+  id             String   @id @db.Uuid
+  mailboxId      String   @db.Uuid
+  /// Null until Resend confirmed the first save.
+  resendDraftId  String?
+  /// The thread and email it answers. Both null for a new email.
+  resendThreadId String?
+  repliedEmailId String?
+  /// The only person who may save it. Null once the account is deleted, and
+  /// when the draft was found in Resend: then anybody may take it over.
+  editorUserId   String?
+  /// Rises before every write to Resend, so a stale form never overwrites.
+  revision       Int
+  createdAt      DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
+  updatedAt      DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  editor  User?   @relation("MailboxSavedDraftEditor", fields: [editorUserId], references: [id], onDelete: SetNull)
+
+  /// Resend keeps one reply draft per answered email.
+  @@unique([mailboxId, repliedEmailId])
+  @@unique([mailboxId, resendDraftId])
+  @@index([mailboxId, resendThreadId])
+  @@index([editorUserId])
+  @@map("mailbox_saved_draft")
 }
 
 /// A Project's Marketing strategy, one row per version (ADR 0062). A write
@@ -9836,6 +9869,7 @@ model User {
   mailboxThreadReads      MailboxThreadReadState[] @relation("MailboxThreadReader")
   mailboxThreadsAssigned  MailboxThread[]         @relation("MailboxThreadAssignee")
   mailboxThreadNotes      MailboxThreadNote[]     @relation("MailboxThreadNoteAuthor")
+  mailboxDraftsSaved      MailboxSavedDraft[]     @relation("MailboxSavedDraftEditor")
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 

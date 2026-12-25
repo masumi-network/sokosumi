@@ -17,7 +17,9 @@ import { NEW_EMAIL_THREAD, replyDraftFiles } from "@/lib/mailbox/reply-draft";
 import { requireComposeNotPaused } from "./mailbox-delivery.service";
 import {
   type MailboxSendInput,
+  prepareSavedDraft,
   REPLY,
+  savedDraftContent,
   sendOnce,
 } from "./mailbox-reply.service";
 
@@ -34,7 +36,7 @@ export async function sendNewMailboxEmail(
     subject: string;
   },
 ): Promise<{ emailId: string }> {
-  const { mailbox, subject, text, files = [] } = input;
+  const { mailbox, subject, text, savedDraft, files = [] } = input;
   const inboxId = mailbox.resendInboxId;
   const { to, cc, bcc } = requireRecipients(input);
   const all = [...to, ...cc, ...bcc];
@@ -53,11 +55,21 @@ export async function sendNewMailboxEmail(
       // Only when there are any: a draft from before them still repeats.
       ...(all.length > 1 ? [JSON.stringify([others, cc, bcc])] : []),
       ...replyDraftFiles(files),
+      ...savedDraftContent(savedDraft),
     ],
+    savedDraftId: savedDraft?.id,
     cap: (draft) => mailboxComposeCap({ ...draft, recipients: all.length }),
     prepare: async (idempotencyKey, keptDraftId) => {
       await requireComposeNotPaused(prisma, mailbox.id);
       if (!keptDraftId) await requireDomainsTakeMail(all);
+      if (savedDraft)
+        return prepareSavedDraft(
+          input,
+          savedDraft,
+          { to, cc, bcc, subject },
+          idempotencyKey,
+          keptDraftId,
+        );
       const draftId =
         keptDraftId ??
         (

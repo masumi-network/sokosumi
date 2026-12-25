@@ -146,6 +146,9 @@ async function fixture() {
       text: "Internal",
     },
   });
+  await prisma.mailboxSavedDraft.create({
+    data: { id: randomUUID(), mailboxId: id, revision: 1 },
+  });
   /** A second Mailbox with the same person's rows: cleanup must not reach it. */
   const neighbor = async () => {
     const other = `support-${suffix}@cmo.test`;

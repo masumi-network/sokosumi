@@ -1,18 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 
-import { withRedis } from "@/lib/cuso-email/redis";
 import type { MailboxFile } from "@/lib/mailbox/attachments";
-
-/** Longer than one reply can take, so the lock never lapses under a running one. */
-const LOCK_SECONDS = 90;
-
-const RELEASE_SCRIPT = `
-if redis.call("get", KEYS[1]) == ARGV[1] then
-  return redis.call("del", KEYS[1])
-end
-return 0
-`;
+import { withMailboxLock } from "@/lib/mailbox/lock";
 
 export interface ReplyDraft {
   mailboxId: string;
@@ -24,23 +14,11 @@ export interface ReplyDraft {
  * Runs one reply at a time per Mailbox and person (spec T7). Null, without
  * running, while another one runs. Throws when Redis does not answer.
  */
-export async function withReplyLock<T>(
+export function withReplyLock<T>(
   { mailboxId, userId }: ReplyDraft,
   run: () => Promise<T>,
 ): Promise<{ result: T } | null> {
-  const key = `mailbox-reply-lock:${mailboxId}:${userId}`;
-  const token = randomUUID();
-  const locked = await withRedis((redis) =>
-    redis.set(key, token, "EX", LOCK_SECONDS, "NX"),
-  );
-  if (!locked) return null;
-  try {
-    return { result: await run() };
-  } finally {
-    await withRedis((redis) => redis.eval(RELEASE_SCRIPT, 1, key, token)).catch(
-      () => {},
-    );
-  }
+  return withMailboxLock(`mailbox-reply-lock:${mailboxId}:${userId}`, run);
 }
 
 /** Resend's idempotency key of a draft. Resend forgets it after a day. */
