@@ -14,3 +14,9 @@ export const noteCardClass = cn(CARD, "bg-mail-note");
 export function emailCardClass(isOurs: boolean) {
   return cn(CARD, isOurs ? "bg-mail-ours" : "bg-card-background");
 }
+
+/** The form of an answer: the card it becomes, with fields no wider than one reads. */
+export const emailFormClass = cn(
+  emailCardClass(true),
+  "*:max-w-3xl **:[input,textarea]:bg-background",
+);

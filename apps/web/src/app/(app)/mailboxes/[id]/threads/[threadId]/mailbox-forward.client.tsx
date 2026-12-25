@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { sendMailboxForwardAction } from "@/lib/actions/mailbox/action";
+import { cn } from "@/lib/utils";
 import {
   AddressField,
   type AddressList,
@@ -35,6 +36,7 @@ import {
   NO_ADDRESSES,
 } from "../../address-fields.client";
 import { useDraftSend } from "../../use-draft-send";
+import { emailFormClass } from "./email-side";
 
 interface MailboxForwardProps {
   email: { mailboxId: string; threadId: string; emailId: string };
@@ -48,13 +50,18 @@ interface MailboxForwardProps {
 /** Which email a form is about: it may stand far above. */
 export function FormTitle({
   id,
+  className,
   children,
 }: {
   id?: string;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <p id={id} className="text-sm font-medium [overflow-wrap:anywhere]">
+    <p
+      id={id}
+      className={cn("text-sm font-medium [overflow-wrap:anywhere]", className)}
+    >
       <bdi>{children}</bdi>
     </p>
   );
@@ -130,7 +137,8 @@ export function MailboxForward({
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
         aria-labelledby={`${id}-title`}
-        className="flex w-full flex-col gap-3"
+        data-form="email"
+        className={emailFormClass}
       >
         <FormTitle id={`${id}-title`}>{title}</FormTitle>
         <AddressField

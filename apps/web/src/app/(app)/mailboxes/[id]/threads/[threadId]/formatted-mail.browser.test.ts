@@ -158,12 +158,34 @@ describe("the quote that ends a formatted email", () => {
     expect(details?.textContent).not.toContain("Yes.");
   });
 
+  const INTRO =
+    'On Mon, 21 Dec 2026 at 10:00, Ann &lt;<a href="mailto:ann@example.com">ann@example.com</a>&gt; wrote:';
+  it.each([
+    ["Gmail", `<div>Yes.</div><br><div><div>${INTRO}<br></div>`],
+    ["a bare line", `<div>Yes.<br><br>${INTRO}<br>`],
+  ])("folds the introduction of %s with the quote", (_case, above) => {
+    const html = `${above}<blockquote>Can you?</blockquote></div>`;
+    const details = folded(html);
+    expect(details?.textContent).toMatch(/On Mon.*wrote:\s*Can you\?/);
+    expect(details?.textContent).not.toContain("Yes.");
+  });
+
+  it("keeps the writer's own line above the quote visible", () => {
+    const html =
+      "<div>On 21 Dec 2026 we met.</div><div>Ann wrote:</div><blockquote>Can you?</blockquote>";
+    expect(folded(html)?.textContent).not.toContain("we met");
+  });
+
   it.each([
     [
       "an answer follows it",
       "<p>Hi</p><blockquote>Can you?</blockquote><p>Yes.</p>",
     ],
     ["it is the whole email", "<blockquote>Can you?</blockquote>"],
+    [
+      "it is the whole email, with its introduction",
+      "<div>On 21 Dec 2026, Ann wrote:</div><blockquote>Can you?</blockquote>",
+    ],
     [
       "it is forwarded",
       "<p>FYI</p><blockquote>Begin forwarded message:<br>Offer</blockquote>",

@@ -307,7 +307,7 @@ function ComposeForm({
         onBlur={({ currentTarget, relatedTarget }) => {
           if (!currentTarget.contains(relatedTarget)) void autosave.flush();
         }}
-        className={cn(HOLDER_ITEM_CLASS, "flex flex-col gap-4 p-4")}
+        className={cn(HOLDER_ITEM_CLASS, "flex flex-col gap-4 p-4 *:max-w-3xl")}
       >
         <p className="text-sm [overflow-wrap:anywhere]">
           <span className="text-muted-foreground">{t("from")}</span>{" "}

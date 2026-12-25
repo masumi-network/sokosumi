@@ -1,11 +1,11 @@
 "use client";
 
+import { BellOff, BellRing } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useOptimistic, useTransition } from "react";
+import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
 
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
 import { setMailboxNewMailAlertsAction } from "@/lib/actions/mailbox/action";
 
 /** The reader's own switch, for this Mailbox only. */
@@ -17,7 +17,6 @@ export function NewMailAlerts({
   enabled: boolean;
 }) {
   const t = useTranslations("App.Mailboxes");
-  const id = useId();
   const [checked, setChecked] = useOptimistic(enabled);
   const [isPending, startTransition] = useTransition();
 
@@ -37,14 +36,19 @@ export function NewMailAlerts({
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-2">
-      <Label htmlFor={id}>{t("NewMailAlerts.label")}</Label>
-      <Switch
-        id={id}
-        checked={checked}
-        disabled={isPending}
-        onCheckedChange={handleChange}
-      />
-    </div>
+    <Button
+      type="button"
+      role="switch"
+      size="icon"
+      variant="ghost"
+      className="size-10 shrink-0 md:size-8"
+      aria-checked={checked}
+      aria-label={t("NewMailAlerts.label")}
+      title={t("NewMailAlerts.label")}
+      disabled={isPending}
+      onClick={() => handleChange(!checked)}
+    >
+      {checked ? <BellRing aria-hidden /> : <BellOff aria-hidden />}
+    </Button>
   );
 }

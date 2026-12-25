@@ -57,7 +57,7 @@ import {
   focusOpener,
   useEmailActionRunner,
 } from "./email-actions.client";
-import { emailCardClass } from "./email-side";
+import { emailCardClass, emailFormClass } from "./email-side";
 import {
   blockedFiles,
   FormTitle,
@@ -76,6 +76,8 @@ interface MailboxReplyProps {
   /** Who wrote the email, and when, as the thread shows it. */
   name: string;
   time: string;
+  /** The last email shown: its answer stands right below it, so no title says which one. */
+  isNewest?: boolean;
   mailboxAddress: string;
   /** Every file of the email; undefined when it cannot be forwarded. */
   forwardFiles: { filename: string; allowed: boolean }[] | undefined;
@@ -215,6 +217,7 @@ export function MailboxReply({
   email,
   name,
   time,
+  isNewest = false,
   mailboxAddress,
   forwardFiles,
   canCopy,
@@ -541,7 +544,7 @@ export function MailboxReply({
       ) : draft ? (
         <div ref={replyForm}>{renderForm(draft)}</div>
       ) : shown ? (
-        <div ref={replyForm} className="flex flex-col gap-3">
+        <div ref={replyForm} data-form="email" className={emailFormClass}>
           <FormTitle>{t("title", { name, time })}</FormTitle>
           <ReadOnlyDraft
             mailboxId={email.mailboxId}
@@ -637,9 +640,15 @@ export function MailboxReply({
           if (!currentTarget.contains(relatedTarget)) void autosave.flush();
         }}
         aria-labelledby={`${id}-title`}
-        className="flex w-full flex-col gap-3"
+        data-form="email"
+        className={emailFormClass}
       >
-        <FormTitle id={`${id}-title`}>{t("title", { name, time })}</FormTitle>
+        <FormTitle
+          id={`${id}-title`}
+          className={isNewest ? "sr-only" : undefined}
+        >
+          {t("title", { name, time })}
+        </FormTitle>
         <EmailFilesField
           attached={attached}
           canAttach={canAttach}
@@ -803,7 +812,10 @@ function SentReply({
             {status}
           </span>
         </div>
-        <p dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <p
+          dir="auto"
+          className="max-w-prose whitespace-pre-wrap [overflow-wrap:anywhere]"
+        >
           {text}
         </p>
       </div>
