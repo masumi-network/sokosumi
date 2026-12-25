@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
 
-import { formattedMailDocument } from "./formatted-mail";
+import { formattedMailDocument as formatMail } from "./formatted-mail";
+
+const LABELS = {
+  subject: "Re: Offer",
+  show: "Show earlier message",
+  quoted: "Quoted text",
+  unchecked: "Not checked",
+};
+const formattedMailDocument = (html: string, subject = LABELS.subject) =>
+  formatMail(html, { ...LABELS, subject });
 
 /** Every remote address in the fixtures; no test may ever request it. */
 const TRACKER = "https://tracker.invalid";
@@ -129,6 +138,44 @@ describe("formattedMailDocument", () => {
     expect(formattedMailDocument("<p>hi</p>")).toMatch(
       /^<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">/,
     );
+  });
+});
+
+describe("the quote that ends a formatted email", () => {
+  const folded = (html: string, subject?: string) =>
+    new DOMParser()
+      .parseFromString(formattedMailDocument(html, subject), "text/html")
+      .body.querySelector("details");
+
+  it("folds behind a named button, and says it is not checked", () => {
+    const details = folded(
+      `<p>Yes.</p><div>Ann wrote:<br><blockquote>Can you?<blockquote>Older</blockquote></blockquote></div><br>`,
+    );
+    expect(details?.open).toBe(false);
+    expect(details?.querySelector("summary")?.ariaLabel).toBe(LABELS.show);
+    expect(details?.textContent).toContain(LABELS.unchecked);
+    expect(details?.textContent).toContain("Can you?Older");
+    expect(details?.textContent).not.toContain("Yes.");
+  });
+
+  it.each([
+    [
+      "an answer follows it",
+      "<p>Hi</p><blockquote>Can you?</blockquote><p>Yes.</p>",
+    ],
+    ["it is the whole email", "<blockquote>Can you?</blockquote>"],
+    [
+      "it is forwarded",
+      "<p>FYI</p><blockquote>Begin forwarded message:<br>Offer</blockquote>",
+    ],
+  ])("stays open when %s", (_case, html) => {
+    expect(folded(html)).toBeNull();
+  });
+
+  it("stays open in an email whose subject says it is forwarded", () => {
+    expect(
+      folded("<p>FYI</p><blockquote>Offer</blockquote>", "Fwd: Offer"),
+    ).toBeNull();
   });
 });
 

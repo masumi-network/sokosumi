@@ -10,6 +10,7 @@ interface MailboxEmailBodyProps {
   mailboxId: string;
   threadId: string;
   emailId: string;
+  subject: string;
   /** The plain text, shown until the reader asks for the formatted version. */
   children: ReactNode;
 }
@@ -17,9 +18,11 @@ interface MailboxEmailBodyProps {
 /** Plain text first; "Show formatted" reads the HTML and renders it in a frame that can run and load nothing. */
 export function MailboxEmailBody({
   children,
+  subject,
   ...email
 }: MailboxEmailBodyProps) {
   const t = useTranslations("App.Mailboxes.Formatted");
+  const tMail = useTranslations("App.Mailboxes");
   const [formatted, setFormatted] = useState<{
     document: string;
     truncated: boolean;
@@ -39,7 +42,12 @@ export function MailboxEmailBody({
         ]);
         if (!result.ok) return setHasFailed(true);
         setFormatted({
-          document: formattedMailDocument(result.value.html),
+          document: formattedMailDocument(result.value.html, {
+            subject,
+            show: tMail("showQuoted"),
+            quoted: tMail("quotedText"),
+            unchecked: tMail("quotedUnchecked"),
+          }),
           truncated: result.value.truncated,
         });
       } catch {
