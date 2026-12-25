@@ -50,9 +50,8 @@ async function lockInbox(
 
 /**
  * Notes where Resend has kept the thread since `at`, unless Core knows of
- * something later; false then. Received mail brings a thread back from archive
- * and trash, so an email newer than `at` is later too. The caller holds
- * {@link lockInbox}.
+ * something later. Received mail brings a thread back from archive and trash,
+ * so an email newer than `at` is later too. The caller holds {@link lockInbox}.
  */
 async function writeThreadFolder(
   tx: Prisma.TransactionClient,
@@ -60,9 +59,9 @@ async function writeThreadFolder(
   threadId: string,
   folder: MailboxThreadFolder | null,
   at: Date,
-): Promise<boolean> {
+): Promise<void> {
   const since = PrismaRaw.sql`${at.toISOString()}::text::timestamp`;
-  const written = await tx.$executeRaw`
+  await tx.$executeRaw`
     INSERT INTO ${sharedTable("mailbox_thread")} AS d
       ("id", "mailboxId", "resendThreadId", "folder", "folderAt")
     SELECT ${uuidv7()}::uuid, ${mailboxId}::uuid, ${threadId}, ${folder}::text, ${since}
@@ -78,7 +77,6 @@ async function writeThreadFolder(
       DO UPDATE SET "folder" = EXCLUDED."folder", "folderAt" = EXCLUDED."folderAt"
       WHERE d."folderAt" IS NULL OR d."folderAt" <= EXCLUDED."folderAt"
   `;
-  return written > 0;
 }
 
 /** {@link writeThreadFolder} on its own. A Mailbox that is gone needs no note. */
@@ -87,107 +85,40 @@ function noteThreadFolder(
   threadId: string,
   folder: MailboxThreadFolder | null,
   at: Date,
-): Promise<boolean> {
-  return prisma.$transaction(
-    async (tx) =>
-      !(await lockInbox(tx, mailbox)) ||
-      (await writeThreadFolder(tx, mailbox.id, threadId, folder, at)),
-    RECORD_TRANSACTION,
-  );
-}
-
-/** Two waits for Resend's window and two calls, as long as a send may take. */
-const MOVE_TRANSACTION = { maxWait: 5_000, timeout: 45_000 };
-
-/** Thrown just before a move that is not needed; `folder` is where the thread is, when known. */
-class StaysThere extends Error {
-  constructor(readonly folder?: MailboxThreadFolder | null) {
-    super("The thread stays where it is");
-  }
-}
-
-/**
- * Asks Resend to move the thread, then notes it as of just before Resend was
- * asked: its own event for the move is newer and repairs a note that failed.
- * Core moves a thread once at a time and keeps the Mailbox's inbox meanwhile.
- * `beforeCall` runs after the wait for Resend's window. False when the Mailbox
- * no longer has the inbox. Repeating a move changes nothing.
- */
-async function moveThread(
-  mailbox: InboxOfMailbox,
-  threadId: string,
-  to: "inbox" | MailboxThreadFolder,
-  beforeCall: (tx: Prisma.TransactionClient) => Promise<unknown>,
-): Promise<boolean> {
-  let moved = false;
-  let live = true;
-  try {
-    live = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mailbox-thread:${mailbox.id}:${threadId}`}::TEXT, 0))`;
-      if (!(await lockInbox(tx, mailbox))) return false;
-      let at = new Date();
-      let folder = keptFolder(to);
-      try {
-        await moveInboxThread(
-          { inboxId: mailbox.resendInboxId, threadId, folder: to },
-          {
-            waitSeconds: 2,
-            beforeCall: () => {
-              at = new Date();
-              return beforeCall(tx);
-            },
-          },
-        );
-        moved = true;
-      } catch (error) {
-        if (!(error instanceof StaysThere)) throw error;
-        if (error.folder === undefined) return true;
-        folder = error.folder;
-      }
-      await writeThreadFolder(tx, mailbox.id, threadId, folder, at);
-      return true;
-    }, MOVE_TRANSACTION);
-  } catch (error) {
-    if (!moved) throw error;
-    warn(mailbox.id, "Could not note where a Mailbox thread went", error);
-  }
-  await invalidateMailboxThreadCaches(mailbox.id, threadId).catch(() => {});
-  return live;
-}
-
-/**
- * Brings a thread back to the inbox for an email received at or after `since`,
- * from wherever Resend says it is now: a move Core has not heard of yet counts
- * too. Spam stays, and so does a thread moved after `since`, by someone who
- * decided anew. Throws unless that is settled, for Resend to send the event
- * again: mail left in the trash is destroyed after 30 days.
- */
-async function restoreThread(
-  mailbox: InboxOfMailbox,
-  threadId: string,
-  since: Date,
 ): Promise<void> {
-  // shortcut: a move made in Resend itself between the read and the move below is undone, until Resend takes a move on a condition.
-  await moveThread(mailbox, threadId, "inbox", async (tx) => {
-    const known = await tx.mailboxThread.findUnique({
-      where: {
-        mailboxId_resendThreadId: {
-          mailboxId: mailbox.id,
-          resendThreadId: threadId,
-        },
-      },
-      select: { folder: true, folderAt: true },
-    });
-    if (known?.folderAt && known.folderAt > since) throw new StaysThere();
-    const { folder } = await getInboxThread(
-      { inboxId: mailbox.resendInboxId, threadId },
-      { waitSeconds: 2 },
-    );
-    if (folder === "archive" || folder === "trash") return;
-    const kept = keptFolder(folder);
-    throw new StaysThere(kept === (known?.folder ?? null) ? undefined : kept);
-  });
+  return prisma.$transaction(async (tx) => {
+    if (await lockInbox(tx, mailbox))
+      await writeThreadFolder(tx, mailbox.id, threadId, folder, at);
+  }, RECORD_TRANSACTION);
+}
+
+/**
+ * Brings a thread out of the trash, where Resend destroys new mail after 30
+ * days, and returns where it is then. Writes nothing. No lock: a repeat is
+ * safe, and whoever sees it fail tries again.
+ */
+export async function rescueFromTrash(
+  { id, resendInboxId }: InboxOfMailbox,
+  threadId: string,
+): Promise<ResendThreadFolder> {
+  const { folder } = await getInboxThread(
+    { inboxId: resendInboxId, threadId },
+    { waitSeconds: 2 },
+  );
+  if (folder !== "trash") return folder;
+  // shortcut: a move made between the read and this one is undone, until Resend takes a move on a condition.
+  await moveInboxThread(
+    { inboxId: resendInboxId, threadId, folder: "inbox" },
+    {
+      waitSeconds: 2,
+      beforeCall: () =>
+        prisma.mailbox.findFirstOrThrow({
+          where: { id, resendInboxId, ...LIVE_MAILBOX_WHERE },
+          select: { id: true },
+        }),
+    },
+  );
+  return "inbox";
 }
 
 function warn(mailboxId: string, message: string, error: unknown) {
@@ -204,7 +135,9 @@ function warn(mailboxId: string, message: string, error: unknown) {
 
 /**
  * Moves a thread for a person. `recheck` throws once they may no longer; it
- * runs after the wait for Resend's window, just before Resend is asked.
+ * runs after the wait for Resend's window, just before Resend is asked. Mail
+ * received since they asked for the trash brings the thread back: its own event
+ * may have found the thread not there yet.
  */
 export async function moveMailboxThread(
   mailbox: InboxOfMailbox,
@@ -212,9 +145,34 @@ export async function moveMailboxThread(
   folder: "inbox" | MailboxThreadFolder,
   recheck: () => Promise<unknown>,
 ): Promise<void> {
+  // Resend's own event for the move is newer and repairs a note that failed.
+  const at = new Date();
   try {
-    if (!(await moveThread(mailbox, threadId, folder, recheck)))
-      throw notFound("Not Found");
+    await moveInboxThread(
+      { inboxId: mailbox.resendInboxId, threadId, folder },
+      { waitSeconds: 2, beforeCall: recheck },
+    );
+    await noteThreadFolder(mailbox, threadId, keptFolder(folder), at).catch(
+      (error) =>
+        warn(mailbox.id, "Could not note where a Mailbox thread went", error),
+    );
+    if (
+      folder === "trash" &&
+      (await prisma.mailboxEmail.findFirst({
+        where: {
+          mailboxId: mailbox.id,
+          resendThreadId: threadId,
+          direction: "inbound",
+          receivedAt: { gt: at },
+        },
+        select: { id: true },
+      }))
+    )
+      await settleReceivedThread(mailbox, {
+        threadId,
+        folder: null,
+        createdAt: at,
+      });
   } catch (error) {
     if (error instanceof HTTPException) throw error;
     if (isMailboxResendFailure(error, "gone")) throw notFound("Not Found");
@@ -228,14 +186,12 @@ export async function moveMailboxThread(
       retryAfterSeconds: 5,
       reportToSentry: false,
     });
+  } finally {
+    await invalidateMailboxThreadCaches(mailbox.id, threadId).catch(() => {});
   }
 }
 
-/**
- * Follows a move made anywhere, Sokosumi's own included. Word of a move to the
- * trash can come after newer mail that Resend put there too; that mail's own
- * event may have named no folder or been capped, so the thread is brought back.
- */
+/** Follows a move made anywhere, Sokosumi's own included. */
 export async function followMailboxThreadFolder(event: {
   inboxId: string;
   threadId: string;
@@ -247,34 +203,31 @@ export async function followMailboxThreadFolder(event: {
     where: { resendInboxId, ...LIVE_MAILBOX_WHERE },
     select: { id: true },
   });
-  const mailbox = live && { id: live.id, resendInboxId };
-  const outcome = mailbox ? "followed" : "not_mailbox";
+  const outcome = live ? "followed" : "not_mailbox";
   tryUseLogger()?.set({
     mailboxFolder: {
       outcome,
-      ...(mailbox && { mailboxId: mailbox.id, to: folder }),
+      ...(live && { mailboxId: live.id, to: folder }),
     },
   });
-  if (!mailbox) return outcome;
-  const noted = await noteThreadFolder(
-    mailbox,
+  if (!live) return outcome;
+  await noteThreadFolder(
+    { id: live.id, resendInboxId },
     threadId,
     keptFolder(folder),
     createdAt,
   );
-  if (!noted && folder === "trash")
-    await restoreThread(mailbox, threadId, createdAt);
-  await invalidateMailboxThreadCaches(mailbox.id, threadId).catch(() => {});
+  await invalidateMailboxThreadCaches(live.id, threadId).catch(() => {});
   return outcome;
 }
 
 /**
- * After an email was received: its thread belongs in the inbox, unless it is
- * spam. Resend brings an archived thread back by itself and tells only with
- * this email; a trashed one it leaves there, to be destroyed after 30 days
- * with the new email, so Core moves it. An event that names no folder may hide
- * that, so Resend is asked. Throws when it failed, for Resend to send the event
- * again.
+ * Once a received email is recorded: its thread must not be in the trash. Spam
+ * and archive stay as Resend says; it brings an archived thread back by itself.
+ * Resend is asked unless the event settles it, since an event can name no
+ * folder and Core can know of a trash the event does not. Call it after the
+ * email's row is committed: a move to the trash that lands later looks for that
+ * row. Throws when it failed, for Resend to send the event again.
  */
 export async function settleReceivedThread(
   mailbox: InboxOfMailbox,
@@ -285,10 +238,8 @@ export async function settleReceivedThread(
     createdAt: Date;
   },
 ): Promise<void> {
-  const { threadId, folder, createdAt } = email;
-  if (!folder || folder === "archive" || folder === "trash")
-    return restoreThread(mailbox, threadId, createdAt);
-  const known = await prisma.mailboxThread.findUnique({
+  const { threadId } = email;
+  const row = await prisma.mailboxThread.findUnique({
     where: {
       mailboxId_resendThreadId: {
         mailboxId: mailbox.id,
@@ -297,9 +248,17 @@ export async function settleReceivedThread(
     },
     select: { folder: true },
   });
+  const known = row?.folder ?? null;
+  let { folder, createdAt: at } = email;
+  if (
+    folder !== "spam" &&
+    !((folder === "inbox" || folder === "sent") && known !== "trash")
+  ) {
+    at = new Date();
+    folder = await rescueFromTrash(mailbox, threadId);
+  }
   const kept = keptFolder(folder);
-  if (kept !== (known?.folder ?? null))
-    await noteThreadFolder(mailbox, threadId, kept, createdAt);
+  if (kept !== known) await noteThreadFolder(mailbox, threadId, kept, at);
 }
 
 /** A person started it and waits; it shares the window with everyone's reads. */

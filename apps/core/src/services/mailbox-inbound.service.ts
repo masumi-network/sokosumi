@@ -31,7 +31,10 @@ import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 import { LOCK_TIMEOUT, RECORD_TRANSACTION } from "./mailbox-delivery.service";
-import { settleReceivedThread } from "./mailbox-folder.service";
+import {
+  rescueFromTrash,
+  settleReceivedThread,
+} from "./mailbox-folder.service";
 
 export interface MailboxInboundEvent {
   inboxId: string;
@@ -123,8 +126,8 @@ function warn(
  * (ADR 0098, spec "Webhook routing"). A limit, Resend or Redis never keeps it
  * from being recorded, `unchecked` then, but over a cap in a thread Core has
  * no record of. It throws, which the route answers 503 so Resend retries, when
- * Postgres fails, or when a thread in the trash, or one whose event names no
- * folder, could not be settled with Resend.
+ * Postgres fails, or when Resend did not say whether the thread is in the trash
+ * or bring it out of there.
  */
 export async function dispatchMailboxInboundEmail(
   event: MailboxInboundEvent,
@@ -170,11 +173,11 @@ export async function dispatchMailboxInboundEmail(
     ) {
       logOutcome({ ...ids, outcome: "capped", limit });
       // Without a row too, mail must not stay in the trash, where Resend
-      // destroys it. Noting spam would write one.
-      if (event.folder !== "spam")
-        await settleReceivedThread(
+      // destroys it.
+      if (event.folder === null || event.folder === "trash")
+        await rescueFromTrash(
           { id: mailbox.id, resendInboxId: event.inboxId },
-          event,
+          event.threadId,
         );
       return "capped";
     }

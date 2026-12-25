@@ -701,7 +701,7 @@ describe("a thread moved in Resend", () => {
   });
 
   it.each([
-    ["the email", { email: { folder: "trash" } }, "trash"],
+    ["the thread only", { email: { folder: "trash" } }, null],
     ["the thread", { thread: { folder: "spam" } }, "spam"],
     ["nowhere", {}, null],
     ["an unknown name", { thread: { folder: "attic" } }, null],

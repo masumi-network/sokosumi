@@ -147,6 +147,8 @@ const enabled =
 
 const OVER_CAP = "A Mailbox email was over its cap";
 const HOUR_MS = 3_600_000;
+/** The fake Resend answers within the millisecond a move was asked in. */
+const nextMoment = () => new Promise((resolve) => setTimeout(resolve, 5));
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR_MS);
 
 /** A Mailbox live for 100 hours with one unread thread, `one`, received 10 hours ago. */
@@ -415,7 +417,8 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     expect(await f.kept()).toBe("spam");
   });
 
-  it.each(["trash", null] as const)(
+  // An event can be older than the move Core knows of.
+  it.each(["trash", null, "inbox"] as const)(
     "moves a trashed thread back for a new email (event says %s)",
     async (said) => {
       expectCoreLog("warn", OVER_CAP);
@@ -456,20 +459,55 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     },
   );
 
-  it("brings newer mail back when word of the move to the trash comes late", async () => {
+  it("changes nothing when word of the move to the trash comes after the rescue", async () => {
+    expectCoreLog("warn", OVER_CAP);
     const f = await fixture();
-    // The recorded email is 10 hours old and still lies in the trash.
     f.threads.set("one", "trash");
-    resend.fail = 500;
-    await expect(f.moved("trash", 11)).rejects.toThrow();
-    resend.fail = null;
-    await f.moved("trash", 11);
+    await f.receive(1, null);
     expect(f.threads.get("one")).toBe("inbox");
+    await f.moved("trash", 2);
+    expect(resend.moves).toBe(1);
     expect(await f.kept()).toBeNull();
-    // Repeated after someone put it there anew, it changes nothing.
-    f.threads.set("one", "trash");
-    await f.moved("trash", 0);
-    await f.moved("trash", 11);
+  });
+
+  it.each(["before", "after"] as const)(
+    "brings back mail received during a person's move to the trash (its event comes %s the move is made)",
+    async (when) => {
+      expectCoreLog("warn", OVER_CAP);
+      const f = await fixture();
+      const ann = await f.person("reply");
+      let receivedAt = 0;
+      resend.during = async () => {
+        await nextMoment();
+        receivedAt = Date.now();
+        if (when === "before") await f.receive(0, "inbox");
+      };
+      expect(await ann.move("trash")).toBe(204);
+      if (when === "after") {
+        expect(await f.kept()).toBe("trash");
+        await f.receive((Date.now() - receivedAt) / HOUR_MS, "inbox");
+      }
+      expect(f.threads.get("one")).toBe("inbox");
+      expect(await f.kept()).toBeNull();
+      expect(await ann.unread()).toBe(1);
+    },
+  );
+
+  it("answers 503 when mail received during a move to the trash stayed there", async () => {
+    expectCoreLog("warn", OVER_CAP);
+    expectCoreLog("warn", "Could not move a Mailbox thread");
+    const f = await fixture();
+    const ann = await f.person("reply");
+    resend.during = async () => {
+      await nextMoment();
+      await f.receive(0, "inbox");
+      resend.fail = 500;
+    };
+    expect(await ann.move("trash")).toBe(503);
+    resend.fail = null;
+    await nextMoment();
+    // Asked again, it is a new decision.
+    expect(await ann.move("trash")).toBe(204);
     expect(f.threads.get("one")).toBe("trash");
     expect(await f.kept()).toBe("trash");
   });
@@ -496,6 +534,18 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     },
   );
 
+  it("records nothing of an unknown spam thread over the cap", async () => {
+    expectCoreLog("warn", OVER_CAP, 2);
+    const f = await fixture();
+    f.threads.set("new", "spam");
+    for (const _ of [1, 2])
+      expect(await f.receive(1, null, randomUUID(), "new")).toBe("capped");
+    const where = { mailboxId: f.mailboxId, resendThreadId: "new" };
+    expect(await prisma.mailboxThread.count({ where })).toBe(0);
+    expect(await prisma.mailboxEmail.count({ where })).toBe(0);
+    expect(f.threads.get("new")).toBe("spam");
+  });
+
   it("runs a claimed delivery again until its thread is back", async () => {
     limits.cap = null;
     const f = await fixture();
@@ -518,73 +568,83 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
   });
 
   it.each([
-    ["spam, as Core heard", "spam", true],
-    ["spam, before Core heard", "spam", false],
-    ["the trash anew", "trash", true],
-  ] as const)(
-    "leaves a thread moved to %s while the restore waits for Resend",
-    async (_case, folder, heard) => {
+    ["spam, as Core heard", true],
+    ["spam, before Core heard", false],
+  ])(
+    "leaves a thread moved to %s while the rescue waits for Resend",
+    async (_case, heard) => {
       expectCoreLog("warn", OVER_CAP);
       const f = await fixture();
       f.threads.set("one", "trash");
       await f.moved("trash", 5);
       slot.take = async () => {
-        f.threads.set("one", folder);
-        if (heard) await f.moved(folder, 0);
+        f.threads.set("one", "spam");
+        if (heard) await f.moved("spam", 0);
         return true;
       };
       await f.receive(1, "trash");
       expect(resend.moves).toBe(0);
-      expect(f.threads.get("one")).toBe(folder);
-      expect(await f.kept()).toBe(folder);
+      expect(f.threads.get("one")).toBe("spam");
+      expect(await f.kept()).toBe("spam");
     },
   );
 
-  it("lets a person's move to spam wait for a restore, and win", async () => {
+  it("brings back a thread put in the trash anew while the rescue waits for Resend", async () => {
     expectCoreLog("warn", OVER_CAP);
     const f = await fixture();
-    const ann = await f.person("reply");
     f.threads.set("one", "trash");
-    let spam: Promise<number> | undefined;
-    resend.during = async () => {
-      spam = ann.move("spam");
-      await new Promise((resolve) => setTimeout(resolve, 500));
+    await f.moved("trash", 5);
+    slot.take = async () => {
+      f.threads.set("one", "trash");
+      await f.moved("trash", 0);
+      return true;
     };
     await f.receive(1, "trash");
-    expect(await spam).toBe(204);
-    expect(f.threads.get("one")).toBe("spam");
-    expect(await f.kept()).toBe("spam");
+    expect(f.threads.get("one")).toBe("inbox");
+    // Resend's own event for the rescue is the newest word.
+    await f.moved("inbox", 0);
+    expect(await f.kept()).toBeNull();
   });
 
   it("moves nothing in an inbox the Mailbox no longer has", async () => {
     const f = await fixture();
     f.threads.set("one", "trash");
+    await f.moved("trash", 5);
     const mail = {
       threadId: "one",
       folder: "trash",
       createdAt: ago(1),
     } as const;
     const inbox = { id: f.mailboxId, resendInboxId: f.inboxId };
-    const disconnect = () =>
-      prisma.mailbox.update({
+    // A disconnect does not wait for a move under way: no lock is held.
+    resend.during = async () => {
+      await prisma.mailbox.update({
         where: { id: f.mailboxId },
         data: { resendInboxId: null },
       });
-    // A disconnect waits for a move under way.
-    let left: Promise<unknown> | undefined;
-    let gone = false;
-    resend.during = async () => {
-      left = disconnect().then(() => (gone = true));
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(gone).toBe(false);
     };
     await settleReceivedThread(inbox, mail);
-    await left;
     expect(resend.moves).toBe(1);
+    // Nor is anything noted for an inbox that is gone.
+    expect(await f.kept()).toBe("trash");
     f.threads.set("one", "trash");
-    // Mail newer than the move above, which would hold it back too.
-    await settleReceivedThread(inbox, { ...mail, createdAt: ago(-1) });
+    await expect(settleReceivedThread(inbox, mail)).rejects.toThrow();
     expect(resend.moves).toBe(1);
+  });
+
+  it("notes nothing when the Mailbox loses its inbox meanwhile", async () => {
+    const f = await fixture();
+    let noted: Promise<unknown> | undefined;
+    await prisma.$transaction(async (tx) => {
+      await tx.mailbox.update({
+        where: { id: f.mailboxId },
+        data: { resendInboxId: null },
+      });
+      noted = f.moved("trash", 1);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    await noted;
+    expect(await f.kept()).toBeNull();
   });
 
   it("follows an archived thread that Resend brought back with the email", async () => {
@@ -613,14 +673,14 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     },
   );
 
-  it("keeps a move made after an email whose event comes late", async () => {
+  it("brings back a thread moved after an email whose event comes late", async () => {
     expectCoreLog("warn", OVER_CAP);
     const f = await fixture();
     f.threads.set("one", "trash");
     await f.moved("trash", 1);
     await f.receive(2, "trash");
-    expect(await f.kept()).toBe("trash");
-    expect(resend.moves).toBe(0);
+    expect(f.threads.get("one")).toBe("inbox");
+    expect(await f.kept()).toBeNull();
   });
 
   it("shows readers no thread with sent mail only, in no folder", async () => {
