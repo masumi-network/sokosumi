@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.5.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.4.1...cli-v2.5.0) (2026-12-25)
+
+
+### Features
+
+* **cli,core:** expose coworker grant read and stop controls over CLI and MCP per ADR 0077 ([#9691](https://github.com/masumi-network/sokosumi/issues/9691)) ([b874d48](https://github.com/masumi-network/sokosumi/commit/b874d48747746ac0951c714b2cab146e6ecb8291))
+* **cmo:** catch post faults a human reviewer fixed (cmo-v45) ([#9948](https://github.com/masumi-network/sokosumi/issues/9948)) ([0cf0602](https://github.com/masumi-network/sokosumi/commit/0cf06025a3eaa5448ec4de7fdb3b3f9e3028ce9c))
+* **core,cli:** add cmo-review CLI commands and queue pagination (SOKD-832) ([#9754](https://github.com/masumi-network/sokosumi/issues/9754)) ([7b40184](https://github.com/masumi-network/sokosumi/commit/7b4018467307b72ecb46bfcdfa38563b18288c6f))
+* **core:** add direct CMO MCP tools for posts, media, ads and newsletters ([#9772](https://github.com/masumi-network/sokosumi/issues/9772)) ([ef65224](https://github.com/masumi-network/sokosumi/commit/ef652244f0c3c7026a5ebeee3c3759e3d4a47691))
+* **core:** let the owner settle an MCP write whose outcome is unknown ([#9858](https://github.com/masumi-network/sokosumi/issues/9858)) ([eb50dc1](https://github.com/masumi-network/sokosumi/commit/eb50dc104d4da43a17e1813198d5810f675ba596))
+
+
+### Bug Fixes
+
+* **cli:** harden sign-in, sign-out and host selection ([#10041](https://github.com/masumi-network/sokosumi/issues/10041)) ([d710e2a](https://github.com/masumi-network/sokosumi/commit/d710e2a7e1612e4e554f7cde392181165236c6b5))
+* **cmo:** mix the commercial into the month and space posts across the day ([#9980](https://github.com/masumi-network/sokosumi/issues/9980)) ([fc896eb](https://github.com/masumi-network/sokosumi/commit/fc896ebae02ce7c69367a1908dee29976c043a63))
+
 ## [2.4.1](https://github.com/masumi-network/sokosumi/compare/cli-v2.4.0...cli-v2.4.1) (2026-12-17)
 
 
