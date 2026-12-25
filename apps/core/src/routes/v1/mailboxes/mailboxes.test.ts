@@ -904,7 +904,8 @@ describe("Mailbox threads", () => {
     const waits = () => mocks.takeSlot.mock.calls.map(([seconds]) => seconds);
     for (const path of [...paths, "/threads?cursor=thread-1"])
       await app.request(`/${MAILBOX_ID}${path}`);
-    expect(waits()).toEqual([2, 2, 2]);
+    // The 1 is the open thread's folder: without it Core's own record is shown.
+    expect(waits()).toEqual([2, 2, 1, 2]);
 
     // Stale copies are served at once and refreshed without waiting.
     mocks.takeSlot.mockClear();
@@ -914,7 +915,7 @@ describe("Mailbox threads", () => {
         JSON.stringify({ ...JSON.parse(value), at: Date.now() - 601_000 }),
       );
     for (const path of paths) await app.request(`/${MAILBOX_ID}${path}`);
-    await vi.waitFor(() => expect(waits()).toEqual([0, 0]));
+    await vi.waitFor(() => expect(waits()).toEqual([0, 0, 1]));
   });
 
   it("serves the cached first page without asking Resend again", async () => {
@@ -1281,7 +1282,11 @@ describe("Mailbox reads: bounds and failures", () => {
     };
     // The list by thread names the reply; the lookup by page ids comes second.
     mocks.mailboxEmailFindMany.mockImplementation(async ({ where }) =>
-      "OR" in where || where.resendEmailId.in.includes("email-1") ? [sent] : [],
+      where.resendThreadId?.in
+        ? [{ resendThreadId: "thread-1" }]
+        : "OR" in where || where.resendEmailId.in.includes("email-1")
+          ? [sent]
+          : [],
     );
     const waiting = [
       { sentByName: "Bea", sentAt: sentAt.toISOString(), confirmed: true },
@@ -1561,6 +1566,10 @@ describe("Mailbox routes: reviewer gap cases", () => {
 describe("Mailbox email: HTML and attachments", () => {
   const EMAIL = `/${MAILBOX_ID}/threads/thread-1/emails/email-a`;
   const get = (path: string) => createApp(session).request(path);
+  const threadHasReceivedMail = () =>
+    mocks.mailboxEmailFindMany.mockImplementation(async ({ where }) =>
+      where.resendThreadId?.in ? [{ resendThreadId: "thread-1" }] : [],
+    );
 
   async function listed() {
     mocks.listInboxThreadMessages.mockResolvedValue({
@@ -1599,6 +1608,7 @@ describe("Mailbox email: HTML and attachments", () => {
   });
 
   it("streams a listed file as a download that is never stored", async () => {
+    threadHasReceivedMail();
     const response = await get(`${EMAIL}/attachments/att-pdf`);
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("file bytes");
@@ -1758,6 +1768,8 @@ describe("Mailbox email: HTML and attachments", () => {
 
   it("offers no file of an email the Mailbox sent", async () => {
     inboxEmail.direction = "outbound";
+    // Core knows of an answer, so a reader may open the thread.
+    threadHasReceivedMail();
     expect(await listed()).toMatchObject({
       attachments: [],
       attachmentsLeftOut: ["offer.pdf"],

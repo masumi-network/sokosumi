@@ -8747,6 +8747,13 @@ export type PostMailboxThreadRead = {
     through: Date;
 };
 
+export type MailboxThreadMoved = {
+    /**
+     * Where the thread was right before the move, to undo it; inbox for sent mail only, null when Resend did not say.
+     */
+    from: 'inbox' | 'archive' | 'spam' | 'trash' | null;
+};
+
 export type MailboxAssigneeConflict = {
     error: string;
     message: string;
@@ -66671,6 +66678,21 @@ export type GetMailboxesByIdThreadsByThreadIdErrors = {
         };
     };
     /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Not Found
      */
     404: {
@@ -66846,6 +66868,17 @@ export type PatchMailboxesByIdThreadsByThreadIdError = PatchMailboxesByIdThreads
 
 export type PatchMailboxesByIdThreadsByThreadIdResponses = {
     /**
+     * Moved
+     */
+    200: {
+        data: MailboxThreadMoved;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+    /**
      * Saved
      */
     204: void;
@@ -66869,6 +66902,21 @@ export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlErrors = {
      * Unauthorized
      */
     401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
         error: string;
         message: string;
         kind?: string;
@@ -66962,6 +67010,21 @@ export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachm
      * Unauthorized
      */
     401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
         error: string;
         message: string;
         kind?: string;

@@ -19018,7 +19018,38 @@
         "failed": "Die Änderung wurde nicht gespeichert. Versuche es noch einmal.",
         "isDone": "Erledigt",
         "more": "Weitere Aktionen für diesen Verlauf",
-        "markUnread": "Als ungelesen markieren"
+        "markUnread": "Als ungelesen markieren",
+        "archive": "Archivieren",
+        "reportSpam": "Als Spam melden",
+        "moveToInbox": "In den Posteingang verschieben",
+        "delete": "Löschen",
+        "undo": "Rückgängig",
+        "moveFailed": "Das Verschieben wurde nicht bestätigt. Versuche es noch einmal.",
+        "Moved": {
+          "inbox": "In den Posteingang verschoben",
+          "archive": "Verlauf archiviert",
+          "spam": "In den Spam verschoben",
+          "trash": "In den Papierkorb verschoben"
+        },
+        "Delete": {
+          "title": "Diesen Verlauf löschen?",
+          "description": "Er kommt für alle in diesem Postfach in den Papierkorb und wird nach 30 Tagen endgültig gelöscht. Bis dahin kannst du ihn zurückholen.",
+          "keep": "Behalten",
+          "confirm": "Löschen"
+        }
+      },
+      "folders": "Ordner",
+      "archive": "Archiv",
+      "spam": "Spam",
+      "trash": "Papierkorb",
+      "archiveEmpty": "Kein Verlauf ist archiviert.",
+      "spamEmpty": "Kein Verlauf ist im Spam.",
+      "trashEmpty": "Der Papierkorb ist leer.",
+      "FolderNotice": {
+        "spam": "Dieser Verlauf ist im Spam",
+        "spamHint": "Hier kann er nicht beantwortet werden. Wer antworten darf, kann ihn in den Posteingang verschieben.",
+        "trash": "Dieser Verlauf ist im Papierkorb",
+        "trashHint": "Er wird 30 Tage nach dem Verschieben endgültig gelöscht. Wer antworten darf, kann ihn vorher in den Posteingang verschieben."
       }
     }
   },

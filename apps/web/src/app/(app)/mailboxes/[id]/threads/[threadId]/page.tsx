@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Fragment } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import { mailboxNames } from "@/lib/utils/mailbox-names";
@@ -187,10 +188,16 @@ export default async function MailboxThreadPage({
   // The first email needs no jump: the page starts there.
   const start = startIndex > 0 ? thread.emails[startIndex] : undefined;
 
+  // Nothing is answered from there: it takes a move to the inbox first.
+  const closedFolder =
+    thread.folder === "spam" || thread.folder === "trash"
+      ? thread.folder
+      : null;
+  const mayReply = mailbox?.access === "reply";
+
   /** What the reader may do with an email; Core decides again on each. */
   const actionsFor = (email: MailboxThread["emails"][number]) => {
-    if (mailbox?.access !== "reply" || email.direction !== "inbound")
-      return null;
+    if (!mayReply || closedFolder || email.direction !== "inbound") return null;
     // A Core deployed before this page names no files.
     const forwardFiles = mailbox.canCompose ? email.forwardFiles : undefined;
     if (email.guard && !forwardFiles) return null;
@@ -227,7 +234,7 @@ export default async function MailboxThreadPage({
   };
   const barActions = answered && actionsFor(answered);
   // A Core deployed before this page sends no notes and takes none.
-  const canNote = mailbox?.access === "reply" && thread.notes !== undefined;
+  const canNote = mayReply && thread.notes !== undefined;
   /** The notes written before this email; at -1 those after the last one. */
   const notesBefore = (index: number) =>
     thread.notes
@@ -309,9 +316,12 @@ export default async function MailboxThreadPage({
                 assignees={assignees}
               />
             )}
-            {/* Nor this one. */}
-            {thread.canMarkUnread ? (
+            {/* Nor these. */}
+            {thread.canMarkUnread ||
+            (mayReply && thread.folder !== undefined) ? (
               <ThreadMenu
+                folder={mayReply ? thread.folder : undefined}
+                canMarkUnread={thread.canMarkUnread}
                 mailboxId={id}
                 threadId={threadId}
                 backHref={listHref(id, listQuery)}
@@ -320,6 +330,14 @@ export default async function MailboxThreadPage({
           </div>
         </div>
       </div>
+      {closedFolder ? (
+        <Alert role="status">
+          <AlertTitle>{t(`FolderNotice.${closedFolder}`)}</AlertTitle>
+          <AlertDescription>
+            {t(`FolderNotice.${closedFolder}Hint`)}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <EmailActionsProvider>
         <ol className="flex flex-col gap-4 @4xl/mail:**:scroll-mt-32">
           {thread.emails.flatMap((email, index) => {
@@ -530,11 +548,11 @@ export default async function MailboxThreadPage({
           {notesBefore(-1)}
           {/* Always here, in the order of the emails: an open form never moves. */}
           {thread.emails.map(formsOf)}
-          {canNote ? (
+          {canNote && !closedFolder ? (
             <NoteForm key={threadId} mailboxId={id} threadId={threadId} />
           ) : null}
           {/* A new note belongs on the last page, like an answer. */}
-          {barActions || (canNote && !thread.nextCursor) ? (
+          {barActions || (canNote && !closedFolder && !thread.nextCursor) ? (
             <ReplyBar {...barActions?.buttons} canNote={canNote} />
           ) : null}
         </ol>

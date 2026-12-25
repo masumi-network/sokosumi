@@ -36,7 +36,12 @@ vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return {
     ...actual,
-    getEnv: () => ({ ...actual.getEnv(), MAILBOX_DOMAIN: "cmo.test" }),
+    getEnv: () => ({
+      ...actual.getEnv(),
+      MAILBOX_DOMAIN: "cmo.test",
+      // Without it nobody opens a thread that holds only sent mail.
+      MAILBOX_COMPOSE_ENABLED: true,
+    }),
   };
 });
 const inbound = vi.hoisted(() => ({ cap: null as string | null }));

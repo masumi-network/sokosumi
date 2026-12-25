@@ -12,6 +12,7 @@ const service = vi.hoisted(() => ({
   markThreadRead: vi.fn(),
   markThreadUnread: vi.fn(),
   changeThread: vi.fn(),
+  moveThread: vi.fn(),
   saveNote: vi.fn(),
   deleteNote: vi.fn(),
   reply: vi.fn(),
@@ -35,6 +36,7 @@ import {
   getMailboxReplyTargetAction,
   markMailboxThreadReadAction,
   markMailboxThreadUnreadAction,
+  moveMailboxThreadAction,
   removeMailboxMemberAction,
   saveMailboxNoteAction,
   sendMailboxEmailAction,
@@ -80,6 +82,39 @@ describe("markMailboxThreadReadAction", () => {
       ).resolves.toMatchObject({ ok: false });
     expect(service.markThreadRead).not.toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("moveMailboxThreadAction", () => {
+  const thread = { mailboxId, threadId: "th", folder: "trash" as const };
+
+  it("moves the thread and refreshes nothing while it is open", async () => {
+    vi.mocked(revalidatePath).mockClear();
+    service.moveThread.mockResolvedValueOnce("spam");
+    await expect(moveMailboxThreadAction(thread)).resolves.toMatchObject({
+      ok: true,
+      value: { from: "spam" },
+    });
+    expect(service.moveThread).toHaveBeenCalledExactlyOnceWith(
+      mailboxId,
+      "th",
+      "trash",
+    );
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("says when Core refuses, and never sends an unknown folder", async () => {
+    service.moveThread.mockRejectedValueOnce(
+      new CoreApiRequestError("unconfirmed", { status: 503 }),
+    );
+    await expect(moveMailboxThreadAction(thread)).resolves.toMatchObject({
+      ok: false,
+    });
+    service.moveThread.mockClear();
+    await expect(
+      moveMailboxThreadAction({ ...thread, folder: "sent" as "trash" }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(service.moveThread).not.toHaveBeenCalled();
   });
 });
 

@@ -17,7 +17,7 @@ import type {
 } from "@sokosumi/core-client";
 import { cache } from "react";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
-import type { MailboxView } from "@/lib/clients/core.mailboxes";
+import type { MailboxFolder, MailboxView } from "@/lib/clients/core.mailboxes";
 
 /** What the navigation shows of a Mailbox. */
 export type NavMailbox = Pick<
@@ -185,6 +185,16 @@ export const mailboxService = {
     change: PatchMailboxThread,
   ): Promise<void> {
     await coreClient.patchMailboxThread(id, threadId, change);
+  },
+
+  /** Where the thread was before; null when unknown, also from a Core that does not say. */
+  async moveThread(
+    id: string,
+    threadId: string,
+    folder: MailboxFolder | "inbox",
+  ): Promise<MailboxFolder | "inbox" | null> {
+    const moved = await coreClient.patchMailboxThread(id, threadId, { folder });
+    return moved?.data?.from ?? null;
   },
 
   async saveNote(

@@ -34,6 +34,27 @@ export function keptFolder(
   return MAILBOX_THREAD_FOLDERS.find((kept) => kept === folder) ?? null;
 }
 
+/**
+ * Where Resend has the thread now, which Core's copy trails until the event
+ * arrives; null when it does not say soon. Never fails: whoever asks has
+ * something to go on without it.
+ */
+export async function currentThreadFolder(
+  resendInboxId: string,
+  threadId: string,
+): Promise<ResendThreadFolder | null> {
+  try {
+    const { folder } = await getInboxThread(
+      { inboxId: resendInboxId, threadId },
+      { waitSeconds: 1 },
+      2_000,
+    );
+    return folder;
+  } catch {
+    return null;
+  }
+}
+
 /** Holds off a close and a disconnect; false once the Mailbox no longer has this inbox. */
 async function lockInbox(
   tx: Prisma.TransactionClient,
@@ -137,16 +158,18 @@ function warn(mailboxId: string, message: string, error: unknown) {
  * Moves a thread for a person. `recheck` throws once they may no longer; it
  * runs after the wait for Resend's window, just before Resend is asked. Mail
  * received since they asked for the trash brings the thread back: its own event
- * may have found the thread not there yet.
+ * may have found the thread not there yet. Returns where the thread was right
+ * before, for an undo; null when Resend did not say.
  */
 export async function moveMailboxThread(
   mailbox: InboxOfMailbox,
   threadId: string,
   folder: "inbox" | MailboxThreadFolder,
   recheck: () => Promise<unknown>,
-): Promise<void> {
+): Promise<"inbox" | MailboxThreadFolder | null> {
   // Resend's own event for the move is newer and repairs a note that failed.
   const at = new Date();
+  const from = await currentThreadFolder(mailbox.resendInboxId, threadId);
   let asked = false;
   try {
     try {
@@ -201,6 +224,7 @@ export async function moveMailboxThread(
   } finally {
     await invalidateMailboxThreadCaches(mailbox.id, threadId).catch(() => {});
   }
+  return from && (keptFolder(from) ?? "inbox");
 }
 
 /** Follows a move made anywhere, Sokosumi's own included. */

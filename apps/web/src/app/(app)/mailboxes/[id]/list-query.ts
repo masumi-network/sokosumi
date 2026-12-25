@@ -1,5 +1,12 @@
 import { SEARCH_PARAM } from "@/lib/analytics/mailbox-search";
-import type { MailboxView } from "@/lib/clients/core.mailboxes";
+import type { MailboxFolder, MailboxView } from "@/lib/clients/core.mailboxes";
+
+/** The folders beside the tabs. */
+export const MAILBOX_FOLDERS = [
+  "archive",
+  "spam",
+  "trash",
+] as const satisfies MailboxFolder[];
 
 /** The query of one page of a tab, or of a search, which is in no tab. A thread's address carries it as `list`, for the way back. */
 export function listQuery(
@@ -11,8 +18,9 @@ export function listQuery(
     ...(search
       ? { [SEARCH_PARAM]: search }
       : {
-          ...(view === "sent" && { folder: view }),
-          ...((view === "mine" || view === "done") && { view }),
+          ...(view === "mine" || view === "done"
+            ? { view }
+            : view !== "open" && { folder: view }),
         }),
     ...(cursor && { cursor }),
   }).toString();
@@ -31,11 +39,9 @@ export function readListQuery({
 }): { view: MailboxView; cursor?: string; search?: string } {
   return {
     view:
-      folder === "sent"
-        ? "sent"
-        : view === "mine" || view === "done"
-          ? view
-          : "open",
+      (["sent", ...MAILBOX_FOLDERS] as const).find(
+        (option) => option === folder,
+      ) ?? (view === "mine" || view === "done" ? view : "open"),
     cursor: typeof cursor === "string" ? cursor : undefined,
     search: (typeof search === "string" && search.trim()) || undefined,
   };

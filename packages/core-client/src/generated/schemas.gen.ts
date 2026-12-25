@@ -32033,6 +32033,29 @@ export const PostMailboxThreadReadSchema = {
     additionalProperties: false
 } as const;
 
+export const MailboxThreadMovedSchema = {
+    type: 'object',
+    properties: {
+        from: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'inbox',
+                'archive',
+                'spam',
+                'trash',
+                null
+            ],
+            description: 'Where the thread was right before the move, to undo it; inbox for sent mail only, null when Resend did not say.'
+        }
+    },
+    required: [
+        'from'
+    ]
+} as const;
+
 export const MailboxAssigneeConflictSchema = {
     type: 'object',
     properties: {
