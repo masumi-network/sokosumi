@@ -56,7 +56,8 @@ export async function requireReadableMailbox(
  * The read can wait on Resend, and meanwhile an admin may disconnect the
  * inbox and connect it to another workspace, or the caller may lose access:
  * the answer could then hold the new team's mail. Nothing may be awaited
- * between this and the response.
+ * between this and the response. `read` gets that same check, for a call it
+ * has to wait for: it throws when the access or the inbox changed.
  */
 export async function readThroughMailbox<T>(
   c: Context<EnvVariables>,
@@ -64,6 +65,7 @@ export async function readThroughMailbox<T>(
   read: (
     mailbox: CallerMailbox & { resendInboxId: string },
     userId: string,
+    recheck: () => Promise<void>,
   ) => Promise<T>,
   access: MailboxAccess = "read",
 ): Promise<T> {
@@ -72,8 +74,12 @@ export async function readThroughMailbox<T>(
     mailboxId,
     access,
   );
-  const mail = await read(mailbox, caller.userId);
-  const { mailbox: now } = await requireReadableMailbox(c, mailboxId, access);
-  if (now.resendInboxId !== mailbox.resendInboxId) throw notFound("Not Found");
+  const recheck = async () => {
+    const { mailbox: now } = await requireReadableMailbox(c, mailboxId, access);
+    if (now.resendInboxId !== mailbox.resendInboxId)
+      throw notFound("Not Found");
+  };
+  const mail = await read(mailbox, caller.userId, recheck);
+  await recheck();
   return mail;
 }

@@ -133,7 +133,7 @@ describe("Mailbox Resend helpers", () => {
           folders: ["inbox", "archive", "sent"],
           after: "thread-1",
         },
-        NO_WAIT,
+        { ...NO_WAIT, beforeCall: async () => {} },
       ),
     );
 

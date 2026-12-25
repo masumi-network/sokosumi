@@ -1,11 +1,12 @@
 "use client";
 
 import Form from "next/form";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
 import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Input } from "@/components/ui/input";
 import { SEARCH_PARAM } from "@/lib/analytics/mailbox-search";
-import { listHref } from "./list-query";
+import { listHref, listQuery } from "./list-query";
 
 /** Core's limit. */
 const MAX_LENGTH = 256;
@@ -13,7 +14,8 @@ const MAX_LENGTH = 256;
 /**
  * Searches the whole Mailbox on Enter; empty leads back to the Inbox. The list
  * stays mounted across tabs, so the field follows `search`, but keeps what was
- * typed since it was sent.
+ * typed since it was sent. It is busy while the transition runs, which also
+ * ends when another navigation takes over.
  */
 export function MailboxSearchForm({
   mailboxId,
@@ -24,22 +26,31 @@ export function MailboxSearchForm({
   search?: string;
   label: string;
 }) {
+  const router = useRouter();
+  const [loading, startTransition] = useTransition();
   const [value, setValue] = useState(search);
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [shown, setShown] = useState(search);
-  if (shown !== search) {
+  const settled = submitted !== null && !loading;
+  if (shown !== search || settled) {
     setShown(search);
     setSubmitted(null);
     if (submitted !== search) setValue(search);
   }
-  const loading = submitted !== null && submitted !== search;
 
   return (
     <Form
       action={listHref(mailboxId, "")}
       role="search"
       className="relative shrink-0"
-      onSubmit={() => setSubmitted(value.trim())}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const words = value.trim();
+        setSubmitted(words);
+        startTransition(() =>
+          router.push(listHref(mailboxId, listQuery("open", undefined, words))),
+        );
+      }}
     >
       <SearchFieldIcon
         loading={loading}

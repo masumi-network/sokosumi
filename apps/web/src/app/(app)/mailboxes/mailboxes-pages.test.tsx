@@ -1,6 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { type ComponentProps, type ReactNode, Suspense } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  Suspense,
+  startTransition,
+  use,
+  useState,
+} from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const { getMailboxes } = vi.hoisted(() => ({ getMailboxes: vi.fn() }));
@@ -8,26 +15,33 @@ vi.mock("@/lib/clients/core.browser.client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   coreClient: { getMailboxes },
 }));
-const { service, notFoundMock, redirectMock, refreshMock, selectedSegment } =
-  vi.hoisted(() => ({
-    selectedSegment: vi.fn<() => string | null>(() => null),
-    refreshMock: vi.fn(),
-    service: {
-      isEnabled: vi.fn(),
-      list: vi.fn(),
-      threads: vi.fn(),
-      search: vi.fn(),
-      thread: vi.fn(),
-      members: vi.fn(),
-      assignees: vi.fn(),
-    },
-    notFoundMock: vi.fn(() => {
-      throw new Error("NEXT_NOT_FOUND");
-    }),
-    redirectMock: vi.fn((path: string) => {
-      throw new Error(`NEXT_REDIRECT ${path}`);
-    }),
-  }));
+const {
+  service,
+  notFoundMock,
+  redirectMock,
+  refreshMock,
+  pushMock,
+  selectedSegment,
+} = vi.hoisted(() => ({
+  pushMock: vi.fn<(href: string) => void>(),
+  selectedSegment: vi.fn<() => string | null>(() => null),
+  refreshMock: vi.fn(),
+  service: {
+    isEnabled: vi.fn(),
+    list: vi.fn(),
+    threads: vi.fn(),
+    search: vi.fn(),
+    thread: vi.fn(),
+    members: vi.fn(),
+    assignees: vi.fn(),
+  },
+  notFoundMock: vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+  redirectMock: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT ${path}`);
+  }),
+}));
 
 vi.mock("next/form", () => ({
   default: (props: ComponentProps<"form">) => <form {...props} />,
@@ -35,7 +49,7 @@ vi.mock("next/form", () => ({
 vi.mock("next/navigation", () => ({
   notFound: notFoundMock,
   redirect: redirectMock,
-  useRouter: () => ({ refresh: refreshMock }),
+  useRouter: () => ({ refresh: refreshMock, push: pushMock }),
   usePathname: () => "/mailboxes/mb-1/threads/t2",
   useSelectedLayoutSegment: () => selectedSegment(),
 }));
@@ -416,28 +430,69 @@ describe("Mailbox pages", () => {
       expect(service.search).not.toHaveBeenCalled();
     });
 
-    it("is busy from Enter until the result, keeps later typing, and empties with a tab", () => {
-      const form = (words?: string) => (
-        <MailboxSearchForm mailboxId="mb-1" label="search" search={words} />
-      );
-      const view = render(form());
+    describe("field", () => {
+      /** Like Next's router: a push shows its page once ready, a later one replaces it. */
+      function Router() {
+        const [page, setPage] = useState<string | Promise<string>>("");
+        go = (next) => startTransition(() => setPage(next));
+        return (
+          <MailboxSearchForm
+            mailboxId="mb-1"
+            label="search"
+            search={typeof page === "string" ? page : use(page)}
+          />
+        );
+      }
+      let go: (page: string | Promise<string>) => void;
+      let arrive: (search: string) => void;
       const type = (value: string) =>
-        fireEvent.change(field(), { target: { value } });
-      expect(screen.getByRole("search")).toHaveAttribute(
-        "action",
-        "/mailboxes/mb-1",
-      );
-      expect(field()).toHaveAttribute("name", "words");
-      type("offer ");
-      expect(field()).not.toHaveAttribute("aria-busy");
-      fireEvent.submit(screen.getByRole("search"));
-      expect(field()).toHaveAttribute("aria-busy", "true");
-      type("offer 2");
-      view.rerender(form("offer"));
-      expect(field()).not.toHaveAttribute("aria-busy");
-      expect(field()).toHaveValue("offer 2");
-      view.rerender(form());
-      expect(field()).toHaveValue("");
+        act(async () => {
+          fireEvent.change(field(), { target: { value } });
+        });
+      const enter = () =>
+        act(async () => {
+          fireEvent.submit(screen.getByRole("search"));
+        });
+
+      beforeEach(() => {
+        pushMock.mockReset();
+        pushMock.mockImplementation(() => {
+          go(
+            new Promise((resolve) => {
+              arrive = resolve;
+            }),
+          );
+        });
+        render(<Router />);
+      });
+
+      it("is busy from Enter until the result, keeps later typing, and empties with a tab", async () => {
+        expect(screen.getByRole("search")).toHaveAttribute(
+          "action",
+          "/mailboxes/mb-1",
+        );
+        expect(field()).toHaveAttribute("name", "words");
+        await type("offer ");
+        expect(field()).not.toHaveAttribute("aria-busy");
+        await enter();
+        expect(pushMock).toHaveBeenCalledWith("/mailboxes/mb-1?words=offer");
+        expect(field()).toHaveAttribute("aria-busy", "true");
+        await type("offer 2");
+        await act(async () => arrive("offer"));
+        expect(field()).not.toHaveAttribute("aria-busy");
+        expect(field()).toHaveValue("offer 2");
+        await act(async () => go(""));
+        expect(field()).toHaveValue("");
+      });
+
+      it("is neither busy nor filled when a tab is opened before the result", async () => {
+        await type("offer");
+        await enter();
+        expect(field()).toHaveAttribute("aria-busy", "true");
+        await act(async () => go(Promise.resolve("")));
+        expect(field()).not.toHaveAttribute("aria-busy");
+        expect(field()).toHaveValue("");
+      });
     });
   });
 
