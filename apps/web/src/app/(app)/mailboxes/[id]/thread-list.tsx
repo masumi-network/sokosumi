@@ -1,4 +1,7 @@
-import type { MailboxThreadSummary } from "@sokosumi/core-client";
+import type {
+  MailboxDraftSummary,
+  MailboxThreadSummary,
+} from "@sokosumi/core-client";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -11,39 +14,43 @@ import {
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
-import {
-  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-  SEGMENTED_TABS_LIST_CLASS_NAME,
-} from "@/components/ui/tabs-classes";
-import type { MailboxView } from "@/lib/clients/core.mailboxes";
+import { SEGMENTED_TAB_TRIGGER_CLASS_NAME } from "@/components/ui/tabs-classes";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { mailDateLabel } from "../mail-date-label";
 import { ComposePause } from "./compose-pause";
-import { listHref, listQuery, MAILBOX_FOLDERS } from "./list-query";
+import {
+  type ListView,
+  listHref,
+  listQuery,
+  MAILBOX_FOLDERS,
+} from "./list-query";
 import { MailboxFolders } from "./mailbox-folders.client";
 import { MailboxSearchForm } from "./mailbox-search-form.client";
 import { ThreadLink } from "./thread-link.client";
+import { ViewTabs } from "./view-tabs.client";
 
 const VIEW_LABEL = {
   open: "inbox",
   mine: "mine",
   done: "done",
   sent: "sent",
+  drafts: "drafts",
   archive: "archive",
   spam: "spam",
   trash: "trash",
-} as const satisfies Record<MailboxView, string>;
+} as const satisfies Record<ListView, string>;
 
 const EMPTY_LABEL = {
   open: "threadsEmpty",
   mine: "mineEmpty",
   done: "doneEmpty",
   sent: "sentEmpty",
+  drafts: "draftsEmpty",
   archive: "archiveEmpty",
   spam: "spamEmpty",
   trash: "trashEmpty",
-} as const satisfies Record<MailboxView, string>;
+} as const satisfies Record<ListView, string>;
 
 /** A Mailbox's name, its tabs and folders, and one page of its threads, or of a search in all of them. */
 export async function ThreadList({
@@ -54,7 +61,7 @@ export async function ThreadList({
   beside = false,
 }: {
   mailboxId: string;
-  view: MailboxView;
+  view: ListView;
   cursor?: string;
   search?: string;
   /** Beside another page, which decides where a caller without access goes. */
@@ -62,16 +69,24 @@ export async function ThreadList({
 }) {
   // Request time first: Core reads carry a fresh request id.
   await connection();
-  const [list, found, t, format] = await Promise.all([
+  const showsDrafts = view === "drafts" && !search;
+  const [list, found, draftList, t, format] = await Promise.all([
     mailboxService.list(),
     search
       ? mailboxService.search(id, search, cursor)
-      : mailboxService.threads(id, view, cursor),
+      : view === "drafts"
+        ? null
+        : mailboxService.threads(id, view, cursor),
+    showsDrafts ? mailboxService.drafts(id) : null,
     getTranslations("App.Mailboxes"),
     getFormatter(),
   ]);
   const refused = found === "refused";
-  const page = refused ? { threads: [], nextCursor: null } : found;
+  const page = draftList
+    ? { threads: [], nextCursor: null, inboxDeleted: draftList.inboxDeleted }
+    : refused
+      ? { threads: [], nextCursor: null }
+      : found;
   const mailbox = list?.mailboxes.find((candidate) => candidate.id === id);
   if (beside && (!mailbox || !page)) return null;
   // Gate closed or not a Mailbox caller here: the feature does not exist.
@@ -79,15 +94,15 @@ export async function ThreadList({
   // Gone, another Workspace's or off the roster: drop it (spec, UI).
   if (!mailbox || !page) redirect("/mailboxes");
 
-  const views: MailboxView[] = [
+  const views: ListView[] = [
     "open",
     ...(mailbox.access === "reply" ? (["mine"] as const) : []),
     "done",
-    ...(mailbox.canCompose ? (["sent"] as const) : []),
+    ...(mailbox.canCompose ? (["sent", "drafts"] as const) : []),
   ];
 
   // A search covers the whole Mailbox, so no tab is the current one.
-  const isShown = (option: MailboxView) => !search && option === view;
+  const isShown = (option: ListView) => !search && option === view;
   const empty = refused
     ? "searchRefused"
     : page.nextCursor
@@ -123,12 +138,7 @@ export async function ThreadList({
           aria-label={t("views")}
           className="flex shrink-0 items-center gap-1"
         >
-          <div
-            className={cn(
-              SEGMENTED_TABS_LIST_CLASS_NAME,
-              "app-scrollbar min-w-0 flex-1 overflow-x-auto",
-            )}
-          >
+          <ViewTabs shown={search ? null : view}>
             {views.map((option) => (
               <Link
                 key={option}
@@ -137,13 +147,13 @@ export async function ThreadList({
                 data-state={isShown(option) ? "active" : "inactive"}
                 className={cn(
                   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-                  "focus-visible:ring-ring flex-1 px-2 text-center whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                  "focus-visible:ring-ring flex-1 px-1 text-center whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-inset",
                 )}
               >
                 {t(VIEW_LABEL[option])}
               </Link>
             ))}
-          </div>
+          </ViewTabs>
           <MailboxFolders
             label={t("folders")}
             folders={MAILBOX_FOLDERS.map((folder) => ({
@@ -165,6 +175,18 @@ export async function ThreadList({
           <AlertTitle>{t("inboxDeleted")}</AlertTitle>
           <AlertDescription>{t("inboxDeletedHint")}</AlertDescription>
         </Alert>
+      ) : draftList && draftList.drafts.length > 0 ? (
+        <>
+          <DraftRows
+            mailboxId={id}
+            drafts={draftList.drafts}
+            t={t}
+            format={format}
+          />
+          {draftList.hasMore ? (
+            <p className="text-muted-foreground text-sm">{t("draftsMore")}</p>
+          ) : null}
+        </>
       ) : page.threads.length === 0 ? (
         <p role="status" className="text-muted-foreground text-sm">
           {t(empty)}
@@ -201,6 +223,107 @@ export async function ThreadList({
   );
 }
 
+const ROW_CLASS = cn(
+  HOLDER_ITEM_HOVER_CLASS,
+  "grid items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2.5 text-sm",
+);
+
+type Translate = Awaited<ReturnType<typeof getTranslations<"App.Mailboxes">>>;
+
+/** Who writes a draft, as a row says it. */
+function RowDraft({
+  draft,
+  t,
+}: {
+  draft: Pick<MailboxDraftSummary, "editor">;
+  t: Translate;
+}) {
+  return (
+    <span className="text-muted-foreground min-w-0 truncate text-xs font-normal">
+      {t("Draft.label")}
+      {draft.editor ? (
+        <>
+          {" · "}
+          <bdi>{draft.editor.name}</bdi>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+/** Saved drafts, the newest first: a reply opens in its thread. */
+function DraftRows({
+  mailboxId,
+  drafts,
+  t,
+  format,
+}: {
+  mailboxId: string;
+  drafts: MailboxDraftSummary[];
+  t: Translate;
+  format: Awaited<ReturnType<typeof getFormatter>>;
+}) {
+  const now = new Date();
+  return (
+    <ul className={cn(HOLDER_CLASS, "flex flex-col gap-1")}>
+      {drafts.map((draft) => {
+        const savedAt = new Date(draft.savedAt);
+        const party =
+          draft.to.length > 0
+            ? t("toRecipient", { recipient: draft.to.join(", ") })
+            : t("Draft.noRecipient");
+        const className = cn(
+          ROW_CLASS,
+          "grid-cols-[minmax(0,1fr)_auto] aria-[current=page]:bg-accent",
+        );
+        const row = (
+          <>
+            <bdi title={party} className="truncate">
+              {party}
+            </bdi>
+            <time
+              dateTime={savedAt.toISOString()}
+              title={format.dateTime(savedAt, "dateTimeMedium")}
+              className="text-muted-foreground shrink-0 text-end text-xs"
+            >
+              {mailDateLabel(format, savedAt, now)}
+            </time>
+            <bdi className="col-span-2 truncate">
+              {draft.subject || t("noSubject")}
+            </bdi>
+            {draft.snippet ? (
+              <bdi className="text-muted-foreground col-span-2 truncate">
+                {draft.snippet}
+              </bdi>
+            ) : null}
+            <RowDraft draft={draft} t={t} />
+          </>
+        );
+        return (
+          <li key={draft.id} className={HOLDER_ITEM_CLASS}>
+            {draft.threadId ? (
+              <ThreadLink
+                href={`/mailboxes/${mailboxId}/threads/${encodeURIComponent(draft.threadId)}`}
+                list={listQuery("drafts")}
+                className={className}
+              >
+                {row}
+              </ThreadLink>
+            ) : (
+              <Link
+                href={`/mailboxes/${mailboxId}/new?draft=${draft.id}`}
+                className={className}
+              >
+                {row}
+              </Link>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function ThreadRows({
   mailboxId,
   threads,
@@ -211,9 +334,9 @@ function ThreadRows({
 }: {
   mailboxId: string;
   threads: MailboxThreadSummary[];
-  view: MailboxView;
+  view: ListView;
   query: string;
-  t: Awaited<ReturnType<typeof getTranslations<"App.Mailboxes">>>;
+  t: Translate;
   format: Awaited<ReturnType<typeof getFormatter>>;
 }) {
   const now = new Date();
@@ -235,8 +358,8 @@ function ThreadRows({
               href={`/mailboxes/${mailboxId}/threads/${encodeURIComponent(thread.id)}`}
               list={query}
               className={cn(
-                HOLDER_ITEM_HOVER_CLASS,
-                "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2.5 text-sm aria-[current=page]:bg-accent",
+                ROW_CLASS,
+                "grid-cols-[auto_minmax(0,1fr)_auto] aria-[current=page]:bg-accent",
                 thread.unread && "font-semibold",
               )}
             >
@@ -257,7 +380,10 @@ function ThreadRows({
               <bdi className="col-start-2 row-start-2 min-w-0 truncate">
                 {thread.subject || t("noSubject")}
               </bdi>
-              {thread.caution || thread.assignee || showsDone(thread) ? (
+              {thread.caution ||
+              thread.assignee ||
+              thread.draft ||
+              showsDone(thread) ? (
                 <span className="col-span-2 col-start-2 row-start-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   {/* The only sender signal: nothing marks a sender as trusted. */}
                   {thread.caution ? (
@@ -275,6 +401,10 @@ function ThreadRows({
                     <bdi className="text-muted-foreground min-w-0 truncate text-xs font-normal">
                       {t("assignedTo", { name: thread.assignee.name })}
                     </bdi>
+                  ) : null}
+                  {/* A Core deployed before this page sends none. */}
+                  {thread.draft ? (
+                    <RowDraft draft={thread.draft} t={t} />
                   ) : null}
                 </span>
               ) : null}

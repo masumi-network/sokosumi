@@ -31,6 +31,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { saveOpenDrafts } from "@/hooks/effects/use-mailbox-draft-autosave";
 import {
   markMailboxThreadUnreadAction,
   moveMailboxThreadAction,
@@ -63,8 +64,16 @@ export function ThreadMenu({
   const [isDeleting, setIsDeleting] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
 
+  /** Leaving the thread would lose what a form still has unsaved. */
+  async function keepDrafts() {
+    const isSaved = await saveOpenDrafts();
+    if (!isSaved) toast.error(t("draftNotSaved"));
+    return isSaved;
+  }
+
   function markUnread() {
     startTransition(async () => {
+      if (!(await keepDrafts())) return;
       const result = await markMailboxThreadUnreadAction({
         mailboxId,
         threadId,
@@ -91,6 +100,7 @@ export function ThreadMenu({
 
   function move(to: MailboxFolder | "inbox") {
     startTransition(async () => {
+      if (!(await keepDrafts())) return;
       const moved = await moveTo(to);
       if (!moved?.ok) {
         toast.error(t("moveFailed"));

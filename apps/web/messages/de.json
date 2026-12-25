@@ -18856,10 +18856,7 @@
         "invalid": "Der Betreff oder die Nachricht ist leer oder zu lang.",
         "unconfirmed": "Das Senden wurde nicht bestätigt. Versuche es unverändert erneut: Die E-Mail geht nicht doppelt raus.",
         "Discard": {
-          "title": "Diese E-Mail verwerfen?",
-          "description": "Dein Entwurf geht verloren.",
-          "keep": "Weiterschreiben",
-          "confirm": "Verwerfen"
+          "title": "Diese E-Mail verwerfen?"
         }
       },
       "Files": {
@@ -18976,10 +18973,7 @@
         "sending": "Wird gesendet …",
         "sentStatus": "Gesendet",
         "Discard": {
-          "title": "Diese Antwort verwerfen?",
-          "description": "Dein Entwurf geht verloren.",
-          "keep": "Weiterschreiben",
-          "confirm": "Verwerfen"
+          "title": "Diese Antwort verwerfen?"
         }
       },
       "Sharing": {
@@ -19036,7 +19030,8 @@
           "description": "Er kommt für alle in diesem Postfach in den Papierkorb und wird nach 30 Tagen endgültig gelöscht. Bis dahin kannst du ihn zurückholen.",
           "keep": "Behalten",
           "confirm": "Löschen"
-        }
+        },
+        "draftNotSaved": "Noch sind nicht alle Entwürfe auf dieser Seite gespeichert, deshalb bleibt der Verlauf offen. Versuche es noch einmal."
       },
       "folders": "Ordner",
       "archive": "Archiv",
@@ -19050,6 +19045,43 @@
         "spamHint": "Hier kann er nicht beantwortet werden. Wer antworten darf, kann ihn in den Posteingang verschieben.",
         "trash": "Dieser Verlauf ist im Papierkorb",
         "trashHint": "Er wird 30 Tage nach dem Verschieben endgültig gelöscht. Wer antworten darf, kann ihn vorher in den Posteingang verschieben."
+      },
+      "drafts": "Entwürfe",
+      "draftsEmpty": "Keine Entwürfe.",
+      "draftsMore": "Nur die 100 neuesten Entwürfe werden angezeigt.",
+      "Draft": {
+        "label": "Entwurf",
+        "savedAt": "gespeichert {time}",
+        "open": "Entwurf öffnen",
+        "close": "Schließen",
+        "noRecipient": "(kein Empfänger)",
+        "saving": "Wird gespeichert…",
+        "saved": "Entwurf gespeichert",
+        "notSaved": "Noch nicht gespeichert. Gleich folgt ein neuer Versuch.",
+        "notSavedOnLeave": "Dein Entwurf konnte nicht gespeichert werden. Geh zurück und versuche es noch einmal.",
+        "closeFailed": "Dein Entwurf ist noch nicht gespeichert und bleibt deshalb offen.",
+        "unsettled": "Nicht gesendet: Dein Entwurf ist noch nicht gespeichert. Versuche es noch einmal.",
+        "openFailed": "Der Entwurf konnte nicht geladen werden. Versuche es noch einmal.",
+        "gone": "Dieser Entwurf wurde anderswo gesendet oder verworfen. Was hier steht, wird als neuer Entwurf gespeichert.",
+        "alreadyGone": "Dieser Entwurf wurde bereits gesendet oder verworfen.",
+        "writing": "{writer, select, me {Du schreibst diesen Entwurf, gespeichert {time}} other {{name} schreibt gerade, gespeichert {time}} nobody {In Resend geändert, gespeichert {time}}}",
+        "takeOver": "{writer, select, me {Bearbeiten} other {Übernehmen}}",
+        "takeOverFailed": "Der Entwurf konnte nicht übernommen werden. Versuche es noch einmal.",
+        "takeOverRefused": "Dieser Entwurf kann hier nicht bearbeitet werden. Sende ihn in Resend.",
+        "lost": "{writer, select, me {Dieser Entwurf wurde in einem anderen Fenster geändert.} nobody {Dieser Entwurf wurde in Resend geändert.} other {{name} schreibt jetzt an diesem Entwurf.}} Dein Text steht noch hier, wird aber nicht mehr gespeichert. Holst du den Entwurf zurück, ersetzt dein Text den gespeicherten.",
+        "takeBack": "Zurückholen",
+        "truncated": "Dieser Entwurf ist zu lang, um ihn hier zu bearbeiten. Sende ihn in Resend.",
+        "formatted": "Dieser Entwurf ist formatiert. Bearbeitest du ihn hier, bleibt nur der Klartext erhalten.",
+        "keptFiles": "Um andere Dateien hinzuzufügen, entferne zuerst diese.",
+        "removeFiles": "Alle Dateien entfernen",
+        "discardFailed": "Der Entwurf konnte nicht verworfen werden. Versuche es noch einmal.",
+        "discardChanged": "Nicht verworfen: Der Entwurf hat sich geändert. Öffne ihn erneut, um ihn zu sehen.",
+        "Discard": {
+          "saved": "{writer, select, me {Der Entwurf wird für alle gelöscht.} nobody {Der Entwurf wurde zuletzt in Resend geändert. Er wird für alle gelöscht.} other {{name} schreibt an diesem Entwurf. Er wird für alle gelöscht.}}",
+          "typed": "Was du hier geschrieben hast, geht verloren.",
+          "keep": "Behalten",
+          "confirm": "Verwerfen"
+        }
       }
     }
   },

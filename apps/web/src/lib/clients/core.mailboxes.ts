@@ -6,9 +6,12 @@ import {
   closeAdminMailbox as coreCloseAdminMailbox,
   connectAdminMailbox as coreConnectAdminMailbox,
   createAdminMailbox as coreCreateAdminMailbox,
+  deleteMailboxesByIdDraftsByDraftId as coreDeleteMailboxDraft,
   deleteMailboxesByIdMembersByUserId as coreDeleteMailboxesByIdMembersByUserId,
   deleteMailboxesByIdThreadsByThreadIdNotesByNoteId as coreDeleteMailboxThreadNote,
   disconnectAdminMailbox as coreDisconnectAdminMailbox,
+  getMailboxesByIdDraftsByDraftId as coreGetMailboxDraft,
+  getMailboxesByIdDrafts as coreGetMailboxDrafts,
   getMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtml as coreGetMailboxEmailHtml,
   getMailboxes as coreGetMailboxes,
   getMailboxesAvailability as coreGetMailboxesAvailability,
@@ -21,12 +24,14 @@ import {
   listAdminMailboxInboxes as coreListAdminMailboxInboxes,
   patchMailboxesById as corePatchMailboxesById,
   patchMailboxesByIdThreadsByThreadId as corePatchMailboxThread,
+  postMailboxesByIdDraftsByDraftIdTakeOver as corePostMailboxDraftTakeOver,
   postMailboxesByIdEmails as corePostMailboxEmail,
   postMailboxesByIdThreadsByThreadIdEmailsByEmailIdForward as corePostMailboxForward,
   postMailboxesByIdThreadsByThreadIdReply as corePostMailboxReply,
   postMailboxesByIdThreadsByThreadIdNotes as corePostMailboxThreadNote,
   postMailboxesByIdThreadsByThreadIdRead as corePostMailboxThreadRead,
   postMailboxesByIdThreadsByThreadIdUnread as corePostMailboxThreadUnread,
+  putMailboxesByIdDraftsByDraftId as corePutMailboxDraft,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
   type MailboxMember,
   type MailboxThread,
@@ -35,6 +40,7 @@ import {
   type PostMailboxForward,
   type PostMailboxReply,
   type PostMailboxThreadNote,
+  type PutMailboxDraft,
 } from "@sokosumi/core-client";
 import { executeCoreOperation, type GetCoreClient } from "./core.request";
 
@@ -303,6 +309,70 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to send the reply",
+      );
+    },
+    getMailboxDrafts(id: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreGetMailboxDrafts({ client, path: { id }, cache: "no-store" }),
+        "Failed to get the drafts",
+      );
+    },
+    getMailboxDraft(id: string, draftId: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreGetMailboxDraft({
+            client,
+            path: { id, draftId },
+            cache: "no-store",
+          }),
+        "Failed to get the draft",
+      );
+    },
+    putMailboxDraft(
+      id: string,
+      draftId: string,
+      body: PutMailboxDraft,
+      files?: File[],
+    ) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePutMailboxDraft({
+            client,
+            path: { id, draftId },
+            body,
+            ...withFiles(files),
+            cache: "no-store",
+          }),
+        "Failed to save the draft",
+      );
+    },
+    postMailboxDraftTakeOver(id: string, draftId: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePostMailboxDraftTakeOver({
+            client,
+            path: { id, draftId },
+            cache: "no-store",
+          }),
+        "Failed to take over the draft",
+      );
+    },
+    deleteMailboxDraft(id: string, draftId: string, revision: number) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreDeleteMailboxDraft({
+            client,
+            path: { id, draftId },
+            query: { revision },
+            cache: "no-store",
+          }),
+        "Failed to discard the draft",
       );
     },
     postMailboxEmail(id: string, body: PostMailboxEmail, files?: File[]) {

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { Activity, startTransition } from "react";
+import { Activity, type ComponentProps, startTransition } from "react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,12 +9,18 @@ import en from "@/messages/en.json";
 
 const mocks = vi.hoisted(() => ({
   send: vi.fn(),
+  save: vi.fn(),
+  takeOver: vi.fn(),
+  discard: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
   refresh: vi.fn(),
 }));
 vi.mock("@/lib/actions/mailbox/action", () => ({
   sendMailboxEmailAction: mocks.send,
+  saveMailboxDraftAction: mocks.save,
+  takeOverMailboxDraftAction: mocks.takeOver,
+  discardMailboxDraftAction: mocks.discard,
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -23,11 +29,12 @@ vi.mock("next/navigation", () => ({
     refresh: mocks.refresh,
   }),
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { MailboxCompose } from "./mailbox-compose.client";
 
 const copy = en.App.Mailboxes.Compose;
+const draftCopy = en.App.Mailboxes.Draft;
 const files = en.App.Mailboxes.Files;
 const button = (name: string) => screen.getByRole("button", { name });
 const refuse = (error: object) =>
@@ -73,6 +80,8 @@ describe("MailboxCompose", () => {
     window.history.replaceState(null, "", "/mailboxes/mb/new");
     vi.clearAllMocks();
     mocks.send.mockResolvedValue({ ok: true, value: { sent: true } });
+    mocks.save.mockResolvedValue({ ok: true, value: { revision: 1 } });
+    mocks.discard.mockResolvedValue({ ok: true, value: { discarded: true } });
   });
 
   it("sends the email with the keyboard and opens Sent", async () => {
@@ -186,7 +195,11 @@ describe("MailboxCompose", () => {
     user.rerender(page("hidden"));
     user.rerender(page("visible"));
     await user.click(button(copy.send));
-    expect(mocks.send.mock.calls[1]).toEqual(mocks.send.mock.calls[0]);
+    // Hiding the page saved it, so it goes out as that draft.
+    expect(mocks.send.mock.calls[1]?.[0]).toEqual({
+      ...mocks.send.mock.calls[0]?.[0],
+      savedDraft: { id: expect.any(String), revision: 1 },
+    });
     expect(mocks.replace).toHaveBeenCalledWith("/mailboxes/mb?folder=sent");
   });
 
@@ -242,11 +255,15 @@ describe("MailboxCompose", () => {
   it("asks before it discards text", async () => {
     const user = await write();
     await user.click(button(copy.discard));
-    await user.click(button(copy.Discard.keep));
+    await user.click(button(draftCopy.Discard.keep));
     expect(mocks.push).not.toHaveBeenCalled();
     expect(screen.getByLabelText(copy.message)).toHaveValue("Hi Ann");
     await user.click(button(copy.discard));
-    await user.click(button(copy.Discard.confirm));
+    await user.click(button(draftCopy.Discard.confirm));
+    // Leaving the form for the dialog saved it.
+    expect(mocks.discard).toHaveBeenCalledWith(
+      expect.objectContaining({ mailboxId: "mb", revision: 1 }),
+    );
     expect(mocks.push).toHaveBeenCalledWith("/mailboxes/mb");
   });
 
@@ -348,5 +365,103 @@ describe("MailboxCompose", () => {
     const text = { types: ["text/plain"], files: [] };
     expect(fireEvent.drop(message, { dataTransfer: text })).toBe(true);
     expect(screen.queryByRole("list", { name: files.list })).toBeNull();
+  });
+
+  describe("with a saved draft", () => {
+    const saved = {
+      id: "d1",
+      emailId: null,
+      threadId: null,
+      revision: 4,
+      editor: { id: "u1", name: "Me" },
+      isMine: true,
+      savedAt: new Date("2026-12-25T10:00:00.000Z"),
+      to: ["ann@example.com"],
+      cc: [],
+      bcc: [],
+      subject: "Hello",
+      text: "Hi Ann",
+      truncated: false,
+      formatted: false,
+      files: [],
+    };
+    const show = (draft: ComponentProps<typeof MailboxCompose>["saved"]) => {
+      render(
+        <NextIntlClientProvider locale="en" messages={en}>
+          <MailboxCompose
+            mailboxId="mb"
+            from="Sales <sales@cmo.xyz>"
+            canAttach
+            saved={draft}
+          />
+        </NextIntlClientProvider>,
+      );
+      return userEvent.setup();
+    };
+
+    it("opens it and sends it as that draft", async () => {
+      const user = show(saved);
+      expect(screen.getByLabelText(copy.subject)).toHaveValue("Hello");
+      await user.click(button(copy.send));
+      expect(mocks.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: ["ann@example.com"],
+          savedDraft: { id: "d1", revision: 4 },
+        }),
+      );
+      expect(mocks.save).not.toHaveBeenCalled();
+    });
+
+    it("saves on Close and goes to the drafts", async () => {
+      const user = show(saved);
+      await user.type(screen.getByLabelText(copy.message), "!");
+      await user.click(button(draftCopy.close));
+      expect(mocks.save).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          draftId: "d1",
+          revision: 4,
+          text: "Hi Ann!",
+        }),
+      );
+      expect(mocks.push).toHaveBeenCalledWith("/mailboxes/mb?folder=drafts");
+    });
+
+    it("sends nothing while Close is still saving", async () => {
+      const user = show(saved);
+      const text = screen.getByLabelText(copy.message);
+      await user.type(text, "!");
+      const saving = Promise.withResolvers<unknown>();
+      mocks.save.mockReturnValueOnce(saving.promise);
+      await user.click(button(draftCopy.close));
+      expect(button(draftCopy.close)).toHaveAttribute("aria-busy", "true");
+      expect(button(copy.send)).toBeDisabled();
+      expect(button(copy.discard)).toBeDisabled();
+      await user.type(text, " lost{Control>}{Enter}{/Control}");
+      expect(text).toHaveValue("Hi Ann!");
+      await act(async () => saving.reject(new Error("offline")));
+      expect(mocks.send).not.toHaveBeenCalled();
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(button(copy.send)).toBeEnabled();
+      expect(button(draftCopy.close)).not.toHaveAttribute("aria-busy");
+    });
+
+    it("asks before formatting is lost", async () => {
+      const user = show({ ...saved, formatted: true });
+      expect(screen.getByText(draftCopy.formatted)).toBeInTheDocument();
+      mocks.takeOver.mockResolvedValue({
+        ok: true,
+        value: { ...saved, formatted: true },
+      });
+      await user.click(button("Edit"));
+      expect(screen.getByLabelText(copy.message)).toHaveValue("Hi Ann");
+    });
+
+    it("says when it is gone", () => {
+      show("gone");
+      expect(screen.getByRole("status")).toHaveTextContent(
+        draftCopy.alreadyGone,
+      );
+      expect(screen.queryByLabelText(copy.message)).toBeNull();
+    });
   });
 });

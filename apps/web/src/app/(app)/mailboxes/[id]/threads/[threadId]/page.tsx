@@ -10,6 +10,7 @@ import { mailboxService } from "@/lib/services/mailbox.service";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import { mailboxNames } from "@/lib/utils/mailbox-names";
 import { listHref } from "../../list-query";
+import { DraftLabel } from "../../saved-draft.client";
 import {
   EmailActionsProvider,
   EmailHeaderActions,
@@ -214,6 +215,17 @@ export default async function MailboxThreadPage({
   };
   const timeOf = (email: MailboxThread["emails"][number]) =>
     format.dateTime(new Date(email.receivedAt), "dateTimeMedium");
+  // A Core deployed before this page sends no drafts.
+  const drafts = thread.drafts ?? [];
+  const draftFor = (email: MailboxThread["emails"][number]) =>
+    drafts.find(({ emailId }) => emailId === email.id);
+  /** The ones no form of this page opens. */
+  const otherDrafts = drafts.filter(
+    (draft) =>
+      !thread.emails.some(
+        (email) => email.id === draft.emailId && actionsFor(email),
+      ),
+  );
   const formsOf = (email: MailboxThread["emails"][number]) => {
     const actions = actionsFor(email);
     return mailbox && actions ? (
@@ -226,6 +238,7 @@ export default async function MailboxThreadPage({
         mailboxAddress={mailbox.address}
         canAttach={mailbox.canAttach}
         email={{ mailboxId: id, threadId, emailId: email.id }}
+        savedDraft={draftFor(email)}
         listedIds={[...thread.emails, ...(thread.unlisted ?? [])].map(
           ({ id }) => id,
         )}
@@ -561,6 +574,9 @@ export default async function MailboxThreadPage({
         key={`${threadId}-${cursor ?? ""}`}
         emailId={start?.id ?? null}
       />
+      {otherDrafts.map((draft) => (
+        <DraftLabel key={draft.id} draft={draft} />
+      ))}
       {/* A Core deployed before this page sends none. */}
       {thread.unlisted?.map((reply) => (
         <p

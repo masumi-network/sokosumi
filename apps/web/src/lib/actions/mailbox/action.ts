@@ -1,9 +1,11 @@
 "use server";
 
 import type {
+  MailboxDraftContent,
   MailboxEmailHtml,
   MailboxReplySent,
   MailboxReplyTarget,
+  MailboxSavedDraft,
 } from "@sokosumi/core-client";
 import { MAILBOX_MAX_FILES } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
@@ -131,6 +133,12 @@ const emailSchema = z.object({
 });
 // Core checks each address and the limit across the lists.
 const recipients = z.array(z.string().trim().min(1).max(320)).min(1).max(10);
+/** The saved draft an email goes out as; Core removes it then. */
+const savedDraftSchema = z.object({
+  id: z.uuid(),
+  revision: z.int().min(1),
+  replaceFiles: z.boolean().optional(),
+});
 const replySchema = emailSchema.extend({
   expectedRecipients: z.array(z.string()).min(1).max(10),
   cc: recipients.optional(),
@@ -142,6 +150,7 @@ const replySchema = emailSchema.extend({
   answersKey: z.string().max(64).optional(),
   // Core checks their names and sizes.
   files: z.array(z.instanceof(File)).max(MAILBOX_MAX_FILES).optional(),
+  savedDraft: savedDraftSchema.optional(),
 });
 const newEmailSchema = replySchema
   .pick({
@@ -152,21 +161,36 @@ const newEmailSchema = replySchema
     draftId: true,
     unresolvedReplyId: true,
     files: true,
+    savedDraft: true,
   })
   .extend({
     to: recipients,
     subject: z.string().trim().min(1).max(2_000),
   });
 const forwardSchema = newEmailSchema
-  .omit({ subject: true, files: true })
+  .omit({ subject: true, files: true, savedDraft: true })
   .extend(emailSchema.shape)
   .extend({ text: newEmailSchema.shape.text.optional() });
+const conflictDraft = z.object({
+  id: z.string(),
+  revision: z.number(),
+  editor: z.object({ id: z.string(), name: z.string() }).nullable(),
+});
 const conflictDetails = z.object({
   recipients: z.array(z.string()).optional(),
   unresolvedReplyId: z.string().optional(),
   unresolvedKind: z.literal("forward").optional().catch(undefined),
   answersKey: z.string().optional(),
+  draft: conflictDraft.optional().catch(undefined),
 });
+
+/** Core's answer to a refused email or draft, for its form. */
+export type MailboxRefusal = ActionError &
+  Omit<z.infer<typeof conflictDetails>, "draft"> & {
+    status?: number;
+    /** The draft as it is now, when someone else writes it or it changed. */
+    draft?: z.infer<typeof conflictDraft> & { isMine: boolean };
+  };
 
 const threadSchema = emailSchema.omit({ emailId: true });
 
@@ -357,18 +381,29 @@ type SendMailboxReplyRequest = AuthenticatedRequest &
   z.infer<typeof replySchema>;
 
 /** What a refused or unclear send tells the form. */
-function sendFailure(error: unknown) {
-  const isCoreError = error instanceof CoreApiRequestError;
-  const status = isCoreError ? error.status : undefined;
+function sendFailure(error: unknown, userId?: string) {
+  const status =
+    error instanceof CoreApiRequestError ? error.status : undefined;
   // The Mailbox shows what is known of an email that may be out.
   if (status === undefined || status === 409 || status >= 500)
     revalidatePath("/mailboxes", "layout");
-  const details = conflictDetails.safeParse(isCoreError ? error.details : null);
+  return refusal(error, userId);
+}
+
+/** Core's answer with what the form needs to react to it. */
+function refusal(error: unknown, userId?: string) {
+  const isCoreError = error instanceof CoreApiRequestError;
+  const status = isCoreError ? error.status : undefined;
+  const { draft, ...details } =
+    conflictDetails.safeParse(isCoreError ? error.details : null).data ?? {};
   return toActionResult(
     err({
       ...toCoreApiActionError(error),
       ...(status && { status }),
-      ...(details.success && details.data),
+      ...details,
+      ...(draft && {
+        draft: { ...draft, isMine: draft.editor?.id === userId },
+      }),
     }),
   );
 }
@@ -388,10 +423,7 @@ function isOlderCore(error: unknown) {
 /** Sends one reply. A refusal names the addresses it is about; a conflict the new recipients, the unconfirmed earlier reply or the answers of others. */
 export const sendMailboxReplyAction = withSession<
   SendMailboxReplyRequest,
-  ActionResultDto<
-    MailboxReplySent,
-    ActionError & z.infer<typeof conflictDetails>
-  >
+  ActionResultDto<MailboxReplySent, MailboxRefusal>
 >(async (params) => {
   const parsed = replySchema.safeParse(params);
   if (!parsed.success)
@@ -417,7 +449,7 @@ export const sendMailboxReplyAction = withSession<
         return mailboxService.reply(mailboxId, threadId, reply, files);
       });
   } catch (error) {
-    return sendFailure(error);
+    return sendFailure(error, params.session.user.id);
   }
   revalidatePath("/mailboxes", "layout");
   return toActionResult(ok(sent));
@@ -429,7 +461,7 @@ type SendMailboxEmailRequest = AuthenticatedRequest &
 /** Sends one new email. A refusal names the bad addresses, a conflict the unconfirmed earlier email. */
 export const sendMailboxEmailAction = withSession<
   SendMailboxEmailRequest,
-  ActionResultDto<{ sent: true }, ActionError & z.infer<typeof conflictDetails>>
+  ActionResultDto<{ sent: true }, MailboxRefusal>
 >(async (params) => {
   const parsed = newEmailSchema.safeParse(params);
   if (!parsed.success)
@@ -440,7 +472,7 @@ export const sendMailboxEmailAction = withSession<
   try {
     await mailboxService.sendNew(mailboxId, email, files);
   } catch (error) {
-    return sendFailure(error);
+    return sendFailure(error, params.session.user.id);
   }
   revalidatePath("/mailboxes", "layout");
   return toActionResult(ok({ sent: true }));
@@ -452,7 +484,7 @@ type SendMailboxForwardRequest = AuthenticatedRequest &
 /** Forwards one received email with all its files. Refusals and conflicts as for a new email. */
 export const sendMailboxForwardAction = withSession<
   SendMailboxForwardRequest,
-  ActionResultDto<{ sent: true }, ActionError & z.infer<typeof conflictDetails>>
+  ActionResultDto<{ sent: true }, MailboxRefusal>
 >(async (params) => {
   const parsed = forwardSchema.safeParse(params);
   if (!parsed.success)
@@ -463,8 +495,105 @@ export const sendMailboxForwardAction = withSession<
   try {
     await mailboxService.forward(mailboxId, threadId, emailId, forward);
   } catch (error) {
-    return sendFailure(error);
+    return sendFailure(error, params.session.user.id);
   }
   revalidatePath("/mailboxes", "layout");
   return toActionResult(ok({ sent: true }));
+});
+
+const draftSchema = z.object({ mailboxId: z.uuid(), draftId: z.uuid() });
+const saveDraftSchema = draftSchema.extend({
+  revision: z.int().min(0),
+  reply: emailSchema.omit({ mailboxId: true }).optional(),
+  to: recipients.optional(),
+  cc: recipients.optional(),
+  bcc: recipients.optional(),
+  subject: z.string().max(2_000).optional(),
+  text: z.string().max(50_000),
+  replaceFiles: z.boolean().optional(),
+  files: replySchema.shape.files,
+});
+
+/** A saved draft, and whether the person asking is the one who writes it. */
+export type OpenedMailboxDraft = MailboxDraftContent & { isMine: boolean };
+
+/**
+ * Saves a draft while its form stays open, so it revalidates nothing: that
+ * would render the thread again every few seconds.
+ */
+export const saveMailboxDraftAction = withSession<
+  AuthenticatedRequest & z.infer<typeof saveDraftSchema>,
+  ActionResultDto<MailboxSavedDraft, MailboxRefusal>
+>(async (params) => {
+  const parsed = saveDraftSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(
+      err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
+    );
+  const { mailboxId, draftId, files, ...draft } = parsed.data;
+  try {
+    return toActionResult(
+      ok(await mailboxService.saveDraft(mailboxId, draftId, draft, files)),
+    );
+  } catch (error) {
+    return refusal(error, params.session.user.id);
+  }
+});
+
+type DraftRequest = AuthenticatedRequest & z.infer<typeof draftSchema>;
+
+/** The draft as last saved, also when someone else writes it. */
+export const getMailboxDraftAction = withSession<
+  DraftRequest,
+  ActionResultDto<OpenedMailboxDraft, MailboxRefusal>
+>(async ({ session, ...params }) => {
+  const parsed = draftSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, draftId } = parsed.data;
+  try {
+    const draft = await mailboxService.draft(mailboxId, draftId);
+    return toActionResult(
+      ok({ ...draft, isMine: draft.editor?.id === session.user.id }),
+    );
+  } catch (error) {
+    return refusal(error);
+  }
+});
+
+/** Makes the caller the one who writes the draft; the other's next save is refused. */
+export const takeOverMailboxDraftAction = withSession<
+  DraftRequest,
+  ActionResultDto<OpenedMailboxDraft, MailboxRefusal>
+>(async (params) => {
+  const parsed = draftSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, draftId } = parsed.data;
+  try {
+    const draft = await mailboxService.takeOverDraft(mailboxId, draftId);
+    return toActionResult(ok({ ...draft, isMine: true }));
+  } catch (error) {
+    return refusal(error);
+  }
+});
+
+const discardDraftSchema = draftSchema.extend({ revision: z.int().min(1) });
+
+/** Deletes a draft for everyone, as the caller last saw it. */
+export const discardMailboxDraftAction = withSession<
+  AuthenticatedRequest & z.infer<typeof discardDraftSchema>,
+  ActionResultDto<{ discarded: true }, MailboxRefusal>
+>(async (params) => {
+  const parsed = discardDraftSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, draftId, revision } = parsed.data;
+  try {
+    await mailboxService.discardDraft(mailboxId, draftId, revision);
+  } catch (error) {
+    return refusal(error, params.session.user.id);
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ discarded: true }));
 });

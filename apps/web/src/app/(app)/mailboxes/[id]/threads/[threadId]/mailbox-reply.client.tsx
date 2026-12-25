@@ -1,7 +1,11 @@
 "use client";
 
-import type { MailboxReplyTarget } from "@sokosumi/core-client";
+import type {
+  MailboxReplyTarget,
+  MailboxSavedDraft,
+} from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   type FormEvent,
@@ -14,21 +18,18 @@ import {
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  type DraftFields,
+  useMailboxDraftAutosave,
+} from "@/hooks/effects/use-mailbox-draft-autosave";
+import {
+  getMailboxDraftAction,
   getMailboxReplyTargetAction,
+  type OpenedMailboxDraft,
+  saveMailboxDraftAction,
   sendMailboxReplyAction,
 } from "@/lib/actions/mailbox/action";
 import { cn } from "@/lib/utils";
@@ -36,11 +37,21 @@ import {
   type AddressList,
   addressesOf,
   CopyFields,
+  completeOf,
   copiesOf,
+  listOf,
   MAX_RECIPIENTS,
   NO_ADDRESSES,
 } from "../../address-fields.client";
 import { EmailFilesField, useEmailFiles } from "../../email-files.client";
+import {
+  DiscardDraft,
+  DraftLabel,
+  DraftLost,
+  DraftStatus,
+  isEditable,
+  ReadOnlyDraft,
+} from "../../saved-draft.client";
 import {
   type EmailAsk,
   focusOpener,
@@ -74,7 +85,12 @@ interface MailboxReplyProps {
   canAttach: boolean | undefined;
   /** The emails and unlisted replies the thread shows. */
   listedIds: string[];
+  /** The saved draft of a reply to it, and who writes it. */
+  savedDraft?: MailboxSavedDraft;
 }
+
+/** The draft of an open form belongs to whoever has it open. */
+const OWN = { editor: null, isMine: true };
 
 type Notice =
   | "recipientsChanged"
@@ -167,6 +183,20 @@ function leftOffBy({ target, cc, bcc }: Draft, addresses: string[] = []) {
   return addresses.filter((address) => !reached.has(address));
 }
 
+/** What a saved draft keeps of it; Core reads whom it answers itself. */
+const fieldsOf = ({ cc, bcc, text }: Draft): DraftFields => ({
+  cc: completeOf(cc),
+  bcc: completeOf(bcc),
+  text,
+});
+
+const withSaved = (draft: Draft, saved: OpenedMailboxDraft): Draft => ({
+  ...draft,
+  cc: listOf(saved.cc),
+  bcc: listOf(saved.bcc),
+  text: saved.text,
+});
+
 /** The draft as "Reply all": everyone in Cc, unless it may already be out. */
 function toEveryone(draft: Draft): Draft {
   if (!draft.next || draft.isTextLocked) return draft;
@@ -190,12 +220,20 @@ export function MailboxReply({
   canCopy,
   canAttach,
   listedIds,
+  savedDraft,
 }: MailboxReplyProps) {
   const t = useTranslations("App.Mailboxes.Reply");
   const tFiles = useTranslations("App.Mailboxes.Files");
   const tForward = useTranslations("App.Mailboxes.Forward");
+  const tDraft = useTranslations("App.Mailboxes.Draft");
+  const router = useRouter();
   const id = useId();
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** A saved draft that is only shown, and the form it would open in. */
+  const [shown, setShown] = useState<{
+    saved: OpenedMailboxDraft;
+    form: Draft;
+  } | null>(null);
   const attached = useEmailFiles();
   const [notice, setNotice] = useState<Notice | null>(null);
   /** The addresses the notice is about, when Core named them. */
@@ -206,6 +244,9 @@ export function MailboxReply({
   const [isSending, setIsSending] = useState(false);
   const [sent, setSent] = useState<{ emailId: string; text: string }[]>([]);
   const [isDiscarding, setIsDiscarding] = useState(false);
+  const [isLoadingDraft, setIsLoadingDraft] = useState(false);
+  /** Closing, once the draft is saved: no send or new text until then. */
+  const [isKeeping, setIsKeeping] = useState(false);
   const [forward, setForward] = useState<"closed" | "open" | "blocked">(
     "closed",
   );
@@ -216,6 +257,29 @@ export function MailboxReply({
   const replyForm = useRef<HTMLDivElement>(null);
   const forwardForm = useRef<HTMLDivElement>(null);
   const blocked = blockedFiles(forwardFiles ?? []);
+  const autosave = useMailboxDraftAutosave({
+    fields: draft && fieldsOf(draft),
+    files: attached.files,
+    isPaused: isSending || Boolean(draft?.isTextLocked) || !draft?.next,
+    // Core takes drafts where a reply may name people.
+    save: canCopy
+      ? ({ cc, bcc, text }, { id: draftId, ...version }) =>
+          saveMailboxDraftAction({
+            mailboxId: email.mailboxId,
+            draftId,
+            reply: { threadId: email.threadId, emailId: email.emailId },
+            ...(cc?.length && { cc }),
+            ...(bcc?.length && { bcc }),
+            text,
+            ...version,
+          })
+      : null,
+    onLeave(isSaved) {
+      if (!isSaved) toast.error(tDraft("notSavedOnLeave"));
+      // The list and the thread name the draft.
+      else router.refresh();
+    },
+  });
 
   useEmailActionRunner(email.emailId, (ask) => {
     if (ask.action === "forward") {
@@ -229,9 +293,14 @@ export function MailboxReply({
       return;
     }
     if (isOpening.current) return;
+    if (shown) {
+      focusText(replyForm);
+      return;
+    }
     if (!draft) return handleOpen(ask);
     show(replyForm, () => {
-      if (ask.action === "replyAll" && !isSending) setDraft(toEveryone(draft));
+      if (ask.action === "replyAll" && !isSending && !isKeeping)
+        setDraft(toEveryone(draft));
     });
     focusText(replyForm);
   });
@@ -243,7 +312,11 @@ export function MailboxReply({
   }
 
   function focusText(form: RefObject<HTMLElement | null>) {
-    form.current?.querySelector("textarea")?.focus();
+    // A draft that is only shown has no text field.
+    (
+      form.current?.querySelector("textarea") ??
+      form.current?.querySelector("button")
+    )?.focus();
   }
 
   function handleForwardClose() {
@@ -261,9 +334,19 @@ export function MailboxReply({
       threadId,
       emailId,
     }).catch(() => null);
+    const draftId = result?.ok ? result.value.draft?.id : undefined;
+    const read = draftId
+      ? await getMailboxDraftAction({ mailboxId, draftId }).catch(() => null)
+      : null;
+    const saved = read?.ok ? read.value : undefined;
+    // Sent or discarded a moment ago: the form starts empty.
+    const isGone =
+      read?.ok === false &&
+      read.error.kind === CORE_API_ERROR_KINDS.MAILBOX_SAVED_DRAFT_GONE;
     isOpening.current = false;
     show(replyForm, () => {
-      if (!result?.ok) return setNotice("targetFailed");
+      if (!result?.ok || (draftId && !saved && !isGone))
+        return setNotice("targetFailed");
       if (result.value.recipients.length === 0) return setNotice("none");
       const opened: Draft = {
         target: result.value,
@@ -275,18 +358,52 @@ export function MailboxReply({
         // Core's limit; a missing id only warns once more than needed.
         shownIds: listedIds.slice(0, 1_000),
       };
-      setDraft(action === "replyAll" ? toEveryone(opened) : opened);
+      if (saved && !isEditable(saved)) return setShown({ saved, form: opened });
+      const form = saved ? withSaved(opened, saved) : opened;
+      const next = action === "replyAll" ? toEveryone(form) : form;
+      // Everyone in Cc is no text of a person: alone it is not worth a draft.
+      autosave.open(fieldsOf(saved ? form : next), saved);
+      setDraft(next);
     });
+  }
+
+  /** The form with a draft taken over, as it was last saved. */
+  function handleTaken(form: Draft, saved: OpenedMailboxDraft) {
+    const next = withSaved(form, saved);
+    show(replyForm, () => {
+      autosave.open(fieldsOf(next), saved);
+      setShown(null);
+      setDraft(next);
+    });
+    router.refresh();
+  }
+
+  /** Closes the form and keeps its draft; open when that did not work. */
+  async function handleKeep() {
+    setIsKeeping(true);
+    try {
+      if (await autosave.flush()) return handleCloseAndRefresh();
+      toast.error(tDraft("closeFailed"));
+    } finally {
+      setIsKeeping(false);
+    }
   }
 
   function handleClose() {
     flushSync(() => {
       setDraft(null);
+      setShown(null);
       attached.clear();
       setNotice(null);
       setIsDiscarding(false);
     });
     focusOpener(email.emailId, replyOpener.current);
+  }
+
+  /** Closes it where the page still shows the draft as it was. */
+  function handleCloseAndRefresh() {
+    handleClose();
+    router.refresh();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
@@ -306,12 +423,21 @@ export function MailboxReply({
 
   async function handleSend() {
     if (!draft?.next || isSending || !draft.text.trim()) return;
+    if (autosave.conflict || isKeeping) return;
     if (recipientCount(draft) > MAX_RECIPIENTS) return;
     setIsSending(true);
     setNotice(null);
     try {
-      const files = await attached.read();
+      const version = await autosave.settle(attached.files);
+      const isSaved = version !== null && version.revision > 0;
+      // The draft has its files: only a change of them goes out again.
+      const files =
+        isSaved && !version.replaceFiles ? [] : await attached.read();
       if (!files) return;
+      if (!version) {
+        toast.error(tDraft("unsettled"));
+        return;
+      }
       const { mailboxId, threadId, emailId } = email;
       const result = await sendMailboxReplyAction({
         mailboxId,
@@ -325,11 +451,26 @@ export function MailboxReply({
         shownIds: draft.shownIds,
         answersKey: draft.answersKey,
         ...(files.length > 0 && { files }),
+        ...(isSaved && {
+          savedDraft: {
+            id: version.id,
+            revision: version.revision,
+            ...(version.replaceFiles && { replaceFiles: true }),
+          },
+        }),
       }).catch(() => null);
       if (result?.ok) {
         toast.success(t("sent"));
         setSent([...sent, { emailId: result.value.emailId, text: draft.text }]);
         return handleClose();
+      }
+      if (
+        result?.error.kind ===
+          CORE_API_ERROR_KINDS.MAILBOX_SAVED_DRAFT_CHANGED ||
+        result?.error.kind === CORE_API_ERROR_KINDS.MAILBOX_SAVED_DRAFT_GONE
+      ) {
+        autosave.refused(result.error);
+        return;
       }
       const next = result ? noticeFor(result.error) : "unconfirmed";
       if (next === "recipientsChanged" && result?.error.recipients)
@@ -399,6 +540,48 @@ export function MailboxReply({
         />
       ) : draft ? (
         <div ref={replyForm}>{renderForm(draft)}</div>
+      ) : shown ? (
+        <div ref={replyForm} className="flex flex-col gap-3">
+          <FormTitle>{t("title", { name, time })}</FormTitle>
+          <ReadOnlyDraft
+            mailboxId={email.mailboxId}
+            draft={shown.saved}
+            discardTitle={t("Discard.title")}
+            onTaken={(saved) => handleTaken(shown.form, saved)}
+            onGone={handleCloseAndRefresh}
+            close={
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                autoFocus
+                onClick={handleClose}
+              >
+                {tDraft("close")}
+              </Button>
+            }
+          />
+        </div>
+      ) : savedDraft ? (
+        <div className="flex flex-col items-start gap-1">
+          <FormTitle>{t("title", { name, time })}</FormTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <DraftLabel draft={savedDraft} />
+            <Button
+              type="button"
+              size="sm"
+              loading={isLoadingDraft}
+              onClick={async ({ currentTarget: control }) => {
+                if (isOpening.current) return;
+                setIsLoadingDraft(true);
+                await handleOpen({ action: "reply", control });
+                setIsLoadingDraft(false);
+              }}
+            >
+              {tDraft("open")}
+            </Button>
+          </div>
+        </div>
       ) : null}
       {forward === "open" && forwardFiles ? (
         <div ref={forwardForm}>
@@ -432,10 +615,16 @@ export function MailboxReply({
 
   function renderForm(current: Draft) {
     const { target, text, next } = current;
+    // No longer this form's to save or delete, only to read.
+    const isLost = autosave.conflict !== null;
+    const isLocal = isLost || Boolean(current.isTextLocked);
+    const isLocked = isLocal || !next || isKeeping;
     const isDirty =
+      autosave.isSaved ||
       text.trim() !== "" ||
       attached.files.length > 0 ||
       [current.cc, current.bcc].flatMap(addressesOf).length > 0;
+    const isKept = canCopy && (autosave.isSaved || autosave.hasUnsaved);
     const recipient = target.recipients.join(", ");
     // A Core deployed before this page names neither.
     const addable = leftOffBy(current, target.replyAll);
@@ -444,6 +633,9 @@ export function MailboxReply({
       <form
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
+        onBlur={({ currentTarget, relatedTarget }) => {
+          if (!currentTarget.contains(relatedTarget)) void autosave.flush();
+        }}
         aria-labelledby={`${id}-title`}
         className="flex w-full flex-col gap-3"
       >
@@ -451,10 +643,14 @@ export function MailboxReply({
         <EmailFilesField
           attached={attached}
           canAttach={canAttach}
-          isLocked={Boolean(current.isTextLocked) || !next}
+          isLocked={isLocked}
           size="sm"
+          kept={{
+            files: autosave.keptFiles,
+            onRemove: autosave.removeKeptFiles,
+          }}
           send={
-            next ? (
+            next && !isLost ? (
               <Button
                 type="submit"
                 size="sm"
@@ -463,7 +659,9 @@ export function MailboxReply({
                   next === "sendAnyway" ? undefined : "Meta+Enter Control+Enter"
                 }
                 disabled={
-                  !text.trim() || recipientCount(current) > MAX_RECIPIENTS
+                  isKeeping ||
+                  !text.trim() ||
+                  recipientCount(current) > MAX_RECIPIENTS
                 }
               >
                 {t(next)}
@@ -471,14 +669,31 @@ export function MailboxReply({
             ) : null
           }
           cancel={
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => (isDirty ? setIsDiscarding(true) : handleClose())}
-            >
-              {t("cancel")}
-            </Button>
+            <>
+              {isKept && (isKeeping || !isLocked) ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  loading={isKeeping}
+                  onClick={() => void handleKeep()}
+                >
+                  {tDraft("close")}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={isKeeping}
+                onClick={() =>
+                  isDirty ? setIsDiscarding(true) : handleClose()
+                }
+              >
+                {isKept ? tDraft("Discard.confirm") : t("cancel")}
+              </Button>
+              {canCopy ? <DraftStatus autosave={autosave} /> : null}
+            </>
           }
         >
           <p className="text-sm break-all">
@@ -503,7 +718,7 @@ export function MailboxReply({
               ))}
             </p>
           ) : null}
-          {canCopy && addable.length > 0 && next && !current.isTextLocked ? (
+          {canCopy && addable.length > 0 && !isLocked ? (
             <Button
               type="button"
               size="sm"
@@ -523,7 +738,7 @@ export function MailboxReply({
               bcc={current.bcc}
               onChange={(lists) => setDraft({ ...current, ...lists })}
               count={recipientCount(current)}
-              isLocked={current.isTextLocked || !next}
+              isLocked={isLocked}
             />
           ) : null}
           <div className="flex flex-col gap-2">
@@ -538,33 +753,30 @@ export function MailboxReply({
               rows={3}
               className="min-h-24 md:min-h-20"
               value={text}
-              readOnly={current.isTextLocked || !next}
+              readOnly={isLocked}
               onChange={(event) =>
                 setDraft({ ...current, text: event.target.value })
               }
             />
           </div>
           {alert}
+          <DraftLost mailboxId={email.mailboxId} autosave={autosave} />
         </EmailFilesField>
-        <AlertDialog open={isDiscarding} onOpenChange={setIsDiscarding}>
-          <AlertDialogContent
-            // No trigger to return to: "Keep writing" means the text.
-            onCloseAutoFocus={() => document.getElementById(id)?.focus()}
-          >
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t("Discard.title")}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t("Discard.description")}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t("Discard.keep")}</AlertDialogCancel>
-              <AlertDialogAction onClick={handleClose}>
-                {t("Discard.confirm")}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <DiscardDraft
+          mailboxId={email.mailboxId}
+          draft={isLocal || !autosave.isSaved ? null : OWN}
+          isOpen={isDiscarding}
+          onOpenChange={setIsDiscarding}
+          title={t("Discard.title")}
+          onDiscarded={handleCloseAndRefresh}
+          settle={async () =>
+            isLocal
+              ? { id: current.id, revision: 0 }
+              : autosave.settle(attached.files)
+          }
+          // No trigger to return to: "Keep writing" means the text.
+          onCloseAutoFocus={() => document.getElementById(id)?.focus()}
+        />
       </form>
     );
   }

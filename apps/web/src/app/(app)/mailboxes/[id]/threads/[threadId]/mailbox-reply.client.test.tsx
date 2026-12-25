@@ -8,19 +8,34 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { Activity, startTransition } from "react";
+import { Activity, type ComponentProps, startTransition } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { createFormats } from "@/i18n/time-format";
 import en from "@/messages/en.json";
 
-const mocks = vi.hoisted(() => ({ target: vi.fn(), send: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  target: vi.fn(),
+  send: vi.fn(),
+  save: vi.fn(),
+  read: vi.fn(),
+  takeOver: vi.fn(),
+  discard: vi.fn(),
+  refresh: vi.fn(),
+}));
 vi.mock("@/lib/actions/mailbox/action", () => ({
   getMailboxReplyTargetAction: mocks.target,
   sendMailboxReplyAction: mocks.send,
   sendMailboxForwardAction: vi.fn(),
+  saveMailboxDraftAction: mocks.save,
+  getMailboxDraftAction: mocks.read,
+  takeOverMailboxDraftAction: mocks.takeOver,
+  discardMailboxDraftAction: mocks.discard,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mocks.refresh }),
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import {
   EmailActionsProvider,
@@ -31,6 +46,26 @@ import { MailboxReply } from "./mailbox-reply.client";
 
 const ANN = "ann@example.com";
 const copy = en.App.Mailboxes.Reply;
+const draftCopy = en.App.Mailboxes.Draft;
+
+const saved = {
+  id: "d1",
+  emailId: "e1",
+  threadId: "th",
+  revision: 4,
+  editor: { id: "u1", name: "Me" },
+  isMine: true,
+  savedAt: new Date(),
+  to: [],
+  cc: ["bea@example.com"],
+  bcc: [],
+  subject: "",
+  text: "Dear Ann",
+  truncated: false,
+  formatted: false,
+  files: [],
+};
+const bobs = { ...saved, editor: { id: "u2", name: "Bob" }, isMine: false };
 
 const BAR = copy.bar.replace("{name}", "Ann");
 const BOX = "team@cmo.xyz";
@@ -40,9 +75,15 @@ function tree(
   listedIds = ["e1"],
   canCopy = false,
   mode: "visible" | "hidden" = "visible",
+  savedDraft?: ComponentProps<typeof MailboxReply>["savedDraft"],
 ) {
   return (
-    <NextIntlClientProvider locale="en" messages={en}>
+    <NextIntlClientProvider
+      locale="en"
+      messages={en}
+      formats={createFormats("h23")}
+      timeZone="UTC"
+    >
       <Activity mode={mode}>
         <EmailActionsProvider>
           <MailboxReply
@@ -54,6 +95,7 @@ function tree(
             canCopy={canCopy}
             canAttach
             listedIds={listedIds}
+            savedDraft={savedDraft}
           />
           <ReplyBar
             emailId={emailId}
@@ -114,6 +156,11 @@ describe("MailboxReply", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.send.mockResolvedValue({ ok: true, value: { emailId: "r1" } });
+    mocks.save.mockResolvedValue({
+      ok: true,
+      value: { ...saved, revision: 1 },
+    });
+    mocks.discard.mockResolvedValue({ ok: true, value: { discarded: true } });
   });
 
   it("shows who gets the reply, sends to exactly them and closes", async () => {
@@ -431,7 +478,9 @@ describe("MailboxReply", () => {
     expect(mocks.send).not.toHaveBeenCalled();
     if (!screen.queryByRole("alertdialog"))
       await user.click(screen.getByRole("button", { name: copy.cancel }));
-    await user.click(screen.getByRole("button", { name: copy.Discard.keep }));
+    await user.click(
+      screen.getByRole("button", { name: draftCopy.Discard.keep }),
+    );
     expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
     await waitFor(() =>
       expect(screen.getByLabelText(copy.label)).toHaveFocus(),
@@ -439,7 +488,9 @@ describe("MailboxReply", () => {
 
     await user.click(screen.getByRole("button", { name: copy.cancel }));
     await user.click(
-      screen.getByRole("button", { name: copy.Discard.confirm }),
+      screen.getByRole("button", {
+        name: draftCopy.Discard.confirm,
+      }),
     );
     expect(screen.queryByLabelText(copy.label)).toBeNull();
 
@@ -454,8 +505,157 @@ describe("MailboxReply", () => {
     const user = await open([ANN], ANN, {}, true);
     await user.click(await screen.findByRole("button", { name: "Add Bcc" }));
     await user.type(screen.getByLabelText("Bcc"), "bea@example.com");
-    await user.click(screen.getByRole("button", { name: copy.cancel }));
+    await user.click(
+      screen.getByRole("button", { name: draftCopy.Discard.confirm }),
+    );
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  describe("with a saved draft", () => {
+    const openSaved = async (draft: object, canCopy = true) => {
+      mocks.read.mockResolvedValue({ ok: true, value: draft });
+      return open([ANN], ANN, { draft: { id: "d1" } } as object, canCopy);
+    };
+    const button = (name: string) => screen.getByRole("button", { name });
+
+    it("opens where it was left and sends it as that draft", async () => {
+      const user = await openSaved({
+        ...saved,
+        files: [{ name: "offer.pdf", size: 5 }],
+      });
+      expect(await screen.findByLabelText(copy.label)).toHaveValue("Dear Ann");
+      expect(button("Remove bea@example.com")).toBeInTheDocument();
+      expect(screen.getByText("offer.pdf")).toBeInTheDocument();
+      await user.click(sendButton());
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(mocks.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: "Dear Ann",
+          cc: ["bea@example.com"],
+          savedDraft: { id: "d1", revision: 4 },
+        }),
+      );
+      expect(mocks.send.mock.calls[0]?.[0]).not.toHaveProperty("files");
+    });
+
+    it("saves what is typed and keeps it on Close", async () => {
+      const user = await open([ANN], ANN, {}, true);
+      await user.type(await screen.findByLabelText(copy.label), "Hi");
+      await user.click(button(draftCopy.close));
+      expect(mocks.save).toHaveBeenCalledExactlyOnceWith({
+        mailboxId: "mb",
+        draftId: expect.any(String),
+        reply: { threadId: "th", emailId: "e1" },
+        text: "Hi",
+        revision: 0,
+      });
+      expect(screen.queryByLabelText(copy.label)).toBeNull();
+      expect(mocks.refresh).toHaveBeenCalled();
+      expect(mocks.discard).not.toHaveBeenCalled();
+    });
+
+    it("stays open on Close while the text is not saved", async () => {
+      mocks.save.mockRejectedValue(new Error("offline"));
+      const user = await open([ANN], ANN, {}, true);
+      await user.type(await screen.findByLabelText(copy.label), "Hi");
+      await user.click(button(draftCopy.close));
+      expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
+      expect(screen.getByText(draftCopy.notSaved)).toBeInTheDocument();
+    });
+
+    it("sends nothing while Close is still saving", async () => {
+      const user = await open([ANN], ANN, {}, true);
+      const text = await screen.findByLabelText(copy.label);
+      await user.type(text, "Hi");
+      const saving = Promise.withResolvers<unknown>();
+      mocks.save.mockReturnValueOnce(saving.promise);
+      await user.click(button(draftCopy.close));
+      expect(button(draftCopy.close)).toHaveAttribute("aria-busy", "true");
+      expect(sendButton()).toBeDisabled();
+      expect(button(draftCopy.Discard.confirm)).toBeDisabled();
+      await user.type(text, " lost{Control>}{Enter}{/Control}");
+      expect(text).toHaveValue("Hi");
+      await act(async () => saving.reject(new Error("offline")));
+      expect(mocks.send).not.toHaveBeenCalled();
+      expect(sendButton()).toBeEnabled();
+      expect(button(draftCopy.close)).not.toHaveAttribute("aria-busy");
+    });
+
+    it("loads once on Open draft", async () => {
+      const target = Promise.withResolvers<unknown>();
+      mocks.target.mockReturnValue(target.promise);
+      const user = userEvent.setup();
+      render(tree("e1", ["e1"], true, "visible", saved));
+      await user.click(button(draftCopy.open));
+      expect(button(draftCopy.open)).toHaveAttribute("aria-busy", "true");
+      await user.click(button(draftCopy.open));
+      expect(mocks.target).toHaveBeenCalledOnce();
+      await act(async () => target.resolve(null));
+      expect(button(draftCopy.open)).not.toHaveAttribute("aria-busy");
+      expect(screen.getByRole("alert")).toHaveTextContent(copy.targetFailed);
+    });
+
+    it("shows someone else's draft, to take over or discard", async () => {
+      const user = await openSaved(bobs);
+      expect(await screen.findByText(/^Bob is writing/)).toBeInTheDocument();
+      expect(screen.getByText("Dear Ann")).toBeInTheDocument();
+      expect(screen.queryByLabelText(copy.label)).toBeNull();
+      await user.click(button(draftCopy.Discard.confirm));
+      expect(screen.getByRole("alertdialog")).toHaveTextContent(/^.*Bob is/);
+      await user.click(button(draftCopy.Discard.keep));
+      mocks.takeOver.mockResolvedValue({
+        ok: true,
+        value: { ...saved, text: "Dear Ann, hi", revision: 5 },
+      });
+      await user.click(button("Take over"));
+      expect(await screen.findByLabelText(copy.label)).toHaveValue(
+        "Dear Ann, hi",
+      );
+      expect(mocks.discard).not.toHaveBeenCalled();
+    });
+
+    it("keeps the text when someone took it over, and can take it back", async () => {
+      const user = await openSaved(saved);
+      const text = await screen.findByLabelText(copy.label);
+      mocks.save.mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "CONFLICT",
+          status: 409,
+          kind: "mailbox_saved_draft_changed",
+          draft: bobs,
+        },
+      });
+      await user.type(text, " and Bea");
+      await user.tab();
+      await user.click(document.body);
+      act(() => (document.activeElement as HTMLElement | null)?.blur());
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /^Bob is writing this draft now/,
+      );
+      expect(text).toHaveValue("Dear Ann and Bea");
+      expect(text).toHaveAttribute("readonly");
+      expect(screen.queryByRole("button", { name: copy.send })).toBeNull();
+      mocks.takeOver.mockResolvedValue({
+        ok: true,
+        value: { ...saved, revision: 9 },
+      });
+      // Files cannot be added now, but the rest of the form works.
+      expect(
+        button(draftCopy.takeBack).closest("[aria-disabled=true]"),
+      ).toBeNull();
+      await user.click(button(draftCopy.takeBack));
+      expect(mocks.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ text: "Dear Ann and Bea", revision: 9 }),
+      );
+      expect(sendButton()).toBeEnabled();
+    });
+
+    it("does not offer to edit a draft that is too long", async () => {
+      await openSaved({ ...bobs, truncated: true });
+      expect(await screen.findByText(draftCopy.truncated)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+    });
   });
 
   it("names everyone the reply leaves off", async () => {
@@ -715,8 +915,8 @@ describe("MailboxReply", () => {
       expect(text).toHaveFocus();
       expect(text).toHaveValue("Hi");
       expect(mocks.target).toHaveBeenCalledOnce();
-      await user.clear(text);
-      await user.click(button(copy.cancel));
+      // Leaving the form saved it.
+      await user.click(button(draftCopy.close));
       expect(button("Reply to Bea")).toHaveFocus();
     });
 
@@ -751,7 +951,7 @@ describe("MailboxReply", () => {
           await screen.findByLabelText(copy.label);
           await cancel(copy.cancel);
           // Everyone in Cc counts as written.
-          await cancel(copy.Discard.confirm);
+          await cancel(draftCopy.Discard.confirm);
         }
         expect(screen.getByRole("button", { name })).toHaveFocus();
       }
@@ -818,7 +1018,9 @@ describe("MailboxReply", () => {
       attach();
       await user.click(screen.getByRole("button", { name: copy.cancel }));
       await user.click(
-        screen.getByRole("button", { name: copy.Discard.confirm }),
+        screen.getByRole("button", {
+          name: draftCopy.Discard.confirm,
+        }),
       );
       await user.click(screen.getByRole("button", { name: BAR }));
       await screen.findByLabelText(copy.label);

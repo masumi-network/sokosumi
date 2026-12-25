@@ -8,9 +8,12 @@ export const MAILBOX_FOLDERS = [
   "trash",
 ] as const satisfies MailboxFolder[];
 
+/** A tab or folder; drafts are no threads, so Core lists them apart. */
+export type ListView = MailboxView | "drafts";
+
 /** The query of one page of a tab, or of a search, which is in no tab. A thread's address carries it as `list`, for the way back. */
 export function listQuery(
-  view: MailboxView,
+  view: ListView,
   cursor?: string,
   search?: string,
 ): string {
@@ -36,10 +39,10 @@ export function readListQuery({
   view?: unknown;
   cursor?: unknown;
   [SEARCH_PARAM]?: unknown;
-}): { view: MailboxView; cursor?: string; search?: string } {
+}): { view: ListView; cursor?: string; search?: string } {
   return {
     view:
-      (["sent", ...MAILBOX_FOLDERS] as const).find(
+      (["sent", "drafts", ...MAILBOX_FOLDERS] as const).find(
         (option) => option === folder,
       ) ?? (view === "mine" || view === "done" ? view : "open"),
     cursor: typeof cursor === "string" ? cursor : undefined,
