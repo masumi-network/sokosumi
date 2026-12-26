@@ -29,6 +29,7 @@ import {
   notFound,
   unprocessableEntity,
 } from "@/helpers/error";
+import { requireWrittenRow } from "@/helpers/prisma";
 import {
   requireSeoTaskExecutionUnchanged,
   seoAuditTextUnchanged,
@@ -612,23 +613,25 @@ export async function updateTaskForActor(
       await lockProjectChange(tx, task, projectId);
       await requireSubtreeCanChangeProject(tx, task.id);
     }
-    return tx.task.update({
-      where: { id: task.id, updatedAt: task.updatedAt },
-      data: {
-        projectId,
-        ...(input.effectEventId
-          ? {
-              events: {
-                create: {
-                  id: input.effectEventId,
-                  comment: TASK_MOVED_TO_PROJECT_COMMENT,
-                  ...eventActorFields(input.actor),
+    return tx.task
+      .update({
+        where: { id: task.id, updatedAt: task.updatedAt },
+        data: {
+          projectId,
+          ...(input.effectEventId
+            ? {
+                events: {
+                  create: {
+                    id: input.effectEventId,
+                    comment: TASK_MOVED_TO_PROJECT_COMMENT,
+                    ...eventActorFields(input.actor),
+                  },
                 },
-              },
-            }
-          : {}),
-      },
-    });
+              }
+            : {}),
+        },
+      })
+      .then(requireWrittenRow);
   }
   if (input.archive) {
     const task = await findActorTask(input, tx);
@@ -728,40 +731,44 @@ export async function updateTaskForActor(
     await lockProjectChange(tx, task, input.projectId);
     await requireSubtreeCanChangeProject(tx, task.id);
   }
-  const updatedTask = await tx.task.update({
-    where: {
-      id: task.id,
-      archivedAt: null,
-      status: { in: [...allowedStatuses] },
-      ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
-    },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(description !== undefined ? { description } : {}),
-      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
-      ...(assigneeWrite ?? {}),
-      ...(assigneeChanged
-        ? { maxCents: null, autoApproveSpendWithinCap: false }
-        : {}),
-      ...(status !== undefined ? { status } : {}),
-      // Record a status event only for a real transition; a Soko Bot
-      // re-assignment that keeps DRAFT must not spam the task timeline.
-      ...(input.effectEventId || changedStatus
-        ? {
-            events: {
-              create: {
-                ...(input.effectEventId !== undefined
-                  ? { id: input.effectEventId }
-                  : {}),
-                ...(changedStatus ? { status } : { comment: "Task updated" }),
-                channel: input.channel ?? Channel.SOKOSUMI,
-                ...eventActorFields(input.actor),
+  const updatedTask = requireWrittenRow(
+    await tx.task.update({
+      where: {
+        id: task.id,
+        archivedAt: null,
+        status: { in: [...allowedStatuses] },
+        ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+      },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(input.projectId !== undefined
+          ? { projectId: input.projectId }
+          : {}),
+        ...(assigneeWrite ?? {}),
+        ...(assigneeChanged
+          ? { maxCents: null, autoApproveSpendWithinCap: false }
+          : {}),
+        ...(status !== undefined ? { status } : {}),
+        // Record a status event only for a real transition; a Soko Bot
+        // re-assignment that keeps DRAFT must not spam the task timeline.
+        ...(input.effectEventId || changedStatus
+          ? {
+              events: {
+                create: {
+                  ...(input.effectEventId !== undefined
+                    ? { id: input.effectEventId }
+                    : {}),
+                  ...(changedStatus ? { status } : { comment: "Task updated" }),
+                  channel: input.channel ?? Channel.SOKOSUMI,
+                  ...eventActorFields(input.actor),
+                },
               },
-            },
-          }
-        : {}),
-    },
-  });
+            }
+          : {}),
+      },
+    }),
+  );
   if (assigneeChanged && "taskSpendApproval" in tx && tx.taskSpendApproval) {
     await tx.taskSpendApproval.updateMany({
       where: {

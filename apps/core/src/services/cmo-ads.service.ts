@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/node";
 import { metaFractionDigits } from "@sokosumi/utils";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
+import { requireWrittenRow } from "@/helpers/prisma";
 import { type AdCampaign, type AdRange } from "@/lib/ads/campaigns";
 import type { AvailableAdAccount } from "@/lib/ads/composio-tools";
 import { AD_MARKET_LANGUAGES, AD_MARKET_LOCATIONS } from "@/lib/ads/markets";
@@ -595,14 +596,16 @@ async function createMeta(
   const accountId = draft.account.id;
   const { campaignId } = pack;
   try {
-    await prisma.marketingStrategyFile.update({
-      where: { ...draft.where, adCampaignId: null },
-      data: {
-        adAccountId: accountId,
-        adCampaignId: campaignId,
-        metaPackage: pack,
-      },
-    });
+    requireWrittenRow(
+      await prisma.marketingStrategyFile.update({
+        where: { ...draft.where, adCampaignId: null },
+        data: {
+          adAccountId: accountId,
+          adCampaignId: campaignId,
+          metaPackage: pack,
+        },
+      }),
+    );
   } catch (error) {
     Sentry.captureException(error, {
       tags: { context: "cmo_meta_campaign_link" },

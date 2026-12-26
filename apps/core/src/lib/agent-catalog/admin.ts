@@ -13,7 +13,10 @@ import {
   buildMetadataOverrideScalarUpdate,
 } from "@/helpers/admin-agent";
 import { conflict, notFound } from "@/helpers/error";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import type { NetworkDb, NetworkScope, SharedDb } from "@/lib/db/network-scope";
 import type { patchAdminAgentMetadataOverrideBodySchema } from "@/schemas/admin-agent.schema";
 import { readRates } from "./availability";
@@ -384,11 +387,13 @@ export async function setAgentShown(
   isShown: boolean,
 ) {
   try {
-    return await scope.networkDb.agent.update({
-      where: { id },
-      data: { isShown },
-      include: adminAgentDetailInclude,
-    });
+    return requireWrittenRow(
+      await scope.networkDb.agent.update({
+        where: { id },
+        data: { isShown },
+        include: adminAgentDetailInclude,
+      }),
+    );
   } catch (error) {
     if (isPrismaRecordNotFoundError(error)) {
       throw notFound("Agent not found");
@@ -455,9 +460,11 @@ export async function updateRate(
 
 export async function deleteRate(scope: NetworkScope, id: string) {
   try {
-    return await scope.networkDb.creditCost.delete({
-      where: { id },
-    });
+    return requireWrittenRow(
+      await scope.networkDb.creditCost.delete({
+        where: { id },
+      }),
+    );
   } catch (error) {
     if (isPrismaRecordNotFoundError(error)) {
       throw notFound("Credit cost not found");

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-
 import type { Prisma } from "@sokosumi/database";
 import { z } from "zod";
+import { requireWrittenRow } from "@/helpers/prisma";
 import { enqueueSokoBotEffect } from "@/services/soko-bot-effect-outbox.service";
 
 /** A Google campaign id: digits only. */
@@ -124,37 +124,44 @@ export async function commitActionReceipt(
     result: Prisma.InputJsonValue;
   },
 ) {
-  const receipt = await tx.sokoBotToolCall.update({
-    where: {
-      turnId_toolCallId: { turnId: input.turnId, toolCallId: input.toolCallId },
-      status: "PENDING",
-    },
-    data: {
-      status: "COMPLETED",
-      disposition: input.disposition ?? "APPLIED",
-      verification: "LOCAL_TRANSACTION",
-      actorBotId: input.actorBotId,
-      targetId: input.targetId,
-      ...(input.effectEventId !== undefined && {
-        effectEventId: input.effectEventId,
-      }),
-      ...(input.observedVersion !== undefined && {
-        observedVersion: input.observedVersion,
-      }),
-      committedAt: new Date(),
-      result: input.result,
-    },
-  });
-  if (input.claimId) {
-    await tx.sokoBotTaskActionClaim.update({
+  const receipt = requireWrittenRow(
+    await tx.sokoBotToolCall.update({
       where: {
-        id: input.claimId,
-        handlerBotId: input.actorBotId,
-        turnId: input.turnId,
-        receiptId: null,
+        turnId_toolCallId: {
+          turnId: input.turnId,
+          toolCallId: input.toolCallId,
+        },
+        status: "PENDING",
       },
-      data: { receiptId: receipt.id },
-    });
+      data: {
+        status: "COMPLETED",
+        disposition: input.disposition ?? "APPLIED",
+        verification: "LOCAL_TRANSACTION",
+        actorBotId: input.actorBotId,
+        targetId: input.targetId,
+        ...(input.effectEventId !== undefined && {
+          effectEventId: input.effectEventId,
+        }),
+        ...(input.observedVersion !== undefined && {
+          observedVersion: input.observedVersion,
+        }),
+        committedAt: new Date(),
+        result: input.result,
+      },
+    }),
+  );
+  if (input.claimId) {
+    requireWrittenRow(
+      await tx.sokoBotTaskActionClaim.update({
+        where: {
+          id: input.claimId,
+          handlerBotId: input.actorBotId,
+          turnId: input.turnId,
+          receiptId: null,
+        },
+        data: { receiptId: receipt.id },
+      }),
+    );
   }
   const turn = await tx.sokoBotTurn.findUnique({
     where: { id: input.turnId },
@@ -171,15 +178,17 @@ export async function commitActionReceipt(
       ? intent.targetIds.filter((id): id is string => typeof id === "string")
       : [];
     if (!targets.includes(input.targetId)) {
-      await tx.sokoBotIntent.update({
-        where: {
-          id: turn.intentId,
-          ...(turn.intentRevision !== null && {
-            revision: turn.intentRevision,
-          }),
-        },
-        data: { targetIds: [...targets, input.targetId] },
-      });
+      requireWrittenRow(
+        await tx.sokoBotIntent.update({
+          where: {
+            id: turn.intentId,
+            ...(turn.intentRevision !== null && {
+              revision: turn.intentRevision,
+            }),
+          },
+          data: { targetIds: [...targets, input.targetId] },
+        }),
+      );
     }
   }
   if (

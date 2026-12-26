@@ -15,7 +15,10 @@ import type Stripe from "stripe";
 import { stripeClient } from "@/clients/stripe.client";
 import { getEnv } from "@/config/env";
 import { notifyInvoicePaid } from "@/helpers/billing-notifications";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import { isStripeResourceMissing } from "@/helpers/stripe-error";
 import {
   findStripeInvoiceGrant,
@@ -376,10 +379,12 @@ async function writeBackUserStripeCustomerId(
   stripeCustomerId: string,
 ): Promise<boolean> {
   try {
-    await prisma.user.update({
-      where: { id: userId },
-      data: { stripeCustomerId },
-    });
+    requireWrittenRow(
+      await prisma.user.update({
+        where: { id: userId },
+        data: { stripeCustomerId },
+      }),
+    );
     return true;
   } catch (error) {
     if (isPrismaRecordNotFoundError(error)) {
@@ -394,10 +399,12 @@ async function writeBackOrganizationStripeCustomerId(
   stripeCustomerId: string,
 ): Promise<boolean> {
   try {
-    await prisma.organization.update({
-      where: { id: organizationId },
-      data: { stripeCustomerId },
-    });
+    requireWrittenRow(
+      await prisma.organization.update({
+        where: { id: organizationId },
+        data: { stripeCustomerId },
+      }),
+    );
     return true;
   } catch (error) {
     if (isPrismaRecordNotFoundError(error)) {

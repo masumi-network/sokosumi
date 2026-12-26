@@ -68,6 +68,7 @@ import {
   createPaginationMeta,
   parseCursorPagination,
 } from "@/helpers/pagination";
+import { requireWrittenRow } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
   socialPostConnectionSelect,
@@ -1794,15 +1795,17 @@ async function writeWithRevision(
     });
   }
   if (threadParts)
-    return tx.socialPost.update({
-      where: {
-        id: input.postId,
-        projectId: input.projectId,
-        workspaceId: input.workspaceId,
-      },
-      data: { threadParts },
-      include: socialPostInclude,
-    });
+    return tx.socialPost
+      .update({
+        where: {
+          id: input.postId,
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+        },
+        data: { threadParts },
+        include: socialPostInclude,
+      })
+      .then(requireWrittenRow);
   return requireScopedPost(input, tx);
 }
 

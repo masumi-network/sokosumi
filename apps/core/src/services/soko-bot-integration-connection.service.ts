@@ -8,7 +8,10 @@ import { getComposio } from "@/clients/composio.client";
 import { adProviderForToolkit } from "@/config/ads-providers";
 import { getEnv } from "@/config/env";
 import { socialProviderForToolkit } from "@/config/social-providers";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { assertSokoBotIntegrationReplace } from "@/helpers/soko-bot-management";
 import {
@@ -136,17 +139,19 @@ export async function connectSokoBotIntegration(input: {
     const supersededAccountId = await prisma.$transaction(async (tx) => {
       // Serialize persistence with bot deletion, then recheck ownership and
       // liveness. No remote calls run while this row lock is held.
-      await tx.sokoBot.update({
-        where: {
-          id: bot.id,
-          ...(sharedBot ? {} : { userId: input.userId }),
-          workspaceId: input.workspaceId,
-          archivedAt: null,
-          deletedAt: null,
-        },
-        data: { updatedAt: new Date() },
-        select: { id: true },
-      });
+      requireWrittenRow(
+        await tx.sokoBot.update({
+          where: {
+            id: bot.id,
+            ...(sharedBot ? {} : { userId: input.userId }),
+            workspaceId: input.workspaceId,
+            archivedAt: null,
+            deletedAt: null,
+          },
+          data: { updatedAt: new Date() },
+          select: { id: true },
+        }),
+      );
       // Finalization and disconnect write this row too. Lock it before
       // deciding which pending account the committed replacement supersedes.
       await tx.$queryRaw`

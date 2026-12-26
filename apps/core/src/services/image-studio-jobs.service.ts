@@ -48,7 +48,10 @@ import {
   tooManyRequests,
   unprocessableEntity,
 } from "@/helpers/error";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
   createTaskEventTransaction,
@@ -3918,22 +3921,24 @@ async function prepareCommercial(
   });
   if (launch) film.launch = launch;
   step("voice_unavailable", "persist");
-  await prisma.projectImageJob.update({
-    where: { id: job.id, ...CLAIMED_SUBMISSION },
-    data: {
-      voiceBlobPathname: spoken.voiceBlobPathname,
-      settings: jsonInput({
-        ...settings,
-        commercialBrief: brief,
-        retryCommercialJobId: readSettingsRecord(job.settings)
-          .retryCommercialJobId,
-        film,
-        words: spoken.words,
-        languageCode: story.languageCode,
-        hookLine: story.hook,
-      }),
-    },
-  });
+  requireWrittenRow(
+    await prisma.projectImageJob.update({
+      where: { id: job.id, ...CLAIMED_SUBMISSION },
+      data: {
+        voiceBlobPathname: spoken.voiceBlobPathname,
+        settings: jsonInput({
+          ...settings,
+          commercialBrief: brief,
+          retryCommercialJobId: readSettingsRecord(job.settings)
+            .retryCommercialJobId,
+          film,
+          words: spoken.words,
+          languageCode: story.languageCode,
+          hookLine: story.hook,
+        }),
+      },
+    }),
+  );
   return buildFalVideoInput(commercialShots(brief.durationSeconds)[0]!.model, {
     prompt: hero.prompt,
     settings: {
@@ -5634,30 +5639,32 @@ async function prepareTalkingVideo(
     music: musicRequestId !== null,
     musicRequestId,
   };
-  await prisma.projectImageJob.update({
-    where: { id: job.id, ...CLAIMED_SUBMISSION },
-    data: {
-      voiceBlobPathname,
-      settings: jsonInput(made),
-      // What could not be started is not charged for. A job quoted at
-      // nothing (platform-paid) stays at nothing.
-      ...((job.chargedCents ?? 0n) > 0n &&
-      ((settings.siteShots && !made.siteShots) ||
-        (settings.broll && !made.broll) ||
-        (settings.music && !made.music))
-        ? {
-            chargedCents: convertCreditsToCents(
-              creditsPerTalkingVideo(
-                talkingVideoModelForEndpoint(job.model),
-                job.prompt,
-                made,
+  requireWrittenRow(
+    await prisma.projectImageJob.update({
+      where: { id: job.id, ...CLAIMED_SUBMISSION },
+      data: {
+        voiceBlobPathname,
+        settings: jsonInput(made),
+        // What could not be started is not charged for. A job quoted at
+        // nothing (platform-paid) stays at nothing.
+        ...((job.chargedCents ?? 0n) > 0n &&
+        ((settings.siteShots && !made.siteShots) ||
+          (settings.broll && !made.broll) ||
+          (settings.music && !made.music))
+          ? {
+              chargedCents: convertCreditsToCents(
+                creditsPerTalkingVideo(
+                  talkingVideoModelForEndpoint(job.model),
+                  job.prompt,
+                  made,
+                ),
               ),
-            ),
-          }
-        : {}),
-    },
-    select: { id: true },
-  });
+            }
+          : {}),
+      },
+      select: { id: true },
+    }),
+  );
   step("request_not_supported");
   return buildTalkingVideoInput({ imageUrl, audioUrl });
 }
@@ -5894,11 +5901,13 @@ async function prepareShortVideo(
     ...pages,
     picturePathnames: pictures.map((picture) => picture.pathname),
   };
-  await prisma.projectImageJob.update({
-    where: { id: job.id, ...CLAIMED_SUBMISSION },
-    data: { voiceBlobPathname, settings: jsonInput(made) },
-    select: { id: true },
-  });
+  requireWrittenRow(
+    await prisma.projectImageJob.update({
+      where: { id: job.id, ...CLAIMED_SUBMISSION },
+      data: { voiceBlobPathname, settings: jsonInput(made) },
+      select: { id: true },
+    }),
+  );
   return buildTalkingVideoMusicInput();
 }
 
@@ -6151,15 +6160,17 @@ async function sendToEvalStub(job: RenderJobIdentity) {
       "request_not_supported",
       new Error(BENCHMARK_PAID_MEDIA_REFUSAL),
     );
-  await prisma.projectImageJob.update({
-    where: { id: job.id, ...CLAIMED_SUBMISSION },
-    data: {
-      status: ProjectImageJobStatus.QUEUED,
-      falRequestId: `${EVAL_STUB_REQUEST_PREFIX}${job.id}`,
-      submittedAt: new Date(),
-      submitLeaseAt: null,
-    },
-  });
+  requireWrittenRow(
+    await prisma.projectImageJob.update({
+      where: { id: job.id, ...CLAIMED_SUBMISSION },
+      data: {
+        status: ProjectImageJobStatus.QUEUED,
+        falRequestId: `${EVAL_STUB_REQUEST_PREFIX}${job.id}`,
+        submittedAt: new Date(),
+        submitLeaseAt: null,
+      },
+    }),
+  );
   // Image Studio is Mainnet only.
   await settleWithMedia(
     createNetworkScope("mainnet"),
@@ -6337,11 +6348,13 @@ async function prepareAndSendImage(
       );
       job.prompt = prepared;
       job.settings = cleanSettings as Prisma.JsonValue;
-      await prisma.projectImageJob.update({
-        where: { id: job.id, ...CLAIMED_SUBMISSION },
-        data: { prompt: prepared, settings: jsonInput(cleanSettings) },
-        select: { id: true },
-      });
+      requireWrittenRow(
+        await prisma.projectImageJob.update({
+          where: { id: job.id, ...CLAIMED_SUBMISSION },
+          data: { prompt: prepared, settings: jsonInput(cleanSettings) },
+          select: { id: true },
+        }),
+      );
       preflightReason = job.useProductCutout
         ? "product_cutout_unavailable"
         : "reference_not_sendable";
@@ -6362,11 +6375,13 @@ async function prepareAndSendImage(
       if (job.productCutoutChecksum && job.productCutoutChecksum !== checksum)
         throw unprocessableEntity("The original product photo has changed.");
       if (!job.productCutoutChecksum) {
-        await prisma.projectImageJob.update({
-          where: { id: job.id, ...CLAIMED_SUBMISSION },
-          data: { productCutoutChecksum: checksum },
-          select: { id: true },
-        });
+        requireWrittenRow(
+          await prisma.projectImageJob.update({
+            where: { id: job.id, ...CLAIMED_SUBMISSION },
+            data: { productCutoutChecksum: checksum },
+            select: { id: true },
+          }),
+        );
       }
       preflightReason = "reference_not_sendable";
     }
@@ -6701,16 +6716,18 @@ function failSubmission(
   },
 ) {
   return withRenderFallback(job, (tx) =>
-    tx.projectImageJob.update({
-      where,
-      data: {
-        status: ProjectImageJobStatus.FAILED,
-        error: imageJobFailureMessage(reason),
-        failureReason: reason,
-        settledAt: new Date(),
-        submitLeaseAt: null,
-      },
-    }),
+    tx.projectImageJob
+      .update({
+        where,
+        data: {
+          status: ProjectImageJobStatus.FAILED,
+          error: imageJobFailureMessage(reason),
+          failureReason: reason,
+          settledAt: new Date(),
+          submitLeaseAt: null,
+        },
+      })
+      .then(requireWrittenRow),
   );
 }
 
@@ -6781,16 +6798,18 @@ async function submitPreparedJob(
 
   switch (outcome.kind) {
     case "queued":
-      return await prisma.projectImageJob.update({
-        where,
-        data: {
-          status: ProjectImageJobStatus.QUEUED,
-          falRequestId: outcome.requestId,
-          error: null,
-          failureReason: null,
-          submitLeaseAt: null,
-        },
-      });
+      return requireWrittenRow(
+        await prisma.projectImageJob.update({
+          where,
+          data: {
+            status: ProjectImageJobStatus.QUEUED,
+            falRequestId: outcome.requestId,
+            error: null,
+            failureReason: null,
+            submitLeaseAt: null,
+          },
+        }),
+      );
     case "rejected": {
       // fal answered and refused, so it enqueued nothing and charged nothing.
       // The provider's message can quote the prompt, so only its status.
@@ -6819,15 +6838,17 @@ async function submitPreparedJob(
           fix: "The job is marked uncertain and is never refunded on its own; reconciling it asks fal for the outcome.",
         },
       );
-      return await prisma.projectImageJob.update({
-        where,
-        data: {
-          status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
-          error: imageJobFailureMessage("submission_uncertain"),
-          failureReason: "submission_uncertain",
-          submitLeaseAt: null,
-        },
-      });
+      return requireWrittenRow(
+        await prisma.projectImageJob.update({
+          where,
+          data: {
+            status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
+            error: imageJobFailureMessage("submission_uncertain"),
+            failureReason: "submission_uncertain",
+            submitLeaseAt: null,
+          },
+        }),
+      );
   }
 }
 

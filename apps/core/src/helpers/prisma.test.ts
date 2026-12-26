@@ -230,7 +230,10 @@ const claimRefusal = {
 
 type Predicate = Exclude<
   keyof typeof prismaErrors,
-  "getPrismaErrorCode" | "getDriverSqlState" | "getUserClaimRefusalKey"
+  | "getPrismaErrorCode"
+  | "getDriverSqlState"
+  | "getUserClaimRefusalKey"
+  | "requireWrittenRow"
 >;
 
 // Per helper: a model-query error it accepts, a raw-query error, and its answer

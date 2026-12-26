@@ -118,8 +118,8 @@ vi.mock("@/lib/ads/meta-ads", async (original) => ({
   launchMetaPackage: launchPackage,
   createPausedMetaAd: vi.fn(async () => ({ campaignId: "camp-meta-1" })),
 }));
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
+vi.mock("@/lib/db/prisma", () => {
+  const client = {
     marketingStrategyFile: { update: fileUpdate, findFirst: findPackage },
     projectAdConnection: {
       findUnique: adConnectionFind,
@@ -128,8 +128,9 @@ vi.mock("@/lib/db/prisma", () => ({
     projectSocialConnectionIntent: { findUnique: lookupIntent },
     cmoManagedAds: { findUnique: managedAccount, update: vi.fn() },
     cmoAdReservation: { findUnique: reservation, update: saveReservation },
-    $transaction: vi.fn(async (writes: Promise<unknown>[]) =>
-      Promise.all(writes),
+    $transaction: vi.fn(
+      async (run: (tx: unknown) => Promise<unknown>): Promise<unknown> =>
+        run(client),
     ),
     projectAdAccount: {
       count: adAccountCount,
@@ -138,8 +139,9 @@ vi.mock("@/lib/db/prisma", () => ({
       updateMany: adAccountUpdateMany,
     },
     marketingStrategy: { update: strategyUpdate },
-  },
-}));
+  };
+  return { default: client };
+});
 vi.mock("@/services/cmo-cuso.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/cmo-cuso.service")>()),
   requireCuso: vi.fn(async () => ({
@@ -290,6 +292,8 @@ vi.mock("@/services/project-test-copy", async (original) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fileUpdate.mockResolvedValue({});
+  saveReservation.mockResolvedValue({});
   mayApprove.mockResolvedValue(true);
   approved.mockResolvedValue({ id: "version-1", plan: usdPlan });
   testCopy.is.mockResolvedValue(false);
@@ -871,6 +875,21 @@ describe("createCmoMetaCampaign", () => {
       );
     },
   );
+  // Prisma 8 answers null where Prisma 7 throws.
+  it("reports a paused campaign when the piece was linked in the meantime", async () => {
+    approved.mockResolvedValue({
+      id: "s1",
+      plan: {
+        ...plan,
+        calendar: [{ id: "m1", channel: "meta", title: "Spring" }],
+      },
+    });
+    const { preview } = await previewCmoMetaAd(target, "m1");
+    fileUpdate.mockResolvedValueOnce(null);
+    await expect(
+      createCmoMetaCampaign({ ...request, revision: preview.revision }),
+    ).rejects.toThrow(/paused in Meta/);
+  });
   it("refuses stale copy, missing media, unrelated entries and duplicates", async () => {
     await expect(createCmoMetaCampaign(request)).rejects.toThrow(/changed/);
     await expect(

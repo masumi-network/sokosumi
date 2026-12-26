@@ -1,6 +1,6 @@
 import type { Prisma, ProjectSeoSuggestion } from "@sokosumi/database";
-
 import { getEnv } from "@/config/env";
+import { requireWrittenRow } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 
 type TrackedSuggestion = Pick<
@@ -80,17 +80,21 @@ export async function updateSeoSuggestion(
   foundLive?: FoundLive,
 ): Promise<ProjectSeoSuggestion> {
   if (!getEnv().SEO_IMPACT_TRACKING_ENABLED)
-    return await (tx ?? prisma).projectSeoSuggestion.update(args);
+    return requireWrittenRow(
+      await (tx ?? prisma).projectSeoSuggestion.update(args),
+    );
   if (!tx)
     return await prisma.$transaction((own) =>
       updateSeoSuggestion(args, own, foundLive),
     );
-  const suggestion = await tx.projectSeoSuggestion.update({
-    ...args,
-    include: {
-      project: { select: { workspaceId: true, testCopyOfProjectId: true } },
-    },
-  });
+  const suggestion = requireWrittenRow(
+    await tx.projectSeoSuggestion.update({
+      ...args,
+      include: {
+        project: { select: { workspaceId: true, testCopyOfProjectId: true } },
+      },
+    }),
+  );
   const { project, ...row } = suggestion;
   const change = trackedSeoChange(row, project, foundLive);
   if (!change) return row;
