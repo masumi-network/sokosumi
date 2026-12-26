@@ -74,13 +74,10 @@ const usageSchema = z
  * `ai@7.0.114`, main's shipped `helpers/task-tags.ts` schema, the worked HTTP
  * example in the Gateway docs, and the vendor's own Python SDK.
  *
- * This file previously declared `answers: z.unknown()` and then checked
- * `typeof record[id] !== "boolean"` downstream. `answers` is the *only* part
- * of the payload that comes back from someone else, and it was the one part
- * nothing validated — so every real answer was rejected as malformed while
- * every mocked one passed. Validating it here is what closes that class:
- * nothing downstream can see an unchecked value, and a raw boolean now fails
- * at the boundary instead of being silently accepted.
+ * `answers` is the *only* part of the payload that comes back from someone
+ * else, so it is validated here: nothing downstream can see an unchecked
+ * value, and a raw boolean fails at the boundary instead of being silently
+ * accepted.
  */
 const booleanAnswerSchema = z.object({
   type: z.literal("boolean"),
