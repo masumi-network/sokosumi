@@ -7,10 +7,12 @@
  * whose compare-and-set loses is left as it is. On the split layout every
  * statement names Mainnet's schedule tables, a Preprod-tagged turn's too.
  */
+
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import {
   configureSqlTables,
+  sharedTable,
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import type { IndexedRuntimeEvent, SokoBotRuntime } from "@sokosumi/soko-bot";
@@ -430,7 +432,11 @@ describe.skipIf(!enabled)("a scheduled turn's settlement", () => {
     });
     // A turn with no response contract stores a JSON null, not SQL NULL.
     expect(
-      await storedColumn("shared.soko_bot_turn", "responseContract", turnId),
+      await storedColumn(
+        sharedTable("soko_bot_turn"),
+        "responseContract",
+        turnId,
+      ),
     ).toBe("null");
   });
 

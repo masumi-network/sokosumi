@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import {
   afterAll,
@@ -209,7 +210,7 @@ describe.skipIf(!enabled)("ad evaluation reservations on PostgreSQL", () => {
       process.env.TZ = "UTC";
     }
     const rows = await prisma.$queryRaw<{ day: string }[]>`
-      SELECT day::text FROM shared.ad_eval_daily_budget
+      SELECT day::text FROM ${sharedTable("ad_eval_daily_budget")}
       WHERE scope = ${fixture.workspaceId}`;
     expect(rows).toEqual([{ day: "2097-02-10" }]);
     const budget = await prisma.adEvalDailyBudget.findFirstOrThrow({

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { TaskStatus, TaskVisibility } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
@@ -293,10 +294,10 @@ describe.skipIf(!enabled)("moving overdue Tasks", () => {
       expect(result.moved).toContainEqual(
         expect.objectContaining({ id, from: "2026-10-31" }),
       );
-      expect(await storedColumn("shared.task", "dueOn", id)).toBe(TO);
+      expect(await storedColumn(sharedTable("task"), "dueOn", id)).toBe(TO);
       expect(
         await storedColumn(
-          "shared.task_due_date_change",
+          sharedTable("task_due_date_change"),
           "fromDueOn",
           id,
           "taskId",

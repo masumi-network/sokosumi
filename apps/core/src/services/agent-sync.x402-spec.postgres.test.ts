@@ -5,6 +5,7 @@
  * Run: RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core exec vitest run src/services/agent-sync.x402-spec.postgres.test.ts
  */
 // First: schemas built before this module loads have no `.openapi`.
+import { netTable } from "@sokosumi/database/sql-tables";
 import "@hono/zod-openapi";
 
 import { err, ok } from "neverthrow";
@@ -117,7 +118,7 @@ describe.runIf(enabled)("syncX402Specs (PostgreSQL)", () => {
         // Cleared means SQL NULL, not a JSON null.
         expect(
           await storedColumn(
-            'mainnet."AgentRegistrySpec"',
+            netTable("mainnet", "AgentRegistrySpec"),
             "spec",
             agentId,
             "agentId",

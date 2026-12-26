@@ -5,8 +5,10 @@
  *   RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… \
  *     pnpm --filter core test src/services/json-column-nulls.postgres.test.ts
  */
+
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDataTable, mutateDataTable } from "@/helpers/data-table";
 import { jsonInput, nullableJsonInput } from "@/helpers/prisma-json";
@@ -88,7 +90,7 @@ describe.runIf(enabled)("empty JSON values on PostgreSQL", () => {
     return row.id;
   }
   const storedFilter = (id: string) =>
-    storedColumn("shared.contact_list", "smartFilter", id);
+    storedColumn(sharedTable("contact_list"), "smartFilter", id);
 
   it("writes SQL NULL for DbNull and an omitted value, JSON null for JsonNull", async () => {
     expect(await storedFilter(await list(Prisma.DbNull))).toBe("SQL NULL");
@@ -133,7 +135,7 @@ describe.runIf(enabled)("empty JSON values on PostgreSQL", () => {
         },
       ],
     });
-    expect(await storedColumn("shared.contact", "customFields", id)).toBe(
+    expect(await storedColumn(sharedTable("contact"), "customFields", id)).toBe(
       "null",
     );
 
@@ -182,11 +184,11 @@ describe.runIf(enabled)("empty JSON values on PostgreSQL", () => {
       where: { turnId: turn.id },
     });
     expect(
-      await storedColumn("shared.soko_bot_tool_call", "input", call.id),
+      await storedColumn(sharedTable("soko_bot_tool_call"), "input", call.id),
     ).toBe("null");
     // Never written here: SQL NULL, and it reads the same.
     expect(
-      await storedColumn("shared.soko_bot_tool_call", "result", call.id),
+      await storedColumn(sharedTable("soko_bot_tool_call"), "result", call.id),
     ).toBe("SQL NULL");
     expect([call.input, call.result]).toEqual([null, null]);
   });
@@ -197,7 +199,7 @@ describe.runIf(enabled)("empty JSON values on PostgreSQL", () => {
       const row = await prisma.contactList.findUniqueOrThrow({ where: { id } });
       expect(row.smartFilter).toBeNull();
       const raw = await prisma.$queryRaw<{ smartFilter: unknown }[]>`
-        SELECT "smartFilter" FROM shared.contact_list WHERE id = ${id}::uuid`;
+        SELECT "smartFilter" FROM ${sharedTable("contact_list")} WHERE id = ${id}::uuid`;
       expect(raw).toEqual([{ smartFilter: null }]);
     }
   });
@@ -359,9 +361,9 @@ describe.runIf(enabled)("empty JSON values on PostgreSQL", () => {
     });
 
     expect(updated.company).toBeNull();
-    expect(await storedColumn("shared.data_room", "company", room.id)).toBe(
-      "SQL NULL",
-    );
+    expect(
+      await storedColumn(sharedTable("data_room"), "company", room.id),
+    ).toBe("SQL NULL");
   });
 
   it("stores a refused derivation input as SQL NULL, new and queued again", async () => {
@@ -381,7 +383,11 @@ describe.runIf(enabled)("empty JSON values on PostgreSQL", () => {
       const row = await prisma.projectSeoDerivation.findFirstOrThrow({
         where: { observationId: observation.id },
       });
-      return storedColumn("shared.project_seo_derivation", "input", row.id);
+      return storedColumn(
+        sharedTable("project_seo_derivation"),
+        "input",
+        row.id,
+      );
     };
     const queue = () =>
       queueSeoDerivation(prisma, observation.id, "site_evidence", () => ({}));

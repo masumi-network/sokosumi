@@ -6,8 +6,18 @@
  *   RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… \
  *     pnpm --filter core test src/services/date-only-columns.postgres.test.ts
  */
+
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import prisma from "@/lib/db/prisma";
 import { readContacts } from "@/routes/v1/workspaces/calendar/read-contacts";
@@ -122,6 +132,7 @@ describe.runIf(enabled)("date-only columns on PostgreSQL", () => {
       process.env.TZ = "UTC";
     });
     afterEach(async () => {
+      vi.useRealTimers();
       await prisma.companyLeave.deleteMany({ where: { workspaceId } });
       await prisma.contact.deleteMany({ where: { workspaceId } });
     });
@@ -142,7 +153,7 @@ describe.runIf(enabled)("date-only columns on PostgreSQL", () => {
           },
         });
         expect(
-          await storedColumn("shared.contact", "followUpAt", contact.id),
+          await storedColumn(sharedTable("contact"), "followUpAt", contact.id),
         ).toBe(day);
         expect(contact.followUpAt).toStrictEqual(utcMidnight(day));
         // A filter's time of day is dropped the same way.
@@ -152,7 +163,7 @@ describe.runIf(enabled)("date-only columns on PostgreSQL", () => {
           }),
         ).toBe(1);
         const raw = await prisma.$queryRaw<{ followUpAt: unknown }[]>`
-          SELECT "followUpAt" FROM shared.contact
+          SELECT "followUpAt" FROM ${sharedTable("contact")}
           WHERE id = ${contact.id}::uuid`;
         expect(raw).toEqual([{ followUpAt: utcMidnight(day) }]);
       }
@@ -174,14 +185,22 @@ describe.runIf(enabled)("date-only columns on PostgreSQL", () => {
         compensation: { lastChangeAt: "2026-12-31" },
       });
       expect(
-        await storedColumn("shared.company_people", "startDate", personId),
+        await storedColumn(
+          sharedTable("company_people"),
+          "startDate",
+          personId,
+        ),
       ).toBe("2027-01-01");
       expect(
-        await storedColumn("shared.company_people", "dateOfBirth", personId),
+        await storedColumn(
+          sharedTable("company_people"),
+          "dateOfBirth",
+          personId,
+        ),
       ).toBe("1990-12-31");
       expect(
         await storedColumn(
-          "shared.company_compensation",
+          sharedTable("company_compensation"),
           "lastChangeAt",
           personId,
           "personId",
@@ -200,15 +219,16 @@ describe.runIf(enabled)("date-only columns on PostgreSQL", () => {
         days: 2,
       });
       expect(
-        await storedColumn("shared.company_leave", "startsOn", leave.id),
+        await storedColumn(sharedTable("company_leave"), "startsOn", leave.id),
       ).toBe("2026-12-31");
       expect(
-        await storedColumn("shared.company_leave", "endsOn", leave.id),
+        await storedColumn(sharedTable("company_leave"), "endsOn", leave.id),
       ).toBe("2027-01-01");
       expect(await exportCompanyLeaveCsv(company)).toContain(
         "Ada,2026-12-31,2027-01-01,HOLIDAY,2,",
       );
       // The year's holiday days compare the returned Dates with Jan 1.
+      vi.useFakeTimers({ toFake: ["Date"], now: utcMidnight("2026-12-31") });
       const thisYear = await updateCompanyPerson(company, personId, {});
       expect(thisYear.holidayDaysTaken).toBe(1);
 
@@ -225,12 +245,12 @@ describe.runIf(enabled)("date-only columns on PostgreSQL", () => {
       });
       expect(round.closeDate).toBe("2026-12-31");
       expect(
-        await storedColumn("shared.company_round", "closeDate", round.id),
+        await storedColumn(sharedTable("company_round"), "closeDate", round.id),
       ).toBe("2026-12-31");
       // Plain null clears a date to SQL NULL.
       await updateCompanyRound(company, round.id, { closeDate: null });
       expect(
-        await storedColumn("shared.company_round", "closeDate", round.id),
+        await storedColumn(sharedTable("company_round"), "closeDate", round.id),
       ).toBe("SQL NULL");
     });
 
@@ -245,7 +265,7 @@ describe.runIf(enabled)("date-only columns on PostgreSQL", () => {
       );
       expect(contact.followUpAt).toBe("2026-12-31");
       expect(
-        await storedColumn("shared.contact", "followUpAt", contact.id),
+        await storedColumn(sharedTable("contact"), "followUpAt", contact.id),
       ).toBe("2026-12-31");
 
       const entries = await readContacts(calendar(zone));
@@ -264,7 +284,7 @@ describe.runIf(enabled)("date-only columns on PostgreSQL", () => {
         }),
       );
       expect(
-        await storedColumn("shared.contact", "followUpAt", contact.id),
+        await storedColumn(sharedTable("contact"), "followUpAt", contact.id),
       ).toBe("SQL NULL");
     });
 

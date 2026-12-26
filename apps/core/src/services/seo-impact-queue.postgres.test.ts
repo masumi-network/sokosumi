@@ -6,7 +6,9 @@
  *   RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… \
  *     pnpm --filter core test src/services/seo-impact-queue.postgres.test.ts
  */
+
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
 import {
   afterAll,
@@ -816,7 +818,7 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
     });
     expect(
       await storedColumn(
-        "shared.project_seo_impact_verdict",
+        sharedTable("project_seo_impact_verdict"),
         "input",
         stale.id,
       ),
