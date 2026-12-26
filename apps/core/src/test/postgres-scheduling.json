@@ -182,6 +182,7 @@
     "src/services/x402-job-payer.postgres.test.ts",
     "src/services/x402-job-settlement.postgres.test.ts",
     "src/services/x402-job.postgres.test.ts",
-    "src/services/coworker-chat-runtime.postgres.test.ts"
+    "src/services/coworker-chat-runtime.postgres.test.ts",
+    "src/lib/soko-bot/daily-credit-cap.postgres.test.ts"
   ]
 }
