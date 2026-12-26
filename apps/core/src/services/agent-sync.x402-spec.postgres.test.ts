@@ -11,6 +11,7 @@ import { err, ok } from "neverthrow";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { storedColumn } from "@/test/stored-column";
 import {
   CASE_TIMEOUT,
   createWorld,
@@ -113,6 +114,15 @@ describe.runIf(enabled)("syncX402Specs (PostgreSQL)", () => {
           specValidatedAt: null,
           syncedAt: t2,
         });
+        // Cleared means SQL NULL, not a JSON null.
+        expect(
+          await storedColumn(
+            'mainnet."AgentRegistrySpec"',
+            "spec",
+            agentId,
+            "agentId",
+          ),
+        ).toBe("SQL NULL");
       } finally {
         await world.remove();
       }

@@ -24,8 +24,9 @@ import { impactWindow } from "@/lib/seo/impact-window";
 import type { SeoImpactInput } from "@/schemas/seo-impact-worker.schema";
 import { readNativeSeoTool } from "@/services/project-seo-statistics.service";
 import { expectCoreLog } from "@/test/core-log";
+import { storedColumn } from "@/test/stored-column";
 import fixture from "@/test-fixtures/seo-impact-verdict.json";
-
+import { cmoImpactOf } from "./cmo-seo-briefing";
 import {
   claimSeoImpact,
   recordSeoImpactVerdict,
@@ -306,6 +307,13 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
     expect(new Set(won.map((claim) => claim.input.impactId)).size).toBe(2);
     const claim = won.find((c) => c.input.impactId === change.id)!;
     const { input } = claim;
+    const window = impactWindow(CHANGED_AT, CRAWLED_AT);
+    const stored = await rowOf(change.id);
+    expect([stored.windowStart, stored.windowEnd]).toStrictEqual([
+      new Date(`${window.windowStart}T00:00:00.000Z`),
+      new Date(`${window.windowEnd}T00:00:00.000Z`),
+    ]);
+    expect(cmoImpactOf(stored)).toMatchObject(window);
     expect(input).toMatchObject({
       pageUrl: PAGE,
       changeCheck: "verified",
@@ -806,6 +814,13 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
       claimedUntil: null,
       attempts: 0,
     });
+    expect(
+      await storedColumn(
+        "shared.project_seo_impact_verdict",
+        "input",
+        stale.id,
+      ),
+    ).toBe("SQL NULL");
     await expect(
       recordSeoImpactVerdict(ended.claimId, resultFor(ended.input), at),
     ).rejects.toMatchObject({ status: 404 });

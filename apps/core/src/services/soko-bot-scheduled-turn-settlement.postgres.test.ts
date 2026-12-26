@@ -91,6 +91,7 @@ vi.mock("./soko-bot-schedule.service", async (importOriginal) => {
   };
 });
 
+import { storedColumn } from "@/test/stored-column";
 import { SokoBotControlPlane } from "./soko-bot-control-plane.service";
 
 const enabled =
@@ -427,6 +428,10 @@ describe.skipIf(!enabled)("a scheduled turn's settlement", () => {
       schedule: { enabled: true, consecutiveFailures: 3, completedRuns: 4 },
       debits: 1,
     });
+    // A turn with no response contract stores a JSON null, not SQL NULL.
+    expect(
+      await storedColumn("shared.soko_bot_turn", "responseContract", turnId),
+    ).toBe("null");
   });
 
   it("row 7: a run the platform failed leaves its schedule alone", async () => {

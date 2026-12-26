@@ -7,6 +7,7 @@
  *     pnpm --filter core test src/services/cmo-admin-review.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@sokosumi/database";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { jsonInput } from "@/helpers/prisma-json";
@@ -140,6 +141,25 @@ describe.skipIf(!enabled)("listAdminCmoReviewQueue on Postgres", () => {
         select: { id: true },
       })
     ).id;
+    // Every empty shape of the review stays in the queue.
+    const post = async (days: number, planning: Prisma.InputJsonValue) =>
+      (
+        await prisma.socialPost.create({
+          data: {
+            ...base,
+            status: "SCHEDULED",
+            text: "Written.",
+            scheduledAt: at(days),
+            planning,
+          },
+          select: { id: true },
+        })
+      ).id;
+    const emptyReviews = [
+      await post(15, Prisma.JsonNull as never),
+      await post(16, { humanReview: null }),
+      await post(17, { humanReview: { status: null } }),
+    ];
     await ready("SCHEDULED", 11, {
       humanReview: {
         status: "approved",
@@ -153,7 +173,7 @@ describe.skipIf(!enabled)("listAdminCmoReviewQueue on Postgres", () => {
     const first = await listAdminCmoReviewQueue({ projectId, limit: 2 }, now);
     expect(first.items.map((item) => item.id)).toEqual([scheduled, waiting]);
     expect(first.projects).toContainEqual(
-      expect.objectContaining({ projectId, pendingCount: 3 }),
+      expect.objectContaining({ projectId, pendingCount: 6 }),
     );
     expect(first.nextCursor).toBe(waiting);
 
@@ -161,7 +181,15 @@ describe.skipIf(!enabled)("listAdminCmoReviewQueue on Postgres", () => {
       { projectId, limit: 2, cursor: first.nextCursor ?? undefined },
       now,
     );
-    expect(second.items.map((item) => item.id)).toEqual([unplanned]);
-    expect(second.nextCursor).toBeNull();
+    expect(second.items.map((item) => item.id)).toEqual([
+      unplanned,
+      emptyReviews[0],
+    ]);
+    const third = await listAdminCmoReviewQueue(
+      { projectId, limit: 2, cursor: second.nextCursor ?? undefined },
+      now,
+    );
+    expect(third.items.map((item) => item.id)).toEqual(emptyReviews.slice(1));
+    expect(third.nextCursor).toBeNull();
   }, 30_000);
 });
