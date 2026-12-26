@@ -4,6 +4,7 @@ import {
   seoBriefOutcome,
   seoGoalInvestigation,
   seoLandingEventSchema,
+  seoOutcomeCountries,
   seoOutcomeWindow,
 } from "./seo-landing-outcomes.schema";
 import {
@@ -33,6 +34,16 @@ export const seoBriefSuggestionSchema = z
     audience: z.string().max(120).optional(),
     sitemapUrl: z.url().max(2048).optional(),
     primaryLocale: z.string().optional(),
+    // Private setup evidence, never part of a worker brief.
+    marketOutcomes: z
+      .strictObject({
+        action: seoBriefAction,
+        propertyId: z.string(),
+        from: z.string(),
+        to: z.string(),
+        countries: seoOutcomeCountries,
+      })
+      .optional(),
     marketAdvice: z
       .array(
         z.strictObject({

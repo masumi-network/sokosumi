@@ -1,21 +1,21 @@
 "use client";
 
-import { Lightbulb, Target } from "lucide-react";
+import { ChevronDown, Lightbulb, Target } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { MARKER_ICONS, StatusMarker } from "@/components/ui/status-marker";
 import {
   localeMarket,
   type SeoMarketDefault,
 } from "./seo-analysis-market-model";
-import { SEO_BRIEF_ACTIONS } from "./seo-brief-model";
-import { SeoSecondaryGoal } from "./seo-secondary-goal";
+
+import { SeoGoalFields } from "./seo-secondary-goal";
 import { seoMarketName } from "./seo-shared";
 import type { useSeoSetupGoal } from "./use-seo-setup-goal";
 
@@ -32,43 +32,37 @@ export function SeoGoalHeadline({
       <Target aria-hidden className="size-5 shrink-0" />
       <span className="min-w-0 text-start text-base font-semibold wrap-anywhere whitespace-normal">
         {children}
+        {goal?.secondaryAction && (
+          <span className="text-muted-foreground font-medium">
+            {" "}
+            + {t(`brief.actions.${goal.secondaryAction.replaceAll(" ", "_")}`)}
+          </span>
+        )}
       </span>
     </>
   );
   if (!goal?.canEdit)
     return <p className="flex items-center gap-2">{content}</p>;
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-      <Select
-        value={goal.action ?? "automatic"}
-        onValueChange={(value) =>
-          goal.choose(
-            SEO_BRIEF_ACTIONS.find((action) => action === value) ?? null,
-          )
-        }
-      >
-        <SelectTrigger
+    <Collapsible className="min-w-0">
+      <CollapsibleTrigger asChild>
+        <Button
+          type="button"
           size="sm"
-          aria-label={children}
-          className="-ms-1.5 max-w-full cursor-pointer justify-start border-transparent px-1.5 py-1 hover:bg-accent dark:bg-transparent dark:hover:bg-accent data-[size=sm]:h-auto pointer-coarse:min-h-12"
+          variant="ghost"
+          className="group -ms-1.5 h-auto w-fit max-w-full justify-start gap-2 px-1.5 py-1 text-start whitespace-normal pointer-coarse:min-h-12 has-[>svg]:px-1.5"
         >
           {content}
-        </SelectTrigger>
-        <SelectContent align="start">
-          <SelectItem value="automatic">
-            {t("setup.goal.autoOption")}
-          </SelectItem>
-          {SEO_BRIEF_ACTIONS.map((action) => (
-            <SelectItem key={action} value={action}>
-              {t(`brief.actions.${action.replaceAll(" ", "_")}`)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {goal.chooseSecondary && (
-        <SeoSecondaryGoal page={goal} onChange={goal.chooseSecondary} />
-      )}
-    </div>
+          <ChevronDown
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground group-data-[state=open]:rotate-180"
+          />
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="grid gap-3 pt-2 pb-1">
+        <SeoGoalFields goal={goal} />
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

@@ -808,6 +808,7 @@ src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|2
 src/app/(app)/seo/components/seo-keyword-shortlist.ts#activeSeasonalStatusByKeyword|map|Map|1
 src/app/(app)/seo/components/seo-keyword-shortlist.ts#assessKeywordIdeas|map|Map|1
+src/app/(app)/seo/components/seo-market-suggestions.ts#keywordDemand|map|Map|1
 src/app/(app)/seo/components/seo-markets-model.ts#seoMarketEvidence|map|Map|1
 src/app/(app)/seo/components/seo-measurements.tsx#SeoMeasurements|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/seo-overview-model.ts#measuresOutsideToolRanges|map|Map|1
@@ -883,6 +884,8 @@ src/app/(app)/seo/components/use-seo-autopilot.ts#useAutomaticProvider|query-wra
 src/app/(app)/seo/components/use-seo-autopilot.ts#useAutomaticProvider|query|useQuery|1
 src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/invalidate|query-client|invalidateQueries|1
 src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/queryFn|fetch|fetch|1
+src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/refreshSuggestions|query-client|cancelQueries|1
+src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/refreshSuggestions|query-client|invalidateQueries|1
 src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/saveWithRevision|query-client|cancelQueries|1
 src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/saveWithRevision|query-client|setQueryData|1
 src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief|query|useQuery|1

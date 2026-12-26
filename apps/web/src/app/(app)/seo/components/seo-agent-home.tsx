@@ -31,7 +31,8 @@ import {
   SeoStepRow,
 } from "./seo-agent-steps";
 import { currentDiscoveryResult } from "./seo-audit-discovery";
-import { useSeoChatIdentity } from "./seo-chat-panel";
+import { SeoInlineChat, useSeoChatIdentity } from "./seo-chat-panel";
+import { SeoAgentOrb } from "./seo-chat-turn";
 import { SeoDate } from "./seo-date";
 import { SeoGettingStarted } from "./seo-getting-started";
 import { SeoMarketOpportunityCard } from "./seo-markets";
@@ -94,12 +95,10 @@ function SeoAgentPanel({
   statisticsSync: SeoWorkspaceModel["statisticsSync"];
 }) {
   const t = useTranslations("App.Seo");
-  const analyticsLine = useSeoAnalyticsLine(
-    model,
-    brief.steps.some(
-      (step) => step.kind === "connect" && step.provider === "ga4",
-    ),
-  );
+  // A missing snapshot for this selection says nothing about either Google account.
+  const showConnections =
+    !model.setup && model.data.availableActions.canSyncMetrics;
+  const analyticsLine = useSeoAnalyticsLine(model, showConnections);
   const report = useSeoResultTranslations("App.Seo");
   const reportFormat = useSeoResultFormatter();
   // "No issues" holds only for the newest check, and only if it measured something.
@@ -183,15 +182,6 @@ function SeoAgentPanel({
     dialogRow.current = button;
     setDialogKey(seoActionKey(action));
   };
-  // Missing search statistics are a banner over the result, not one of the steps.
-  const statisticsStep = brief.steps.find(
-    (step) => step.kind === "connect" && step.provider === "search_console",
-  );
-  // Google Analytics has its own line with the statistics settings below the plan.
-  const analyticsStep = brief.steps.find(
-    (step): step is Extract<SeoAgentStep, { kind: "connect" }> =>
-      step.kind === "connect" && step.provider === "ga4",
-  );
   // Until the first check has a result, the setup card is the one thing to do: no step shows with it. A failed
   // sync has its alert and Retry in the verdict card, so the refresh step would say it twice.
   const { actionSeverity, actions } = seoOverviewModel(model.data);
@@ -213,8 +203,7 @@ function SeoAgentPanel({
           ) &&
           // The unified Strategy brief already summarizes and links all strategy recommendations.
           !(message && step.kind === "strategy") &&
-          step !== statisticsStep &&
-          step !== analyticsStep &&
+          step.kind !== "connect" &&
           !(step.kind === "refresh" && statisticsSync.state === "failed"),
       );
   // The first proposal with its own button is the lead step. An action shows as a row with its finding and its
@@ -300,18 +289,6 @@ function SeoAgentPanel({
     report,
     model.reviewDismissals,
   ).filter((item) => !item.strategy && !item.place);
-  // During setup the banner waits until the first check runs: then the statistics are the next useful thing.
-  // The setup card now keeps its own Google control while a check runs; the banner waits until setup ends.
-  const banner =
-    statisticsStep?.kind === "connect" && !setup ? (
-      <SeoStepRow
-        banner={t("agent.statisticsMissing")}
-        step={statisticsStep}
-        model={model}
-        // The banner carries the filled button only where no step does.
-        first={primary === -1}
-      />
-    ) : null;
   const stepItem = (step: SeoAgentStep, index: number) =>
     step.kind === "action" ? (
       <SeoActionStepRow
@@ -383,15 +360,124 @@ function SeoAgentPanel({
         </Button>
       </div>
     ) : null;
-  // A missing Analytics connection is a notice of the tab, not a row of its results: it stands before the gray
-  // holder, on the page background, with a gap of its own. The line is one mounted instance in one place: a
-  // state change re-skins it, it never moves, so its status node, its focus handoff and an approval in flight
-  // survive. Its other causes keep the slim line there too, as an item before the holder.
+  // Core omits cross-page strategy in page views. Keep the same chat and use only the scoped evidence.
+  const pageChat = Boolean(model.filters.pageId && model.data.auditId);
+  const plan = (
+    <SeoReportPlan selected={selectedPlan} model={model} onOpen={openAction} />
+  );
+  const status = (
+    <>
+      {!timelineShowsRunning || !pageChat ? (
+        <SeoCheckRunning workspace={model.data} />
+      ) : null}
+      {upkeep}
+    </>
+  );
+  const card = !setup && !message && (
+    <div className={cn(HOLDER_ITEM_CLASS, "content-rise space-y-2 p-4")}>
+      <h3
+        lang="en"
+        ref={verdict}
+        tabIndex={-1}
+        className="focus-visible:outline-ring rounded-sm text-lg font-semibold text-balance focus-visible:outline-2"
+        data-testid="seo-agent-verdict"
+        // The search numbers alone name no period; the line under them does.
+        aria-describedby={trafficLead ? periodId : undefined}
+      >
+        {headlineText
+          ? headlineText
+          : brief.fixes
+            ? report("agent.verdict.fixes", { count: brief.fixes })
+            : brief.opportunities
+              ? report("agent.verdict.waiting", {
+                  count: brief.opportunities,
+                })
+              : brief.earlierIssues
+                ? report("overview.earlierFindings", {
+                    count: brief.earlierIssues,
+                  })
+                : brief.checkClear && lastCheckMeasured
+                  ? rarelyShown
+                    ? report("agent.verdict.clearRarelyShown", {
+                        pages: brief.lastCheck?.pages ?? 1,
+                      })
+                    : report("agent.verdict.clear")
+                  : brief.lastCheck
+                    ? report("actions.checksIncomplete")
+                    : brief.ruleCheckOutsideSelection
+                      ? report("agent.verdict.noPageCheckInView")
+                      : // No call to run a check where no check can run: lead with what is known.
+                        canRequestAnalysis
+                        ? report("agent.verdict.noCheck")
+                        : trafficLead
+                          ? trafficLine
+                          : report("agent.verdict.noCheckOff")}
+      </h3>
+      {/* The runs row over the tabs names the day of the check in view. */}
+      {brief.lastCheck && !runsShown ? (
+        <p lang="en" className="text-muted-foreground text-sm">
+          {report("agent.lastCheckOn")}{" "}
+          <SeoDate report day value={brief.lastCheck.at} />
+        </p>
+      ) : null}
+      {runDiffFold(brief.lastCheck?.id)}
+      <SeoStrategyLine strategy={model.data.strategy} />
+      {auditReport && <SeoPropertyPerformance evidence={auditReport} />}
+      <SeoAgentFigures
+        model={model}
+        traffic={traffic}
+        periodId={periodId}
+        trafficLead={trafficLead}
+        layout={pageChat ? "tiles" : undefined}
+      />
+      {firstCheck ? (
+        // A narrowed view has no setup card, so the first check starts
+        // here. A check in flight does not hold back another.
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => model.setDialog("analysis")}
+        >
+          <Play />
+          {t("runAnalysis")}
+        </Button>
+      ) : null}
+      {!pageChat && status}
+      {stepsInCard ? (
+        // The verdict and its steps are one card: the headline says what is wrong, and every step follows
+        // it in one list. The first step leads, with its button.
+        <ul
+          role="list"
+          aria-label={report("agent.nextTitle")}
+          className={cn(
+            SEO_ROW_LIST_CLASS,
+            "-mx-4 -mb-4 rounded-none rounded-b-lg border-0 border-t bg-transparent [&>li:first-child]:rounded-t-none [&>li:first-child>button]:rounded-t-none",
+          )}
+          onFocus={() => {
+            leadFocused.current = true;
+          }}
+          onBlur={(event) => {
+            // Focus that moved on, or went to the page by a click, has left. Focus whose element is gone,
+            // or whose window lost focus, still counts as in the list.
+            if (
+              event.relatedTarget ||
+              (document.hasFocus() && event.target.isConnected)
+            )
+              leadFocused.current = false;
+          }}
+        >
+          {lead ? stepItem(lead, primary) : null}
+          {steps.map((step, index) =>
+            index === primary ? null : stepItem(step, index),
+          )}
+        </ul>
+      ) : null}
+    </div>
+  );
   return (
     <div className="min-w-0 space-y-3">
       {/* First on the tab, in one place on every width: a move would remount the control and drop an approval in flight. */}
-      {banner}
-      {analyticsStep && !setup ? (
+      {showConnections ? (
         <SeoAgentStatistics model={model} line={analyticsLine} />
       ) : null}
       <section
@@ -455,121 +541,54 @@ function SeoAgentPanel({
               </>
             }
           />
+        ) : pageChat ? (
+          <div data-testid="seo-plan-inline-chat">
+            <SeoInlineChat
+              model={model}
+              messages={[
+                {
+                  key: selectedPlan.report?.id ?? model.filters.pageId!,
+                  at: selectedPlan.report?.observedAt,
+                  selected: true,
+                  node: (
+                    <div className="space-y-1.5">
+                      <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
+                        <SeoAgentOrb
+                          interactive={false}
+                          className="size-5 sm:hidden"
+                        />
+                        {t("planMessage.authorName")}
+                      </p>
+                      <div className="flex items-start gap-3.5 sm:pe-24">
+                        <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
+                        <div className="min-w-0 flex-1 space-y-3">
+                          {plan}
+                          {card}
+                          <SeoAgentGraphics model={model} />
+                        </div>
+                      </div>
+                    </div>
+                  ),
+                },
+              ]}
+              footer={status}
+            />
+          </div>
         ) : (
-          <SeoReportPlan
-            selected={selectedPlan}
-            model={model}
-            onOpen={openAction}
-          />
+          <>
+            {plan}
+            {card}
+          </>
         )}
         {setup ? (
           <SeoSetupCard model={model} setup={setup} />
         ) : (
           <SeoMarketOpportunityCard model={model} />
         )}
-        {setup ? null : message ? null : (
-          <div className={cn(HOLDER_ITEM_CLASS, "content-rise space-y-2 p-4")}>
-            <h3
-              lang="en"
-              ref={verdict}
-              tabIndex={-1}
-              className="focus-visible:outline-ring rounded-sm text-lg font-semibold text-balance focus-visible:outline-2"
-              data-testid="seo-agent-verdict"
-              // The search numbers alone name no period; the line under them does.
-              aria-describedby={trafficLead ? periodId : undefined}
-            >
-              {headlineText
-                ? headlineText
-                : brief.fixes
-                  ? report("agent.verdict.fixes", { count: brief.fixes })
-                  : brief.opportunities
-                    ? report("agent.verdict.waiting", {
-                        count: brief.opportunities,
-                      })
-                    : brief.earlierIssues
-                      ? report("overview.earlierFindings", {
-                          count: brief.earlierIssues,
-                        })
-                      : brief.checkClear && lastCheckMeasured
-                        ? rarelyShown
-                          ? report("agent.verdict.clearRarelyShown", {
-                              pages: brief.lastCheck?.pages ?? 1,
-                            })
-                          : report("agent.verdict.clear")
-                        : brief.lastCheck
-                          ? report("actions.checksIncomplete")
-                          : brief.ruleCheckOutsideSelection
-                            ? report("agent.verdict.noPageCheckInView")
-                            : // No call to run a check where no check can run: lead with what is known.
-                              canRequestAnalysis
-                              ? report("agent.verdict.noCheck")
-                              : trafficLead
-                                ? trafficLine
-                                : report("agent.verdict.noCheckOff")}
-            </h3>
-            {/* The runs row over the tabs names the day of the check in view. */}
-            {brief.lastCheck && !runsShown ? (
-              <p lang="en" className="text-muted-foreground text-sm">
-                {report("agent.lastCheckOn")}{" "}
-                <SeoDate report day value={brief.lastCheck.at} />
-              </p>
-            ) : null}
-            {runDiffFold(brief.lastCheck?.id)}
-            <SeoStrategyLine strategy={model.data.strategy} />
-            {auditReport && <SeoPropertyPerformance evidence={auditReport} />}
-            <SeoAgentFigures
-              model={model}
-              traffic={traffic}
-              periodId={periodId}
-              trafficLead={trafficLead}
-            />
-            {firstCheck ? (
-              // A narrowed view has no setup card, so the first check starts
-              // here. A check in flight does not hold back another.
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => model.setDialog("analysis")}
-              >
-                <Play />
-                {t("runAnalysis")}
-              </Button>
-            ) : null}
-            <SeoCheckRunning workspace={model.data} />
-            {upkeep}
-            {stepsInCard ? (
-              // The verdict and its steps are one card: the headline says what is wrong, and every step follows
-              // it in one list. The first step leads, with its button.
-              <ul
-                role="list"
-                aria-label={report("agent.nextTitle")}
-                className={cn(
-                  SEO_ROW_LIST_CLASS,
-                  "-mx-4 -mb-4 rounded-none rounded-b-lg border-0 border-t bg-transparent [&>li:first-child]:rounded-t-none [&>li:first-child>button]:rounded-t-none",
-                )}
-                onFocus={() => {
-                  leadFocused.current = true;
-                }}
-                onBlur={(event) => {
-                  // Focus that moved on, or went to the page by a click, has left. Focus whose element is gone,
-                  // or whose window lost focus, still counts as in the list.
-                  if (
-                    event.relatedTarget ||
-                    (document.hasFocus() && event.target.isConnected)
-                  )
-                    leadFocused.current = false;
-                }}
-              >
-                {lead ? stepItem(lead, primary) : null}
-                {steps.map((step, index) =>
-                  index === primary ? null : stepItem(step, index),
-                )}
-              </ul>
-            ) : null}
-          </div>
-        )}
         {/* With a written plan the picture sits above it; the verdict card keeps its own below. */}
-        {!setup && !message ? <SeoAgentGraphics model={model} /> : null}
+        {!setup && !message && !pageChat ? (
+          <SeoAgentGraphics model={model} />
+        ) : null}
         {/* The setup card has no line for upkeep, so it sits under the card. */}
         {setup && upkeep ? <div className="px-2">{upkeep}</div> : null}
         {!setup && !model.data.observations.length ? (
@@ -577,8 +596,7 @@ function SeoAgentPanel({
         ) : null}
         {/* With a first step, every step is in the verdict card. Without one, the list shows open under the
           verdict card. A viewer who cannot edit keeps the steps in the card (stepsInCard). */}
-        {stepsInCard ||
-        ((setup || banner) && !steps.length) ? null : steps.length ? (
+        {stepsInCard || (setup && !steps.length) ? null : steps.length ? (
           message ? (
             hasInteractiveStep ? (
               <div className="sm:ps-12 sm:pe-12 lg:pe-20">
@@ -648,7 +666,7 @@ function SeoAgentPanel({
           )
         ) : message ||
           selectedPlan.plan ||
-          (analyticsStep &&
+          (showConnections &&
             (!analyticsLine.hidden || analyticsLine.analytics !== "unknown")) ||
           statisticsSync.state === "failed" ||
           evidence.length ? null : (

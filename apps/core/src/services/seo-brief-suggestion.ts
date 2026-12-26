@@ -121,8 +121,15 @@ const marketAnswers = new Map<
 // A conditional answer is shown only when the current viewer's scope actually meets its traffic condition.
 export async function suggestRankingMarkets(
   page: Signals,
+  secondaryAction?: SeoBriefContent["pages"][number]["secondaryAction"],
 ): Promise<NonNullable<Signals["marketAdvice"]>> {
   const locales = page.locales ?? [];
+  if (
+    page.action === "none" ||
+    page.role === "support" ||
+    page.objective === "support"
+  )
+    return [];
   if (!page.primaryLocale || (!page.action && !page.role && !page.objective))
     return [];
   const candidates = Object.entries(SEO_RANKING_LANGUAGES).flatMap(
@@ -143,7 +150,7 @@ export async function suggestRankingMarkets(
       if (
         page.shippingCountries?.length &&
         reason !== "shipping" &&
-        page.action === "buy"
+        (page.action === "buy" || (!page.action && page.objective === "sales"))
       )
         return [];
       return [{ countryCode, languageCode, reason }];
@@ -155,6 +162,8 @@ export async function suggestRankingMarkets(
     role: page.role,
     action: page.action,
     objective: page.objective,
+    secondaryAction,
+    shippingCountries: page.shippingCountries,
     candidates,
   });
   const now = Date.now();
@@ -180,13 +189,13 @@ async function judgeMarkets(state: string, candidates: MarketAdvice) {
           {
             type: "boolean" as const,
             instructions:
-              "Is an extra country-specific organic ranking report for " +
+              "Act as a market analyst. Weight the primary goal above the secondary one. For sales consider ability to fulfil orders and local buying intent, for signups consider language and audience fit, for reading weigh relevant reach. Consider likely addressable audience relative to the primary locale, not population alone. Never invent sales, market sizes or conversion rates. Is an extra country-specific organic ranking report for " +
               m.countryCode +
               " in " +
               m.languageCode +
               " useful enough to justify an additional 500 credits given the product goal? " +
               (m.reason === "traffic"
-                ? "Evaluate conditionally assuming at least 20 recent search clicks from that country."
+                ? "Evaluate conditionally assuming repeated verified primary goal events or at least 20 clicks from 100+ recent organic impressions in that country. Require a compatible offer and audience as well."
                 : "The page explicitly lists " +
                   (m.reason === "regional"
                     ? "a regional language version."

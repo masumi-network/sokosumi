@@ -409,6 +409,9 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         (command.kind === "request_analysis" && command.body.setupGoal)
       )
         await brief.invalidate();
+      if (command.kind === "request_analysis" && command.body.setupGoal)
+        // A new audit closes setup. Recheck the saved goal when review opens again.
+        void brief.refreshSuggestions("none");
       if (command.kind === "add_page")
         setAddedPage({ owner: setupIdentity, url: command.body.url });
       toast.success(success);
@@ -646,6 +649,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     session?.user.id,
     session?.session.activeOrganizationId ?? null,
     result.isFetchedAfterMount && result.isSuccess ? suggestionId : undefined,
+    data,
   );
   const statisticsSync = useSeoAutopilot({
     data,
@@ -677,6 +681,9 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     setup,
     waitingForGoogle,
     googleConnected: google.data?.status === "connected",
+    googleDisconnected:
+      google.isSuccess &&
+      ["not_connected", "needs_reconnect"].includes(google.data.status),
     googleAvailable: google.data?.status !== "unavailable",
     setupHistoryError:
       needsSetupHistory && setupHistory.isError && !setupHistory.data,

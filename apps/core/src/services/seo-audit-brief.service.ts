@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { seoCompletionEvent } from "@sokosumi/utils";
 import { badRequest, conflict, forbidden } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -12,6 +13,7 @@ import {
   saveSeoAuditBriefRequestSchema,
   seoBriefContent,
 } from "@/schemas/seo-audit-brief.schema";
+import { privateLandingOutcomeSchema } from "@/schemas/seo-landing-outcomes.schema";
 import { SEO_MAX_PAGES } from "@/schemas/seo-page.schema";
 import {
   requireLockedSeoOwner,
@@ -25,7 +27,10 @@ import {
   briefLandingEvidence,
   briefPriorities,
 } from "./seo-audit-brief-priorities";
-import { briefNamedOutcomes } from "./seo-brief-landing-outcomes";
+import {
+  briefNamedOutcomes,
+  landingOutcomesWhere,
+} from "./seo-brief-landing-outcomes";
 import {
   suggestRankingMarkets,
   suggestSeoPageAction,
@@ -112,22 +117,52 @@ export async function getSeoBriefSuggestion(actor: SeoActor, pageId: string) {
   ownerSession(actor);
   await requireSeoOwner(actor);
   const [page] = await requireSeoPages(actor, [pageId]);
-  const [signals, sitemapUrl] = await Promise.all([
-    inspectSeoPage(page.url).then(async (pageSignals) => {
-      const [marketAdvice, action] = await Promise.all([
-        suggestRankingMarkets(pageSignals),
-        pageSignals.action ?? suggestSeoPageAction(page.url),
-      ]);
-      return {
-        ...pageSignals,
-        action,
-        ...(marketAdvice.length && { marketAdvice }),
-      };
-    }),
+  const [signals, sitemapUrl, current, latest] = await Promise.all([
+    inspectSeoPage(page.url),
     detectSetupSitemap(page.url),
+    currentBrief(actor, prisma),
+    // A newer source marker or an incomplete collection retires older evidence.
+    prisma.projectSeoObservation.findFirst({
+      where: landingOutcomesWhere(actor, [pageId]),
+      orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      select: { payload: true },
+    }),
   ]);
+  const brief = seoBriefContent.safeParse(current?.payload).data;
+  const saved = brief?.pages.find((item) => item.pageId === pageId);
+  const action =
+    saved?.action ?? signals.action ?? (await suggestSeoPageAction(page.url));
+  const role = saved?.role ?? signals.role;
+  const objective = brief?.objective ?? signals.objective;
+  const marketAdvice = await suggestRankingMarkets(
+    { ...signals, action, role, objective },
+    saved?.secondaryAction,
+  );
+  const receipt = privateLandingOutcomeSchema.safeParse(latest?.payload).data;
+  const event = seoCompletionEvent({
+    action,
+    completionEvent: saved?.completionEvent,
+  });
+  const countries = receipt?.rows.find(
+    (row) => row.pageUrl === page.url && row.event === event,
+  )?.countries;
   return {
     ...signals,
+    action,
+    ...(role && { role }),
+    ...(objective && { objective }),
+    ...(marketAdvice.length && { marketAdvice }),
+    ...(receipt?.timeZone &&
+      countries?.length &&
+      action && {
+        marketOutcomes: {
+          action,
+          propertyId: receipt.propertyId,
+          from: receipt.from,
+          to: receipt.to,
+          countries,
+        },
+      }),
     ...(sitemapUrl && { sitemapUrl }),
   };
 }

@@ -2153,7 +2153,7 @@ describe("SEO audit setup detection", () => {
       expect(optionsOf(dialog)).toHaveTextContent(/Austria.*German/),
     );
     expect(dialog).toHaveTextContent(
-      "Austria led with 23 recent search clicks",
+      "Austria had 23 search clicks from 164 impressions",
     );
     await user.click(within(dialog).getByText(/Switch main market/));
     await user.click(

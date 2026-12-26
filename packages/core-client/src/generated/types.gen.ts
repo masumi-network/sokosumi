@@ -17621,6 +17621,16 @@ export type SeoBriefSuggestion = {
     audience?: string;
     sitemapUrl?: string;
     primaryLocale?: string;
+    marketOutcomes?: {
+        action: 'sign up' | 'buy' | 'contact sales' | 'book' | 'subscribe' | 'download' | 'call' | 'visit' | 'read' | 'none';
+        propertyId: string;
+        from: string;
+        to: string;
+        countries: Array<{
+            countryCode: string;
+            count: number;
+        }>;
+    };
     marketAdvice?: Array<{
         countryCode: string;
         languageCode: string;
