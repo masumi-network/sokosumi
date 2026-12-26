@@ -974,6 +974,25 @@ describe.skipIf(!enabled)("weekly competitor check (PostgreSQL)", () => {
     ).toBe(0);
   });
 
+  it("does nothing over his daily credit limit, and runs once it fits", async () => {
+    const cuso = await seedCuso(100n);
+    await addTrackedCompetitor(cuso.projectId, { name: "Calendly" });
+    const limit = (dailyCreditCap: number) =>
+      prisma.sokoBot.update({
+        where: { id: cuso.sokoBotId },
+        data: { dailyCreditCap },
+      });
+    await limit(COMPETITOR_CHECK_CREDITS - 1);
+    expect(await runCusoCompetitorCheck(cuso)).toBe("unfunded");
+    expect(
+      await prisma.competitorCheck.count({
+        where: { projectId: cuso.projectId },
+      }),
+    ).toBe(0);
+    await limit(COMPETITOR_CHECK_CREDITS);
+    expect(await runCusoCompetitorCheck(cuso)).toBe("checked");
+  });
+
   it("skips a Project with nothing to track", async () => {
     const cuso = await seedCuso();
     expect(await runCusoCompetitorCheck(cuso)).toBe("no_competitors");

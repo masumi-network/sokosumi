@@ -85,7 +85,12 @@ export async function dispatchCompetitorTools(
     const projectId =
       cuso?.projectId ?? (await competitorProject(authorized, named, false));
     if (cuso) await runCusoCompetitorCheck(cuso, now);
-    else await runProjectCompetitorCheck(projectId, now);
+    else
+      await runProjectCompetitorCheck(
+        projectId,
+        now,
+        authorized.turn.sokoBotId,
+      );
     // Signals quote competitors' pages and articles: nothing in them may
     // reach an outward action in this turn.
     await new RuntimeEventLog(authorized.turn.id, input.sessionId).append(

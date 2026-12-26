@@ -100,6 +100,7 @@ describe("competitor tools for any Soko Bot", () => {
     expect(m.runProjectCompetitorCheck).toHaveBeenCalledWith(
       PROJECT,
       expect.any(Date),
+      "bot-1",
     );
     expect(m.append).toHaveBeenCalledTimes(1);
     expect(m.runCusoCompetitorCheck).not.toHaveBeenCalled();

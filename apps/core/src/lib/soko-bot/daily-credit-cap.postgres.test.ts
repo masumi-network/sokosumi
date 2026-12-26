@@ -158,14 +158,15 @@ function addTurn(bot: Bot, createdAt = new Date()) {
 /** Media in the bot's workspace; the key says which turn asked for it. */
 async function addImage(
   bot: Bot,
-  cents: bigint,
+  cents: bigint | null,
   idempotencyKey: string,
   createdAt = new Date(),
+  extra: Partial<Prisma.ProjectImageJobUncheckedCreateInput> = {},
 ) {
   const project = await prisma.project.create({
     data: { workspaceId: bot.workspaceId, name: "Daily cap fixture" },
   });
-  await prisma.projectImageJob.create({
+  return prisma.projectImageJob.create({
     data: {
       projectId: project.id,
       workspaceId: bot.workspaceId,
@@ -177,6 +178,7 @@ async function addImage(
       chargedCents: cents,
       idempotencyKey,
       createdAt,
+      ...extra,
     },
   });
 }
@@ -323,6 +325,43 @@ describe.skipIf(!enabled)("the daily credit limit (PostgreSQL)", () => {
     await addImage(other, 7n, `soko-bot:${oldestTurn.id}:c`);
 
     expect(await botCreditsSpentSince(prisma, bot, since)).toBe(1_111n);
+  });
+
+  it("counts media by what it was or may still be charged", async () => {
+    const bot = await createBot(100);
+    const turn = await addTurn(bot);
+    const now = new Date();
+    const add = (
+      cents: bigint | null,
+      extra: Partial<Prisma.ProjectImageJobUncheckedCreateInput>,
+    ) =>
+      addImage(bot, cents, `soko-bot:${turn.id}:${randomUUID()}`, now, extra);
+
+    // Charged on delivery only: these three end without a charge.
+    for (const status of ["FAILED", "CANCELED", "ORPHANED"] as const)
+      await add(7n, { status, letteringQuoteCents: 7n });
+    // An old job without a price hides neither the others nor its lettering.
+    await add(null, { status: "RUNNING", letteringQuoteCents: 1n });
+    // The provider may still deliver this one.
+    await add(10n, { status: "SUBMISSION_UNCERTAIN" });
+    // After delivery the lettering is its own job, which can fail too.
+    for (const [key, status] of [
+      ["studio-lettering", "RUNNING"],
+      ["studio-realistic", "SUCCEEDED"],
+      ["studio-lettering", "FAILED"],
+    ] as const) {
+      const first = await add(100n, {
+        status: "SUCCEEDED",
+        letteringQuoteCents: 1_000n,
+      });
+      await addImage(bot, 1_000n, `${key}:${first.id}`, now, {
+        projectId: first.projectId,
+        status,
+      });
+    }
+
+    const since = new Date(now.getTime() - DAILY_CREDIT_CAP_WINDOW_MS);
+    expect(await botCreditsSpentSince(prisma, bot, since)).toBe(2_311n);
   });
 
   it("lets only one of two Serializable spends on separate connections fit under the limit", async () => {

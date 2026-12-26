@@ -15,7 +15,10 @@ import {
 import { createNetworkScope, type MainnetScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
-import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
+import {
+  dailyCreditCapRefusal,
+  dailyCreditCapRefusalNow,
+} from "@/lib/soko-bot/daily-credit-cap";
 
 const SOKO_BOT_TURN_COST_HISTORY_SIZE = 3;
 const SOKO_BOT_BILLING_SHORTFALL_ERROR_KIND = "insufficient_credits";
@@ -644,12 +647,15 @@ export async function recordSokoBotCheckUsage(input: {
 /**
  * A price in credits for work Core does for a bot outside any turn, charged
  * once per `key` to the bot's payer. A payer with less than the price pays
- * what is left (`shortfall`); one with nothing pays nothing.
+ * what is left (`shortfall`); one with nothing pays nothing. Nor does one
+ * whose bot has no room under its daily limit, when `withinDailyLimit`: for
+ * work that has not been done yet.
  */
 export async function chargeSokoBotCredits(input: {
   sokoBotId: string;
   key: string;
   credits: number;
+  withinDailyLimit?: boolean;
 }): Promise<SokoBotUsageChargeResult> {
   const scope = createNetworkScope("mainnet");
   const expectedCents = convertCreditsToCents(input.credits);
@@ -663,6 +669,7 @@ export async function chargeSokoBotCredits(input: {
         idempotencyKey: input.key,
         referenceId: null,
         expectedCents,
+        withinDailyLimit: input.withinDailyLimit,
       },
       tx,
     );
@@ -679,6 +686,7 @@ async function chargeSokoBotUsage(
     idempotencyKey: string;
     referenceId: string | null;
     expectedCents: bigint;
+    withinDailyLimit?: boolean;
   },
   tx: Prisma.TransactionClient,
 ): Promise<SokoBotUsageChargeResult> {
@@ -734,6 +742,18 @@ async function chargeSokoBotUsage(
     };
   }
   const organizationId = payer?.organizationId ?? null;
+  if (
+    input.withinDailyLimit &&
+    (await dailyCreditCapRefusal(tx, input.sokoBotId, expectedCents))
+  ) {
+    return {
+      chargedCents: 0n,
+      expectedCents,
+      shortfall: true,
+      organizationId,
+      cusoProjectId,
+    };
+  }
   // An empty wallet pays nothing; credits gone after the balance covered the
   // charge throw, and the caller's transaction rolls back.
   const spent = await spend({
@@ -759,6 +779,39 @@ async function chargeSokoBotUsage(
     };
   }
   const { chargedCents } = spent;
+  await insertSokoBotUsage(scope, tx, {
+    idempotencyKey,
+    referenceId: input.referenceId,
+    sokoBotId: input.sokoBotId,
+    userId: input.userId,
+    organizationId,
+    cents: chargedCents,
+    transactionId: spent.transactionId,
+  });
+  return {
+    chargedCents,
+    expectedCents,
+    shortfall: spent.shortfall,
+    organizationId,
+    cusoProjectId,
+  };
+}
+
+/** The receipt of a bot's spend, in the transaction of its debit. */
+export async function insertSokoBotUsage(
+  scope: MainnetScope,
+  tx: Prisma.TransactionClient,
+  receipt: {
+    idempotencyKey: string;
+    referenceId: string | null;
+    sokoBotId: string;
+    userId: string | null;
+    organizationId: string | null;
+    cents: bigint;
+    transactionId: string;
+  },
+): Promise<void> {
+  const usage = scope.networkTable("soko_bot_usage");
   // Match Prisma's uuid(7): IDs increase within a millisecond and precede the row time.
   const id = uuidv7();
   const now = new Date();
@@ -778,23 +831,16 @@ async function chargeSokoBotUsage(
     id,
     now,
     now,
-    idempotencyKey,
-    input.referenceId,
-    input.sokoBotId,
-    input.userId,
-    organizationId,
-    chargedCents,
-    spent.transactionId,
+    receipt.idempotencyKey,
+    receipt.referenceId,
+    receipt.sokoBotId,
+    receipt.userId,
+    receipt.organizationId,
+    receipt.cents,
+    receipt.transactionId,
   ];
   await tx.$executeRaw`INSERT INTO ${usage} (${PrismaRaw.join(columns)}) VALUES (${PrismaRaw.join(values)}) RETURNING ${PrismaRaw.join(
     columns.map((column) => PrismaRaw.sql`${usage}.${column}`),
     ", ",
   )}`;
-  return {
-    chargedCents,
-    expectedCents,
-    shortfall: spent.shortfall,
-    organizationId,
-    cusoProjectId,
-  };
 }

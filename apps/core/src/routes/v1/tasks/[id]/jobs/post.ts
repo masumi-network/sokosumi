@@ -1,5 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
-import { TaskSpendApprovalRail } from "@sokosumi/database";
+import { type Prisma, TaskSpendApprovalRail } from "@sokosumi/database";
 import { waitUntil } from "@vercel/functions";
 import { requireTaskCollaboration } from "@/helpers/access-control";
 import {
@@ -13,7 +13,9 @@ import { forbidden } from "@/helpers/error";
 import { createAgentJobForUser } from "@/helpers/job";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
+import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { requireDailyCredits } from "@/lib/soko-bot/daily-credit-cap";
 import { isCoworkerAuthContext, isSokoBotAuthContext } from "@/middleware/auth";
 import { jobSummarySchema } from "@/schemas/job.schema";
 import { createTaskJobRequestSchema } from "@/schemas/task.schema";
@@ -88,6 +90,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { agentId, inputData, inputSchema, maxCredits, name, approvalId } =
       c.req.valid("json");
 
+    // A Soko Bot's daily limit, before the seller starts and again with the
+    // debit. Preprod hires charge no credits.
+    const requireWithinLimit = async (
+      tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+      cents: bigint,
+    ) => {
+      if (
+        isSokoBotAuthContext(authContext) &&
+        c.var.networkScope.network === "mainnet"
+      )
+        await requireDailyCredits(tx, authContext.sokoBotId, cents);
+    };
+
     const job = await createAgentJobForUser({
       scope: c.var.networkScope,
       owner: {
@@ -108,13 +123,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       taskContext: {
         taskId,
       },
-      authorize: async (tx) => {
+      beforeSellerStart: (cents) => requireWithinLimit(prisma, cents),
+      authorize: async (tx, cents) => {
         const currentTask = await requireTaskCollaboration(
           authContext,
           taskId,
           tx,
         );
         requireTaskStatusChargeable(currentTask.status);
+        await requireWithinLimit(tx, cents);
       },
       masumiDisputeWindowAuthContext: authContext,
       ...(isCoworkerAuthContext(authContext)
