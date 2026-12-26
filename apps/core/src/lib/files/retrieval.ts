@@ -54,12 +54,11 @@ export const RRF_K = 60;
 /**
  * The label states a reader may find a document *by*.
  *
- * The four label clauses below used to be `state = CONFIRMED`. Nothing in the
- * product promotes a label to CONFIRMED any more — that was the manual assign
- * surface, and it is gone — so the model's own labels could be seen on a row
- * and were unreachable by the filter beside them and by the search box above
- * it. Tagging was decorative rather than absent, which is the harder failure
- * to notice.
+ * Not `state = CONFIRMED` alone: nothing in the product promotes a label to
+ * CONFIRMED, so requiring it would show the model's own labels on a row while
+ * leaving them unreachable by the filter beside them and the search box above
+ * it — tagging that is decorative rather than absent, the harder failure to
+ * notice.
  *
  * An explicit list, not `<> 'REJECTED'`. REJECTED must stay excluded at every
  * one of these sites, and a fourth state added to `FileMetadataState` later

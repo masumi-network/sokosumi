@@ -32,8 +32,7 @@ export class SokoBotLabMissingIntegrationError extends SokoBotLabIngestError {
 
 /**
  * What each rhythm reads from the owner's connected accounts. `weekly-wrap`
- * asks for nothing: it is built from the board and the bot's memory, which is
- * why it used to be sent to the CLI for no reason at all.
+ * asks for nothing: it is built from the board and the bot's memory.
  */
 const REQUIRED: Record<SokoBotLabBeat, readonly ("email" | "calendar")[]> = {
   // Either is enough. `buildSystemBeatMessage` treats both as optional and
@@ -54,11 +53,11 @@ const NEEDS_ALL: Record<SokoBotLabBeat, boolean> = {
 /**
  * Runs one proactive rhythm on demand, the way the cron would.
  *
- * These scenarios used to be CLI-only. The CLI's `--record` / `--replay`
- * fixtures are a convenience for working without OAuth, not a requirement:
- * the packet builders below read whatever the bot has connected, so a browser
- * can drive them exactly as well — and when a connection is missing, saying so
- * is far more use than sending someone to a terminal.
+ * The CLI's `--record` / `--replay` fixtures are a convenience for working
+ * without OAuth, not a requirement: the packet builders below read whatever
+ * the bot has connected, so a browser can drive them exactly as well — and
+ * when a connection is missing, saying so is far more use than sending someone
+ * to a terminal.
  */
 export async function runSokoBotLabIngest(input: {
   userId: string;
