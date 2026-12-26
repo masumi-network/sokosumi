@@ -14,6 +14,7 @@ import {
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
+import { isCmoSubscribed } from "@/services/cmo-billing.service";
 import {
   readCmoResearchJson,
   saveCmoResearchFile,
@@ -502,6 +503,11 @@ export async function buildDailyNewsPacket(
     .toISOString()
     .slice(0, 10);
   const runSearch = options.search ?? searchExa;
+  // Checked at each paid call. What remains: a subscription that ends while a
+  // call is in flight still pays for that one call.
+  if (!(await isCmoSubscribed(options.cuso))) {
+    return { markdown: "", itemCount: 0, refreshed: false };
+  }
   let failedQueries = 0;
   const searchResults = await Promise.all(
     queries.map((query) =>
@@ -552,6 +558,9 @@ export async function buildDailyNewsPacket(
     .filter(Boolean)
     .join(" | ")
     .slice(0, 500);
+  if (!(await isCmoSubscribed(options.cuso))) {
+    return { markdown: "", itemCount: 0, refreshed: false };
+  }
   const items = await distillDailyNewsCandidates({
     businessName: options.cuso.businessName,
     industryLabel:

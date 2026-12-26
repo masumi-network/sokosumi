@@ -876,8 +876,10 @@ export async function buildCmoBeatPacket(
   const sources = await readCmoContextSources(sokoBotId, now, {
     executing: true,
   });
-  // Paused until a plan is paid: skip before the packet buys news or searches.
-  if (!sources?.subscriptionActive) return { packet: "", skip: true };
+  // Paused until a plan is paid. Read again: a subscription can start or end
+  // while the sources above are read.
+  if (!sources || !(await isCmoSubscribed(cuso)))
+    return { packet: "", skip: true };
   const approvedShown = sources.strategyVersion?.approvedAt != null;
   const version = getSokoBotVersion(sources.versionId);
   const onDemand = cmoReadsOnDemand(version.skills);

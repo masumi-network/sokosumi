@@ -421,6 +421,46 @@ describe("buildCmoBeatPacket", () => {
     }
   });
 
+  it.each([
+    { change: "ends", before: true, after: false },
+    { change: "starts", before: false, after: true },
+  ])(
+    "follows a subscription that $change while the packet's sources are read",
+    async ({ before, after }) => {
+      const { buildCmoBeatPacket } = await import("./cmo-context.service");
+      const billing = await import("./cmo-billing.service");
+      const paid = vi
+        .spyOn(billing, "isCmoSubscribed")
+        .mockResolvedValueOnce(before)
+        .mockResolvedValue(after);
+      try {
+        cusoFind.mockResolvedValue({
+          userId: "user-1",
+          workspaceId: "ws-1",
+          projectId: "project-1",
+          businessName: "Acme",
+          websiteUrl: "https://acme.io",
+          goals: "More leads",
+          brandBrain: { summary: "Acme" },
+          updates: [],
+        });
+        seedStrategy(strategy, {
+          approvedAt: new Date("2026-10-01T09:00:00Z"),
+        });
+        connectionFindMany.mockResolvedValue([]);
+        postFindMany.mockResolvedValue([]);
+        const { skip } = await buildCmoBeatPacket(
+          "bot-1",
+          new Date("2026-10-06T07:00:00Z"),
+          "cmo-daily-run",
+        );
+        expect(skip).toBe(!after);
+      } finally {
+        paid.mockRestore();
+      }
+    },
+  );
+
   it("includes Search recommendations in the paid weekly review only", async () => {
     const { buildCmoBeatPacket } = await import("./cmo-context.service");
     const billing = await import("./cmo-billing.service");
