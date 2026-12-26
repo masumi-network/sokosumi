@@ -571,6 +571,7 @@ describe("claimCoupon validation", () => {
       stripeCustomerId: null,
     });
     createUserCustomerMock.mockResolvedValue({ id: "cus_new" });
+    userUpdateMock.mockResolvedValue({});
     getCouponByIdMock.mockResolvedValue({
       id: "coupon_1",
       percent_off: 100,
