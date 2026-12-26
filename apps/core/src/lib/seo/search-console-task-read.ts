@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 
 import { z } from "@hono/zod-openapi";
-import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import {
+  CORE_API_ERROR_KINDS,
+  SEO_FULL_AUDIT_MAX_PAGES,
+} from "@sokosumi/utils";
 
 import { badGateway } from "@/helpers/error";
 import type {
@@ -22,7 +25,8 @@ import {
 export const GSC_TASK_REPLY_MAX_BYTES = 2 * 1024 * 1024;
 /** Durable per-Task read budget for each operation. */
 export const GSC_TASK_READ_BUDGET = {
-  "sites.list": 10,
+  // Each detailed page confirms the approved property, including automatic picks.
+  "sites.list": SEO_FULL_AUDIT_MAX_PAGES,
   "urlInspection.inspect": 60,
   "searchAnalytics.query": 400,
 } as const satisfies Record<SeoTaskSearchConsoleRead["operation"], number>;
