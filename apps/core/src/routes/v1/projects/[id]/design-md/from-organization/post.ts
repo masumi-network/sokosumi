@@ -4,7 +4,10 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { readOrganizationDesignMd } from "@/helpers/design-md";
 import { conflict, notFound, serviceUnavailable } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import {
@@ -99,6 +102,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         where: { id, designMdUrl: null },
         data: { designMdUrl, designMdExtractionId: null },
       })
+      .then(requireWrittenRow)
       .catch((error: unknown) => {
         if (isPrismaRecordNotFoundError(error)) throw alreadyHasDesignMd();
         throw error;

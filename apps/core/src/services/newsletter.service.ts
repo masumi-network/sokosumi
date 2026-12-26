@@ -19,7 +19,10 @@ import {
   createPaginationMeta,
   parseCursorPagination,
 } from "@/helpers/pagination";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { escapeLikeText } from "@/helpers/query-params";
 import prisma from "@/lib/db/prisma";
@@ -268,28 +271,30 @@ export async function patchNewsletterSubscriber(
   const now = new Date();
   let updated: NewsletterSubscriber;
   try {
-    updated = await client.newsletterSubscriber.update({
-      where: {
-        ...where,
-        ...(input.status ? { status: subscriber.status } : {}),
-      },
-      data: {
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(unsubscribed
-          ? {
-              status: "UNSUBSCRIBED",
-              unsubscribedAt: now,
-              events: {
-                create: {
-                  newsletterId: newsletter.id,
-                  type: "UNSUBSCRIBED",
-                  occurredAt: now,
+    updated = requireWrittenRow(
+      await client.newsletterSubscriber.update({
+        where: {
+          ...where,
+          ...(input.status ? { status: subscriber.status } : {}),
+        },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(unsubscribed
+            ? {
+                status: "UNSUBSCRIBED",
+                unsubscribedAt: now,
+                events: {
+                  create: {
+                    newsletterId: newsletter.id,
+                    type: "UNSUBSCRIBED",
+                    occurredAt: now,
+                  },
                 },
-              },
-            }
-          : {}),
-      },
-    });
+              }
+            : {}),
+        },
+      }),
+    );
   } catch (error) {
     if (isPrismaRecordNotFoundError(error)) {
       if (input.status)

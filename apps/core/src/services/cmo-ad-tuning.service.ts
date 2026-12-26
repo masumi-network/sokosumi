@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "@hono/zod-openapi";
 import { Prisma } from "@sokosumi/database";
+import { requireWrittenRow } from "@/helpers/prisma";
 import {
   type AdCampaignDailySeries,
   completeRecentDaysRange,
@@ -216,15 +217,17 @@ export async function weeklySearchPacket(cuso: Cuso, now: Date) {
           continue;
         }
         await withAdLock(cuso.projectId, () =>
-          prisma.marketingStrategyFile.update({
-            where: {
-              id: file.id,
-              adCampaignId: campaignId,
-              adAccountId: account.id,
-              adReview: { equals: file.adReview ?? Prisma.DbNull },
-            },
-            data: { adReview: next },
-          }),
+          prisma.marketingStrategyFile
+            .update({
+              where: {
+                id: file.id,
+                adCampaignId: campaignId,
+                adAccountId: account.id,
+                adReview: { equals: file.adReview ?? Prisma.DbNull },
+              },
+              data: { adReview: next },
+            })
+            .then(requireWrittenRow),
         );
         review = next;
       }

@@ -61,6 +61,7 @@ import {
   networkStamp,
   requirePreprodTurnMayProceed,
 } from "@/helpers/preprod-control";
+import { requireWrittenRow } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { cancelUnpublishedSocialPosts } from "@/helpers/social-post-quote";
 import {
@@ -4371,15 +4372,17 @@ export class SokoBotControlPlane {
           },
         } satisfies Prisma.SokoBotTurnUncheckedCreateInput;
         const created = reserved
-          ? await tx.sokoBotTurn.update({
-              where: { id: reserved.id, status: "QUEUED", leaseToken },
-              data: {
-                ...turnData,
-                status: "STARTING",
-                // Saved when the turn was admitted, before its classifier.
-                createdAt: reserved.createdAt,
-              },
-            })
+          ? requireWrittenRow(
+              await tx.sokoBotTurn.update({
+                where: { id: reserved.id, status: "QUEUED", leaseToken },
+                data: {
+                  ...turnData,
+                  status: "STARTING",
+                  // Saved when the turn was admitted, before its classifier.
+                  createdAt: reserved.createdAt,
+                },
+              }),
+            )
           : await tx.sokoBotTurn.create({ data: turnData });
         for (const occurrence of input.eventBatch ?? []) {
           await reserveEventOccurrence(

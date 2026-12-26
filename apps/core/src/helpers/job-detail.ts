@@ -18,8 +18,8 @@ import {
   workspaceRelationInclude,
 } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-
 import { internalServerError } from "@/helpers/error";
+import { requireWrittenRow } from "@/helpers/prisma";
 import type { NetworkScope } from "@/lib/db/network-scope";
 
 /**
@@ -294,7 +294,8 @@ export const CORE_REQUEST_LIMIT_MS = 300_000;
  * update of the Job and then the detail read keyed by the Job's id. The update
  * waits for the Job's row, sets `updatedAt` once it runs (after any wait for a
  * connection) and throws Prisma's P2025 for a Job gone by then, which rolls
- * the batch back before the read, as that update does. The read runs after it,
+ * the batch back before the read, as that update does. Prisma 8 answers null
+ * instead, and `requireWrittenRow` refuses the same way. The read runs after it,
  * in a snapshot of its own that sees what the writer it waited for committed,
  * while the rename still holds the row. So a writer that commits after the
  * rename cannot change the response. Prisma arms a deadline on every batch
@@ -306,7 +307,7 @@ export async function renameJobReturningDetailsOnSplit(
   id: string,
   name: string | null,
 ) {
-  const [, [row]] = await scope.netBatch(
+  const [written, [row]] = await scope.netBatch(
     (db) => [
       db.job.update({ where: { id }, data: { name }, select: { id: true } }),
       db.$queryRaw<(Job & { detail: RenamedJobRelations })[]>`
@@ -419,6 +420,7 @@ export async function renameJobReturningDetailsOnSplit(
     undefined,
     { maxWait: CORE_REQUEST_LIMIT_MS, timeout: CORE_REQUEST_LIMIT_MS },
   );
+  requireWrittenRow(written);
   if (!row) {
     throw internalServerError(`Job ${id} was renamed but not read`);
   }

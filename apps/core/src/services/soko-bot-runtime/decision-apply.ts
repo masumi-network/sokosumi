@@ -8,6 +8,7 @@ import { HTTPException } from "hono/http-exception";
 import { v7 as uuidv7 } from "uuid";
 import { createAgentJobForUser } from "@/helpers/job";
 import { networkStamp, readPreprodControl } from "@/helpers/preprod-control";
+import { requireWrittenRow } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
   delegationJobLink,
@@ -186,15 +187,17 @@ export async function applyDecision(
       );
     }
     if (receipt) {
-      await tx.sokoBotToolCall.update({
-        where: { id: receipt.id, disposition: "REJECTED" },
-        data: {
-          status: "PENDING",
-          disposition: "UNKNOWN",
-          verification: "NONE",
-          committedAt: null,
-        },
-      });
+      requireWrittenRow(
+        await tx.sokoBotToolCall.update({
+          where: { id: receipt.id, disposition: "REJECTED" },
+          data: {
+            status: "PENDING",
+            disposition: "UNKNOWN",
+            verification: "NONE",
+            committedAt: null,
+          },
+        }),
+      );
     } else {
       await tx.sokoBotToolCall.create({
         data: {

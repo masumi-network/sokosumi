@@ -846,6 +846,63 @@ describe.skipIf(!enabled)("Studio credit reservations", () => {
   );
 });
 
+describe.skipIf(!enabled)("a job closed while it was being sent", () => {
+  const close = () =>
+    prisma.projectImageJob.updateMany({
+      where: { projectId, status: { in: ["PENDING", "SUBMITTING"] } },
+      data: { status: "FAILED", settledAt: new Date(), submitLeaseAt: null },
+    });
+  const create = async (preparePrompt?: () => Promise<string>) => {
+    const amount = convertCreditsToCents(8);
+    const grant = await scope.networkDb.transaction.create({
+      data: { userId, amount },
+    });
+    await scope.networkDb.creditBucket.create({
+      data: { userId, amount, sourceTransactionId: grant.id },
+    });
+    return createImageJob({
+      projectId,
+      workspaceId,
+      userId,
+      sessionId: null,
+      modelId: "gemini-flash",
+      settings: {
+        aspectRatio: "1:1",
+        resolution: "1K",
+        outputFormat: "png",
+        seed: null,
+      },
+      prompt: "A cup of coffee",
+      referenceAssetIds: [],
+      parentAssetId: null,
+      idempotencyKey: randomUUID(),
+      preparePrompt,
+    });
+  };
+
+  it("buys nothing when it closed during prompt preparation", async () => {
+    expectCoreLog("warn", "An image generation failed before it was sent", 1);
+    const job = await create(async () => {
+      await close();
+      return "A prepared cup of coffee";
+    });
+    expect(job).toMatchObject({ status: "FAILED", falRequestId: null });
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
+  it("stays closed when the provider accepts afterwards", async () => {
+    submitToQueueMock.mockImplementationOnce(async () => {
+      await close();
+      return { kind: "queued", requestId: randomUUID() };
+    });
+    await expect(create()).resolves.toMatchObject({
+      status: "FAILED",
+      falRequestId: null,
+    });
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+  });
+});
+
 describe.skipIf(!enabled)("drawing delivery and stale recovery", () => {
   it.each(["sweeper", "delivery"])(
     "charges only when %s wins the job",

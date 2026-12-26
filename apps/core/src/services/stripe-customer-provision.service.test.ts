@@ -47,8 +47,8 @@ describe("stripeCustomerProvisionService", () => {
     vi.clearAllMocks();
     createUserCustomerMock.mockResolvedValue({ id: "cus_user" });
     createOrganizationCustomerMock.mockResolvedValue({ id: "cus_org" });
-    userUpdateMock.mockResolvedValue(undefined);
-    organizationUpdateMock.mockResolvedValue(undefined);
+    userUpdateMock.mockResolvedValue({});
+    organizationUpdateMock.mockResolvedValue({});
   });
 
   it("creates and persists a user stripe customer id", async () => {

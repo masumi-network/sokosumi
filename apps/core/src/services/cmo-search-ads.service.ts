@@ -1,3 +1,4 @@
+import { requireWrittenRow } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import {
   dailyAdBudget,
@@ -145,23 +146,27 @@ export async function launchSearch(
     },
   });
   // Kept before it starts, so a failed start leaves a paused campaign to retry.
-  await prisma.$transaction([
-    prisma.cmoAdReservation.update({
-      where: { id: hold.id },
-      data: { campaignId, providerId },
-    }),
-    prisma.marketingStrategyFile.update({
-      where: {
-        adCampaignId: null,
-        searchAd: { equals: ad },
-        marketingStrategyId_entryId: {
-          marketingStrategyId: budget.approved.id,
-          entryId: input.entryId,
+  await prisma.$transaction(async (tx) => {
+    requireWrittenRow(
+      await tx.cmoAdReservation.update({
+        where: { id: hold.id },
+        data: { campaignId, providerId },
+      }),
+    );
+    requireWrittenRow(
+      await tx.marketingStrategyFile.update({
+        where: {
+          adCampaignId: null,
+          searchAd: { equals: ad },
+          marketingStrategyId_entryId: {
+            marketingStrategyId: budget.approved.id,
+            entryId: input.entryId,
+          },
         },
-      },
-      data: { adAccountId: account.id, adCampaignId: campaignId },
-    }),
-  ]);
+        data: { adAccountId: account.id, adCampaignId: campaignId },
+      }),
+    );
+  });
   if (reviewStatus === "rejected" || reviewStatus === "paused")
     throw new CmoConflictError("Your ad needs review and was saved paused.");
   await activate(

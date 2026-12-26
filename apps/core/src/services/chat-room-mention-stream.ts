@@ -1,9 +1,9 @@
 import type { ChatRoomMention, Prisma } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
 import { reasoningPartsToMetadata } from "@/helpers/persist-assistant-to-chat-room";
+import { requireWrittenRow } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { emitCoreError } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -139,14 +139,16 @@ export async function publishMentionThoughtPlaceholder(params: {
     metadata.thought_timing_ms = { start: params.thoughtStartedAtMs };
   }
   if (params.placeholderId) {
-    await prisma.chatRoomMessage.update({
-      where: {
-        id: params.placeholderId,
-        content: "",
-        mentionResponseFor: { status: { in: ["pending", "sent"] } },
-      },
-      data: { metadata },
-    });
+    requireWrittenRow(
+      await prisma.chatRoomMessage.update({
+        where: {
+          id: params.placeholderId,
+          content: "",
+          mentionResponseFor: { status: { in: ["pending", "sent"] } },
+        },
+        data: { metadata },
+      }),
+    );
     await publishChatRoomMessageRealtimeById(params.placeholderId, "update");
     return params.placeholderId;
   }
@@ -161,10 +163,12 @@ export async function publishMentionThoughtPlaceholder(params: {
         metadata,
       },
     });
-    await tx.chatRoomMention.update({
-      where: { id: params.mentionId, status: { not: "responded" } },
-      data: { responseMessageId: row.id },
-    });
+    requireWrittenRow(
+      await tx.chatRoomMention.update({
+        where: { id: params.mentionId, status: { not: "responded" } },
+        data: { responseMessageId: row.id },
+      }),
+    );
     // The placeholder already counts toward unreadCount; without the bump the
     // web read overlay keeps the room painted read until the final reply lands.
     await tx.chatRoom.update({

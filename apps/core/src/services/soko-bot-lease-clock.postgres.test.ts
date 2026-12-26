@@ -1951,6 +1951,68 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       ).resolves.toMatchObject({ targetIds: [targetId] });
     });
 
+    it("commits no receipt that is no longer pending or whose claim is taken", async () => {
+      const turnId = await createTurn(await databaseNow(), {
+        status: "RUNNING",
+        eveSessionId: "session_clock",
+        heartbeatAgoMs: 0,
+        leaseInMs: MINUTE,
+      });
+      const call = (toolCallId: string, status?: "FAILED") =>
+        prisma.sokoBotToolCall.create({
+          data: {
+            turnId,
+            toolCallId,
+            capability: "update_task",
+            inputHash: "hash",
+            status: status ?? "PENDING",
+          },
+        });
+      const task = await prisma.task.create({
+        data: { name: "Claimed task", ownerId: userId, workspaceId },
+      });
+      // Before `afterEach` drops the user: a task keeps its workspace.
+      try {
+        const settled = await call("settled", "FAILED");
+        const pending = await call("pending");
+        const claim = await prisma.sokoBotTaskActionClaim.create({
+          data: {
+            taskId: task.id,
+            triggeringEventId: randomUUID(),
+            actionKind: "update_task",
+            handlerBotId: botId,
+            turnId,
+            receiptId: settled.id,
+          },
+        });
+        const commit = (toolCallId: string, claimId?: string) =>
+          prisma.$transaction((tx) =>
+            commitActionReceipt(tx, {
+              turnId,
+              toolCallId,
+              claimId,
+              actorBotId: botId,
+              targetId: task.id,
+              result: {},
+            }),
+          );
+
+        await expect(commit("settled")).rejects.toMatchObject({
+          code: "P2025",
+        });
+        await expect(commit("pending", claim.id)).rejects.toMatchObject({
+          code: "P2025",
+        });
+        await expect(
+          prisma.sokoBotToolCall.findUniqueOrThrow({
+            where: { id: pending.id },
+          }),
+        ).resolves.toMatchObject({ status: "PENDING" });
+      } finally {
+        await prisma.task.delete({ where: { id: task.id } });
+      }
+    });
+
     // A real lock wait needs a second connection, which PGlite (wasm32)
     // does not run beside an open transaction: there it skips, and CI's
     // PostgreSQL proves it.

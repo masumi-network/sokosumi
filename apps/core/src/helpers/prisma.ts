@@ -40,6 +40,20 @@ export function isPrismaRecordNotFoundError(error: unknown): boolean {
   );
 }
 
+class RecordNotWrittenError extends Error {
+  readonly code = "P2025";
+}
+
+/**
+ * Refuses an `update` or `delete` that matched no row. Prisma 7 throws P2025
+ * itself; Prisma 8 answers null. Use it wherever that throw refuses, rolls back
+ * or skips what follows, so `isPrismaRecordNotFoundError` still sees it.
+ */
+export function requireWrittenRow<T>(row: T): NonNullable<T> {
+  if (!row) throw new RecordNotWrittenError("No row matched the write");
+  return row;
+}
+
 /**
  * Returns true if the error is a Prisma foreign-key constraint failure (P2003).
  */

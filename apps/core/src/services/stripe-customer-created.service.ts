@@ -1,7 +1,10 @@
 import { ensureInitialLocalFreeSubscriptionPeriod } from "@sokosumi/database/helpers";
 import type Stripe from "stripe";
 
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import { grantLocalFreePeriods } from "@/lib/credits/grant";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -66,10 +69,12 @@ export async function handleCustomerCreatedEvent(
       }
 
       try {
-        await prisma.user.update({
-          where: { id: userId },
-          data: { stripeCustomerId: customer.id },
-        });
+        requireWrittenRow(
+          await prisma.user.update({
+            where: { id: userId },
+            data: { stripeCustomerId: customer.id },
+          }),
+        );
       } catch (error) {
         if (isPrismaRecordNotFoundError(error)) {
           warnMissingStripeCustomerOwner(customer, {
@@ -94,10 +99,12 @@ export async function handleCustomerCreatedEvent(
 
       let organization: { createdAt: Date };
       try {
-        organization = await prisma.organization.update({
-          where: { id: organizationId },
-          data: { stripeCustomerId: customer.id },
-        });
+        organization = requireWrittenRow(
+          await prisma.organization.update({
+            where: { id: organizationId },
+            data: { stripeCustomerId: customer.id },
+          }),
+        );
       } catch (error) {
         if (isPrismaRecordNotFoundError(error)) {
           warnMissingStripeCustomerOwner(customer, {

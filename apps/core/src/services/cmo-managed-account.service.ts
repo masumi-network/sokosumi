@@ -1,6 +1,7 @@
 import type { CmoManagedAds } from "@sokosumi/database";
 import { z } from "zod";
 import { zernioRequest } from "@/clients/zernio.client";
+import { requireWrittenRow } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { CmoConflictError, type Cuso } from "./cmo-cuso.service";
 import {
@@ -28,10 +29,12 @@ export async function refreshEnrollment(
       idempotencyKey: account.id,
     });
     profileId = z.object({ id: z.string().min(1) }).parse(result).id;
-    await prisma.cmoManagedAds.update({
-      where: { ...where, AND: { profileId: null } },
-      data: { profileId },
-    });
+    requireWrittenRow(
+      await prisma.cmoManagedAds.update({
+        where: { ...where, AND: { profileId: null } },
+        data: { profileId },
+      }),
+    );
   }
   const state = await manageEnrollment(
     {
@@ -56,13 +59,15 @@ export async function refreshEnrollment(
             "This project already has a different Google Ads account.",
           );
         }
-        await prisma.cmoManagedAds.update({
-          where: {
-            ...where,
-            AND: { platformAdAccountId: account.platformAdAccountId },
-          },
-          data: ids,
-        });
+        requireWrittenRow(
+          await prisma.cmoManagedAds.update({
+            where: {
+              ...where,
+              AND: { platformAdAccountId: account.platformAdAccountId },
+            },
+            data: ids,
+          }),
+        );
       },
     },
     action,
