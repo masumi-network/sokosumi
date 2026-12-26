@@ -351,6 +351,61 @@ describe("public SEO report trust boundary", () => {
     expect(imported.notes.join(" ")).toContain("Site-wide finding site/IL-13");
   });
 
+  it.each(["EX-15", "K-13"])(
+    "keeps each %s device with its observed page",
+    (row) => {
+      const page = legacyReport();
+      const read = (
+        pageDevices?: unknown,
+        pages = [1, 2],
+        devices = ["mobile", "desktop"],
+      ) =>
+        parsePublicSeoArtifact({
+          ...siteStrategyReport(),
+          snapshotId: "site-snapshot",
+          pages: [page, { ...page, request: { url: SEO_TEST_SECOND_PAGE } }],
+          siteFindings: [
+            {
+              id: `site/${row}`,
+              row,
+              name: "Site sample",
+              level: "minor",
+              devices,
+              pages,
+              evidence: [],
+              findings: [],
+              pageDevices,
+            },
+          ],
+        })
+          .findings.filter((f) => f.rowId === row)
+          .map((f) => [f.pageUrl, f.device]);
+
+      expect(read([], [], ["mobile"])).toEqual([[SEO_TEST_PAGE, null]]);
+      expect(read(undefined, [1], ["mobile"])).toEqual([
+        [SEO_TEST_PAGE, "mobile"],
+      ]);
+      const first = { n: 1, devices: ["mobile"] };
+      const second = { n: 2, devices: ["desktop"] };
+      expect(read([second, first])).toEqual([
+        [SEO_TEST_PAGE, "mobile"],
+        [SEO_TEST_SECOND_PAGE, "desktop"],
+      ]);
+      for (const ambiguous of [
+        undefined,
+        [first],
+        [first, first],
+        [first, { ...second, n: 3 }],
+        [first, { ...second, devices: ["other"] }],
+      ]) {
+        expect(read(ambiguous)).toEqual([
+          [SEO_TEST_PAGE, null],
+          [SEO_TEST_SECOND_PAGE, null],
+        ]);
+      }
+    },
+  );
+
   it("retains distinct site findings on each named page and device without duplicating merged page findings", () => {
     const page = legacyReport();
     const second = { ...page, request: { url: SEO_TEST_SECOND_PAGE } };
