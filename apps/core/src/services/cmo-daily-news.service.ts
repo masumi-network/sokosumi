@@ -503,20 +503,19 @@ export async function buildDailyNewsPacket(
     .toISOString()
     .slice(0, 10);
   const runSearch = options.search ?? searchExa;
-  // Checked at each paid call. What remains: a subscription that ends while a
-  // call is in flight still pays for that one call.
+  // Checked right before each paid step, whose requests are never retried: a
+  // retry could bill after the subscription ended. What remains: one that ends
+  // while a request is in flight still pays for that request.
   if (!(await isCmoSubscribed(options.cuso))) {
     return { markdown: "", itemCount: 0, refreshed: false };
   }
   let failedQueries = 0;
   const searchResults = await Promise.all(
     queries.map((query) =>
-      runSearch({
-        query,
-        category: "news",
-        numResults: 6,
-        startPublishedDate,
-      }).catch((error) => {
+      runSearch(
+        { query, category: "news", numResults: 6, startPublishedDate },
+        { retry: false },
+      ).catch((error) => {
         failedQueries += 1;
         if (error instanceof ExaUnavailableError) {
           return { results: [], costUsd: 0 };
