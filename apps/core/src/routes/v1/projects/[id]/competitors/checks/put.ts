@@ -1,6 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 import { waitUntil } from "@vercel/functions";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
+import { forbidden } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import { COMPETITOR_CHECK_CREDITS } from "@/lib/competitors/price";
@@ -52,21 +53,20 @@ const route = withCoworkerContextHeaderParameters(
  * The first check does not wait for the hourly sync. It runs only when one
  * is due, so turning the check on again starts and charges nothing.
  */
-function startFirstCheck(projectId: string, sokoBotId?: string): void {
+function startFirstCheck(projectId: string): void {
   waitUntil(
     runAsBackgroundWork(() =>
-      runProjectCompetitorCheck(projectId, new Date(), sokoBotId).catch(
-        (error: unknown) =>
-          // The error can quote a page or an article.
-          recordCoreWarning(
-            { operation: "competitor_first_check", project: { id: projectId } },
-            {
-              message: "The first competitor check did not run",
-              why: "Running the check right after it was turned on threw",
-              fix: "The hourly competitor sync tries again; a check that started is redone after an hour and charged once. If it repeats, look up the error name and code under failure.",
-            },
-            { failure: messageSafeErrorFields(error) },
-          ),
+      runProjectCompetitorCheck(projectId).catch((error: unknown) =>
+        // The error can quote a page or an article.
+        recordCoreWarning(
+          { operation: "competitor_first_check", project: { id: projectId } },
+          {
+            message: "The first competitor check did not run",
+            why: "Running the check right after it was turned on threw",
+            fix: "The hourly competitor sync tries again; a check that started is redone after an hour and charged once. If it repeats, look up the error name and code under failure.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        ),
       ),
     ),
   );
@@ -74,20 +74,20 @@ function startFirstCheck(projectId: string, sokoBotId?: string): void {
 
 export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
   app.openapi(route, async (c) => {
-    const { authContext } = c.var;
-    const { userId } = await requireAuthorizedUserContext(authContext);
+    const { userId } = await requireAuthorizedUserContext(c.var.authContext);
     const { projectId } = await requireWorkspaceProject(
       c,
       c.req.valid("param").id,
       userId,
     );
     const { on } = c.req.valid("json");
-    await setCompetitorChecks(projectId, on);
-    if (on)
-      startFirstCheck(
-        projectId,
-        isSokoBotAuthContext(authContext) ? authContext.sokoBotId : undefined,
+    // The weekly sync charges the Project, not a bot: a member decides on it.
+    if (on && isSokoBotAuthContext(c.var.authContext))
+      throw forbidden(
+        "A Soko Bot cannot turn the weekly competitor check on. A member turns it on on the Project's Competitors page.",
       );
+    await setCompetitorChecks(projectId, on);
+    if (on) startFirstCheck(projectId);
     return ok(c, await competitorsResponse(projectId));
   });
 }

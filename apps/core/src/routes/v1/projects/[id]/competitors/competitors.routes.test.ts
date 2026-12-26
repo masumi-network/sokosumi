@@ -321,16 +321,23 @@ describe("a Project's competitors", () => {
     ["the Soko Bot that asked", BOT_AUTH, BOT_AUTH.sokoBotId],
     ["nobody for a member", AUTH, undefined],
   ])("counts the check against %s", async (_, auth, sokoBotId) => {
-    for (const [method, path, body] of [
-      ["POST", `${BASE}/check`, undefined],
-      ["PUT", `${BASE}/checks`, { on: true }],
-    ] as const) {
-      m.runProjectCompetitorCheck.mockClear();
-      expect((await send(method, path, body, auth)).status).toBe(200);
-      expect(m.runProjectCompetitorCheck.mock.calls).toEqual([
-        [PROJECT_ID, expect.any(Date), sokoBotId],
-      ]);
-    }
+    expect((await send("POST", `${BASE}/check`, undefined, auth)).status).toBe(
+      200,
+    );
+    expect(m.runProjectCompetitorCheck.mock.calls).toEqual([
+      [PROJECT_ID, expect.any(Date), sokoBotId],
+    ]);
+  });
+
+  it("lets a Soko Bot turn the weekly check off, not on", async () => {
+    const on = await send("PUT", `${BASE}/checks`, { on: true }, BOT_AUTH);
+    expect(on.status).toBe(403);
+    expect(m.setCompetitorChecks).not.toHaveBeenCalled();
+    expect(m.runProjectCompetitorCheck).not.toHaveBeenCalled();
+
+    const off = await send("PUT", `${BASE}/checks`, { on: false }, BOT_AUTH);
+    expect(off.status).toBe(200);
+    expect(m.setCompetitorChecks.mock.calls).toEqual([[PROJECT_ID, false]]);
   });
 
   it("suggests competitors to pick from and adds none", async () => {
