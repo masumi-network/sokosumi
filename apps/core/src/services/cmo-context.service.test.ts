@@ -6,6 +6,7 @@ import {
   cusoFind,
   fileLinkFindMany,
   messageFindMany,
+  polarSubscriptionFindFirst,
   postFindMany,
   projectFindMany,
   projectFindUnique,
@@ -334,7 +335,7 @@ describe("buildCmoBeatPacket", () => {
       },
       { approvedAt: new Date("2026-10-01T09:00:00Z") },
     );
-    subscriptionFindFirst.mockResolvedValue(null);
+    polarSubscriptionFindFirst.mockResolvedValue({ id: "sub-1" });
     connectionFindMany.mockResolvedValue([]);
     postFindMany.mockResolvedValue([]);
     const { packet, skip } = await buildCmoBeatPacket(
@@ -368,6 +369,56 @@ describe("buildCmoBeatPacket", () => {
         "cmo-daily-run",
       ),
     ).toEqual({ packet: "", skip: true });
+  });
+
+  it("skips every rhythm of an unpaid Cuso before it buys news", async () => {
+    const { getSokoBotVersion } =
+      await vi.importActual<typeof import("@sokosumi/soko-bot")>(
+        "@sokosumi/soko-bot",
+      );
+    versionOverride.current = {
+      ...getSokoBotVersion("cmo-v42"),
+      editorialCraft: true,
+    };
+    const { buildCmoBeatPacket } = await import("./cmo-context.service");
+    const billing = await import("./cmo-billing.service");
+    const paid = vi.spyOn(billing, "isCmoSubscribed").mockResolvedValue(false);
+    try {
+      cusoFind.mockResolvedValue({
+        userId: "user-1",
+        workspaceId: "ws-1",
+        projectId: "project-1",
+        businessName: "Acme",
+        websiteUrl: "https://acme.io",
+        goals: "More leads",
+        brandBrain: { summary: "Acme" },
+        updates: [],
+      });
+      seedStrategy(strategy, { approvedAt: new Date("2026-10-01T09:00:00Z") });
+      connectionFindMany.mockResolvedValue([]);
+      postFindMany.mockResolvedValue([]);
+      const now = new Date("2026-10-06T07:00:00Z");
+      buildDailyNewsPacket.mockClear();
+      for (const key of [
+        "cmo-daily-run",
+        "cmo-weekly-review",
+        "cmo-monthly-strategy",
+        "cmo-brand-refresh",
+      ] as const)
+        expect(await buildCmoBeatPacket("bot-1", now, key)).toEqual({
+          packet: "",
+          skip: true,
+        });
+      expect(buildDailyNewsPacket).not.toHaveBeenCalled();
+
+      paid.mockResolvedValue(true);
+      const daily = await buildCmoBeatPacket("bot-1", now, "cmo-daily-run");
+      expect(daily.skip).toBe(false);
+      expect(buildDailyNewsPacket).toHaveBeenCalledTimes(1);
+    } finally {
+      paid.mockRestore();
+      versionOverride.current = null;
+    }
   });
 
   it("includes Search recommendations in the paid weekly review only", async () => {
@@ -434,7 +485,7 @@ describe("buildCmoBeatPacket", () => {
       updates: [],
     });
     seedStrategy(strategy, { approvedAt: new Date("2026-11-01T09:00:00Z") });
-    subscriptionFindFirst.mockResolvedValue(null);
+    polarSubscriptionFindFirst.mockResolvedValue({ id: "sub-1" });
     connectionFindMany.mockResolvedValue([]);
     postFindMany.mockResolvedValue([
       {
@@ -491,7 +542,7 @@ describe("buildCmoBeatPacket", () => {
       updates: [],
     });
     seedStrategy(strategy, { approvedAt: new Date("2026-11-01T09:00:00Z") });
-    subscriptionFindFirst.mockResolvedValue(null);
+    polarSubscriptionFindFirst.mockResolvedValue({ id: "sub-1" });
     connectionFindMany.mockResolvedValue([]);
     postFindMany.mockResolvedValue([]);
     buildMonthlyTrendPacket.mockClear();
@@ -613,7 +664,7 @@ describe("buildCmoBeatPacket", () => {
       updates: [],
     });
     seedStrategy(strategy, { approvedAt: new Date("2026-11-01T09:00:00Z") });
-    subscriptionFindFirst.mockResolvedValue(null);
+    polarSubscriptionFindFirst.mockResolvedValue({ id: "sub-1" });
     connectionFindMany.mockResolvedValue([]);
     postFindMany.mockResolvedValue([]);
 
@@ -675,7 +726,7 @@ describe("buildCmoBeatPacket", () => {
       updates: [],
     });
     seedStrategy(strategy, { approvedAt: new Date("2026-12-01T09:00:00Z") });
-    subscriptionFindFirst.mockResolvedValue(null);
+    polarSubscriptionFindFirst.mockResolvedValue({ id: "sub-1" });
     connectionFindMany.mockResolvedValue([]);
     postFindMany.mockResolvedValue([]);
     buildDailySignalsPacket.mockClear();

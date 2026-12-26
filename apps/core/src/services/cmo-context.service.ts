@@ -876,7 +876,8 @@ export async function buildCmoBeatPacket(
   const sources = await readCmoContextSources(sokoBotId, now, {
     executing: true,
   });
-  if (!sources) return { packet: "", skip: true };
+  // Paused until a plan is paid: skip before the packet buys news or searches.
+  if (!sources?.subscriptionActive) return { packet: "", skip: true };
   const approvedShown = sources.strategyVersion?.approvedAt != null;
   const version = getSokoBotVersion(sources.versionId);
   const onDemand = cmoReadsOnDemand(version.skills);
@@ -914,12 +915,7 @@ export async function buildCmoBeatPacket(
       })
     : [];
   const adaptationSections: string[] = [];
-  if (
-    lastWeek &&
-    approvedShown &&
-    sources.subscriptionActive &&
-    sources.strategy?.ads
-  ) {
+  if (lastWeek && approvedShown && sources.strategy?.ads) {
     const search = await weeklySearchPacket(cuso, now).catch(
       () => "Google Search results unavailable. Do not infer results.",
     );
@@ -1067,9 +1063,7 @@ export async function buildCmoBeatPacket(
     `## Execution: ${
       !approvedShown
         ? "waiting for the owner to approve the strategy (draft only)"
-        : sources.subscriptionActive
-          ? "active"
-          : "paused: no CMO subscription (draft only)"
+        : "active"
     }`,
     `## Connected channels: ${JSON.stringify(cmoConnectedChannelsContext(sources.channels))}`,
     "",

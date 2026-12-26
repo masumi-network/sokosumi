@@ -1450,7 +1450,13 @@ export class SokoBotSchedulesSyncService {
           : "deferred";
       }
       const noDestination = error instanceof SokoBotNoDestinationError;
+      // A Cuso without a paid plan is paused, not failing: his schedules stay
+      // on, so they run again once a subscription starts.
+      const cusoPaused =
+        error instanceof SokoBotBillingAccessError &&
+        error.reason === "cmo_paused";
       const transient = isRetryableScheduleFailure(error);
+      const counts = !transient && !noDestination && !cusoPaused;
       const maxAttempts = noDestination
         ? MAX_NO_DESTINATION_ATTEMPTS
         : error instanceof SokoBotBusyError
@@ -1483,7 +1489,9 @@ export class SokoBotSchedulesSyncService {
                 ? "bot_busy"
                 : transient
                   ? "runtime_transient"
-                  : "schedule_failed",
+                  : cusoPaused
+                    ? "cmo_paused"
+                    : "schedule_failed",
             errorDetail: scheduleErrorDetail(error),
           },
         });
@@ -1491,7 +1499,7 @@ export class SokoBotSchedulesSyncService {
         // A missing room is configuration, and a transient failure (the
         // daily limit, a runtime or database hiccup) is the platform's: they
         // bound this occurrence but keep the schedule's later ones eligible.
-        if (!transient && !noDestination) {
+        if (counts) {
           await tx.sokoBotSchedule.update({
             where: { id: claimed.schedule.id },
             data: this.scheduleFailureUpdate(
@@ -1508,8 +1516,7 @@ export class SokoBotSchedulesSyncService {
             settle(sharedTxAsNetworkDb(scope, tx) as NetworkDb),
           )
         : await scope.netTransactionOnce(settle, { timeout: 5_000 });
-      if (settled && !transient && !noDestination)
-        reportIfDisabled(claimed.schedule);
+      if (settled && counts) reportIfDisabled(claimed.schedule);
       if (!settled) return "deferred";
       return retrying ? "deferred" : "failed";
     }
