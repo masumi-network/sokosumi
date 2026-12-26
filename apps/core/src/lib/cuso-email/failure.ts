@@ -1,7 +1,7 @@
+import { isPrismaDatabaseUnreachable } from "@/helpers/prisma";
 import {
   getErrorName,
   getErrorStatusCode,
-  getPrismaErrorCode,
   isTransientFetchError,
   isTransientPrismaError,
 } from "@/lib/external-service-errors";
@@ -13,14 +13,6 @@ import {
 export class CusoEmailRetryLater extends Error {
   override name = "CusoEmailRetryLater";
 }
-
-/** Postgres did not answer, rather than refusing the statement. */
-const UNREACHABLE_DATABASE_CODES = new Set([
-  "P1001",
-  "P1002",
-  "P1008",
-  "P2024",
-]);
 
 /**
  * How handling an email ended when it threw (ADR 0094): `retry` for the
@@ -39,7 +31,7 @@ export function cusoEmailFailure(error: unknown): "retry" | "gone" | "give_up" {
     getErrorName(error) === "concurrent_idempotent_requests" ||
     isTransientFetchError(error) ||
     isTransientPrismaError(error) ||
-    UNREACHABLE_DATABASE_CODES.has(getPrismaErrorCode(error) ?? "")
+    isPrismaDatabaseUnreachable(error)
   )
     return "retry";
   return "give_up";

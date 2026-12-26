@@ -14,7 +14,12 @@ import pLimit from "p-limit";
 import { type SendEmailInput, sendEmails } from "@/clients/email.client";
 import { masumiClients } from "@/clients/masumi";
 import { toMasumiAgentForJob } from "@/helpers/agent";
-import { isPrismaTransactionConflict } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  isPrismaRequiredRelationViolation,
+  isPrismaTransactionConflict,
+  isPrismaUniqueViolation,
+} from "@/helpers/prisma";
 import {
   doesPurchaseMatchJobTerms,
   transformPurchaseToJobUpdate,
@@ -287,21 +292,18 @@ async function backfillJobPurchase(
         );
       } catch (error) {
         if (isNetworkSyncRefusal(error, options.scope.network)) throw error;
-        const code =
-          error !== null &&
-          typeof error === "object" &&
-          "code" in error &&
-          typeof (error as { code: unknown }).code === "string"
-            ? (error as { code: string }).code
-            : null;
-        if (code === "P2002") {
+        if (isPrismaUniqueViolation(error)) {
           // Unique constraint: purchase already created by a concurrent
           // request. The row exists, so fall through to refresh and finalize.
-          options.phase.skipped.push({ jobId: job.id, code });
-        } else if (code === "P2014" || code === "P2025") {
+          options.phase.skipped.push({ jobId: job.id, code: "P2002" });
+        } else if (
+          isPrismaRequiredRelationViolation(error) ||
+          isPrismaRecordNotFoundError(error)
+        ) {
           // Job was deleted or the relation can't be satisfied; nothing to
           // sync. Skip the refresh below, which would otherwise throw
           // "Job not found" for the now-missing job.
+          const code = isPrismaRecordNotFoundError(error) ? "P2025" : "P2014";
           options.phase.skipped.push({ jobId: job.id, code });
           return false;
         } else {

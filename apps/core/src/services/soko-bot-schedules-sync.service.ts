@@ -10,6 +10,7 @@ import { HTTPException } from "hono/http-exception";
 import { v7 as uuidv7 } from "uuid";
 import { getEnv } from "@/config/env";
 import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
+import { isPrismaRetryableScheduleError } from "@/helpers/prisma";
 import {
   type NetworkDb,
   type NetworkScope,
@@ -181,11 +182,6 @@ interface ClaimedOccurrence {
 
 type PickupResult = ClaimedOccurrence | "skipped" | null;
 
-function prismaErrorCode(error: unknown): string | null {
-  if (!error || typeof error !== "object" || !("code" in error)) return null;
-  return typeof error.code === "string" ? error.code : null;
-}
-
 function isRetryableScheduleFailure(error: unknown): boolean {
   if (
     error instanceof HTTPException &&
@@ -216,9 +212,7 @@ function isRetryableScheduleFailure(error: unknown): boolean {
     return true;
   }
   // P2028: no pool connection for a transaction in time, as under load.
-  return ["P1001", "P1002", "P2024", "P2028", "P2034"].includes(
-    prismaErrorCode(error) ?? "",
-  );
+  return isPrismaRetryableScheduleError(error);
 }
 
 function retryDelayMs(attempt: number): number {

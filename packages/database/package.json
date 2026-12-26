@@ -35,6 +35,11 @@
       "import": "./src/helpers/index.ts",
       "default": "./src/helpers/index.ts"
     },
+    "./prisma-unique-violation": {
+      "types": "./src/helpers/prisma-unique-violation.ts",
+      "import": "./src/helpers/prisma-unique-violation.ts",
+      "default": "./src/helpers/prisma-unique-violation.ts"
+    },
     "./types/job": {
       "types": "./src/types/job.ts",
       "import": "./src/types/job.ts",

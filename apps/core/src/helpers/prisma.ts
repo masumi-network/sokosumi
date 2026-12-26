@@ -1,12 +1,31 @@
-/**
- * Returns true if the error is any Prisma unique constraint violation (P2002).
- */
-export function isPrismaUniqueViolation(error: unknown): boolean {
-  if (!error || typeof error !== "object") {
-    return false;
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
+
+export { isPrismaUniqueViolation };
+
+export function getPrismaErrorCode(error: unknown): string | null {
+  if (error === null || typeof error !== "object" || !("code" in error)) {
+    return null;
   }
 
-  return (error as { code?: unknown }).code === "P2002";
+  const code = (error as { code: unknown }).code;
+  return typeof code === "string" ? code : null;
+}
+
+/** The driver's own SQLSTATE of a failed statement, from the adapter error. */
+export function getDriverSqlState(error: unknown): string | null {
+  if (error === null || typeof error !== "object") {
+    return null;
+  }
+  const { meta } = error as {
+    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+  };
+  const originalCode = meta?.driverAdapterError?.cause?.originalCode;
+  return typeof originalCode === "string" ? originalCode : null;
+}
+
+function hasPrismaCode(error: unknown, ...codes: string[]): boolean {
+  const code = getPrismaErrorCode(error);
+  return code !== null && codes.includes(code);
 }
 
 /**
@@ -32,6 +51,65 @@ export function isPrismaForeignKeyViolation(error: unknown): boolean {
     error !== null &&
     "code" in error &&
     error.code === "P2003"
+  );
+}
+
+/** P2014: the write would break a required relation. */
+export function isPrismaRequiredRelationViolation(error: unknown): boolean {
+  return hasPrismaCode(error, "P2014");
+}
+
+/** P2028: any Transaction API error, such as an expired or unstarted one. */
+export function isPrismaTransactionApiError(error: unknown): boolean {
+  return hasPrismaCode(error, "P2028");
+}
+
+/** P2024: no pool connection in time. */
+export function isPrismaPoolTimeout(error: unknown): boolean {
+  return hasPrismaCode(error, "P2024");
+}
+
+/** Postgres did not answer, rather than refusing the statement. */
+export function isPrismaDatabaseUnreachable(error: unknown): boolean {
+  return hasPrismaCode(error, "P1001", "P1002", "P1008", "P2024");
+}
+
+/** A failure under load or an outage that a later schedule run can clear. */
+export function isPrismaRetryableScheduleError(error: unknown): boolean {
+  return hasPrismaCode(error, "P1001", "P1002", "P2024", "P2028", "P2034");
+}
+
+/** A write conflict, Transaction API error or closed connection. */
+export function isPrismaTransientCode(error: unknown): boolean {
+  return hasPrismaCode(error, "P2034", "P2028", "P1017");
+}
+
+/**
+ * A raw statement that lost a deadlock or a serialization race: P2010 with the
+ * driver's SQLSTATE. Only that structured code counts: the message quotes data
+ * and identifiers of the statement.
+ */
+export function isPrismaRawQueryConflict(error: unknown): boolean {
+  if (!hasPrismaCode(error, "P2010")) return false;
+  const sqlState = getDriverSqlState(error);
+  return sqlState === "40P01" || sqlState === "40001";
+}
+
+/** P2021: table missing; P2022: column missing. */
+export function isPrismaMissingSchemaObject(error: unknown): boolean {
+  return hasPrismaCode(error, "P2021", "P2022");
+}
+
+/**
+ * A statement or lock wait ran past its bound (SQLSTATE 57014, 55P03), or
+ * Prisma answered a Transaction API error.
+ */
+export function isPrismaBoundExceeded(error: unknown): boolean {
+  const sqlState = getDriverSqlState(error);
+  return (
+    sqlState === "57014" ||
+    sqlState === "55P03" ||
+    isPrismaTransactionApiError(error)
   );
 }
 
@@ -114,6 +192,67 @@ export function isPostgresLockTimeout(error: unknown): boolean {
     meta?.code === "55P03" ||
     meta?.driverAdapterError?.cause?.originalCode === "55P03"
   );
+}
+
+/** A `NOWAIT` or `lock_timeout` refusal (SQLSTATE 55P03). */
+export function isPostgresLockNotAvailable(error: unknown): boolean {
+  if (isPostgresLockTimeout(error)) return true;
+  if (!(error instanceof Error)) return false;
+  return /\b55P03\b|could not obtain lock on row/i.test(error.message);
+}
+
+/**
+ * True when a P2002 is on the `Lock` table's logical key: the unique index
+ * `Lock_key_key`, or an exact single-field target `key`. The field matchers
+ * below match by substring, and `Lock_pkey` contains `key` too. The pg adapter
+ * reports the index in `meta.driverAdapterError.cause.constraint`, and older
+ * clients in `meta.target`.
+ */
+export function isLockKeyUniqueConstraintError(error: unknown): boolean {
+  if (!isPrismaUniqueViolation(error)) return false;
+  const meta = (
+    error as {
+      meta?: {
+        target?: unknown;
+        driverAdapterError?: {
+          cause?: { constraint?: { index?: unknown; fields?: unknown } };
+        };
+      };
+    }
+  ).meta;
+  const constraint = meta?.driverAdapterError?.cause?.constraint;
+  const isKeyOnly = (target: unknown) =>
+    target === "Lock_key_key" ||
+    (Array.isArray(target) && target.length === 1 && target[0] === "key");
+  return (
+    isKeyOnly(constraint?.index) ||
+    isKeyOnly(constraint?.fields) ||
+    isKeyOnly(meta?.target)
+  );
+}
+
+/**
+ * The `TaskPaymentClaim` foreign key that refused a User delete, or null.
+ */
+export function getUserClaimRefusalKey(error: unknown): string | null {
+  if (!isPrismaForeignKeyViolation(error)) return null;
+  const { meta } = error as {
+    meta?: {
+      modelName?: unknown;
+      driverAdapterError?: {
+        cause?: { kind?: unknown; constraint?: { index?: unknown } };
+      };
+    };
+  };
+  const cause = meta?.driverAdapterError?.cause;
+  const key = cause?.constraint?.index;
+  // PostgreSQL 18 reports RestrictViolation instead; it keeps the original 500.
+  return meta?.modelName === "User" &&
+    cause?.kind === "ForeignKeyConstraintViolation" &&
+    (key === "task_payment_claim_transactionId_fkey" ||
+      key === "task_payment_claim_refundTransactionId_fkey")
+    ? key
+    : null;
 }
 
 /**

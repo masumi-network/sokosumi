@@ -2,7 +2,6 @@ import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
-
 import {
   getInboxThreadMessage,
   getMailboxDraft,
@@ -25,6 +24,7 @@ import {
   tooManyRequests,
   unprocessableEntity,
 } from "@/helpers/error";
+import { isPrismaForeignKeyViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger, recordCoreWarning } from "@/lib/evlog";
 import {
@@ -581,10 +581,6 @@ function unresolved(replyId: string, kind?: string | null) {
   });
 }
 
-function isForeignKeyFailure(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "P2003";
-}
-
 async function sendLocked(
   input: Omit<MailboxSendInput, "text">,
   email: MailboxSend,
@@ -677,7 +673,7 @@ async function sendLocked(
     } catch (error) {
       await prepared.discard?.().catch(() => {});
       // The person's account is gone.
-      if (isForeignKeyFailure(error)) throw notFound("Not Found");
+      if (isPrismaForeignKeyViolation(error)) throw notFound("Not Found");
       throw error;
     }
 

@@ -19,7 +19,10 @@ import { resendRoomMessageEmail } from "@/helpers/notification-email-resend";
 import { readNotificationRowJson } from "@/helpers/notification-row-json";
 import type { CreateNotificationInput } from "@/helpers/notifications";
 import { createNotification, resolveDelivery } from "@/helpers/notifications";
-import { isPrismaTransactionConflict } from "@/helpers/prisma";
+import {
+  isPrismaTransactionApiError,
+  isPrismaTransactionConflict,
+} from "@/helpers/prisma";
 import { publishChatRoomsChanged } from "@/lib/ably/publish";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
@@ -539,11 +542,7 @@ async function rewriteRowFromMessage(
       });
       return;
     } catch (error) {
-      const transactionExpired =
-        typeof error === "object" &&
-        error !== null &&
-        "code" in error &&
-        error.code === "P2028";
+      const transactionExpired = isPrismaTransactionApiError(error);
       if (
         attempt + 1 === PREVIEW_TRANSACTION_ATTEMPTS ||
         (!transactionExpired && !isPrismaTransactionConflict(error))

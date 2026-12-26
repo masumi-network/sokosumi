@@ -4,12 +4,12 @@ import {
   CreditBucketReferenceType,
   type Prisma,
 } from "../generated/prisma/client.js";
-import { isPrismaUniqueConstraintError } from "../prisma-errors.js";
 import { buildSignupBonusCreditReferenceId } from "./credit.js";
 import {
   findCreditBucketByReference,
   insertCreditGrant,
 } from "./credit-grant-sql.js";
+import { isPrismaUniqueViolation } from "./prisma-unique-violation.js";
 
 interface GrantSignupBonusCreditsParams {
   credits: number;
@@ -125,7 +125,7 @@ export async function grantSignupBonusCredits(
 
     return { bucketId, created: true };
   } catch (error) {
-    if (!isPrismaUniqueConstraintError(error)) {
+    if (!isPrismaUniqueViolation(error)) {
       throw error;
     }
 
