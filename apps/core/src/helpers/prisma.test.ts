@@ -1,6 +1,9 @@
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { describe, expect, it } from "vitest";
 
-import * as prismaErrors from "@/helpers/prisma";
+import * as coreErrors from "@/helpers/prisma";
+
+const prismaErrors = { ...coreErrors, isPrismaUniqueViolation };
 
 describe("isPrismaForeignKeyViolation", () => {
   it("detects Prisma P2003 foreign-key errors", () => {

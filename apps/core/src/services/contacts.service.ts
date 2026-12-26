@@ -1,5 +1,6 @@
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CONTACT_CHANNEL_TYPES,
@@ -23,7 +24,6 @@ import { v7 as uuidv7 } from "uuid";
 import type { z } from "zod";
 import { resolveTableActor } from "@/helpers/data-table";
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { literalSubstringPattern } from "@/helpers/project-activity";
 import { FREEMAIL_DOMAINS } from "@/lib/contacts/capture-filters";
 import { isNonPersonName } from "@/lib/contacts/classify";

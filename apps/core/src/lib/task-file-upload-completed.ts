@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   clampTaskFileName,
   isOwnedTaskFileUrl,
@@ -8,13 +9,8 @@ import {
 } from "@sokosumi/utils";
 import { del, head, type PutBlobResult } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
-
 import type { HTTPExceptionMetadata } from "@/helpers/error";
-
-import {
-  isPrismaForeignKeyViolation,
-  isPrismaUniqueViolation,
-} from "@/helpers/prisma";
+import { isPrismaForeignKeyViolation } from "@/helpers/prisma";
 import {
   requireNativeSeoWorkerAccess,
   requireTaskWorkerContext,

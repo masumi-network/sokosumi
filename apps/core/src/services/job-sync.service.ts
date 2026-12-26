@@ -7,6 +7,7 @@ import {
   buildJobsPendingLocalRefundWhere,
   mapJobWithStatus,
 } from "@sokosumi/database/helpers";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { jobPurchaseRepository } from "@sokosumi/database/repositories";
 import type { JobWithSokosumiStatus } from "@sokosumi/database/types/job";
 import { createAgentClient } from "@sokosumi/masumi";
@@ -18,7 +19,6 @@ import {
   isPrismaRecordNotFoundError,
   isPrismaRequiredRelationViolation,
   isPrismaTransactionConflict,
-  isPrismaUniqueViolation,
 } from "@/helpers/prisma";
 import {
   doesPurchaseMatchJobTerms,

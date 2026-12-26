@@ -1,4 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { getEmailLocale } from "@sokosumi/utils";
 import { getWebAppBaseUrl } from "@/config/env";
@@ -17,7 +18,6 @@ import {
 } from "@/helpers/chat-room-invitation";
 import { badRequest, conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { created } from "@/helpers/response";
 import { publishChatRoomsChanged } from "@/lib/ably/publish";
 import prisma from "@/lib/db/prisma";

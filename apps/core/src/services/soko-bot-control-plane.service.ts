@@ -8,6 +8,7 @@ import {
   SokoBotTurnStatus,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { netType, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   applyVersionCapabilities,
@@ -60,7 +61,6 @@ import {
   networkStamp,
   requirePreprodTurnMayProceed,
 } from "@/helpers/preprod-control";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { cancelUnpublishedSocialPosts } from "@/helpers/social-post-quote";
 import {

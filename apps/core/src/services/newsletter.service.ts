@@ -6,6 +6,7 @@ import type {
   Prisma,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import slugify from "slugify";
 import {
@@ -18,10 +19,7 @@ import {
   createPaginationMeta,
   parseCursorPagination,
 } from "@/helpers/pagination";
-import {
-  isPrismaRecordNotFoundError,
-  isPrismaUniqueViolation,
-} from "@/helpers/prisma";
+import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { escapeLikeText } from "@/helpers/query-params";
 import prisma from "@/lib/db/prisma";

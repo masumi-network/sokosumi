@@ -1,5 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
-
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   downloadReceivedEmailRaw,
   getReceivedEmail,
@@ -7,7 +7,6 @@ import {
   listInboxThreadEmails,
   type ReceivedEmail,
 } from "@/clients/email.client";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { parseAddress } from "@/lib/contacts/capture-provider";
 import { newEmailText } from "@/lib/cuso-email/body";
 import { businessChoices, pickBusiness } from "@/lib/cuso-email/choice";

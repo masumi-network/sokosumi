@@ -1,9 +1,8 @@
 import type { Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { instagramHandle } from "@/lib/competitors/instagram";
 import { discoverCompetitorFromHomepage } from "@/lib/competitors/page-read";
 import prisma from "@/lib/db/prisma";

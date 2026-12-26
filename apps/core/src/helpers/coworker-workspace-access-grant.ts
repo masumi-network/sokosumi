@@ -3,9 +3,9 @@ import {
   MemberRole,
   type Prisma,
 } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { deletePendingCoworkerAccessNotifications } from "@/helpers/notifications";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { requireVendorAdminMembership } from "@/helpers/vendor-membership";
 import prisma from "@/lib/db/prisma";
 import {

@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import type { Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import {
@@ -11,7 +12,6 @@ import {
   type Patience,
 } from "@/clients/mailbox-resend.client";
 import type { EnvConfig } from "@/config/env";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
 import { createCoreLogger } from "@/lib/evlog";

@@ -1,7 +1,5 @@
 import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 
-export { isPrismaUniqueViolation };
-
 export function getPrismaErrorCode(error: unknown): string | null {
   if (error === null || typeof error !== "object" || !("code" in error)) {
     return null;

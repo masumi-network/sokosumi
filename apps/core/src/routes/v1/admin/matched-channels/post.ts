@@ -1,12 +1,9 @@
 import { createRoute } from "@hono/zod-openapi";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-
 import { conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import {
-  isPrismaUniqueViolation,
-  isSlugUniqueConstraintError,
-} from "@/helpers/prisma";
+import { isSlugUniqueConstraintError } from "@/helpers/prisma";
 import { created } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";

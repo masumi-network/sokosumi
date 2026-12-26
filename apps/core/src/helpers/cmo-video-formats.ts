@@ -1,7 +1,6 @@
 import type { CmoVideoFormat } from "@sokosumi/database";
-
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { badRequest, conflict, notFound } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { analyzeReferenceVideo } from "@/lib/cmo-video-format/analyze";
 import {
   downloadReferenceVideo,

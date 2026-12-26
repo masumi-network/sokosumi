@@ -1,7 +1,6 @@
 import { AdFeedbackKind } from "@sokosumi/database";
-
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { notFound } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { requireProjectAccess } from "@/lib/image-studio/access";
 import { scoreStudioAd } from "@/lib/image-studio/ad-score";

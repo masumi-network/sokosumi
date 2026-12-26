@@ -1,3 +1,4 @@
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   capabilitiesForClassification,
   cmoReportsSeo,
@@ -5,7 +6,6 @@ import {
   getSokoBotVersion,
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import {
   type PresetRoute,

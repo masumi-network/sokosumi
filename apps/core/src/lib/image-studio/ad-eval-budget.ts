@@ -1,7 +1,6 @@
 import type { Prisma } from "@sokosumi/database";
-
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { unprocessableEntity } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 
 import { AD_EVAL_RESERVATION_USD_MICROS } from "./ad-eval-judge";

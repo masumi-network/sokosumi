@@ -4,11 +4,13 @@
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter @sokosumi/core test src/helpers/prisma.postgres.test.ts
  */
 import { createPrismaClient } from "@sokosumi/database/client";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import * as errors from "@/helpers/prisma";
+import * as coreErrors from "@/helpers/prisma";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 
+const errors = { ...coreErrors, isPrismaUniqueViolation };
 const url = process.env.DATABASE_URL;
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&

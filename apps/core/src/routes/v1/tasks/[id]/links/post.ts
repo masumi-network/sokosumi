@@ -1,12 +1,11 @@
 import { createRoute } from "@hono/zod-openapi";
-
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   buildTaskWriteAccessWhere,
   requireMutableTaskWriteAccess,
 } from "@/helpers/access-control";
 import { conflict, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { created } from "@/helpers/response";
 import {
   assertTaskLinkAllowed,
