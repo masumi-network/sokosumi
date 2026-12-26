@@ -13,6 +13,7 @@
 // First: schemas built before this module loads have no `.openapi`.
 import "@hono/zod-openapi";
 
+import { randomUUID } from "node:crypto";
 import {
   CoworkerGrantStatus,
   CoworkerSpendPolicy,
@@ -36,6 +37,7 @@ import {
   OTHER_PAY_TO,
   SETUP_TIMEOUT,
   serveResource,
+  signed,
 } from "@/test-fixtures/x402-job-world";
 
 const pools = vi.hoisted(() => [] as Pool[]);
@@ -393,6 +395,62 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
         // replays: the loser's signature never reaches the resource.
         expect(outside.payX402.mock.calls.length).toBeGreaterThanOrEqual(1);
         expect(outside.payX402.mock.calls.length).toBeLessThanOrEqual(2);
+        expect(paidHeaders).toHaveLength(1);
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "refuses a key that hired another agent, without a second debit",
+    () =>
+      withWorld(async (world) => {
+        const first = await world.agent();
+        const second = await world.agent();
+        serveResource(outside.resource, () => demandOf());
+        const person = await world.person("reused key payer");
+        const body = hire();
+        const hired = await post(
+          `/agents/${first}/x402-jobs`,
+          person.key,
+          body,
+        );
+        expect(hired.status).toBe(201);
+        const reused = await post(
+          `/agents/${second}/x402-jobs`,
+          person.key,
+          body,
+        );
+        expect(reused.status).toBe(409);
+        expect(reused.kind).toBe("x402_job_key_reused");
+        expect(reused.data).toBeUndefined();
+        expect(outside.payX402).toHaveBeenCalledOnce();
+        expect(await world.debits()).toHaveLength(1);
+        expect(await world.jobs()).toHaveLength(1);
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "rolls the debit back when the Job cannot be stored",
+    () =>
+      withWorld(async (world) => {
+        const agentId = await world.agent();
+        const paidHeaders = serveResource(outside.resource, () => demandOf());
+        const person = await world.person("rollback payer");
+        // `x402AttemptId` is unique: the second hire's Job insert fails after
+        // its debit, in the same transaction.
+        const attemptId = `fixture-attempt-${randomUUID()}`;
+        outside.payX402.mockImplementation(async (request: unknown) =>
+          (await signed(request)).map((answer) => ({ ...answer, attemptId })),
+        );
+        const route = `/agents/${agentId}/x402-jobs`;
+        expect((await post(route, person.key, hire())).status).toBe(201);
+        const failed = await post(route, person.key, hire());
+        expect(failed.status).toBe(500);
+        expect(outside.payX402).toHaveBeenCalledTimes(2);
+        expect(await world.debits()).toHaveLength(1);
+        expect(await world.jobs()).toHaveLength(1);
+        // The unpaid hire's signature never reaches the resource.
         expect(paidHeaders).toHaveLength(1);
       }),
     CASE_TIMEOUT,
