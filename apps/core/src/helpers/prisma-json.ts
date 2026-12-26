@@ -22,8 +22,8 @@ type PrismaDbNull = typeof Prisma.NullableJsonNullValueInput.DbNull;
 /**
  * Adapt a nullable domain value to a Prisma `Json?` column input.
  *
- * Prisma rejects a bare `null` for a Json column — clearing one needs
- * `Prisma.DbNull`. `undefined` keeps its usual meaning of "leave the column
+ * Prisma 7 stores a bare `null` that gets past the types as JSON null, so
+ * clearing a column to SQL NULL needs `Prisma.DbNull`. `undefined` keeps its usual meaning of "leave the column
  * untouched", so a PATCH that omits the field still omits it.
  */
 export function nullableJsonInput<T extends Prisma.InputJsonValue>(
