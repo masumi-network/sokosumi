@@ -31,7 +31,7 @@ const {
   memberFindUniqueMock,
   messageFindManyMock,
   messageCountMock,
-  queryRawUnsafeMock,
+  queryRawMock,
 } = vi.hoisted(() => {
   const prismaTransactionMock = vi.fn();
   const roomFindFirstMock = vi.fn();
@@ -39,7 +39,7 @@ const {
   const memberFindUniqueMock = vi.fn();
   const messageFindManyMock = vi.fn();
   const messageCountMock = vi.fn();
-  const queryRawUnsafeMock = vi.fn();
+  const queryRawMock = vi.fn();
   return {
     prismaTransactionMock,
     roomFindFirstMock,
@@ -47,10 +47,10 @@ const {
     memberFindUniqueMock,
     messageFindManyMock,
     messageCountMock,
-    queryRawUnsafeMock,
+    queryRawMock,
     prismaDefaultMock: {
       $transaction: prismaTransactionMock,
-      $queryRawUnsafe: queryRawUnsafeMock,
+      $queryRaw: queryRawMock,
       chatRoom: {
         findFirst: roomFindFirstMock,
       },
@@ -249,7 +249,7 @@ beforeEach(() => {
   memberFindUniqueMock.mockReset();
   messageFindManyMock.mockReset();
   messageCountMock.mockReset();
-  queryRawUnsafeMock.mockReset();
+  queryRawMock.mockReset();
 });
 
 const forbiddenActors = [["coworker", coworkerAuthContext]] as const;
@@ -471,7 +471,7 @@ describe("chat room user auth guards", () => {
     });
     organizationFindUniqueMock.mockResolvedValue({ id: ORG_ID });
     memberFindUniqueMock.mockResolvedValue({ role: "member" });
-    queryRawUnsafeMock.mockResolvedValue([]);
+    queryRawMock.mockResolvedValue([]);
 
     const response = await createApp(userAuthContext).request(`/${ROOM_ID}`);
 

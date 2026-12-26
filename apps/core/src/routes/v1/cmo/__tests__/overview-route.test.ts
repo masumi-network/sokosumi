@@ -143,17 +143,17 @@ function sqlText(first: unknown): string {
 
 const mockPrisma = vi.hoisted(() => ({
   $transaction: vi.fn(),
-  $queryRawUnsafe: vi.fn(async () =>
-    trackDb(async () => [
-      {
-        count: 2,
-        arrivals: [2000, 1000],
-        updatedAt: new Date("2026-01-05T09:00:00Z"),
-      },
-    ]),
-  ),
   $queryRaw: vi.fn(async (first: unknown) => {
     const sql = sqlText(first);
+    if (sql.includes("unread_channel_messages")) {
+      return trackDb(async () => [
+        {
+          count: 2,
+          arrivals: [2000, 1000],
+          updatedAt: new Date("2026-01-05T09:00:00Z"),
+        },
+      ]);
+    }
     // `findCusoOverviewForMember` runs before the bounded fan-out phase.
     if (sql.includes("botId") && sql.includes("organizationSlug")) {
       return [
@@ -686,10 +686,10 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(data.chatUnreadCount).toBe(2);
     expect(data.chatUnreadAt).toEqual([2000, 1000]);
     expect(data.chatRoomRevision).toBe("2026-01-05T09:00:00.000Z");
-    expect(mockPrisma.$queryRawUnsafe).toHaveBeenCalledWith(
-      expect.any(String),
-      ROOM_ID,
-      "user-1",
+    expect(mockPrisma.$queryRaw).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: expect.arrayContaining([ROOM_ID, "user-1"]),
+      }),
     );
     expect(data.strategyVersion?.id).toBe(STRATEGY_ID);
     expect(data.mailingListSize).toBe(42);

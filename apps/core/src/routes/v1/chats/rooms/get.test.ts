@@ -30,7 +30,7 @@ const {
   notificationFindManyMock,
   membershipFindManyMock,
   readStateFindManyMock,
-  queryRawUnsafeMock,
+  queryRawMock,
   prismaTransactionMock,
 } = vi.hoisted(() => ({
   roomFindManyMock: vi.fn(),
@@ -44,7 +44,7 @@ const {
   notificationFindManyMock: vi.fn(),
   membershipFindManyMock: vi.fn(),
   readStateFindManyMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
 }));
 
@@ -80,7 +80,7 @@ vi.mock("@/lib/db/prisma", () => ({
     user: {
       findMany: userFindManyMock,
     },
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
     $transaction: prismaTransactionMock,
   },
 }));
@@ -218,7 +218,7 @@ function mockUnreadCounts(
   rows: Array<Record<string, unknown>>,
   threads: Array<Record<string, unknown>> = [],
 ) {
-  answerRoomUnreadReads(queryRawUnsafeMock, rows, threads);
+  answerRoomUnreadReads(queryRawMock, rows, threads);
 }
 
 beforeEach(() => {
@@ -235,7 +235,7 @@ beforeEach(() => {
   notificationFindManyMock.mockResolvedValue([]);
   membershipFindManyMock.mockResolvedValue([]);
   readStateFindManyMock.mockResolvedValue([]);
-  queryRawUnsafeMock.mockResolvedValue([]);
+  queryRawMock.mockResolvedValue([]);
 });
 
 describe("GET /chats/rooms", () => {
@@ -274,7 +274,7 @@ describe("GET /chats/rooms", () => {
     });
     expect(body).not.toHaveProperty("data");
     expect(body.meta).not.toHaveProperty("pagination");
-    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
   });
 
   it("uses the page roster for the viewer's pin and mute", async () => {
@@ -447,7 +447,7 @@ describe("GET /chats/rooms", () => {
 
     expect(response.status).toBe(200);
     // Channel unread, thread unread + previews, and needs-you count in parallel.
-    expect(queryRawUnsafeMock).toHaveBeenCalledTimes(3);
+    expect(queryRawMock).toHaveBeenCalledTimes(3);
   });
 
   it("lists no threads for a room with no Thread unread", async () => {

@@ -21,13 +21,13 @@ const {
   roomFindFirstMock,
   organizationFindUniqueMock,
   memberFindUniqueMock,
-  queryRawUnsafeMock,
+  queryRawMock,
   messageFindManyMock,
 } = vi.hoisted(() => ({
   roomFindFirstMock: vi.fn(),
   organizationFindUniqueMock: vi.fn(),
   memberFindUniqueMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
   messageFindManyMock: vi.fn(),
 }));
 
@@ -42,7 +42,7 @@ vi.mock("@/lib/db/prisma", () => ({
     member: {
       findUnique: memberFindUniqueMock,
     },
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
     chatRoomMessage: {
       groupBy: chatRoomMessageGroupByMock,
       findMany: messageFindManyMock,
@@ -156,7 +156,7 @@ beforeEach(() => {
   roomFindFirstMock.mockResolvedValue(room());
   organizationFindUniqueMock.mockResolvedValue({ id: ORG_ID });
   memberFindUniqueMock.mockResolvedValue({ role: MemberRole.MEMBER });
-  queryRawUnsafeMock.mockResolvedValue([aggregateRow()]);
+  queryRawMock.mockResolvedValue([aggregateRow()]);
   messageFindManyMock.mockResolvedValue([parentMessage()]);
 });
 
@@ -167,7 +167,7 @@ describe("GET /chats/rooms/{id}/threads", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(queryRawUnsafeMock).toHaveBeenCalledOnce();
+    expect(queryRawMock).toHaveBeenCalledOnce();
     expect(messageFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -198,7 +198,7 @@ describe("GET /chats/rooms/{id}/threads", () => {
 
   it("returns all threads when unread is omitted", async () => {
     const lookedId = "550e8400-e29b-41d4-a716-446655440099";
-    queryRawUnsafeMock
+    queryRawMock
       .mockResolvedValueOnce([aggregateRow()])
       .mockResolvedValueOnce([
         {
@@ -222,7 +222,7 @@ describe("GET /chats/rooms/{id}/threads", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(queryRawUnsafeMock).toHaveBeenCalledTimes(3);
+    expect(queryRawMock).toHaveBeenCalledTimes(3);
     expect(messageFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -246,7 +246,7 @@ describe("GET /chats/rooms/{id}/threads", () => {
   it("puts unread threads first then a recency page when listing all", async () => {
     const lookedId = "550e8400-e29b-41d4-a716-446655440099";
     const extraId = "550e8400-e29b-41d4-a716-446655440098";
-    queryRawUnsafeMock
+    queryRawMock
       .mockResolvedValueOnce([aggregateRow()])
       .mockResolvedValueOnce([
         {
@@ -296,7 +296,7 @@ describe("GET /chats/rooms/{id}/threads", () => {
 
   it("pages recency only when a cursor is set", async () => {
     const lookedId = "550e8400-e29b-41d4-a716-446655440099";
-    queryRawUnsafeMock
+    queryRawMock
       .mockResolvedValueOnce([
         {
           parentMessageId: lookedId,
@@ -318,7 +318,7 @@ describe("GET /chats/rooms/{id}/threads", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(queryRawUnsafeMock).toHaveBeenCalledTimes(2);
+    expect(queryRawMock).toHaveBeenCalledTimes(2);
     const body = await response.json();
     expect(body.data).toHaveLength(1);
     expect(body.data[0].parentMessage.id).toBe(lookedId);
@@ -332,7 +332,7 @@ describe("GET /chats/rooms/{id}/threads", () => {
     );
 
     expect(response.status).toBe(422);
-    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
   });
 
   it("rejects coworker auth with 403", async () => {
@@ -342,7 +342,7 @@ describe("GET /chats/rooms/{id}/threads", () => {
 
     expect(response.status).toBe(403);
     expect(roomFindFirstMock).not.toHaveBeenCalled();
-    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
     expect(messageFindManyMock).not.toHaveBeenCalled();
   });
 });

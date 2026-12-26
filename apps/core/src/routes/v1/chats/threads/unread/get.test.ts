@@ -14,15 +14,15 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   return { ...actual, authMiddleware: stubAuthMiddleware };
 });
 
-const { roomFindManyMock, queryRawUnsafeMock } = vi.hoisted(() => ({
+const { roomFindManyMock, queryRawMock } = vi.hoisted(() => ({
   roomFindManyMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     chatRoom: { findMany: roomFindManyMock },
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
   },
 }));
 
@@ -76,12 +76,12 @@ function unreadRow(roomId: string, parentMessageId: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   roomFindManyMock.mockResolvedValue([{ id: ROOM_A }, { id: ROOM_B }]);
-  queryRawUnsafeMock.mockResolvedValue([]);
+  queryRawMock.mockResolvedValue([]);
 });
 
 describe("GET /chats/threads/unread", () => {
   it("lists the reader's unread Threads across their rooms, one page", async () => {
-    queryRawUnsafeMock.mockResolvedValue([
+    queryRawMock.mockResolvedValue([
       unreadRow(ROOM_B, PARENT_B),
       unreadRow(ROOM_A, PARENT_A),
     ]);
@@ -118,11 +118,9 @@ describe("GET /chats/threads/unread", () => {
       some: { userId: USER_ID, mutedAt: null },
     });
     expect(where.archivedAt).toBeNull();
-    expect(queryRawUnsafeMock.mock.calls[0]?.slice(1, 4)).toEqual([
-      ROOM_A,
-      ROOM_B,
-      USER_ID,
-    ]);
+    expect(
+      (queryRawMock.mock.calls[0]?.[0] as { values: unknown[] }).values,
+    ).toEqual(expect.arrayContaining([[ROOM_A, ROOM_B], USER_ID]));
   });
 
   it("continues from the cursor Thread", async () => {
@@ -130,7 +128,9 @@ describe("GET /chats/threads/unread", () => {
       `/unread?cursor=${PARENT_A}&limit=10`,
     );
 
-    expect(queryRawUnsafeMock.mock.calls[0]?.slice(-2)).toEqual([11, PARENT_A]);
+    expect(
+      (queryRawMock.mock.calls[0]?.[0] as { values: unknown[] }).values,
+    ).toEqual(expect.arrayContaining([11, PARENT_A]));
   });
 
   it("answers an empty list without reading replies when the reader is in no room", async () => {
@@ -142,7 +142,7 @@ describe("GET /chats/threads/unread", () => {
     const body = await response.json();
     expect(body.data).toEqual([]);
     expect(body.meta.pagination.total).toBe(0);
-    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
   });
 
   it("rejects a coworker key", async () => {

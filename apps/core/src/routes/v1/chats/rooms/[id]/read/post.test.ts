@@ -41,7 +41,7 @@ const {
   threadReadUpdateManyMock,
   threadReadDeleteManyMock,
   prismaTransactionMock,
-  queryRawUnsafeMock,
+  queryRawMock,
 } = vi.hoisted(() => ({
   roomFindFirstMock: vi.fn(),
   organizationFindUniqueMock: vi.fn(),
@@ -59,13 +59,13 @@ const {
   threadReadUpdateManyMock: vi.fn(),
   threadReadDeleteManyMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: prismaTransactionMock,
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
     chatRoom: { findFirst: roomFindFirstMock },
     organization: { findUnique: organizationFindUniqueMock },
     member: { findUnique: memberFindUniqueMock },
@@ -188,7 +188,7 @@ function mockUnreadCounts(
   rows: Array<Record<string, unknown>>,
   threads: Array<Record<string, unknown>> = [],
 ) {
-  answerRoomUnreadReads(queryRawUnsafeMock, rows, threads);
+  answerRoomUnreadReads(queryRawMock, rows, threads);
 }
 
 /**
@@ -235,7 +235,7 @@ beforeEach(() => {
   readStateFindManyMock.mockResolvedValue([]);
   publishChatRoomReadRealtimeMock.mockResolvedValue(undefined);
   // Dual-baseline unread: room mark-read leaves unlooked thread replies.
-  queryRawUnsafeMock.mockResolvedValue([]);
+  queryRawMock.mockResolvedValue([]);
   threadReadFindManyMock.mockReset().mockResolvedValue([]);
 });
 
@@ -294,7 +294,7 @@ describe("POST /chats/rooms/{id}/read", () => {
       markedUnread: false,
       starredAt: null,
     });
-    expect(queryRawUnsafeMock).toHaveBeenCalled();
+    expect(queryRawMock).toHaveBeenCalled();
 
     // Room mark-read must not touch per-thread look state.
     expect(threadReadUpsertMock).not.toHaveBeenCalled();

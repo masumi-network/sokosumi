@@ -5,14 +5,14 @@
     "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1,$2,$3) OFFSET $4",
     "SELECT \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\" FROM \"public\".\"apikey\" WHERE \"public\".\"apikey\".\"key\" = $1 LIMIT $2 OFFSET $3",
     "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE (\"public\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-    "SELECT a.id FROM \"public\".\"Agent\" a LEFT JOIN \"public\".\"AgentMetadataOverride\" o ON o.\"agentId\" = a.id WHERE ( $1::text IS NULL OR a.name ILIKE $1 ESCAPE '\\' OR a.\"blockchainIdentifier\" ILIKE $1 ESCAPE '\\' OR o.name ILIKE $1 ESCAPE '\\' ) AND ($2::\"public\".\"AgentStatus\" IS NULL OR a.status = $2::\"public\".\"AgentStatus\") ORDER BY COALESCE(o.name, a.name) ASC, a.id ASC LIMIT $3",
+    "SELECT a.id FROM \"public\".\"Agent\" a LEFT JOIN \"public\".\"AgentMetadataOverride\" o ON o.\"agentId\" = a.id WHERE ( $1::text IS NULL OR a.name ILIKE $2 ESCAPE '\\' OR a.\"blockchainIdentifier\" ILIKE $3 ESCAPE '\\' OR o.name ILIKE $4 ESCAPE '\\' ) AND ($5::\"public\".\"AgentStatus\" IS NULL OR a.status = $6::\"public\".\"AgentStatus\") ORDER BY COALESCE(o.name, a.name) ASC, a.id ASC LIMIT $7",
     "UPDATE \"public\".\"apikey\" SET \"lastRequest\" = $1 WHERE (\"public\".\"apikey\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
     "UPDATE \"public\".\"apikey\" SET \"updatedAt\" = $1 WHERE (\"public\".\"apikey\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
-    "WITH ordered AS ( SELECT a.id, ROW_NUMBER() OVER ( ORDER BY COALESCE(o.name, a.name) ASC, a.id ASC ) AS rn FROM \"public\".\"Agent\" a LEFT JOIN \"public\".\"AgentMetadataOverride\" o ON o.\"agentId\" = a.id WHERE ( $1::text IS NULL OR a.name ILIKE $1 ESCAPE '\\' OR a.\"blockchainIdentifier\" ILIKE $1 ESCAPE '\\' OR o.name ILIKE $1 ESCAPE '\\' ) AND ($2::\"public\".\"AgentStatus\" IS NULL OR a.status = $2::\"public\".\"AgentStatus\") ) SELECT id FROM ordered WHERE rn > (SELECT rn FROM ordered WHERE id = $3) ORDER BY rn LIMIT $4",
+    "WITH ordered AS ( SELECT a.id, ROW_NUMBER() OVER ( ORDER BY COALESCE(o.name, a.name) ASC, a.id ASC ) AS rn FROM \"public\".\"Agent\" a LEFT JOIN \"public\".\"AgentMetadataOverride\" o ON o.\"agentId\" = a.id WHERE ( $1::text IS NULL OR a.name ILIKE $2 ESCAPE '\\' OR a.\"blockchainIdentifier\" ILIKE $3 ESCAPE '\\' OR o.name ILIKE $4 ESCAPE '\\' ) AND ($5::\"public\".\"AgentStatus\" IS NULL OR a.status = $6::\"public\".\"AgentStatus\") ) SELECT id FROM ordered WHERE rn > (SELECT rn FROM ordered WHERE id = $7) ORDER BY rn LIMIT $8",
     "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"image\", \"public\".\"AgentMetadataOverride\".\"agentId\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2",
     "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1) OFFSET $2",
-    "SELECT a.id FROM \"public\".\"Agent\" a LEFT JOIN \"public\".\"AgentMetadataOverride\" o ON o.\"agentId\" = a.id WHERE ( $1::text IS NULL OR a.name ILIKE $1 ESCAPE '\\' OR a.\"blockchainIdentifier\" ILIKE $1 ESCAPE '\\' OR o.name ILIKE $1 ESCAPE '\\' ) AND ($2::\"public\".\"AgentStatus\" IS NULL OR a.status = $2::\"public\".\"AgentStatus\") ORDER BY COALESCE(o.name, a.name) DESC, a.id DESC LIMIT $3",
-    "WITH ordered AS ( SELECT a.id, ROW_NUMBER() OVER ( ORDER BY COALESCE(o.name, a.name) DESC, a.id DESC ) AS rn FROM \"public\".\"Agent\" a LEFT JOIN \"public\".\"AgentMetadataOverride\" o ON o.\"agentId\" = a.id WHERE ( $1::text IS NULL OR a.name ILIKE $1 ESCAPE '\\' OR a.\"blockchainIdentifier\" ILIKE $1 ESCAPE '\\' OR o.name ILIKE $1 ESCAPE '\\' ) AND ($2::\"public\".\"AgentStatus\" IS NULL OR a.status = $2::\"public\".\"AgentStatus\") ) SELECT id FROM ordered WHERE rn > (SELECT rn FROM ordered WHERE id = $3) ORDER BY rn LIMIT $4",
+    "SELECT a.id FROM \"public\".\"Agent\" a LEFT JOIN \"public\".\"AgentMetadataOverride\" o ON o.\"agentId\" = a.id WHERE ( $1::text IS NULL OR a.name ILIKE $2 ESCAPE '\\' OR a.\"blockchainIdentifier\" ILIKE $3 ESCAPE '\\' OR o.name ILIKE $4 ESCAPE '\\' ) AND ($5::\"public\".\"AgentStatus\" IS NULL OR a.status = $6::\"public\".\"AgentStatus\") ORDER BY COALESCE(o.name, a.name) DESC, a.id DESC LIMIT $7",
+    "WITH ordered AS ( SELECT a.id, ROW_NUMBER() OVER ( ORDER BY COALESCE(o.name, a.name) DESC, a.id DESC ) AS rn FROM \"public\".\"Agent\" a LEFT JOIN \"public\".\"AgentMetadataOverride\" o ON o.\"agentId\" = a.id WHERE ( $1::text IS NULL OR a.name ILIKE $2 ESCAPE '\\' OR a.\"blockchainIdentifier\" ILIKE $3 ESCAPE '\\' OR o.name ILIKE $4 ESCAPE '\\' ) AND ($5::\"public\".\"AgentStatus\" IS NULL OR a.status = $6::\"public\".\"AgentStatus\") ) SELECT id FROM ordered WHERE rn > (SELECT rn FROM ordered WHERE id = $7) ORDER BY rn LIMIT $8",
     "BEGIN",
     "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" LEFT JOIN \"public\".\"AgentMetadataOverride\" AS \"j0\" ON (\"j0\".\"agentId\") = (\"public\".\"Agent\".\"id\") WHERE (\"public\".\"Agent\".\"name\" ILIKE ('%' || $1 || '%') OR \"public\".\"Agent\".\"blockchainIdentifier\" ILIKE ('%' || $2 || '%') OR (\"j0\".\"name\" ILIKE ('%' || $3 || '%') AND (\"j0\".\"id\" IS NOT NULL))) ORDER BY \"public\".\"Agent\".\"name\" ASC, \"public\".\"Agent\".\"id\" ASC LIMIT $4 OFFSET $5",
     "COMMIT",
@@ -118,7 +118,7 @@
         [2, ["adm-a", "adm-d", "adm-b", "0"]],
         [3, ["<api key hash>", "1", "0"]],
         [4, ["<admin>", "1", "0"]],
-        [5, ["%adm%", null, 3]],
+        [5, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, 3]],
         [6, ["2026-11-27 12:00:00", "<api key>"]],
         [7, ["2026-11-27 12:00:00", "<api key>"]]
       ]
@@ -136,7 +136,7 @@
         [4, ["<admin>", "1", "0"]],
         [6, ["2026-11-27 12:00:00", "<api key>"]],
         [7, ["2026-11-27 12:00:00", "<api key>"]],
-        [8, ["%adm%", null, "adm-d", 3]]
+        [8, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, "adm-d", 3]]
       ]
     },
     {
@@ -152,7 +152,7 @@
         [4, ["<admin>", "1", "0"]],
         [6, ["2026-11-27 12:00:00", "<api key>"]],
         [7, ["2026-11-27 12:00:00", "<api key>"]],
-        [8, ["%adm%", null, "adm-c", 3]]
+        [8, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, "adm-c", 3]]
       ]
     },
     {
@@ -166,7 +166,7 @@
         [2, ["adm-e", "adm-c", "adm-b", "0"]],
         [3, ["<api key hash>", "1", "0"]],
         [4, ["<admin>", "1", "0"]],
-        [11, ["%adm%", null, 3]],
+        [11, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, 3]],
         [6, ["2026-11-27 12:00:00", "<api key>"]],
         [7, ["2026-11-27 12:00:00", "<api key>"]]
       ]
@@ -184,7 +184,7 @@
         [4, ["<admin>", "1", "0"]],
         [6, ["2026-11-27 12:00:00", "<api key>"]],
         [7, ["2026-11-27 12:00:00", "<api key>"]],
-        [12, ["%adm%", null, "adm-c", 3]]
+        [12, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, "adm-c", 3]]
       ]
     },
     {
@@ -200,7 +200,7 @@
         [4, ["<admin>", "1", "0"]],
         [6, ["2026-11-27 12:00:00", "<api key>"]],
         [7, ["2026-11-27 12:00:00", "<api key>"]],
-        [12, ["%adm%", null, "adm-d", 3]]
+        [12, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, "adm-d", 3]]
       ]
     },
     {
@@ -654,7 +654,7 @@
         [2, ["adm-a", "adm-b", "adm-e", "0"]],
         [3, ["<api key hash>", "1", "0"]],
         [4, ["<admin>", "1", "0"]],
-        [5, ["%adm%", "ONLINE", 21]],
+        [5, ["%adm%", "%adm%", "%adm%", "%adm%", "ONLINE", "ONLINE", 21]],
         [6, ["2026-11-27 12:00:00", "<api key>"]],
         [7, ["2026-11-27 12:00:00", "<api key>"]]
       ]
@@ -690,7 +690,18 @@
         [10, ["adm-c", "0"]],
         [3, ["<api key hash>", "1", "0"]],
         [4, ["<admin>", "1", "0"]],
-        [5, ["%adm Delta%", null, 21]],
+        [
+          5,
+          [
+            "%adm Delta%",
+            "%adm Delta%",
+            "%adm Delta%",
+            "%adm Delta%",
+            null,
+            null,
+            21
+          ]
+        ],
         [6, ["2026-11-27 12:00:00", "<api key>"]],
         [7, ["2026-11-27 12:00:00", "<api key>"]]
       ]
@@ -706,7 +717,7 @@
         [4, ["<admin>", "1", "0"]],
         [6, ["2026-11-27 12:00:00", "<api key>"]],
         [7, ["2026-11-27 12:00:00", "<api key>"]],
-        [8, ["%adm%", null, "adm-none", 21]]
+        [8, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, "adm-none", 21]]
       ]
     },
     {
