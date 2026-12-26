@@ -22,6 +22,9 @@ const mocks = vi.hoisted(() => ({
   createCampaign: vi.fn(),
   setStatus: vi.fn(),
   warn: vi.fn(),
+  createUserCustomer: vi.fn(),
+  createOrganizationCustomer: vi.fn(),
+  createAdminInvoice: vi.fn(),
 }));
 
 vi.mock("@/lib/evlog", async (original) => ({
@@ -33,7 +36,22 @@ vi.mock("@sentry/node", async (original) => ({
   captureException: mocks.captureException,
 }));
 vi.mock("@/clients/stripe.client", () => ({
-  stripeClient: { retrieveCustomer: mocks.retrieveCustomer },
+  stripeClient: {
+    retrieveCustomer: mocks.retrieveCustomer,
+    createUserCustomer: mocks.createUserCustomer,
+    createOrganizationCustomer: mocks.createOrganizationCustomer,
+    createAdminInvoice: mocks.createAdminInvoice,
+    getBaseCreditTopUpPrice: async () => ({ id: "price", currency: "eur" }),
+    getAccountId: async () => "acct",
+  },
+}));
+vi.mock("@/services/stripe-customer-billing.service", () => ({
+  stripeCustomerBillingService: {
+    getUserBillingDetails: async () => ({ address: { country: "DE" } }),
+    getOrganizationBillingDetailsById: async () => ({
+      address: { country: "DE" },
+    }),
+  },
 }));
 vi.mock("@/clients/zernio.client", () => ({
   zernioRequest: mocks.zernioRequest,
@@ -66,10 +84,17 @@ vi.mock("@/services/cmo-managed-spend.service", () => ({
   stopManagedSpend: vi.fn(),
 }));
 
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { refreshEnrollment } from "@/services/cmo-managed-account.service";
 import { launchSearch } from "@/services/cmo-search-ads.service";
+import { invoiceAdminService } from "@/services/invoice-admin.service";
+import { refundJob } from "@/services/job-refund";
 import { handleCustomerCreatedEvent } from "@/services/stripe-customer-created.service";
+import {
+  provisionOrganizationStripeCustomer,
+  provisionUserStripeCustomer,
+} from "@/services/stripe-customer-provision.service";
 import { handleInvoicePaidEvent } from "@/services/stripe-invoice-credit.service";
 import { markOutOfCreditsTasksAsToppedUp } from "@/services/task-topup.service";
 
@@ -199,6 +224,107 @@ describe.skipIf(!enabled)("writes that match no row", () => {
           extra: expect.objectContaining({ reason: "owner_gone_p2025" }),
         }),
       );
+    },
+  );
+
+  it("rolls a job refund back when the job row is gone", async () => {
+    const jobId = randomUUID();
+    const scope = createNetworkScope("mainnet");
+    await expect(
+      scope.netTransactionOnce(
+        (tx) =>
+          refundJob(scope, jobId, {
+            job: {
+              // The row the refund read, deleted before it links the refund.
+              findUnique: async () => ({
+                refundedTransaction: null,
+                transaction: {
+                  amount: -100n,
+                  userId,
+                  organizationId: null,
+                  creditConsumptions: [],
+                },
+              }),
+              update: tx.job.update.bind(tx.job),
+            },
+            transaction: tx.transaction,
+          } as never),
+        { timeout: 10_000 },
+      ),
+    ).rejects.toMatchObject({ code: "P2025" });
+    expect(
+      await scope.netTransactionOnce(
+        (tx) => tx.creditBucket.count({ where: { referenceId: jobId } }),
+        { timeout: 10_000 },
+      ),
+    ).toBe(0);
+  });
+
+  it.each([
+    ["user", provisionUserStripeCustomer, mocks.createUserCustomer],
+    [
+      "organization",
+      provisionOrganizationStripeCustomer,
+      mocks.createOrganizationCustomer,
+    ],
+  ])(
+    "reports a new Stripe customer it cannot save on a gone %s",
+    async (_, provision, create) => {
+      const id = randomUUID();
+      create.mockResolvedValue({ id: `cus_${id}` });
+      await expect(
+        provision({ id, name: "Gone", email: "gone@example.test", slug: id }),
+      ).rejects.toMatchObject({ code: "P2025" });
+      expect(mocks.captureException).toHaveBeenCalled();
+    },
+  );
+
+  it.each(["user", "organization"] as const)(
+    "creates no admin invoice for a %s deleted while Stripe answered",
+    async (targetType) => {
+      const id = randomUUID();
+      const email = `${id}@example.test`;
+      const createdAt = new Date();
+      if (targetType === "user") {
+        await prisma.user.create({
+          data: {
+            id,
+            name: "Gone",
+            email,
+            emailVerified: false,
+            createdAt,
+            updatedAt: createdAt,
+          },
+        });
+      } else {
+        await prisma.organization.create({
+          data: { id, name: "Gone", slug: id, createdAt },
+        });
+      }
+      const remove = async () => {
+        if (targetType === "user") {
+          await prisma.user.delete({ where: { id } });
+        } else {
+          await prisma.organization.delete({ where: { id } });
+        }
+        return { id: `cus_${id}` };
+      };
+      mocks.createUserCustomer.mockImplementation(remove);
+      mocks.createOrganizationCustomer.mockImplementation(remove);
+      mocks.createAdminInvoice.mockResolvedValue({
+        id: "in",
+        amount_due: 100,
+      });
+
+      await expect(
+        invoiceAdminService.createInvoice({
+          target: { targetType, targetId: id },
+          credits: 10,
+          ttlDays: null,
+          priceId: null,
+        }),
+      ).rejects.toMatchObject({ code: "P2025" });
+      expect(mocks.createAdminInvoice).not.toHaveBeenCalled();
     },
   );
 

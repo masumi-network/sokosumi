@@ -5,6 +5,19 @@ import * as coreErrors from "@/helpers/prisma";
 
 const prismaErrors = { ...coreErrors, isPrismaUniqueViolation };
 
+describe("requireWrittenRow", () => {
+  it("returns the written row", () => {
+    const row = { id: "row" };
+    expect(prismaErrors.requireWrittenRow(row)).toBe(row);
+  });
+
+  it.each([null, undefined])("refuses %s as record not found", (row) => {
+    expect(() => prismaErrors.requireWrittenRow(row)).toThrow(
+      expect.objectContaining({ code: "P2025" }),
+    );
+  });
+});
+
 describe("isPrismaForeignKeyViolation", () => {
   it("detects Prisma P2003 foreign-key errors", () => {
     expect(
