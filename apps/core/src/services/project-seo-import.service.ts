@@ -21,20 +21,14 @@ import {
   reportObject,
   SEO_REPORT_IMPORT_REJECTED,
   skippedPages,
-  withoutApprovedSearchConsole,
 } from "@/helpers/project-seo-public-report";
-import {
-  assertSeoArtifactMatchesRequest,
-  parsePublicSeoArtifact,
-} from "@/helpers/project-seo-report";
-import { readAuditPlan } from "@/helpers/seo-audit-plan";
+import { assertSeoArtifactMatchesRequest } from "@/helpers/project-seo-report";
 import { assertCrawlNextMatchesRequest } from "@/helpers/seo-crawl-next-report";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { SEO_MAX_PAGES } from "@/schemas/seo-page.schema";
-import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { SEO_TASK_ENDED_WITHOUT_RESULT } from "./project-seo-analysis-concurrency";
 import { contradicts, readIssues } from "./project-seo-audit-recheck";
 import {
@@ -68,7 +62,7 @@ import {
   readSiteSearchConsole,
   saveSiteSearchConsole,
 } from "./seo-site-search-console";
-import { readTaskSearchPlan, saveTaskSearchPlan } from "./seo-task-search-plan";
+import { readSeoTaskReport, saveTaskSearchPlan } from "./seo-task-search-plan";
 
 const omitRecheckState = { needsAuditRecheck: true } as const;
 
@@ -263,28 +257,28 @@ export async function importProjectSeoAudit(
   const artifactHash = sha256(body);
   if (recover && existing?.artifactHash !== artifactHash)
     throw conflict("The source report changed after it was imported");
-  let raw: unknown;
+  let taskReport: unknown;
   try {
-    raw = JSON.parse(body);
+    taskReport = JSON.parse(body);
   } catch {
     throw badRequest("The SEO report is not valid JSON");
   }
-  // Only an audit approved with Search Console may return Search Console sections.
-  const access = storedSeoAuditSearchConsoleSchema.safeParse(analysis?.request)
-    .data?.searchConsoleAccess;
-  const taskReport = raw;
-  if (access) raw = withoutApprovedSearchConsole(raw);
-  const payload = parsePublicSeoArtifact(raw);
-  const taskPlan = readTaskSearchPlan(taskReport, payload, access?.propertyId);
+  const {
+    publicReport: raw,
+    payload,
+    taskPlan,
+    access,
+  } = readSeoTaskReport(
+    taskReport,
+    task.id,
+    analysis?.kind === "audit_full" ? analysis.request : undefined,
+  );
   const siteSearchConsole = readSiteSearchConsole(
     taskReport,
     access ?? undefined,
     // The audit's frozen seed pages, as its live Search Console reads use: not the pages the report names.
     approvedAuditPageUrls(analysis?.request),
   );
-  // The worker's plan binds to the audit's own pages and actions. A plan that is not readable is left out.
-  const plan = readAuditPlan(raw, payload);
-  if (plan) payload.plan = plan;
   if (input.recoverPageSpeed && payload.kind !== "audit_full")
     throw conflict("The saved report is not a full audit");
   if (input.recoverMarkets && reportObject(raw)?.kind !== "site")
@@ -312,6 +306,8 @@ export async function importProjectSeoAudit(
     await options.authorize?.(tx);
     const current = await requireSourceFile(actor, input, tx);
     if (
+      current.analysis?.id !== analysis?.id ||
+      current.analysis?.requestHash !== analysis?.requestHash ||
       current.file.fileUrl !== fileUrl ||
       current.task.assigneeId !== task.assigneeId ||
       current.file.size !== file.size

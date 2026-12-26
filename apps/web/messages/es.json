@@ -8598,6 +8598,12 @@
           "retryAction": "Reintentar",
           "stepTiming": "Iniciado tras {start}, duración {duration}"
         },
+        "recheckSummary": "Comparación con la auditoría del {date}",
+        "recheckActions": "Acciones",
+        "recheckActionCounts": "{total, plural, =0 {Sin acciones anteriores} other {{passed, number} de # con resultado favorable, {partial, number} con resultado parcial, {stillOpen, number} sin resolver, {unverified, number} sin verificar}}",
+        "recheckFindings": "Hallazgos",
+        "recheckFindingCounts": "{total, plural, =0 {Sin hallazgos anteriores} other {{passed, number} de # sin el problema anterior, {stillOpen, number} sin resolver, {unverified, number} sin verificar}}",
+        "recheckCost": "La comparación usa las pruebas de la auditoría actual sin coste adicional.",
         "recoverySummary": "Recuperación de páginas",
         "recoveryBrightData": "Bright Data",
         "recoveryArchive": "Internet Archive",
@@ -17653,6 +17659,12 @@
         }
       },
       "runDiff": {
+        "followUp": {
+          "title": "Seguimiento de la auditoría del {day}",
+          "actions": "Acciones anteriores ({total, number}) · {passed, number} superaron todas las pruebas, {partial, number} solo algunas, {stillOpen, number} siguen pendientes y {unverified, number} sin verificar.",
+          "findings": "Problemas anteriores ({total, number}) · {passed, number} superaron la prueba, {stillOpen, number} persisten y {unverified, number} sin verificar.",
+          "note": "Incluido en esta auditoría. Un resultado queda sin verificar si faltan pruebas, si son distintas o si dependen de factores externos a la página. Superar la prueba no indica qué causó el cambio."
+        },
         "title": "Desde la comprobación del {day}",
         "cardTitle": "Resultados de las pruebas desde la comprobación del {day}",
         "open": "Qué cambió desde la comprobación anterior",

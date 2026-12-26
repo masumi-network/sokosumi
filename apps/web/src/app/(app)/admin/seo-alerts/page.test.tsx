@@ -401,6 +401,12 @@ it("shows each metered run's charge and our cost, with the split behind Details"
           dataForSeoMicroUsd: 2299986,
           otherApiMicroUsd: 14,
         },
+        recheck: {
+          baselineId: "prior",
+          baselineAt: new Date("2026-11-18T10:00:00Z"),
+          actions: { passed: 2, partial: 1, stillOpen: 3, unverified: 4 },
+          findings: { passed: 5, stillOpen: 6, unverified: 7 },
+        },
         recovery: {
           version: 1,
           brightData: { succeeded: 2, failed: 1, skipped: 0 },
@@ -446,7 +452,22 @@ it("shows each metered run's charge and our cost, with the split behind Details"
     "/admin/tasks/canceled",
   );
   expect(screen.queryByRole("link", { name: "View full report" })).toBeNull();
+  expect(
+    screen.queryByRole("heading", { name: /Compared with the audit/ }),
+  ).toBeNull();
   fireEvent.click(done!);
+  expect(
+    screen.getByRole("heading", {
+      name: /Compared with the audit from Nov 18, 2026/,
+    }),
+  ).toBeVisible();
+  expect(
+    screen.getByText("2 of 10 passed, 1 partial, 3 still open, 4 unverified"),
+  ).toBeVisible();
+  expect(
+    screen.getByText("5 of 18 passed, 6 still open, 7 unverified"),
+  ).toBeVisible();
+  expect(screen.getByText(/at no extra charge/)).toBeVisible();
   for (const [name, path] of [
     ["View full report", "pdf?view=1"],
     ["Download PDF", "pdf"],

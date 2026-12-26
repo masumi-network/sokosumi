@@ -8,6 +8,7 @@ export const reportObject = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 const PRIVATE_FIELDS = [
+  "taskAnalyticsPlan",
   "bing",
   "searchConsole",
   "searchConsoleNear",

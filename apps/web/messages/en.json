@@ -8667,6 +8667,12 @@
           "retryAction": "Try again",
           "stepTiming": "Started after {start}, duration {duration}"
         },
+        "recheckSummary": "Compared with the audit from {date}",
+        "recheckActions": "Actions",
+        "recheckActionCounts": "{total, plural, =0 {No previous actions} other {{passed, number} of # passed, {partial, number} partial, {stillOpen, number} still open, {unverified, number} unverified}}",
+        "recheckFindings": "Findings",
+        "recheckFindingCounts": "{total, plural, =0 {No previous findings} other {{passed, number} of # passed, {stillOpen, number} still open, {unverified, number} unverified}}",
+        "recheckCost": "This comparison uses the current audit’s checks at no extra charge.",
         "recoverySummary": "Page recovery",
         "recoveryBrightData": "Bright Data",
         "recoveryArchive": "Internet Archive",
@@ -17653,6 +17659,12 @@
         }
       },
       "runDiff": {
+        "followUp": {
+          "title": "Follow-up on the {day} audit",
+          "actions": "Previous actions ({total, number}) · {passed, number} passed all checks, {partial, number} passed some, {stillOpen, number} still open, {unverified, number} unverified.",
+          "findings": "Previous issues ({total, number}) · {passed, number} now pass, {stillOpen, number} still fail, {unverified, number} unverified.",
+          "note": "Included in this audit. Unverified means the checks were missing, differed or depended on more than the page itself. A pass doesn’t tell us what caused the change."
+        },
         "title": "Since the check on {day}",
         "cardTitle": "Test results since the check on {day}",
         "open": "What changed since the check before",

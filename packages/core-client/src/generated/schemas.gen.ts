@@ -403,6 +403,75 @@ export const AdminSeoAlertsSchema = {
                         ],
                         additionalProperties: false
                     },
+                    recheck: {
+                        type: 'object',
+                        properties: {
+                            baselineId: {
+                                type: 'string',
+                                minLength: 1
+                            },
+                            baselineAt: {
+                                type: 'string',
+                                format: 'date-time',
+                                example: '2021-01-01T00:00:00.000Z'
+                            },
+                            actions: {
+                                type: 'object',
+                                properties: {
+                                    passed: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    stillOpen: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    unverified: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    partial: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'passed',
+                                    'stillOpen',
+                                    'unverified',
+                                    'partial'
+                                ]
+                            },
+                            findings: {
+                                type: 'object',
+                                properties: {
+                                    passed: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    stillOpen: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    unverified: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'passed',
+                                    'stillOpen',
+                                    'unverified'
+                                ]
+                            }
+                        },
+                        required: [
+                            'baselineId',
+                            'baselineAt',
+                            'actions',
+                            'findings'
+                        ]
+                    },
                     costDetail: {
                         anyOf: [
                             {
@@ -60103,7 +60172,7 @@ export const ProjectSeoWorkspaceSchema = {
                             ]
                         },
                         minItems: 2,
-                        maxItems: 10
+                        maxItems: 20
                     },
                     earlierArticle: {
                         type: 'object',
@@ -63132,7 +63201,7 @@ export const ProjectSeoObservationSchema = {
                     'field'
                 ]
             },
-            maxItems: 20
+            maxItems: 40
         },
         pageSpeedRecoveryFileId: {
             type: 'string',
@@ -69903,6 +69972,75 @@ export const ProjectSeoRunSchema = {
         },
         runDiff: {
             $ref: '#/components/schemas/ProjectSeoRunDiff'
+        },
+        recheck: {
+            type: 'object',
+            properties: {
+                baselineId: {
+                    type: 'string',
+                    minLength: 1
+                },
+                baselineAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                actions: {
+                    type: 'object',
+                    properties: {
+                        passed: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        stillOpen: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        unverified: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        partial: {
+                            type: 'integer',
+                            minimum: 0
+                        }
+                    },
+                    required: [
+                        'passed',
+                        'stillOpen',
+                        'unverified',
+                        'partial'
+                    ]
+                },
+                findings: {
+                    type: 'object',
+                    properties: {
+                        passed: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        stillOpen: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        unverified: {
+                            type: 'integer',
+                            minimum: 0
+                        }
+                    },
+                    required: [
+                        'passed',
+                        'stillOpen',
+                        'unverified'
+                    ]
+                }
+            },
+            required: [
+                'baselineId',
+                'baselineAt',
+                'actions',
+                'findings'
+            ]
         },
         batchPageCheck: {
             type: 'boolean',
@@ -98715,6 +98853,7 @@ export const SeoTaskPlanHistorySchema = {
                             type: 'string',
                             enum: [
                                 'search_console',
+                                'ga4',
                                 'public'
                             ]
                         },

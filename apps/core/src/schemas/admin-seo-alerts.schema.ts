@@ -8,6 +8,7 @@ import {
   seoFullAuditCostSchema,
   seoFullAuditRecoverySchema,
 } from "./seo-audit-price.schema";
+import { seoRecheckSummarySchema } from "./seo-recheck.schema";
 
 export const SEO_ALERTS_PAGE_SIZE = 25;
 export const SEO_PAGE_FAILURE_PERCENT = 25;
@@ -145,6 +146,7 @@ export const adminSeoBillingRow = z.object({
     .max(3)
     .optional(),
   experiment: seoExperimentSchema.optional(),
+  recheck: seoRecheckSummarySchema.optional(),
   costDetail: z.union([seoFullAuditCostDetailSchema, z.null()]).optional(),
   recovery: z.union([seoFullAuditRecoverySchema, z.null()]).optional(),
 });

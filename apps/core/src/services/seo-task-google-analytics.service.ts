@@ -18,7 +18,6 @@ import {
   ga4TaskReadRecord,
   ga4TaskReplyBody,
   ga4TaskToolArguments,
-  isGa4AuditScoped,
 } from "@/lib/seo/google-analytics-task-read";
 import { GA4_STATS_TOOL } from "@/lib/seo/native-statistics";
 import { withDeadline } from "@/lib/with-deadline";
@@ -170,10 +169,15 @@ function requireApprovedReport(
     throw unprocessableEntity(
       `Each date range ends by today and starts within ${GA4_TASK_START_MAX_DAYS} days`,
     );
-  if (!access.includePropertyTotals && !isGa4AuditScoped(read.report, pageUrls))
-    throw unprocessableEntity(
-      "The owner approved Google Analytics data for the audited pages only. Filter on landingPage, landingPagePlusQueryString or pagePath with the audit pages' paths, and name no other page dimension.",
-    );
+  return ga4TaskToolArguments(
+    read.report,
+    access.propertyId,
+    access.cmo
+      ? pageUrls.slice(0, 1)
+      : access.includePropertyTotals
+        ? null
+        : pageUrls,
+  );
 }
 
 /** Durable and inside the Task lock, so parallel reads cannot pass the same budget. */
@@ -267,26 +271,22 @@ async function runRead(
   const {
     context: before,
     integration,
-    access,
+    args,
   } = await serializableTransaction(async (tx) => {
     const checked = await requireRunning(auth, taskId, expected, tx);
-    requireApprovedReport(read, checked.access, checked.context.pageUrls);
+    const args = requireApprovedReport(
+      read,
+      checked.access,
+      checked.context.pageUrls,
+    );
     await spendReadBudget(tx, checked.context);
-    return checked;
+    return { ...checked, args };
   }, "The audit or Google connection changed. Please retry.");
   let reply: SeoTaskGoogleAnalyticsReply;
   trace.providerStep = "no_answer";
   try {
     const data = await withDeadline(
-      readNativeSeoTool(
-        integration,
-        GA4_STATS_TOOL,
-        ga4TaskToolArguments(
-          read.report,
-          access.propertyId,
-          access.cmo ? new URL(before.pageUrls[0]!).hostname : undefined,
-        ),
-      ),
+      readNativeSeoTool(integration, GA4_STATS_TOOL, args),
       GA4_TASK_READ_TIMEOUT_MS,
       "Google Analytics read timed out",
     );

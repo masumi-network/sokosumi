@@ -24,6 +24,16 @@ const siteEvidence = z.object({
         name: text,
         level: seoSeveritySchema,
         devices: z.array(seoDeviceSchema).max(2).refine(distinct),
+        pageDevices: z
+          .array(
+            z.object({
+              n: z.number().int().positive(),
+              devices: z.array(seoDeviceSchema).min(1).max(2).refine(distinct),
+            }),
+          )
+          .max(SEO_FULL_AUDIT_MAX_PAGES)
+          .optional()
+          .catch([]),
         evidence: z.array(text).max(100),
         pages: z
           .array(z.number().int().positive())
@@ -80,9 +90,30 @@ export function publicSiteFindings(
       notes.push(
         `Site-wide finding ${finding.id} is shown under ${pageUrls[0]}; the worker assigned no audited page.`,
       );
-    const devices = finding.devices.length ? finding.devices : [null];
-    return targets.flatMap(({ n, url }) =>
-      devices.map((device) => ({
+    // Site totals include unnumbered speed samples. Never multiply a union
+    // of affected devices by every page in the finding.
+    const pairs = finding.pageDevices;
+    const validPairs =
+      pairs &&
+      pairs.length === urls.length &&
+      distinct(pairs.map((pair) => pair.n)) &&
+      pairs.every(
+        (pair) =>
+          finding.pages.includes(pair.n) &&
+          pair.devices.every((device) => finding.devices.includes(device)),
+      );
+    const aggregate = finding.row === "EX-15" || finding.row === "K-13";
+    const devicesFor = (n: number | "site") => {
+      if (aggregate && n === "site") return [null];
+      if (pairs && typeof n === "number") {
+        if (!validPairs) return [null];
+        return pairs.find((pair) => pair.n === n)?.devices ?? [null];
+      }
+      if (aggregate && finding.devices.length > 1) return [null];
+      return finding.devices.length ? finding.devices : [null];
+    };
+    return targets.flatMap(({ n, url }) => {
+      return devicesFor(n).map((device) => ({
         id: `site:${finding.id}:${n}:${device}`,
         rowId: finding.row,
         pageUrl: url,
@@ -92,8 +123,8 @@ export function publicSiteFindings(
         evidence: finding.evidence,
         observedAt,
         sourceRef: `${data.snapshotId}:${finding.id}`,
-      })),
-    );
+      }));
+    });
   });
   return { findings, notes };
 }

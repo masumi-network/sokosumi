@@ -288,7 +288,7 @@ it("restricts CMO reports to the approved hostname as well as the approved path"
     },
   };
   expect(
-    ga4TaskToolArguments(report, "properties/123", "acme.io"),
+    ga4TaskToolArguments(report, "properties/123", ["https://acme.io/"]),
   ).toMatchObject({
     dimensionFilter: {
       andGroup: {

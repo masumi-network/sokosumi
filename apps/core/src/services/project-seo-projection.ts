@@ -61,6 +61,7 @@ import {
   seoDefaultMetricUrls,
 } from "./project-seo-metrics-projection";
 import { type SeoRunDiffInput, withSeoRunDiffs } from "./project-seo-run-diff";
+import { analysisTimelineCopy, seoRunRow } from "./project-seo-run-rows";
 import {
   projectSearchEvidence,
   type SearchEvidenceSource,
@@ -135,49 +136,6 @@ interface ProjectionInput extends SeoRunDiffInput, SeoDerivationsInput {
 const key = (...parts: Array<string | null>) => JSON.stringify(parts);
 /** A Task in one of these states does no work on its action any more. */
 const DEAD_TASK_STATUSES = new Set(["FAILED", "CANCELED"]);
-
-const MAX_TIMELINE_FAILURE_DETAIL_CHARS = 240;
-
-function analysisTimelineCopy(
-  status: string,
-  task?: { status: string; failureDetail?: string | null },
-  analysisFailureReason?: string | null,
-): { title: string; detail: string } {
-  const formatSummary = (raw: string | null | undefined) => {
-    const cleaned = raw?.replace(/\s+/g, " ").trim() ?? "";
-    return cleaned.length > MAX_TIMELINE_FAILURE_DETAIL_CHARS
-      ? `${cleaned.slice(0, MAX_TIMELINE_FAILURE_DETAIL_CHARS - 1).trimEnd()}…`
-      : cleaned;
-  };
-  const summary = formatSummary(task?.failureDetail);
-  if (status === "failed" && task?.status === "CANCELED") {
-    return {
-      title: "SEO analysis canceled",
-      detail:
-        summary || "The SEO analysis was canceled before producing a report.",
-    };
-  }
-  if (status === "failed" && task?.status === "COMPLETED") {
-    const importReason = formatSummary(analysisFailureReason);
-    return {
-      title: "SEO analysis failed",
-      detail:
-        importReason ||
-        "The SEO analysis finished, but its report could not be imported.",
-    };
-  }
-  if (status === "failed") {
-    return {
-      title: "SEO analysis failed",
-      detail:
-        summary || "The SEO analysis did not complete and produced no report.",
-    };
-  }
-  return {
-    title: "SEO analysis requested",
-    detail: "The requested scope is frozen for this analysis.",
-  };
-}
 
 /** Current views are projections. Historical observations and human choices remain separate. */
 export function projectSeoProjection(
@@ -304,29 +262,9 @@ export function projectSeoProjection(
     const request = row.sourceTaskId
       ? input.analyses.find((item) => item.taskId === row.sourceTaskId)
       : undefined;
-    const coversSelection = [...selectedIds].every((id) =>
-      row.pageIds.includes(id),
+    runs.push(
+      seoRunRow(row, data, selectedIds, selectedUrls, issues, request, query),
     );
-    const actionsCount = data.actions.filter((item) =>
-      selectedUrls.has(normalizeSeoUrl(item.pageUrl)),
-    ).length;
-    runs.push({
-      observationId: row.id,
-      kind: row.kind,
-      observedAt: row.observedAt.toISOString(),
-      // A count of some pages is no result of the selection: the page would show more issues for that day.
-      issues: coversSelection ? issues : null,
-      actionsCount:
-        coversSelection && row.kind === "audit_full" ? actionsCount : null,
-      seconds: request
-        ? Math.max(
-            0,
-            Math.round(
-              (row.createdAt.getTime() - request.createdAt.getTime()) / 1000,
-            ),
-          )
-        : null,
-    });
     timeline.push({
       id: `observation:${row.id}`,
       kind: row.kind === "audit_full" ? "audit" : "check",

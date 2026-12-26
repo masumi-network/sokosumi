@@ -26,6 +26,7 @@ import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
+import { SeoRecheck } from "./seo-recheck";
 import { SeoRunBatchSummary } from "./seo-run-batch";
 import { SeoRunDiff } from "./seo-run-diff";
 import { seoRunDiffOf, seoStopCheckId } from "./seo-run-diff-model";
@@ -321,12 +322,11 @@ export function SeoRunDayDialog({
   /** Where focus goes when the dialog closes: it has no trigger of its own to go back to. */
   onCloseAutoFocus?: (event: Event) => void;
 }) {
-  const diff = seoRunDiffOf(
-    workspace,
+  const observationId =
     checkId ??
-      seoStopCheckId(nodes) ??
-      seoStopDigest(nodes).newestCheck?.observation?.id,
-  );
+    seoStopCheckId(nodes) ??
+    seoStopDigest(nodes).newestCheck?.observation?.id;
+  const diff = seoRunDiffOf(workspace, observationId);
   return (
     <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
@@ -345,6 +345,7 @@ export function SeoRunDayDialog({
           </div>
         ) : null}
         {/* The description names the earlier check: the comparison needs no heading of its own. */}
+        <SeoRecheck workspace={workspace} observationId={observationId} />
         {diff ? <SeoRunDiff diff={diff} counts /> : null}
         {/* The events of the stop under a rule, apart from the comparison. */}
         <div className={diff ? "border-border border-t pt-4" : undefined}>

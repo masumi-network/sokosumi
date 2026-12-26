@@ -35,6 +35,7 @@ import {
   seoFullAuditCostDetailSchema,
   seoFullAuditRecoverySchema,
 } from "@/schemas/seo-audit-price.schema";
+import { seoRecheckSummarySchema } from "@/schemas/seo-recheck.schema";
 import { withDeliveryTiming } from "./admin-seo-delivery-timing";
 import {
   seoExperimentRows,
@@ -350,6 +351,17 @@ export async function listAdminSeoAlerts(
           AND t.status='COMPLETED' AND f.status='READY'
           AND f."uploadedByCoworkerId"=t."assigneeId" AND f."fileUrl" IS NOT NULL AND f.size>0
           AND f.name LIKE 'seo-report-%'
+      ), 'recheck', (
+        SELECT o."checkSummary" -> 'recheck'
+        FROM ${sharedTable("project_seo_observation")} o
+        JOIN ${sharedTable("task")} t ON t.id = o."sourceTaskId"
+        JOIN ${sharedTable("project_seo_analysis")} a ON a.id = b.id AND a."taskId" = t.id
+        WHERE t.id = b."taskId" AND t."workspaceId" = b."workspaceId" AND t.visibility = 'PUBLIC'
+          AND t.status = 'COMPLETED' AND t."ownerId" = a."requestedBy" AND a.status = 'completed'
+          AND (t."projectId" IS NULL OR t."projectId" = b."projectId")
+          AND o.source = 'seo_coworker' AND o.kind = a.kind AND o."ownerId" IS NULL
+          AND o."auditId" IS NOT DISTINCT FROM b."auditId" AND o."projectId" IS NOT DISTINCT FROM b."projectId"
+        ORDER BY o."createdAt" DESC, o.id DESC LIMIT 1
       )) ORDER BY b.ord) FROM (
         SELECT id,"taskId","auditId","projectId","workspaceId","workspaceName","workspaceOrganizationSlug","workspaceUserId","auditName","siteUrl","approvedMaxCredits",status,cost,"costDetail","hasTimeline",experiment,recovery,"attemptedCredits","chargedCredits","dataBudgetUsd",to_char(at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
           row_number() OVER (ORDER BY ${billingOrder(sort, order)}) AS ord FROM billing_runs
@@ -394,6 +406,7 @@ export async function listAdminSeoAlerts(
               ]
             : [],
           experiment: seoExperimentSchema.safeParse(row.experiment).data,
+          recheck: seoRecheckSummarySchema.safeParse(row.recheck).data,
           costDetail:
             seoFullAuditCostDetailSchema.safeParse(row?.costDetail).data ??
             null,
