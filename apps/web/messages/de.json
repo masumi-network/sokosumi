@@ -8598,6 +8598,12 @@
           "retryAction": "Erneut versuchen",
           "stepTiming": "Gestartet nach {start}, Dauer {duration}"
         },
+        "recheckSummary": "Vergleich mit der Prüfung vom {date}",
+        "recheckActions": "Maßnahmen",
+        "recheckActionCounts": "{total, plural, =0 {Keine früheren Maßnahmen} other {{passed, number} von # vollständig bestätigt, {partial, number} teilweise bestätigt, {stillOpen, number} noch offen, {unverified, number} nicht verifiziert}}",
+        "recheckFindings": "Befunde",
+        "recheckFindingCounts": "{total, plural, =0 {Keine früheren Befunde} other {{passed, number} von # nicht mehr aufgetreten, {stillOpen, number} noch offen, {unverified, number} nicht verifiziert}}",
+        "recheckCost": "Der Vergleich nutzt die Ergebnisse der aktuellen Prüfung und kostet nichts extra.",
         "recoverySummary": "Seitenwiederherstellung",
         "recoveryBrightData": "Bright Data",
         "recoveryArchive": "Internet Archive",
@@ -17653,6 +17659,12 @@
         }
       },
       "runDiff": {
+        "followUp": {
+          "title": "Nachprüfung des Audits vom {day}",
+          "actions": "Frühere Maßnahmen ({total, number}) · {passed, number} bestanden alle Prüfungen, {partial, number} nur einen Teil, {stillOpen, number} noch offen, {unverified, number} ungeprüft.",
+          "findings": "Frühere Probleme ({total, number}) · {passed, number} jetzt behoben, {stillOpen, number} noch offen, {unverified, number} ungeprüft.",
+          "note": "Im Audit enthalten. Wir zählen jedes Gerät einzeln. Eine bestandene Prüfung zeigt nicht, welche Änderung geholfen hat."
+        },
         "title": "Seit der Prüfung vom {day}",
         "cardTitle": "Testergebnisse seit der Prüfung vom {day}",
         "open": "Was sich seit der Prüfung davor geändert hat",

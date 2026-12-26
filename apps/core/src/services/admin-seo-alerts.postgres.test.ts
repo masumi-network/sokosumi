@@ -66,10 +66,10 @@ it.skipIf(!enabled)(
         '"user"(id text, name text, email text)',
         'project(id uuid, "workspaceId" uuid, name text, "websiteUrl" text)',
         'task_file("taskId" text, "uploadedByCoworkerId" text, name text, "mimeType" text, "fileUrl" text, size bigint, status text)',
-        'task(id text, "assigneeId" text, status text, "updatedAt" timestamp, name text, "workspaceId" uuid, "projectId" uuid, visibility text, "archivedAt" timestamp)',
+        'task(id text, "assigneeId" text, status text, "updatedAt" timestamp, name text, "workspaceId" uuid, "projectId" uuid, visibility text, "archivedAt" timestamp, "ownerId" text)',
         'seo_alert_handled("alertId" uuid PRIMARY KEY, "runId" uuid NOT NULL, reasons text[], note text, "handledBy" text NOT NULL, "createdAt" timestamp DEFAULT now(), "updatedAt" timestamp DEFAULT now(), "handledAt" timestamp DEFAULT now())',
         'seo_connection("workspaceId" uuid, "userId" text, provider text, status text, id uuid DEFAULT gen_random_uuid(), "updatedAt" timestamp DEFAULT now())',
-        'project_seo_observation(id uuid, "auditId" uuid, "projectId" uuid, "sourceTaskId" text, source text, kind text, "ownerId" text, payload jsonb, "pageIds" uuid[], "createdAt" timestamp)',
+        'project_seo_observation(id uuid, "auditId" uuid, "projectId" uuid, "sourceTaskId" text, source text, kind text, "ownerId" text, payload jsonb, "pageIds" uuid[], "createdAt" timestamp, "checkSummary" jsonb)',
       ])
         await tx.$executeRawUnsafe(`CREATE TABLE ${ddl}`);
       const workspace = "00000000-0000-4000-8000-000000000001";
@@ -519,6 +519,38 @@ it.skipIf(!enabled)(
         (await billing()).billing.find((row) => row.taskId === "metered31")
           ?.reportFormats,
       ).toEqual(["json"]);
+      await tx.$executeRaw`SAVEPOINT recheck`;
+      const recheck = {
+        baselineId: id(310),
+        baselineAt: "2026-10-01T00:00:00.000Z",
+        actions: { passed: 1, partial: 2, stillOpen: 3, unverified: 4 },
+        findings: { passed: 5, stillOpen: 6, unverified: 7 },
+      };
+      const stored = JSON.stringify({ recheck: { ...recheck, indices: [1] } });
+      await tx.$executeRaw`UPDATE task SET "ownerId"='owner' WHERE id='metered31'`;
+      await tx.$executeRaw`UPDATE project_seo_analysis SET status='completed' WHERE "taskId"='metered31'`;
+      const readRecheck = async () =>
+        (await billing()).billing.find((row) => row.taskId === "metered31")
+          ?.recheck;
+      // The same task on another audit, a private snapshot and another task's report cannot explain this charge.
+      await tx.$executeRaw`INSERT INTO project_seo_observation VALUES
+        (${id(312)}::uuid,${id(32)}::uuid,NULL,'metered31','seo_coworker','audit_full',NULL,'{}','{}',now(),${stored}::jsonb),
+        (${id(313)}::uuid,${id(31)}::uuid,NULL,'metered31','seo_coworker','audit_full','owner','{}','{}',now(),${stored}::jsonb),
+        (${id(314)}::uuid,${id(31)}::uuid,NULL,'other','seo_coworker','audit_full',NULL,'{}','{}',now(),${stored}::jsonb)`;
+      expect(await readRecheck()).toBeUndefined();
+      await tx.$executeRaw`INSERT INTO project_seo_observation VALUES
+        (${id(315)}::uuid,${id(31)}::uuid,NULL,'metered31','seo_coworker','audit_full',NULL,'{}','{}',now(),${stored}::jsonb)`;
+      expect(await readRecheck()).toEqual(recheck);
+      expect(
+        (await alerts({ period: "30", page: 1, view: "counts" })).billing,
+      ).toEqual([]);
+      await tx.$executeRaw`UPDATE task SET visibility='PRIVATE' WHERE id='metered31'`;
+      expect(await readRecheck()).toBeUndefined();
+      await tx.$executeRaw`UPDATE task SET visibility='PUBLIC' WHERE id='metered31'`;
+      await tx.$executeRaw`UPDATE project_seo_observation SET "checkSummary"='{"recheck":{"actions":-1}}' WHERE id=${id(315)}::uuid`;
+      expect(await readRecheck()).toBeUndefined();
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT recheck`;
+      await tx.$executeRaw`RELEASE SAVEPOINT recheck`;
       await tx.$executeRaw`UPDATE task SET "archivedAt"=now() WHERE id='metered31'`;
       expect((await readSeoRun(saved.id, tx))?.artifactAccess).toBe(true);
       expect(

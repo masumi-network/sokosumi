@@ -402,9 +402,25 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
       metrics: [{ name: "sessions" }],
       // GA4 matches case-insensitively by default; Core pins audit paths to their exact case.
       dimensionFilter: {
-        filter: {
-          fieldName: "landingPage",
-          inListFilter: { values: ["/a", "/b"], caseSensitive: true },
+        andGroup: {
+          expressions: [
+            {
+              filter: {
+                fieldName: "landingPage",
+                inListFilter: { values: ["/a", "/b"], caseSensitive: true },
+              },
+            },
+            {
+              filter: {
+                fieldName: "hostName",
+                stringFilter: {
+                  matchType: "EXACT",
+                  value: "example.test",
+                  caseSensitive: true,
+                },
+              },
+            },
+          ],
         },
       },
       limit: 100,

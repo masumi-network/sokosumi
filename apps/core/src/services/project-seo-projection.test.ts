@@ -223,6 +223,27 @@ function actionFixture() {
 }
 
 describe("stored SEO workspace projections", () => {
+  it("shows whole-run rechecks only on that run, without stored item indices or unrelated page counts", () => {
+    const input = fixture();
+    const row = observation(
+      input,
+      parsePublicSeoArtifact(legacyReport()),
+      "2026-11-02T12:00:00Z",
+    );
+    const recheck = {
+      baselineId: randomUUID(),
+      baselineAt: "2026-10-25T10:00:00.000Z",
+      actions: { passed: 1, partial: 1, stillOpen: 0, unverified: 2 },
+      findings: { passed: 2, stillOpen: 0, unverified: 1 },
+    };
+    row.checkSummary = {
+      recheck: { ...recheck, actionIndices: { passed: [3] } },
+    };
+    input.observations = [row];
+    expect(projectSeoProjection(input).runs?.[0].recheck).toEqual(recheck);
+    input.query = { pageId: input.scope.pageIds[0] };
+    expect(projectSeoProjection(input).runs?.[0].recheck).toBeUndefined();
+  });
   it("projects historical focused module counts without adding phantom rule checks", () => {
     const input = fixture();
     const payload = parsePublicSeoArtifact(focusedReport());

@@ -1,6 +1,9 @@
 import type { PublicSeoPayload } from "@/helpers/project-seo-report";
 
-import { issueIdentity } from "./project-seo-check-identity";
+import {
+  issueIdentity,
+  SEO_ISSUE_SEVERITIES,
+} from "./project-seo-check-identity";
 
 type Check = PublicSeoPayload["checks"][number];
 
@@ -45,12 +48,22 @@ const pairKey = (pair: Pick<RecheckPair, "pageUrl" | "rowId" | "device">) =>
 const isRead = (check: Check) =>
   check.result === "pass" || check.result === "fired";
 
-function checksByIssue(payload: PublicSeoPayload) {
-  const checks = new Map<string, Check>();
+/** Contradictory evidence must not turn a pass into a verified fix by row order. */
+export function checksByIssue(payload: PublicSeoPayload) {
+  const checks = new Map<string, Check | undefined>();
   for (const check of payload.checks) {
     if (check.outsideSiteMarket) continue;
     const key = issueIdentity(payload, check);
-    if (!checks.has(key)) checks.set(key, check);
+    checks.set(key, checks.has(key) ? undefined : check);
+  }
+  for (const finding of payload.findings) {
+    if (!SEO_ISSUE_SEVERITIES.has(finding.severity)) continue;
+    for (const device of finding.device
+      ? [finding.device]
+      : ["desktop", "mobile"]) {
+      const key = issueIdentity(payload, { ...finding, device });
+      if (checks.get(key)?.result === "pass") checks.delete(key);
+    }
   }
   return checks;
 }
@@ -82,7 +95,7 @@ const sameRule = (a: IssueRead, b: IssueRead) =>
 export const readIssues = (payload: PublicSeoPayload) =>
   new Map(
     [...checksByIssue(payload)].flatMap(([key, check]) =>
-      isRead(check) ? [[key, readOf(payload, check)] as const] : [],
+      check && isRead(check) ? [[key, readOf(payload, check)] as const] : [],
     ),
   );
 
@@ -111,7 +124,7 @@ export const contradicts = (
   return !!read && read.result !== late.result;
 };
 
-function outcome(
+export function recheckOutcome(
   baseline: { audit: RecheckAudit; check: Check },
   next: { audit: RecheckAudit; check: Check },
 ): RecheckOutcome {
@@ -224,7 +237,7 @@ export function recheckSeoAuditActions(
         pair.ruleKey = after.ruleKey ?? baseline.check.ruleKey ?? null;
         pair.finalUrl = after.finalUrl ?? null;
         pair.checkedObservationId = next.id;
-        pair.outcome = outcome(baseline, { audit: next, check: after });
+        pair.outcome = recheckOutcome(baseline, { audit: next, check: after });
       }
       const list = [...pairs].map(([issue, pair]) => {
         const before = storedPairs.get(pairKey(pair));

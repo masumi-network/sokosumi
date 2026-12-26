@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/node";
 import type { Prisma } from "@sokosumi/database";
 import { getEnv } from "@/config/env";
 import { jsonInput } from "@/helpers/prisma-json";
+import { reportObject } from "@/helpers/project-seo-public-report";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
 import {
@@ -15,7 +16,8 @@ import {
   recheckSeoAuditActions,
 } from "./project-seo-audit-recheck";
 import { PAGE_RULE_KINDS } from "./project-seo-fix-results";
-import { normalizeSeoUrl } from "./project-seo-store";
+import { seoRecheckRecord } from "./project-seo-recheck-record";
+import { normalizeSeoUrl, SEO_EVIDENCE_ORDER } from "./project-seo-store";
 import { saveSeoExperimentResults } from "./seo-experiment-outcomes";
 
 /** The earlier audits a recheck reads. Older open actions leave the compare. */
@@ -26,6 +28,12 @@ const COMPARED = new Set(["done", "partial", "open"]);
 const CUSO_DONE = ["done", "verified"];
 /** A first recheck can write a status for every action of 50 audits. */
 const RECHECK_TRANSACTION = { timeout: 30_000 } as const;
+
+const PUBLIC_PAGE_RULES = {
+  source: "seo_coworker",
+  ownerId: null,
+  kind: { in: [...PAGE_RULE_KINDS] },
+} satisfies Prisma.ProjectSeoObservationWhereInput;
 
 type Stored = { id: string; observedAt: Date; payload: Prisma.JsonValue };
 type Prior = (
@@ -241,7 +249,7 @@ type RecheckOwner = { projectId: string } | { auditId: string };
 async function recheckPendingAudit(
   tx: Prisma.TransactionClient,
   owner: RecheckOwner,
-  row: Stored & { createdAt: Date },
+  row: Stored & { createdAt: Date; checkSummary: Prisma.JsonValue },
 ) {
   const next = readAudit(row);
   if (!next) return;
@@ -250,15 +258,29 @@ async function recheckPendingAudit(
     await tx.projectSeoObservation.findMany({
       where: {
         ...owner,
-        kind: { in: [...PAGE_RULE_KINDS] },
+        ...PUBLIC_PAGE_RULES,
         observedAt: { lt: row.observedAt },
         createdAt: { lte: row.createdAt },
       },
-      orderBy: { observedAt: "desc" },
+      orderBy: SEO_EVIDENCE_ORDER,
       take: RECHECK_HISTORY,
       select: { id: true, observedAt: true, payload: true },
     })
   ).flatMap((item) => readAudit(item) ?? []);
+  const recheck = seoRecheckRecord(next, earlier);
+  // A standalone import with no baseline has no summary. Preserve that contract
+  // on replays and recovery, while retaining every real comparison.
+  if (row.checkSummary || recheck.baselineId)
+    await tx.projectSeoObservation.update({
+      where: { id: row.id },
+      data: {
+        checkSummary: jsonInput({
+          ...reportObject(row.checkSummary),
+          recheck,
+        }),
+      },
+      select: { id: true },
+    });
   if (!earlier.length) return;
   const stored = await tx.projectSeoAuditActionStatus.findMany({
     where: { observationId: { in: earlier.map((audit) => audit.id) } },
@@ -313,7 +335,7 @@ export async function newerReadIssues(
   const rows = await tx.projectSeoObservation.findMany({
     where: {
       ...where,
-      kind: { in: [...PAGE_RULE_KINDS] },
+      ...PUBLIC_PAGE_RULES,
       observedAt: { gt: observedAt },
     },
     orderBy: [{ observedAt: "asc" }, { id: "asc" }],
@@ -339,9 +361,15 @@ export async function recheckSeoAudit(observationId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}::TEXT, 0))`;
     const pending = await tx.projectSeoObservation.findMany({
-      where: { ...owner, needsAuditRecheck: true },
+      where: { ...owner, ...PUBLIC_PAGE_RULES, needsAuditRecheck: true },
       orderBy: [{ observedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, observedAt: true, createdAt: true, payload: true },
+      select: {
+        id: true,
+        observedAt: true,
+        createdAt: true,
+        payload: true,
+        checkSummary: true,
+      },
     });
     if (!pending.length) return;
     for (const audit of pending) await recheckPendingAudit(tx, owner, audit);

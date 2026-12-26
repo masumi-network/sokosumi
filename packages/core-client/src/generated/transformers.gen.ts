@@ -15,6 +15,9 @@ export const startAdminImpersonationResponseTransformer = async (data: any): Pro
 const adminSeoAlertsSchemaResponseTransformer = (data: any) => {
     data.billing = data.billing.map((item: any) => {
         item.at = new Date(item.at);
+        if (item.recheck) {
+            item.recheck.baselineAt = new Date(item.recheck.baselineAt);
+        }
         return item;
     });
     data.connections = data.connections.map((item: any) => {
@@ -5734,6 +5737,9 @@ const projectSeoRunSchemaResponseTransformer = (data: any) => {
     data.observedAt = new Date(data.observedAt);
     if (data.runDiff) {
         data.runDiff = projectSeoRunDiffSchemaResponseTransformer(data.runDiff);
+    }
+    if (data.recheck) {
+        data.recheck.baselineAt = new Date(data.recheck.baselineAt);
     }
     return data;
 };

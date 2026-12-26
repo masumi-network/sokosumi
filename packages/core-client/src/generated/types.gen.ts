@@ -96,6 +96,21 @@ export type AdminSeoAlerts = {
             arm: 'A' | 'B';
             release: 'baseline' | 'candidate';
         };
+        recheck?: {
+            baselineId: string;
+            baselineAt: Date;
+            actions: {
+                passed: number;
+                stillOpen: number;
+                unverified: number;
+                partial: number;
+            };
+            findings: {
+                passed: number;
+                stillOpen: number;
+                unverified: number;
+            };
+        };
         costDetail?: SeoFullAuditCostDetail | null;
         recovery?: {
             version: 1;
@@ -17026,6 +17041,21 @@ export type ProjectSeoRun = {
     seconds: number | null;
     monitorId?: string | null;
     runDiff?: ProjectSeoRunDiff;
+    recheck?: {
+        baselineId: string;
+        baselineAt: Date;
+        actions: {
+            passed: number;
+            stillOpen: number;
+            unverified: number;
+            partial: number;
+        };
+        findings: {
+            passed: number;
+            stillOpen: number;
+            unverified: number;
+        };
+    };
     batchPageCheck?: true;
 };
 

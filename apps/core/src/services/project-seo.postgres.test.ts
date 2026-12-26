@@ -65,7 +65,10 @@ import {
   recordNativeSeoMetrics,
   updateProjectSeoScope,
 } from "./project-seo.service";
-import { seoCheckSummary } from "./project-seo-check-summary";
+import {
+  seoCheckSummary,
+  seoCheckSummarySchema,
+} from "./project-seo-check-summary";
 import {
   importProjectSeoAudit,
   reconcileProjectSeoTaskFile,
@@ -2382,7 +2385,7 @@ describe.skipIf(!enabled)(
           scopeUrls: [page.url],
           skipped: false,
         });
-        expect(imported.checkSummary).toEqual(
+        expect(seoCheckSummarySchema.parse(imported.checkSummary)).toEqual(
           seoCheckSummary(imported.payload, new Set([page.url])),
         );
       } finally {

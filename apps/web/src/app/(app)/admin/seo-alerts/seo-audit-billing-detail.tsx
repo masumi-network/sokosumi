@@ -25,6 +25,46 @@ export function costTotalMicroUsd(cost: Cost): number {
   return COST_CATEGORIES.reduce((sum, key) => sum + cost[key], 0);
 }
 
+function Recheck({
+  recheck,
+  t,
+  format,
+}: {
+  recheck: NonNullable<BillingRow["recheck"]>;
+  t: Translate;
+  format: Format;
+}) {
+  const { actions, findings } = recheck;
+  return (
+    <section className="space-y-2 text-sm">
+      <h3 className="font-medium">
+        {t("recheckSummary", {
+          date: format.dateTime(recheck.baselineAt, "dateTimeMedium"),
+        })}
+      </h3>
+      <dl className="flex flex-wrap gap-x-5 gap-y-2 tabular-nums">
+        <Field label={t("recheckActions")}>
+          {t("recheckActionCounts", {
+            ...actions,
+            total:
+              actions.passed +
+              actions.partial +
+              actions.stillOpen +
+              actions.unverified,
+          })}
+        </Field>
+        <Field label={t("recheckFindings")}>
+          {t("recheckFindingCounts", {
+            ...findings,
+            total: findings.passed + findings.stillOpen + findings.unverified,
+          })}
+        </Field>
+      </dl>
+      <p className="text-muted-foreground text-xs">{t("recheckCost")}</p>
+    </section>
+  );
+}
+
 function Recovery({
   recovery,
   t,
@@ -128,6 +168,7 @@ export function SeoAuditBillingDetail({
             </Field>
           ))}
       </dl>
+      {row.recheck && <Recheck recheck={row.recheck} t={t} format={format} />}
       {row.taskId && (
         <div className="space-y-2">
           {preview && (

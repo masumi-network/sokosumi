@@ -346,6 +346,42 @@ describe.skipIf(!enabled)("SEO audit recheck against PostgreSQL", () => {
     ]);
   });
 
+  it("stores the comparison even with no action to update, preserving other summary fields", async () => {
+    const earlier = await audit(BEFORE, "fired", { action: false });
+    const next = await audit(AFTER, "pass");
+    await prisma.projectSeoObservation.update({
+      where: { id: next.id },
+      data: { checkSummary: { issues: 0, scopeUrls: [PAGE] } },
+    });
+
+    await recheckSeoAudit(next.id);
+
+    expect(await statuses()).toEqual([]);
+    const observations = await prisma.projectSeoObservation.findMany({
+      where: { projectId },
+      orderBy: { observedAt: "asc" },
+      select: { checkSummary: true, needsAuditRecheck: true },
+    });
+    expect(observations).toMatchObject([
+      {
+        needsAuditRecheck: false,
+        checkSummary: null,
+      },
+      {
+        needsAuditRecheck: false,
+        checkSummary: {
+          issues: 0,
+          scopeUrls: [PAGE],
+          recheck: {
+            baselineId: earlier.id,
+            findings: { passed: 1, stillOpen: 0, unverified: 0 },
+            findingIndices: { passed: [0] },
+          },
+        },
+      },
+    ]);
+  });
+
   it("changes nothing for an older audit that was not accepted for recheck", async () => {
     await audit(BEFORE, "fired");
     await audit(AFTER, "pass", { needsAuditRecheck: false });

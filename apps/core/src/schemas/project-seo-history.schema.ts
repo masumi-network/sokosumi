@@ -4,6 +4,8 @@ import { seoRunDiffSchema } from "./project-seo-run-diff.schema";
 import { seoAnalysisOutputKindSchema } from "./seo-analysis-enums.schema";
 import { seoIdSchema } from "./seo-page.schema";
 
+import { seoRecheckSummarySchema } from "./seo-recheck.schema";
+
 export const seoTimelineSchema = z
   .object({
     id: z.string(),
@@ -41,6 +43,8 @@ export const seoRunSchema = z
     monitorId: z.union([seoIdSchema, z.null()]).optional(),
     /** What this check changed against the earlier comparable check. Absent for the first check of its kind. */
     runDiff: seoRunDiffSchema.optional(),
+    /** Whole-run checks on recommendations and issue findings from the previous audit. */
+    recheck: seoRecheckSummarySchema.optional(),
     /** The page check of a batch saved this run: it read only the pages no full audit of its batch read. */
     batchPageCheck: z.literal(true).optional(),
   })

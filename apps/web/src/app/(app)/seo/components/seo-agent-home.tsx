@@ -43,6 +43,7 @@ import { SeoPlanMessage } from "./seo-plan-message";
 import { seoPlanMessage } from "./seo-plan-message-model";
 import { SeoPlanPdfLink } from "./seo-plan-pdf-link";
 import { SeoPropertyPerformance } from "./seo-property-performance";
+import { SeoRecheck } from "./seo-recheck";
 import { SeoReportPlan } from "./seo-report-plan";
 import { SeoRunDiffBaseline, SeoRunDiffCard } from "./seo-run-diff-card";
 import {
@@ -504,6 +505,14 @@ function SeoAgentPanel({
                   ? t("setup.checkEnded")
                   : ""}
         </p>
+        {!setup && (
+          <SeoRecheck
+            workspace={model.data}
+            observationId={
+              message ? selectedPlan.report?.id : brief.lastCheck?.id
+            }
+          />
+        )}
         {/* Keep the pending approval above the plan. How the pages do in search is a section of the plan. */}
         {setup ? null : message ? (
           <SeoPlanMessage
