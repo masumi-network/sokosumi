@@ -461,6 +461,65 @@ function raw204BodyCalls(text) {
   return found;
 }
 
+// Prisma 8 rejects two writes in flight on one transaction. Only a write spelled
+// inside the Promise call on a client named like a transaction is seen; one
+// inside a helper that receives the client is left to review.
+const PARALLEL = /^Promise\.(?:all|allSettled|any|race)$/;
+const TRANSACTION_CLIENT = /^(?:tx|trx|transaction)$|Tx$/;
+const MODEL_WRITE =
+  /^(?:create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)$/;
+
+function parallelTransactionWrites(text) {
+  const source = ts.createSourceFile(
+    "query.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const isClient = (node) =>
+    ts.isIdentifier(node) && TRANSACTION_CLIENT.test(node.text);
+  const isWrite = (node) => {
+    if (ts.isTaggedTemplateExpression(node)) {
+      const { tag } = node;
+      return (
+        ts.isPropertyAccessExpression(tag) &&
+        tag.name.text === "$executeRaw" &&
+        isClient(tag.expression)
+      );
+    }
+    if (!ts.isCallExpression(node)) return false;
+    const callee = node.expression;
+    if (!ts.isPropertyAccessExpression(callee)) return false;
+    if (callee.name.text === "$executeRaw") return isClient(callee.expression);
+    return (
+      MODEL_WRITE.test(callee.name.text) &&
+      ts.isPropertyAccessExpression(callee.expression) &&
+      isClient(callee.expression.expression)
+    );
+  };
+  // A callback that takes its own client is its own transaction.
+  const takesClient = (node) =>
+    ts.isFunctionLike(node) &&
+    node.parameters.some((parameter) => isClient(parameter.name));
+  const writes = (node) =>
+    !takesClient(node) && (isWrite(node) || !!ts.forEachChild(node, writes));
+  const found = [];
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      PARALLEL.test(node.expression.getText()) &&
+      node.arguments.some(writes)
+    ) {
+      found.push(
+        source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
 // Forms Prisma 8 drops (docs/agents/core-data-access.md#prisma-8). Matched by
 // syntax, so a filter built under a computed key is left to review.
 const PRISMA_SOURCE =
@@ -1021,6 +1080,44 @@ describe("repo conventions", () => {
       counts,
       allowed,
       `Prisma 8 drops this form; write the query without it (docs/agents/core-data-access.md#prisma-8). When you remove one, lower its count in ${BASELINE_FILE}. If nothing else works, add it to prisma8Exceptions with a count and a reason.`,
+    );
+  });
+
+  test("no parallel writes on one transaction client", () => {
+    assert.deepEqual(
+      parallelTransactionWrites(
+        [
+          "await Promise.all(items.map((data) => tx.task.create({ data })));",
+          "await Promise.allSettled([tx.task.count(), billingTx.task.deleteMany({})]);",
+          "await Promise.all([tx.$executeRaw`DELETE FROM a`]);",
+          "await Promise.all([tx.task.findMany(), tx.task.count()]);",
+          "await Promise.all(items.map((data) => prisma.task.create({ data })));",
+          "for (const data of items) await tx.task.create({ data });",
+          "await Promise.all(items.map((data) => prisma.$transaction(async (tx) => tx.task.create({ data }))));",
+          "await Promise.all(ids.map(() => prisma.$transaction(async (tx) => {",
+          "  await Promise.all([tx.task.create({})]);",
+          "})));",
+        ].join("\n"),
+      ),
+      [1, 2, 3, 9],
+    );
+    const offenders = tracked("apps/core", "packages/database", "scripts")
+      .filter(
+        (file) =>
+          PRISMA_SOURCE.test(file) &&
+          SOURCE_FILE.test(file) &&
+          !NOT_SOURCE.test(file) &&
+          !TEST_SOURCE.test(file),
+      )
+      .flatMap((file) =>
+        parallelTransactionWrites(read(file) ?? "").map(
+          (line) => `${file}:${line}`,
+        ),
+      );
+    assert.deepEqual(
+      offenders,
+      [],
+      "Await writes on a transaction client one after another; Prisma 8 rejects parallel ones (docs/agents/core-data-access.md#prisma-8).",
     );
   });
 
