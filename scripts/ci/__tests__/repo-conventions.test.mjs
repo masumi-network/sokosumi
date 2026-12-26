@@ -497,7 +497,12 @@ function parallelTransactionWrites(text) {
       isClient(callee.expression.expression)
     );
   };
-  const writes = (node) => isWrite(node) || !!ts.forEachChild(node, writes);
+  // A callback that takes its own client is its own transaction.
+  const takesClient = (node) =>
+    ts.isFunctionLike(node) &&
+    node.parameters.some((parameter) => isClient(parameter.name));
+  const writes = (node) =>
+    !takesClient(node) && (isWrite(node) || !!ts.forEachChild(node, writes));
   const found = [];
   const visit = (node) => {
     if (
@@ -1088,9 +1093,13 @@ describe("repo conventions", () => {
           "await Promise.all([tx.task.findMany(), tx.task.count()]);",
           "await Promise.all(items.map((data) => prisma.task.create({ data })));",
           "for (const data of items) await tx.task.create({ data });",
+          "await Promise.all(items.map((data) => prisma.$transaction(async (tx) => tx.task.create({ data }))));",
+          "await Promise.all(ids.map(() => prisma.$transaction(async (tx) => {",
+          "  await Promise.all([tx.task.create({})]);",
+          "})));",
         ].join("\n"),
       ),
-      [1, 2, 3],
+      [1, 2, 3, 9],
     );
     const offenders = tracked("apps/core", "packages/database", "scripts")
       .filter(
