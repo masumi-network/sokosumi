@@ -67,6 +67,14 @@ const AUTH: AuthenticationContext = {
   role: "user",
   authenticationMethod: "session",
 };
+const BOT_AUTH = {
+  actor: "sokoBot",
+  scope: "personal",
+  sokoBotId: "44444444-4444-4444-8444-444444444444",
+  workspaceId: WORKSPACE_ID,
+  userId: "user_1",
+  organizationId: "organization_1",
+} satisfies AuthenticationContext;
 const WORKSPACE: WorkspaceContext = {
   workspaceId: WORKSPACE_ID,
   userId: "user_1",
@@ -101,14 +109,14 @@ const PAGE = {
   },
 };
 
-function createApp() {
+function createApp(auth: AuthenticationContext) {
   const app = new OpenAPIHono<EnvVariables>({
     defaultHook: defaultValidationHook,
   });
   app.use("*", async (c, next) => {
     c.set("requestId", "competitors_test");
     c.set("isAuthenticated", true);
-    c.set("authContext", AUTH);
+    c.set("authContext", auth);
     c.set("workspaceContext", WORKSPACE);
     await next();
   });
@@ -129,8 +137,13 @@ function createApp() {
   return app;
 }
 
-function send(method: string, path: string, body?: unknown) {
-  return createApp().request(path, {
+function send(
+  method: string,
+  path: string,
+  body?: unknown,
+  auth: AuthenticationContext = AUTH,
+) {
+  return createApp(auth).request(path, {
     method,
     headers: { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -278,7 +291,7 @@ describe("a Project's competitors", () => {
     await send("PUT", `${BASE}/checks`, { on: false });
     expect(m.runProjectCompetitorCheck).not.toHaveBeenCalled();
     await send("PUT", `${BASE}/checks`, { on: true });
-    expect(m.runProjectCompetitorCheck).toHaveBeenCalledWith(PROJECT_ID);
+    expect(m.runProjectCompetitorCheck).toHaveBeenCalledOnce();
   });
 
   it("turns the check on even when the first check fails", async () => {
@@ -298,10 +311,26 @@ describe("a Project's competitors", () => {
     m.runProjectCompetitorCheck.mockResolvedValue("unfunded");
     const response = await send("POST", `${BASE}/check`);
     expect(response.status).toBe(200);
-    expect(m.runProjectCompetitorCheck).toHaveBeenCalledWith(PROJECT_ID);
+    expect(m.runProjectCompetitorCheck).toHaveBeenCalledOnce();
     const { data } = await response.json();
     expect(data.outcome).toBe("unfunded");
     expect(data.competitors.limit).toBe(5);
+  });
+
+  it.each([
+    ["the Soko Bot that asked", BOT_AUTH, BOT_AUTH.sokoBotId],
+    ["nobody for a member", AUTH, undefined],
+  ])("counts the check against %s", async (_, auth, sokoBotId) => {
+    for (const [method, path, body] of [
+      ["POST", `${BASE}/check`, undefined],
+      ["PUT", `${BASE}/checks`, { on: true }],
+    ] as const) {
+      m.runProjectCompetitorCheck.mockClear();
+      expect((await send(method, path, body, auth)).status).toBe(200);
+      expect(m.runProjectCompetitorCheck.mock.calls).toEqual([
+        [PROJECT_ID, expect.any(Date), sokoBotId],
+      ]);
+    }
   });
 
   it("suggests competitors to pick from and adds none", async () => {

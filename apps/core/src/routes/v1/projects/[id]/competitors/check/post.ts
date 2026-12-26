@@ -6,6 +6,7 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
+import { isSokoBotAuthContext } from "@/middleware/auth";
 import {
   projectCompetitorCheckRunSchema,
   projectCompetitorsParamsSchema,
@@ -39,13 +40,18 @@ const route = withCoworkerContextHeaderParameters(
 
 export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
   app.openapi(route, async (c) => {
-    const { userId } = await requireAuthorizedUserContext(c.var.authContext);
+    const { authContext } = c.var;
+    const { userId } = await requireAuthorizedUserContext(authContext);
     const { projectId } = await requireWorkspaceProject(
       c,
       c.req.valid("param").id,
       userId,
     );
-    const outcome = await runProjectCompetitorCheck(projectId);
+    const outcome = await runProjectCompetitorCheck(
+      projectId,
+      new Date(),
+      isSokoBotAuthContext(authContext) ? authContext.sokoBotId : undefined,
+    );
     return ok(c, {
       outcome,
       competitors: await competitorsResponse(projectId),

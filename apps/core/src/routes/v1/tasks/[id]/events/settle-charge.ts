@@ -37,6 +37,7 @@ interface SettleTaskEventChargeParams {
     taskId?: string | null;
   };
   coworkerSpendGuard?: CoworkerSpendGuardContext;
+  sokoBotId?: string;
 }
 
 interface SettleTaskEventChargeResult {
@@ -55,6 +56,7 @@ export async function settleTaskEventCharge({
   tx,
   attribution,
   coworkerSpendGuard,
+  sokoBotId,
 }: SettleTaskEventChargeParams): Promise<SettleTaskEventChargeResult> {
   if (masumiPayment) {
     tryUseLiveLogger()?.set({
@@ -122,6 +124,7 @@ export async function settleTaskEventCharge({
       tx,
       ...(attribution ? { attribution } : {}),
       ...(coworkerSpendGuard ? { coworkerSpendGuard } : {}),
+      ...(sokoBotId ? { sokoBotId } : {}),
     });
     if (charge.eventStatus != null) {
       return {
@@ -156,6 +159,7 @@ export async function settleTaskEventCharge({
       tx,
       ...(attribution ? { attribution } : {}),
       ...(coworkerSpendGuard ? { coworkerSpendGuard } : {}),
+      ...(sokoBotId ? { sokoBotId } : {}),
     });
     if (charge.eventStatus != null) {
       return {

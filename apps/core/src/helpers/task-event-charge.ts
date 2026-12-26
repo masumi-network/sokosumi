@@ -1,7 +1,9 @@
 import type { Prisma } from "@sokosumi/database";
 import { TaskStatus } from "@sokosumi/database";
 import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
+import { chargesCredits } from "@/lib/credits/policy";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
+import { requireDailyCredits } from "@/lib/soko-bot/daily-credit-cap";
 import {
   requireSeoTaskReactivation,
   reviveSeoAnalysisOfReopenedTask,
@@ -76,7 +78,9 @@ export async function applyGuardedTaskStatusUpdate(params: {
  * Charges a Task to its Owner (ADR 0057): their balance in the Task's
  * Organization, or their personal credits. `userId` null is work without an
  * Owner, charged to the Organization pool with no member. The Task's Project
- * credits are spent first (ADR 0067).
+ * credits are spent first (ADR 0067). `sokoBotId`: the bot that asked for the
+ * charge; over its daily credit limit it is refused with a 422 and the Task
+ * keeps its status.
  */
 export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
   userId: string | null;
@@ -92,6 +96,7 @@ export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
     taskId?: string | null;
   };
   coworkerSpendGuard?: CoworkerSpendGuardContext;
+  sokoBotId?: string;
 }): Promise<{
   transactionId: string | null;
   /** When set, the billed status was rejected for balance and replaced. */
@@ -110,6 +115,10 @@ export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
         ? { coworkerSpendGuard: params.coworkerSpendGuard }
         : {}),
     });
+    // After the debit, which answers for a refused Network: reading the
+    // Network of such a scope throws. A refusal here rolls the debit back.
+    if (chargesCredits(params.scope.network))
+      await requireDailyCredits(params.tx, params.sokoBotId, params.cents);
     return { transactionId, eventStatus: null };
   } catch (error) {
     // Terminal tasks (COMPLETED/FAILED/CANCELED) and already-OUT_OF_CREDITS keep

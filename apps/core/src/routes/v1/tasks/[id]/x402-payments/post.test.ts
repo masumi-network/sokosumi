@@ -660,6 +660,7 @@ describe("POST /{id}/x402-payments", () => {
 
     it("lets a soko bot pay for its assigned task with soko bot attribution", async () => {
       const app = createApp(SOKO_BOT_CONTEXT);
+      tx.$queryRaw.mockResolvedValue([{ dailyCreditCap: null }]);
 
       const response = await postPayment(app, validBody());
 

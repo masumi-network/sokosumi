@@ -9,6 +9,7 @@ import { Prisma } from "@sokosumi/database";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { linkTaskEventCharge } from "@/helpers/task-event-charge";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
@@ -80,12 +81,7 @@ async function addUsage(
   });
 }
 
-/** A Job the bot created, with a transaction of `amount` (a debit is < 0). */
-async function addJob(
-  bot: Bot,
-  amount: bigint,
-  options: { createdAt?: Date; refunded?: boolean } = {},
-) {
+async function createAgent() {
   const agent = await scope.networkDb.agent.create({
     data: {
       blockchainIdentifier: randomUUID(),
@@ -98,6 +94,15 @@ async function addJob(
     },
   });
   agentIds.push(agent.id);
+  return agent.id;
+}
+
+/** A Job the bot created, with a transaction of `amount` (a debit is < 0). */
+async function addJob(
+  bot: Bot,
+  amount: bigint,
+  options: { createdAt?: Date; refunded?: boolean } = {},
+) {
   const transaction = await scope.networkDb.transaction.create({
     data: { amount, userId: bot.userId },
   });
@@ -109,7 +114,7 @@ async function addJob(
   await scope.networkDb.job.create({
     data: {
       createdAt: options.createdAt ?? new Date(),
-      agentId: agent.id,
+      agentId: await createAgent(),
       agentJobId: randomUUID(),
       jobType: "PAID",
       blockchainIdentifier: randomUUID(),
@@ -123,6 +128,78 @@ async function addJob(
       creatorSokoBotId: bot.id,
       transactionId: transaction.id,
       refundedTransactionId: refund?.id ?? null,
+    },
+  });
+}
+
+/** A Task event of the bot that charged `amount`, linked to its debit. */
+async function addTaskCharge(
+  bot: Bot,
+  amount: bigint,
+  options: { createdAt?: Date; refunded?: "x402" | "masumi" } = {},
+) {
+  const task = await prisma.task.create({
+    data: {
+      ownerId: bot.userId,
+      creatorUserId: bot.userId,
+      workspaceId: bot.workspaceId,
+      assigneeSokoBotId: bot.id,
+      name: "Daily cap fixture",
+      status: "RUNNING",
+    },
+  });
+  const event = await prisma.taskEvent.create({
+    data: {
+      taskId: task.id,
+      sokoBotId: bot.id,
+      cents: -amount,
+      network: "mainnet",
+      createdAt: options.createdAt ?? new Date(),
+    },
+  });
+  const debit = await scope.networkDb.transaction.create({
+    data: { amount, userId: bot.userId },
+  });
+  await linkTaskEventCharge({
+    scope,
+    tx: prisma,
+    taskEventId: event.id,
+    transactionId: debit.id,
+  });
+  if (!options.refunded) return;
+  const refund = await scope.networkDb.transaction.create({
+    data: { amount: -amount, userId: bot.userId },
+  });
+  const charge = {
+    taskEventId: event.id,
+    transactionId: debit.id,
+    refundTransactionId: refund.id,
+  };
+  if (options.refunded === "masumi") {
+    await scope.networkDb.taskPaymentClaim.create({
+      data: {
+        ...charge,
+        network: "Mainnet",
+        blockchainIdentifier: randomUUID(),
+        purchasePayload: {},
+        status: "REFUNDED",
+      },
+    });
+    return;
+  }
+  await scope.networkDb.taskX402Payment.create({
+    data: {
+      ...charge,
+      taskId: task.id,
+      agentId: await createAgent(),
+      idempotencyKey: randomUUID(),
+      caip2Network: "eip155:8453",
+      asset: "fixture",
+      amount: "1",
+      payTo: "fixture",
+      status: "REFUNDED",
+      refundKind: "OPERATOR_GOODWILL",
+      signAttemptCount: 1,
     },
   });
 }
@@ -213,6 +290,12 @@ describe.skipIf(!enabled)("the daily credit limit (PostgreSQL)", () => {
     });
     await scope.networkDb.sokoBotUsage.deleteMany({
       where: { sokoBotId: inBots },
+    });
+    const debits = { transaction: { userId: { in: userIds } } };
+    await scope.networkDb.taskX402Payment.deleteMany({ where: debits });
+    await scope.networkDb.taskPaymentClaim.deleteMany({ where: debits });
+    await prisma.task.deleteMany({
+      where: { workspaceId: { in: workspaceIds } },
     });
     await scope.networkDb.transaction.deleteMany({
       where: { userId: { in: userIds } },
@@ -307,6 +390,7 @@ describe.skipIf(!enabled)("the daily credit limit (PostgreSQL)", () => {
     await addJob(bot, -10n, { createdAt: since });
     await addContactSearch(bot, 100n, since);
     await addImage(bot, 1_000n, `soko-bot:${oldestTurn.id}:a`, since);
+    await addTaskCharge(bot, -10_000n, { createdAt: since });
 
     // Not counted.
     await addUsage(bot, 7n, early);
@@ -316,6 +400,10 @@ describe.skipIf(!enabled)("the daily credit limit (PostgreSQL)", () => {
     // A credit on a Job's transaction does not give room back.
     await addJob(bot, 7n);
     await addJob(other, -7n);
+    await addTaskCharge(bot, -7n, { createdAt: early });
+    await addTaskCharge(bot, -7n, { refunded: "x402" });
+    await addTaskCharge(bot, -7n, { refunded: "masumi" });
+    await addTaskCharge(other, -7n);
     await addContactSearch(bot, 7n, early);
     await addContactSearch(other, 7n);
     await addImage(bot, 7n, `soko-bot:${oldestTurn.id}:b`, early);
@@ -324,7 +412,7 @@ describe.skipIf(!enabled)("the daily credit limit (PostgreSQL)", () => {
     await addImage(bot, 7n, `studio:${oldestTurn.id}:a`);
     await addImage(other, 7n, `soko-bot:${oldestTurn.id}:c`);
 
-    expect(await botCreditsSpentSince(prisma, bot, since)).toBe(1_111n);
+    expect(await botCreditsSpentSince(prisma, bot, since)).toBe(11_111n);
   });
 
   it("counts media by what it was or may still be charged", async () => {

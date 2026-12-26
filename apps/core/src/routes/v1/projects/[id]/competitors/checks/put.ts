@@ -10,6 +10,7 @@ import {
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { isSokoBotAuthContext } from "@/middleware/auth";
 import {
   projectCompetitorChecksSchema,
   projectCompetitorsParamsSchema,
@@ -51,20 +52,21 @@ const route = withCoworkerContextHeaderParameters(
  * The first check does not wait for the hourly sync. It runs only when one
  * is due, so turning the check on again starts and charges nothing.
  */
-function startFirstCheck(projectId: string): void {
+function startFirstCheck(projectId: string, sokoBotId?: string): void {
   waitUntil(
     runAsBackgroundWork(() =>
-      runProjectCompetitorCheck(projectId).catch((error: unknown) =>
-        // The error can quote a page or an article.
-        recordCoreWarning(
-          { operation: "competitor_first_check", project: { id: projectId } },
-          {
-            message: "The first competitor check did not run",
-            why: "Running the check right after it was turned on threw",
-            fix: "The hourly competitor sync tries again; a check that started is redone after an hour and charged once. If it repeats, look up the error name and code under failure.",
-          },
-          { failure: messageSafeErrorFields(error) },
-        ),
+      runProjectCompetitorCheck(projectId, new Date(), sokoBotId).catch(
+        (error: unknown) =>
+          // The error can quote a page or an article.
+          recordCoreWarning(
+            { operation: "competitor_first_check", project: { id: projectId } },
+            {
+              message: "The first competitor check did not run",
+              why: "Running the check right after it was turned on threw",
+              fix: "The hourly competitor sync tries again; a check that started is redone after an hour and charged once. If it repeats, look up the error name and code under failure.",
+            },
+            { failure: messageSafeErrorFields(error) },
+          ),
       ),
     ),
   );
@@ -72,7 +74,8 @@ function startFirstCheck(projectId: string): void {
 
 export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
   app.openapi(route, async (c) => {
-    const { userId } = await requireAuthorizedUserContext(c.var.authContext);
+    const { authContext } = c.var;
+    const { userId } = await requireAuthorizedUserContext(authContext);
     const { projectId } = await requireWorkspaceProject(
       c,
       c.req.valid("param").id,
@@ -80,7 +83,11 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
     );
     const { on } = c.req.valid("json");
     await setCompetitorChecks(projectId, on);
-    if (on) startFirstCheck(projectId);
+    if (on)
+      startFirstCheck(
+        projectId,
+        isSokoBotAuthContext(authContext) ? authContext.sokoBotId : undefined,
+      );
     return ok(c, await competitorsResponse(projectId));
   });
 }
