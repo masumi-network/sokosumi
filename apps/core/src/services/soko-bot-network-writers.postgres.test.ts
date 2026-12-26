@@ -413,7 +413,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       createJob,
     } = await seedHireDecision();
     vi.mocked(createAgentJobForUser).mockImplementationOnce(async (input) => {
-      await input.beforeSellerStart?.();
+      await input.beforeSellerStart?.(0n);
       expect(await reservation()).toMatchObject({
         network: "mainnet",
 
@@ -518,7 +518,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
         vi.mocked(createAgentJobForUser).mockClear();
         vi.mocked(createAgentJobForUser).mockImplementationOnce(
           async (input) => {
-            await input.beforeSellerStart?.();
+            await input.beforeSellerStart?.(0n);
             const job = { id: jobId } as JobWithListSummaryRelations;
             await withFixtureSchemas(async (tx) => {
               await createJob(tx);

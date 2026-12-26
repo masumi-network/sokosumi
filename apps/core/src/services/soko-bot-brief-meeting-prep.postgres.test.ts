@@ -21,7 +21,10 @@ import {
 } from "./contacts.service";
 import { researchMeetingGuests } from "./soko-bot-brief-meeting-prep.service";
 import { guestHistoryLines } from "./soko-bot-guest-familiarity.service";
-import type { GuestWebSearch } from "./soko-bot-guest-web-research.service";
+import {
+  type GuestWebSearch,
+  researchGuestOnWeb,
+} from "./soko-bot-guest-web-research.service";
 import type { WindowMeetings } from "./soko-bot-meeting-evidence.service";
 import { researchPersonForOwner } from "./soko-bot-person-research.service";
 
@@ -320,6 +323,67 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
       });
     } finally {
       config.SOKO_BOT_X402_WORKSPACE_IDS = kept;
+    }
+  });
+
+  it("keeps two guests' web searches together under the bot's daily limit", async () => {
+    await prisma.sokoBot.update({
+      where: { id: botId },
+      data: { dailyCreditCap: 1 },
+    });
+    try {
+      const guests = await Promise.all(
+        ["Lena Vogt", "Omar Said"].map((name) =>
+          inContactTransaction((tx) =>
+            upsertContact(tx, actor, { name, channels: [], upsert: false }),
+          ),
+        ),
+      );
+      let searches = 0;
+      const bothSearched = Promise.withResolvers<void>();
+      const search: GuestWebSearch = async () => {
+        searches += 1;
+        if (searches === 2) bothSearched.resolve();
+        await bothSearched.promise;
+        return {
+          costUsd: 0.01,
+          results: [
+            { title: "Talk", url: "https://talks.test/a", passages: [] },
+          ],
+        } as unknown as Awaited<ReturnType<GuestWebSearch>>;
+      };
+      const research = (contactId: string) =>
+        researchGuestOnWeb(actor, contactId, {
+          now: new Date(),
+          since,
+          maxSearches: 2,
+          search,
+        });
+
+      const results = await Promise.allSettled(
+        guests.map(({ contact }) => research(contact.id)),
+      );
+
+      expect(results.map(({ status }) => status).sort()).toEqual([
+        "fulfilled",
+        "rejected",
+      ]);
+      expect(
+        await prisma.contactPeopleSearch.findMany({
+          where: { sokoBotId: botId },
+        }),
+      ).toMatchObject([{ chargedCents: CREDIT }]);
+      // The limit is used up: the next one is refused before it searches.
+      const refused = guests[results[0]?.status === "rejected" ? 0 : 1];
+      await expect(research(refused!.contact.id)).rejects.toThrow(
+        "so 0 are left",
+      );
+      expect(searches).toBe(2);
+    } finally {
+      await prisma.sokoBot.update({
+        where: { id: botId },
+        data: { dailyCreditCap: null },
+      });
     }
   });
 

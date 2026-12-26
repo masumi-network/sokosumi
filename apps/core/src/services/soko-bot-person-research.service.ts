@@ -104,7 +104,11 @@ export async function researchPersonForOwner(
   const prior =
     (await enrichChargedSince(actor.workspaceId, since)) + priorX402.cents;
   // Enrich and both searches, up front: never a paid Enrich, then a refusal.
-  await requireBalance(await billingOwner(actor), 3 * ENRICH_CREDITS);
+  await requireBalance(
+    await billingOwner(actor),
+    3 * ENRICH_CREDITS,
+    actor.sokoBotId,
+  );
 
   const enrich = options.deps
     ? await enrichContactFromWeb(actor, contactId, options.deps)

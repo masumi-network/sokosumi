@@ -8002,7 +8002,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     jobInputFindUniqueMock.mockResolvedValue(null);
     createAgentJobForUserMock.mockImplementation(
       async (input: {
-        beforeSellerStart?: () => Promise<void>;
+        beforeSellerStart?: (cents: bigint) => Promise<void>;
         afterLocalJobCreate?: (
           job: { id: string },
           tx: {
@@ -8011,7 +8011,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
           },
         ) => Promise<void>;
       }) => {
-        await input.beforeSellerStart?.();
+        await input.beforeSellerStart?.(0n);
         const job = { id: "job_1" };
         await input.afterLocalJobCreate?.(job, {
           sokoBotToolCall: { upsert: toolCallCreateMock },
@@ -8085,7 +8085,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     const sellerStartMock = vi.fn();
     createAgentJobForUserMock.mockImplementationOnce(
       async (input: {
-        beforeSellerStart?: () => Promise<void>;
+        beforeSellerStart?: (cents: bigint) => Promise<void>;
         afterLocalJobCreate?: (
           job: { id: string },
           tx: {
@@ -8094,7 +8094,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
           },
         ) => Promise<void>;
       }) => {
-        await input.beforeSellerStart?.();
+        await input.beforeSellerStart?.(0n);
         sellerStartMock();
         const job = { id: "job_1" };
         await input.afterLocalJobCreate?.(job, {
@@ -8710,8 +8710,10 @@ describe("SokoBotRuntimeService hire decisions", () => {
     });
     transactionDelegationUpdateManyMock.mockResolvedValue({ count: 0 });
     createAgentJobForUserMock.mockImplementationOnce(
-      async (input: { beforeSellerStart?: () => Promise<void> }) => {
-        await input.beforeSellerStart?.();
+      async (input: {
+        beforeSellerStart?: (cents: bigint) => Promise<void>;
+      }) => {
+        await input.beforeSellerStart?.(0n);
         sellerStartMock();
         return { id: "job_duplicate" };
       },
@@ -8791,13 +8793,13 @@ describe("SokoBotRuntimeService hire decisions", () => {
   it("reopens a hire only when seller start explicitly failed", async () => {
     createAgentJobForUserMock.mockImplementationOnce(
       async (input: {
-        beforeSellerStart?: () => Promise<void>;
+        beforeSellerStart?: (cents: bigint) => Promise<void>;
         afterSellerStartFailure?: (failure: {
           kind: "unreachable";
           message: string;
         }) => Promise<void>;
       }) => {
-        await input.beforeSellerStart?.();
+        await input.beforeSellerStart?.(0n);
         await input.afterSellerStartFailure?.({
           kind: "unreachable",
           message: "Seller rejected before acceptance",
@@ -8828,13 +8830,13 @@ describe("SokoBotRuntimeService hire decisions", () => {
   it("keeps ambiguous seller starts fenced", async () => {
     createAgentJobForUserMock.mockImplementationOnce(
       async (input: {
-        beforeSellerStart?: () => Promise<void>;
+        beforeSellerStart?: (cents: bigint) => Promise<void>;
         afterSellerStartFailure?: (failure: {
           kind: "ambiguous";
           message: string;
         }) => Promise<void>;
       }) => {
-        await input.beforeSellerStart?.();
+        await input.beforeSellerStart?.(0n);
         await input.afterSellerStartFailure?.({
           kind: "ambiguous",
           message: "Seller response lost",

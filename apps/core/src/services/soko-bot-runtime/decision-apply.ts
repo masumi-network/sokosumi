@@ -19,7 +19,7 @@ import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access
 import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
-import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
+import { requireDailyCredits } from "@/lib/soko-bot/daily-credit-cap";
 import {
   decisionProposalTargets,
   parseHireAgentInput,
@@ -308,13 +308,15 @@ export async function applyDecision(
           "Agent hire is already processing",
         );
       }
-      // The owner's daily limit, again at accept: the bot may have spent it
-      // since it proposed the hire. Preprod hires charge no credits.
-      const overLimit =
-        scope.network === "mainnet"
-          ? await dailyCreditCapRefusalNow(decision.sokoBotId, 0n)
-          : null;
-      if (overLimit) throw new SokoBotRuntimeValidationError(overLimit);
+      // The owner's daily limit, before the seller starts and again with the
+      // debit. Preprod hires charge no credits.
+      const requireWithinLimit = async (
+        tx: Prisma.TransactionClient,
+        cents: bigint,
+      ) => {
+        if (scope.network === "mainnet")
+          await requireDailyCredits(tx, decision.sokoBotId, cents);
+      };
       const job = await createAgentJobForUser({
         scope,
         expectedPreprodGeneration:
@@ -329,7 +331,8 @@ export async function applyDecision(
         // A bot's Project pays (ADR 0067), whatever Project the hire names; a
         // bot without one leaves the Job's own Project to pay.
         creditProjectId: activeBot.projectId ?? undefined,
-        beforeSellerStart: async () => {
+        authorize: requireWithinLimit,
+        beforeSellerStart: async (cents) => {
           sellerReservationMarker = createSellerReservationMarker(
             "hire_agent",
             decision.proposal,
@@ -370,6 +373,7 @@ export async function applyDecision(
                 "Soko Bot is paused or unavailable",
               );
             }
+            await requireWithinLimit(tx, cents);
             await reserveExternalReceipt(tx);
             const delegationAuthority =
               followUp !== undefined || followUpAllows

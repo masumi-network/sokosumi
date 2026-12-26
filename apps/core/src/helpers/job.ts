@@ -118,9 +118,10 @@ interface CreateAgentJobInput {
   /**
    * Optional in-transaction re-authorization run inside the Job creation
    * `serializableTransaction` (e.g. re-verifying Task assignment and chargeable
-   * status after external `start_job` HTTP dispatch completes).
+   * status after external `start_job` HTTP dispatch completes). `cents` is
+   * what the Job is about to be charged.
    */
-  authorize?: (tx: Prisma.TransactionClient) => Promise<void>;
+  authorize?: (tx: Prisma.TransactionClient, cents: bigint) => Promise<void>;
   /**
    * The Project whose credits pay for the Job, ahead of the pool (ADR 0067).
    * A Soko Bot's hire passes its bot's Project, even for a Job with none.
@@ -131,9 +132,9 @@ interface CreateAgentJobInput {
    * Runs after all local pricing, Agent, project, and buyer-cap validation but
    * immediately before the seller-side start request. Callers use this
    * boundary to durably fence retries that could otherwise start paid work
-   * twice after an ambiguous network response.
+   * twice after an ambiguous network response. `cents` is the Job's price.
    */
-  beforeSellerStart?: () => Promise<void>;
+  beforeSellerStart?: (cents: bigint) => Promise<void>;
   /** Reports classified seller-start failure after the retry fence exists. */
   afterSellerStartFailure?: (failure: AgentJobStartFailure) => Promise<void>;
   /**
@@ -353,7 +354,7 @@ export async function createAgentJobForUser(
 
   switch (agent.pricing.pricingType) {
     case PricingType.FREE: {
-      await input.beforeSellerStart?.();
+      await input.beforeSellerStart?.(cost.cents);
       const startFreeJobResult = await createAgentClient().startFreeAgentJob(
         masumiAgent,
         agentInput.inputData,
@@ -376,7 +377,7 @@ export async function createAgentJobForUser(
     case PricingType.FIXED: {
       identifierFromPurchaser = uuidv4().replace(/-/g, "").substring(0, 20);
 
-      await input.beforeSellerStart?.();
+      await input.beforeSellerStart?.(cost.cents);
       const startPaidJobResult = await createAgentClient().startPaidAgentJob(
         masumiAgent,
         identifierFromPurchaser,
@@ -620,7 +621,7 @@ export async function createAgentJobForUser(
   }
 
   const job = await serializableTransaction(async (tx) => {
-    await input.authorize?.(tx);
+    await input.authorize?.(tx, cost.cents);
     await requireOwnerSeat(owner.ownerId, owner.organizationId, tx);
     await validateCreditBalance(
       scope,
