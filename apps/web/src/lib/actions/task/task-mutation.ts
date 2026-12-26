@@ -16,7 +16,7 @@ import {
   TASK_MUTATION_ERROR_KINDS,
   type TaskMutationErrorKind,
 } from "@/lib/utils/task-mutation-error-kinds";
-import type { TaskContextSelectionInput } from "./action";
+import type { TaskContextSelectionInput } from "./task-write-input";
 
 export interface TaskMutationError {
   kind: TaskMutationErrorKind;

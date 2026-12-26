@@ -8,8 +8,6 @@ import {
 
 import { type TaskTagSnapshot, taskTagSnapshot } from "./task-write-input";
 
-export type { TaskTagSnapshot } from "./task-write-input";
-
 export const loadTaskWorkspaceTags = withSession<
   AuthenticatedRequest & { taskId: string },
   TaskTagSnapshot | null

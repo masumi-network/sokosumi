@@ -36,7 +36,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { TaskContextSelectionInput } from "@/lib/actions/task/action";
+import type { TaskContextSelectionInput } from "@/lib/actions/task/task-write-input";
 import type { EffectiveDesignMdAttachment } from "@/lib/services/design-md.service";
 import { cn } from "@/lib/utils";
 
