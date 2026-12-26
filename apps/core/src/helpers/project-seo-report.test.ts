@@ -1,3 +1,4 @@
+import { seoFullAuditPrice } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 import {
   focusedRankingsReport,
@@ -992,6 +993,163 @@ describe("public SEO report trust boundary", () => {
     expect(() => check(one, 1, ["http://shop.example.test/added"])).toThrow(
       "frozen page scope",
     );
+  });
+
+  it.each([12, 16, 20])(
+    "preserves evidence for page %i only with a matching frozen market budget",
+    (count) => {
+      const urls = Array.from(
+        { length: count },
+        (_, i) => SEO_TEST_PAGE + "/" + i,
+      );
+      const selection = urls.map((url, i) => ({ n: i + 1, url }));
+      const site = {
+        kind: "site",
+        snapshotId: "site-snapshot",
+        rulebookVersion: "test",
+        selection: { pages: selection, skipped: [] },
+        pages: urls.map((url) => ({
+          ...legacyReport(),
+          couldNotSee: Array.from({ length: 30 }, (_, i) => ({
+            item: "check " + i,
+            reason: "No field data",
+          })),
+          snapshotId: "b".repeat(64),
+          request: { url },
+        })),
+        siteFindings: [
+          {
+            id: "cross-page",
+            row: "title",
+            name: "Duplicate titles",
+            level: "major",
+            devices: ["desktop"],
+            evidence: ["Titles match"],
+            pages: selection.map((p) => p.n),
+            findings: [],
+          },
+        ],
+        actions: [{ n: 1, page: count, pageAction: 1 }],
+      };
+      const payload = parsePublicSeoArtifact(site);
+      expect(payload.pageUrls).toEqual(urls);
+      expect(payload.marketPageUrls).toEqual(urls);
+      expect(payload.notes.length).toBeGreaterThanOrEqual(30 * count);
+      expect(payload.reviewSources).toHaveLength(count);
+      expect(payload.researchCoverage).toHaveLength(count + 1);
+      expect(payload.actions.at(-1)?.siteRank).toBe(1);
+      expect(payload.findings.at(-1)?.pageUrl).toBe(urls.at(-1));
+      expect(
+        publicSeoPayloadSchema.parse(JSON.parse(JSON.stringify(payload))),
+      ).toEqual(payload);
+      const markets = [
+        { countryCode: "FR", languageCode: "fr" },
+        { countryCode: "AT", languageCode: "de" },
+      ].slice(0, (count - 12) / 4);
+      const price = markets.length
+        ? {
+            ...seoFullAuditPrice(),
+            version: 2,
+            marketMinimumCredits: 500,
+            markets,
+          }
+        : seoFullAuditPrice();
+      const check = (overrides: Record<string, unknown>, raw: unknown = site) =>
+        assertSeoArtifactMatchesRequest(raw, payload, {
+          id: SEO_TEST_REQUEST_ID,
+          kind: "audit_full",
+          request: {
+            pageUrls: [urls[0]],
+            countryCode: "US",
+            languageCode: "en",
+            autoPages: count - 1,
+            price,
+            ...overrides,
+          },
+        });
+      expect(() => check({})).not.toThrow();
+      expect(() => check({ autoPages: count - 2 })).toThrow(
+        "frozen page scope",
+      );
+      expect(() => check({ price: { kind: "fixed", credits: 750 } })).toThrow(
+        "frozen page scope",
+      );
+      expect(() => check({ price: seoFullAuditPrice(750) })).toThrow(
+        "frozen page scope",
+      );
+      if (markets.length) {
+        const fewer =
+          markets.length === 1
+            ? seoFullAuditPrice()
+            : { ...price, markets: markets.slice(0, 1) };
+        expect(() => check({ price: fewer })).toThrow("frozen page scope");
+        const repeated = {
+          ...price,
+          markets: [
+            { countryCode: "US", languageCode: "es" },
+            ...markets.slice(1),
+          ],
+        };
+        expect(() => check({ price: repeated })).toThrow("frozen page scope");
+      }
+      expect(() => check({ pageUrls: urls.slice(0, 11) })).toThrow(
+        "frozen SEO request",
+      );
+      expect(() =>
+        check(
+          { autoPages: count },
+          {
+            ...site,
+            selection: {
+              ...site.selection,
+              skipped: [{ url: SEO_TEST_SECOND_PAGE, reason: "timeout" }],
+            },
+          },
+        ),
+      ).toThrow("frozen page scope");
+    },
+  );
+
+  it("counts failed pages across the larger sample and never accepts a twenty-first page", () => {
+    const skipped = Array.from({ length: 19 }, (_, i) => ({
+      url: SEO_TEST_PAGE + "/" + i,
+      reason: "timeout",
+    }));
+    const site = {
+      kind: "site",
+      rulebookVersion: "test",
+      pages: [legacyReport()],
+      selection: { skipped },
+    };
+    const payload = parsePublicSeoArtifact(site);
+    expect(payload.notes.some((note) => note.includes(skipped[18]!.url))).toBe(
+      true,
+    );
+    expect(() =>
+      assertSeoArtifactMatchesRequest(site, payload, {
+        id: SEO_TEST_REQUEST_ID,
+        kind: "audit_full",
+        request: {
+          pageUrls: [SEO_TEST_PAGE],
+          countryCode: "US",
+          languageCode: "en",
+          autoPages: 11,
+          price: seoFullAuditPrice(),
+        },
+      }),
+    ).toThrow("frozen page scope");
+    expect(() =>
+      parsePublicSeoArtifact({
+        ...site,
+        pages: Array.from({ length: 21 }, legacyReport),
+      }),
+    ).toThrow("site report");
+    expect(() =>
+      parsePublicSeoArtifact({
+        ...site,
+        selection: { skipped: [...skipped, ...skipped] },
+      }),
+    ).toThrow("skipped page list");
   });
 
   it("keeps a site audit's strategy results: page per keyword group, and only web links as targets", () => {

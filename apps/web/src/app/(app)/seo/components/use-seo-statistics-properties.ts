@@ -12,6 +12,7 @@ import {
   seoWorkspaceOwner,
 } from "@/lib/seo/owner";
 import { seoAuditSites } from "./seo-audit-analytics-model";
+import { seoRequestWorkspace } from "./seo-form-model";
 import {
   type SeoStatisticsProvider,
   savedSeoStatistics,
@@ -23,12 +24,13 @@ const SEO_PROPERTIES_STALE_MS = 60_000;
 
 /** Property discovery and an explicit choice share one cache across setup and automatic collection. */
 export function useSeoStatisticsProperties(
-  workspace: ProjectSeoWorkspace,
+  data: ProjectSeoWorkspace,
   provider: SeoStatisticsProvider,
   enabled: boolean,
   selectionContext?: string,
   additionalPageUrls: readonly string[] = [],
 ) {
+  const workspace = seoRequestWorkspace(data);
   const { data: session } = useSession();
   const client = useQueryClient();
   const connection = useSeoConnectionStatus(provider, false).status;
@@ -137,6 +139,7 @@ export function useSeoStatisticsProperties(
       ? [...new Set(pages.map((page) => new URL(page.url).host))]
       : [];
   return {
+    scope: workspace.scope,
     properties,
     eligibleProperties: candidates,
     sitesWithoutProperty,

@@ -9,6 +9,7 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import { SeoDate, SeoPeriod } from "./seo-date";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import { seoRequestWorkspace } from "./seo-form-model";
 import {
   SEO_MIN_COMPARE_IMPRESSIONS,
   seoPeriodChange,
@@ -34,7 +35,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const positionHintId = useId();
-  const workspace = model.data;
+  const workspace = seoRequestWorkspace(model.data);
   const metrics = latestSeoMeasurements(workspace.metrics);
   const providers = [...new Set(metrics.map((metric) => metric.source))];
   const [chosenProvider, setProvider] = useState("");
@@ -203,6 +204,12 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
           <>
             {/* The dots are glued to both sides: a line never starts on one. */}
             {t(`statistics.${active.source}`)}
+            {workspace.scope.pageIds.length < model.data.scope.pageIds.length
+              ? `\u00a0·\u00a0${t("planMessage.scope.pagesOf", {
+                  pages: workspace.scope.pageIds.length,
+                  sitePages: model.data.scope.pageIds.length,
+                })}`
+              : null}
             {"\u00a0·\u00a0"}
             <SeoPeriod from={active.from} to={reported?.to ?? active.to} />
             {/* Search Console only counts Google search, so its channel says nothing. */}

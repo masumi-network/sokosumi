@@ -31,6 +31,7 @@ import {
 import { fullAuditBillingContext } from "@/lib/seo/audit-settlement";
 import { seoVisibilityFor } from "@/lib/seo/data-visibility";
 import { planExperiment } from "@/lib/seo/experiment";
+import type { SeoMonitorPlan } from "@/lib/seo/monitor-plan";
 import { searchOpportunities } from "@/lib/seo/search-opportunities";
 import { seoTaskName, seoTaskSummary } from "@/lib/seo/seo-task-summary";
 import type {
@@ -38,7 +39,6 @@ import type {
   SeoActor,
 } from "@/schemas/project-seo.schema";
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
-import type { SeoLightAuditPrice } from "@/schemas/seo-audit-price.schema";
 import { listTrackedCompetitors } from "./competitors.service";
 import { requestProjectSeoAnalysisBatch } from "./project-seo-analysis-batch";
 import { requireSeoDispatchSlot } from "./project-seo-analysis-concurrency";
@@ -267,16 +267,15 @@ export async function requestProjectSeoAnalysisInTransaction(
     analyticsAccess?: AuditGoogleAnalyticsProof;
     pages?: AuditPage[];
     frozenScopeVersion?: number;
-    requireScheduledExecutor?: boolean;
+    monitor?: SeoMonitorPlan;
     plannedMonitorRun?: PlannedSeoMonitorRun;
-    lightAuditPrice?: SeoLightAuditPrice;
     batch?: SeoAnalysisBatch;
     /** Pages a sibling audit of the batch reads. */
     excludePageUrls?: string[];
   } = {},
 ) {
-  const { frozenScopeVersion, requireScheduledExecutor, plannedMonitorRun } =
-    options;
+  const { frozenScopeVersion, monitor, plannedMonitorRun } = options;
+  const requireScheduledExecutor = monitor !== undefined;
   const prepared = await prepareSeoAnalysis(
     actor,
     requestInput,
@@ -361,7 +360,7 @@ export async function requestProjectSeoAnalysisInTransaction(
     pageUrls,
     analysis.id,
     context,
-    options.lightAuditPrice,
+    monitor,
     options.excludePageUrls,
     seedCompetitors,
   );

@@ -111,6 +111,28 @@ afterEach(() => {
 });
 
 describe("automatic Google statistics", () => {
+  it("syncs only the default ten targets while all imported pages remain visible", async () => {
+    const [main] = workspace.pages;
+    for (let i = 1; i < 20; i++) {
+      workspace.pages.push({
+        ...main,
+        id: `related-${i}`,
+        url: `https://example.com/related-${i}`,
+        relationship: "related",
+        relatedToPageId: main.id,
+        createdAt: new Date(+main.createdAt + i),
+      });
+    }
+    const pageIds = workspace.pages.map((page) => page.id);
+    workspace.scope = { ...workspace.scope, id: null, version: 0, pageIds };
+    const { result } = mount();
+    await waitFor(() => expect(collect).toHaveBeenCalledOnce());
+    expect(JSON.parse(collect.mock.calls[0][1].body).pageIds).toEqual(
+      pageIds.slice(0, 10),
+    );
+    expect(result.current.data.scope.pageIds).toHaveLength(20);
+  });
+
   it("collects the first 90 days for the active pages without a Sync action", async () => {
     mount();
     await waitFor(() => expect(collect).toHaveBeenCalledOnce());

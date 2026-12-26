@@ -21,7 +21,6 @@ import { SeoField, SeoSelect, seoFieldHelpId } from "./seo-form-fields";
 import {
   SEO_COUNTRIES,
   SEO_LANGUAGES,
-  SEO_MAX_PAGES,
   SEO_NO_RELATED_PAGE,
   SEO_NO_TARGET_PAGE,
   seoKeywordTargetPageId,
@@ -89,7 +88,7 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
               : kind === "page"
                 ? t("pageHelp", {
                     added: seoFullAuditAutoPages(1),
-                    limit: SEO_MAX_PAGES,
+                    limit: 1 + seoFullAuditAutoPages(1),
                   })
                 : keywordForm
                   ? t("keywords.dialogHelp")

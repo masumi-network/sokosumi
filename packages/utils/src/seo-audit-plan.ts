@@ -1,6 +1,25 @@
 /** The most focus pages, and so full audits, one request starts. */
 export const SEO_MAX_FOCUS_PAGES = 3;
 
+/**
+ * A report can add more pages than the next check or statistics request accepts.
+ * Start with primary pages, then the oldest related pages. Pages imported together
+ * can share a timestamp, so Web and Core break ties by ID.
+ */
+export function seoDefaultTargetPages<
+  T extends { id: string; relationship: string; createdAt: Date | string },
+>(pages: readonly T[], limit: number): T[] {
+  return [...pages]
+    .sort(
+      (a, b) =>
+        Number(b.relationship === "primary") -
+          Number(a.relationship === "primary") ||
+        +new Date(a.createdAt) - +new Date(b.createdAt) ||
+        a.id.localeCompare(b.id),
+    )
+    .slice(0, limit);
+}
+
 export type SeoAuditPlanPage = {
   id: string;
   url: string;

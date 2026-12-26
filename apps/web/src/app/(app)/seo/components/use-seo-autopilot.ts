@@ -79,9 +79,9 @@ function useAutomaticProvider(
         : null,
       connection.data?.connectionVersion,
       choice.propertyId,
-      [...data.scope.pageIds].sort(),
-      data.scope.id,
-      data.scope.version,
+      [...choice.scope.pageIds].sort(),
+      choice.scope.id,
+      choice.scope.version,
       channel,
       provider === "search_console" ? context.searchType : null,
       period.from,
@@ -114,12 +114,12 @@ function useAutomaticProvider(
           ...(provider === "search_console" && context.searchType
             ? { searchType: context.searchType }
             : {}),
-          ...(data.scope.id
+          ...(choice.scope.id
             ? {
-                scopeId: data.scope.id,
-                expectedScopeVersion: data.scope.version,
+                scopeId: choice.scope.id,
+                expectedScopeVersion: choice.scope.version,
               }
-            : { pageIds: data.scope.pageIds }),
+            : { pageIds: choice.scope.pageIds }),
         }),
       });
       if (response.status === 409)

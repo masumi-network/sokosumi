@@ -58,6 +58,7 @@ import {
 import {
   projectSeoMetricsRow,
   type SeoMetricsProjection,
+  seoDefaultMetricUrls,
 } from "./project-seo-metrics-projection";
 import { type SeoRunDiffInput, withSeoRunDiffs } from "./project-seo-run-diff";
 import {
@@ -201,8 +202,7 @@ export function projectSeoProjection(
       string,
       ProjectSeoWorkspace["competitors"][number]
     >(),
-    seenFindings = new Map<string, string>(),
-    seenMetricGroups = new Set<string>();
+    seenFindings = new Map<string, string>();
   /** The findings that an action of a later check fixes. Rows come newest first. */
   const proposed = new Set<string>();
   const fixWork: SeoFixWork = new Map();
@@ -241,13 +241,13 @@ export function projectSeoProjection(
   );
   projectSeoReviewHistory(decisions, input, selectedIds);
   const searchSources: SearchEvidenceSource[] = [];
-  const indexSources: SeoMetricsProjection["indexSources"] = [];
   const metricRows: SeoMetricsProjection = {
     metrics,
     collections: new Map(),
     searchSources,
-    indexSources,
-    seenGroups: seenMetricGroups,
+    indexSources: [],
+    defaultUrls: seoDefaultMetricUrls(scope),
+    seenGroups: new Set(),
     landing: { landingPages: null, aiAssistantPages: null },
     landingSources: [],
     derived: input,
@@ -757,7 +757,7 @@ export function projectSeoProjection(
       metricRows.landingSources,
       query,
     ),
-    indexStatus: newestIndexStatus(indexSources, selectedUrls),
+    indexStatus: newestIndexStatus(metricRows.indexSources, selectedUrls),
     indexTriage: indexing.triage,
     siteSearchConsole: indexing.siteSearchConsole,
     ...(input.privateMetricsAllowed

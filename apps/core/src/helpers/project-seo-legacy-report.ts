@@ -23,7 +23,7 @@ const text = z.string().max(20_000);
 const nullableNumber = z.number().finite().nullable();
 const observedAt = z.string().datetime();
 // Two seasonal reviewers can each propose five searches. History can supply three further terms.
-const MAX_SEASONAL_IDEAS = 13;
+export const MAX_SEASONAL_IDEAS = 13;
 // The SEO bot's decision on an idea (masumi-network/seo-bot#677). One Core cannot read is dropped, not the Report.
 const recommendation = seoIdeaRecommendationSchema.optional().catch(undefined);
 export const legacySeoReportSchema = z.object({

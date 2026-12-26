@@ -119,6 +119,35 @@ function metricObservation(input: Input, at: string, value: number) {
     },
   };
 }
+it("shows only the matching default statistics as partial for a larger report", () => {
+  const input = fixture();
+  const [main] = input.pages;
+  for (let i = 1; i < 12; i++) {
+    input.pages.push({
+      ...main!,
+      id: randomUUID(),
+      url: `https://example.test/related-${i}`,
+      relationship: "related",
+      relatedToPageId: main!.id,
+      createdAt: new Date(+now + i),
+    });
+  }
+  input.scope.pages = input.pages;
+  input.scope.pageIds = input.pages.map((page) => page.id);
+  const targets = input.pages.slice(0, 10);
+  const sync = metricObservation(input, now.toISOString(), 42);
+  sync.pageIds = targets.map((page) => page.id);
+  sync.payload.pageUrls = targets.map((page) => page.url);
+  input.observations = [sync];
+  const result = projectSeoProjection(input);
+  expect(result.scope.pageIds).toHaveLength(12);
+  expect(result.metrics).toMatchObject([{ value: 42, coverage: "partial" }]);
+  expect(result.metrics[0]?.notes[0]).toContain("10 of 12 pages");
+  sync.pageIds[0] = input.pages[10]!.id;
+  sync.payload.pageUrls[0] = input.pages[10]!.url;
+  expect(projectSeoProjection(input).metrics).toEqual([]);
+});
+
 function searchObservation(input: Input, at: string) {
   return {
     ...metricObservation(input, at, 2),

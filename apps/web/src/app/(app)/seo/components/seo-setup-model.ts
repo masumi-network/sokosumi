@@ -1,5 +1,4 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { seoFullAuditAutoPages } from "@sokosumi/utils";
 import {
   allowedSeoChecks,
   defaultFullAuditSeconds,
@@ -220,7 +219,8 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
   const selected = check.pageIds.length;
   const pagesSeconds =
     check.kind === "audit_full"
-      ? defaultFullAuditSeconds(selected + seoFullAuditAutoPages(selected)) +
+      ? // Only servers predating worker progress reach this legacy estimate.
+        defaultFullAuditSeconds(Math.min(10, selected + 4)) +
         SEO_AFTER_PAGES_SECONDS
       : 0;
   const usualSeconds = Math.max(middle, pagesSeconds);

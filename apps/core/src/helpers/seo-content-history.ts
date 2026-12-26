@@ -1,5 +1,9 @@
 import { z } from "@hono/zod-openapi";
-import { publicExplorationText, publicExplorationUrl } from "@sokosumi/utils";
+import {
+  publicExplorationText,
+  publicExplorationUrl,
+  SEO_FULL_AUDIT_MAX_PAGES,
+} from "@sokosumi/utils";
 import { reportObject } from "./project-seo-public-report";
 import {
   headlinePhrases,
@@ -56,7 +60,7 @@ export const seoTopicLaunch = z.object({
   basis: z.literal("headline_phrase").optional(),
   publishedFrom: z.iso.date(),
   publishedThrough: z.iso.date(),
-  pages: z.array(article).min(2).max(10),
+  pages: z.array(article).min(2).max(SEO_FULL_AUDIT_MAX_PAGES),
   earlierArticle: article.optional(),
 });
 type Article = z.infer<typeof seoArticleDates>;
@@ -124,7 +128,8 @@ export function boundTopicLaunches(
 ) {
   const cutoff = newestCapture - recentDays * dayMs;
   const groups = reportObject(raw)?.topicLaunches;
-  if (!Array.isArray(groups) || groups.length > 10) return;
+  if (!Array.isArray(groups) || groups.length > SEO_FULL_AUDIT_MAX_PAGES)
+    return;
   const seen = new Set<string>();
   const result = groups.flatMap((value) => {
     const parsed = seoTopicLaunch.safeParse(value);

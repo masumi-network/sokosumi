@@ -270,7 +270,7 @@ export function SeoAnalysisDialog({
               scopeName={
                 model.filters.scopeId ? form.workspace.scope.name : null
               }
-              allPages={!model.filters.scopeId && !model.filters.pageId}
+              allPageCount={form.allPageCount}
               market={null}
               devices={[]}
               keywords={null}
@@ -365,7 +365,7 @@ export function SeoAnalysisDialog({
                 scopeName={
                   model.filters.scopeId ? form.workspace.scope.name : null
                 }
-                allPages={!model.filters.scopeId && !model.filters.pageId}
+                allPageCount={form.allPageCount}
                 market={
                   wantsMarket && !market.detecting
                     ? {
@@ -602,6 +602,7 @@ export function SeoAnalysisDialog({
           ) : null}
           {full ? (
             <SeoFullAuditScopeNote
+              extraMarkets={extras.selected.length}
               sendsFocus={form.sendsFocus}
               selectedPageCount={form.workspace.scope.pageIds.length}
             />

@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { SEO_FULL_AUDIT_MAX_PAGES } from "@sokosumi/utils";
 
 import { badRequest } from "@/helpers/error";
 import { seoUrlSchema } from "@/schemas/project-seo.schema";
@@ -13,7 +14,7 @@ const siteEvidence = z.object({
   selection: z.object({
     pages: z
       .array(z.object({ n: z.number().int().positive(), url: seoUrlSchema }))
-      .max(10),
+      .max(SEO_FULL_AUDIT_MAX_PAGES),
   }),
   siteFindings: z
     .array(
@@ -24,7 +25,10 @@ const siteEvidence = z.object({
         level: seoSeveritySchema,
         devices: z.array(seoDeviceSchema).max(2).refine(distinct),
         evidence: z.array(text).max(100),
-        pages: z.array(z.number().int().positive()).max(10).refine(distinct),
+        pages: z
+          .array(z.number().int().positive())
+          .max(SEO_FULL_AUDIT_MAX_PAGES)
+          .refine(distinct),
         findings: z.array(text).max(5000),
       }),
     )

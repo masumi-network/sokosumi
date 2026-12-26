@@ -737,6 +737,38 @@ describe("SEO check closed fields", () => {
     expect(options).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("reruns an audit after discovery with the primary page and the oldest related pages", async () => {
+    const data = workspace();
+    const [main] = data.pages;
+    data.pages = Array.from({ length: 11 }, (_, i) => ({
+      ...main,
+      id: `related-${i}`,
+      url: `https://example.com/related-${i}`,
+      relationship: "related",
+      relatedToPageId: main.id,
+      createdAt: new Date(+main.createdAt + i + 1),
+    }));
+    data.pages.push(main);
+    data.scope = {
+      ...data.scope,
+      id: null,
+      version: 0,
+      pageIds: data.pages.map((page) => page.id),
+    };
+    const dialog = showDialog(data);
+    expect(
+      within(dialog).getByTestId("seo-analysis-summary"),
+    ).toHaveTextContent("10 of 12 pages");
+    await userEvent
+      .setup()
+      .click(within(dialog).getByRole("button", { name: "Run full audit" }));
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body.pageIds).toEqual([
+      main.id,
+      ...data.scope.pageIds.slice(0, 9),
+    ]);
+  });
+
   it("says why the check cannot start with more than ten pages, and offers no sitemap there", async () => {
     const data = workspace();
     data.pages = Array.from({ length: 11 }, (_, index) => ({

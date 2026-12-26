@@ -39,6 +39,7 @@ import {
   seoAnalysisRequirements,
   seoPrimaryCheck,
   seoProviderCallsNeeded,
+  seoRequestWorkspace,
 } from "./seo-form-model";
 import {
   seoMonitorRuleOf,
@@ -59,7 +60,8 @@ export type SeoAnalysisInvalidField =
 
 export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
   const t = useTranslations("App.Seo");
-  const [workspace] = useState(() => model.data);
+  const [original] = useState(() => model.data);
+  const workspace = seoRequestWorkspace(original);
   const [chosenModules, setModules] = useState<string[]>(["page.inspect"]);
   const canUsePaidSearchData =
     model.data.availableActions.canUsePaidSearchData === true;
@@ -470,6 +472,10 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     analytics,
     canUsePaidSearchData,
     submit,
+    allPageCount:
+      model.filters.scopeId || model.filters.pageId
+        ? null
+        : original.scope.pageIds.length,
     workspace,
     modules,
     toggleModule,

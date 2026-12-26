@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { SEO_FULL_AUDIT_MAX_PAGES } from "@sokosumi/utils";
 import { seoUrlSchema } from "./seo-page.schema";
 
 export const speedValue = z.number().finite().nonnegative().nullable();
@@ -177,5 +178,7 @@ export const seoPageSpeedRow = z.object({
   /** The worker's lab recommendation of this device; only with `verdict`. Absent: none. */
   recommendation: speedRecommendation.optional(),
 });
-export const seoPageSpeed = z.array(seoPageSpeedRow).max(20);
+export const seoPageSpeed = z
+  .array(seoPageSpeedRow)
+  .max(SEO_FULL_AUDIT_MAX_PAGES * 2);
 export type PageSpeedRows = z.infer<typeof seoPageSpeed>;
