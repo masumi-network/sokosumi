@@ -24,6 +24,7 @@
     "src/helpers/task-subtask-move.postgres.test.ts",
     "src/helpers/task-subtasks.postgres.test.ts",
     "src/helpers/user-deletion-tasks.races.postgres.test.ts",
+    "src/helpers/vendor-membership.postgres.test.ts",
     "src/helpers/workspace-deletion.races.postgres.test.ts",
     "src/lib/agent-catalog/hire.postgres.test.ts",
     "src/lib/credits/cmo-provider-mainnet-storage.postgres.test.ts",
