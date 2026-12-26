@@ -220,7 +220,7 @@ export async function listAdminSeoAlerts(
         CASE WHEN jsonb_typeof(report.payload -> 'specialistFailures') = 'array' THEN report.payload -> 'specialistFailures' END AS specialists,
         CASE WHEN jsonb_typeof(report.payload -> 'sourceFailures') = 'array' THEN report.payload -> 'sourceFailures' END AS sources,
         CASE WHEN jsonb_typeof(report.payload -> 'pageRunFailures') = 'number' AND
-          (report.payload ->> 'pageRunFailures') ~ '^(10|[0-9])$'
+          (report.payload ->> 'pageRunFailures') ~ '^(20|1[0-9]|[0-9])$'
         THEN (report.payload ->> 'pageRunFailures')::int ELSE page_errors.failed_pages END AS failed_pages
       FROM latest l
       LEFT JOIN LATERAL (

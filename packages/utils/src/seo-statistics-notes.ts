@@ -58,6 +58,11 @@ export const SEO_STATISTICS_QUERY_ROWS_ANONYMIZED_NOTE =
 /** Core stores at most this many characters per note. */
 const SEO_STATISTICS_NOTE_LIMIT = 2000;
 
+/** The default sync included a subset of the pages shown. The dashboard also shows the count. */
+export function seoStatisticsScopeNote(count: number, total: number) {
+  return `Statistics cover ${count} of ${total} pages.`;
+}
+
 /** Search Console kept only the first query rows. The stored query rows carry the same fact as `truncated`. */
 export function seoStatisticsQueryRowsCutNote(rowLimit: number) {
   return `Only the first ${rowLimit} query rows by clicks were kept. More rows can exist.`;
@@ -197,6 +202,8 @@ export function readSeoStatisticsNote(
 ): SeoStatisticsNoteReading | null {
   const fixed = FIXED_NOTES.get(note);
   if (fixed) return fixed;
+  if (/^Statistics cover \d+ of \d+ pages\.$/.test(note))
+    return { kind: "flag" };
   if (QUERY_ROWS_CUT.test(note)) return { kind: "flag" };
   const keywordRows = KEYWORD_ROWS_CUT.exec(note);
   if (keywordRows)

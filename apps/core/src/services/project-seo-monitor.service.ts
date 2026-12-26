@@ -89,8 +89,6 @@ export async function createProjectSeoMonitor(
     );
   const pageUrls = scope.pages.map((page) => page.url);
   validateSeoAnalysis(preparedAnalysis, pageUrls);
-  // Each Run sends this packet with its own Analysis id, a UUID of the same length: refuse it now, not at every Run.
-  seoTaskPacket(preparedAnalysis, pageUrls, crypto.randomUUID());
   // A retry of a monitor already made replays it in createTaskSchedule: only a new monitor needs the credits.
   const made = await prisma.taskScheduleCreateOperation.findUnique({
     where: {
@@ -101,6 +99,17 @@ export async function createProjectSeoMonitor(
     },
     select: { schedule: { select: { description: true } } },
   });
+  const saved = made ? parsePacket(made.schedule.description) : undefined;
+  // Each Run sends this packet with its own Analysis id, a UUID of the same length: refuse it now, not at every Run.
+  const packet = seoTaskPacket(
+    preparedAnalysis,
+    pageUrls,
+    crypto.randomUUID(),
+    undefined,
+    saved ?? undefined,
+  );
+  // Replays must reproduce the original description, including an omitted allowance.
+  const autoPages = made ? saved?.autoPages : packet.autoPages;
   if (!made)
     requireSeoFullAuditPriceApproval(
       preparedAnalysis,
@@ -129,8 +138,7 @@ export async function createProjectSeoMonitor(
   const approveCoverage =
     origin === "interactive" &&
     publicAnalysis.kind === "audit_full" &&
-    (!made ||
-      parsePacket(made.schedule.description)?.requiresApprovalRecord === true);
+    (!made || saved?.requiresApprovalRecord === true);
   const access =
     approveCoverage && !made && !allowLimitedAudit
       ? await checkAuditSearchConsole(
@@ -165,6 +173,8 @@ export async function createProjectSeoMonitor(
     rule: input.rule,
     scopeVersion: scope.version,
     analysis,
+    ...(analysis.fullAuditPrice &&
+      typeof autoPages === "number" && { autoPages }),
     ...(analysis.lightAudit && {
       lightAuditPrice: SEO_LIGHT_AUDIT_PRICE,
     }),
@@ -395,8 +405,7 @@ export async function releaseSeoMonitorRun(
     {},
     {
       frozenScopeVersion: packet.scopeVersion,
-      requireScheduledExecutor: true,
-      lightAuditPrice: packet.lightAuditPrice,
+      monitor: packet,
       plannedMonitorRun: manual
         ? undefined
         : { scheduleId: schedule.id, runId },

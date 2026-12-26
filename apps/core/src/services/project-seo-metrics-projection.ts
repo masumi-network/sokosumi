@@ -1,10 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
-import type { ProjectSeoObservation } from "@sokosumi/database";
-import { SEO_STATISTICS_ANALYTICS_LANDING_PAGES_UNAVAILABLE_NOTE } from "@sokosumi/utils";
+import type { ProjectSeoObservation, ProjectSeoPage } from "@sokosumi/database";
+import {
+  SEO_STATISTICS_ANALYTICS_LANDING_PAGES_UNAVAILABLE_NOTE,
+  seoDefaultTargetPages,
+  seoStatisticsScopeNote,
+} from "@sokosumi/utils";
 import { internalServerError } from "@/helpers/error";
 import { previousSeoPeriod } from "@/lib/seo/native-statistics";
 import {
   type ProjectSeoWorkspace,
+  SEO_MAX_PAGES,
   type SeoIndexedPage,
   type SeoWorkspaceQuery,
 } from "@/schemas/project-seo.schema";
@@ -18,8 +23,20 @@ import { normalizeSeoUrl } from "./project-seo-store";
 import type { SeoDerivationsInput } from "./seo-derived-reads";
 import type { LandingSource } from "./seo-landing-engagement";
 
+/** Only All pages can outgrow a sync. Match its bounded request without narrowing the report. */
+export function seoDefaultMetricUrls(scope: {
+  id: string | null;
+  pages: ProjectSeoPage[];
+}) {
+  if (scope.id || scope.pages.length <= SEO_MAX_PAGES) return undefined;
+  return new Set(
+    seoDefaultTargetPages(scope.pages, SEO_MAX_PAGES).map((page) => page.url),
+  );
+}
+
 /** What the metric rows of one workspace read add up to. Rows come newest first. */
 export interface SeoMetricsProjection {
+  defaultUrls?: Set<string>;
   metrics: ProjectSeoWorkspace["metrics"];
   collections: Map<string, ProjectSeoWorkspace["timeline"][number]>;
   searchSources: SearchEvidenceSource[];
@@ -111,11 +128,16 @@ export function projectSeoMetricsRow(
     });
   });
   // Distinct-user totals cannot be sliced or added from an incompatible page group.
+  const targets = out.defaultUrls ?? selectedUrls;
   if (
-    data.pageUrls.length !== selectedUrls.size ||
-    data.pageUrls.some((url) => !selectedUrls.has(normalizeSeoUrl(url)))
+    data.pageUrls.length !== targets.size ||
+    data.pageUrls.some((url) => !targets.has(normalizeSeoUrl(url)))
   )
     return;
+  if (out.defaultUrls) {
+    if (data.coverage === "complete") data.coverage = "partial";
+    data.notes.unshift(seoStatisticsScopeNote(targets.size, selectedUrls.size));
+  }
   if (query.channel && data.channel !== query.channel) return;
   if (data.provider === "ga4" && data.channel !== "ai_assistant")
     out.landingSources.push({ id: row.id, ownerId: row.ownerId, data });

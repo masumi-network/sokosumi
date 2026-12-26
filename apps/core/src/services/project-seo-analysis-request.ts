@@ -6,6 +6,7 @@ import {
 } from "@sokosumi/utils";
 import { badRequest } from "@/helpers/error";
 import { auditSitemapInput } from "@/lib/seo/audit-sitemap-input";
+import type { SeoMonitorPlan } from "@/lib/seo/monitor-plan";
 import { seoPageIdentityKey } from "@/lib/seo/related-page-selection";
 import { selectedModules } from "@/lib/seo/seo-task-summary";
 import {
@@ -15,10 +16,7 @@ import {
   SEO_MAX_COMPETITORS,
   SEO_MAX_PAGES,
 } from "@/schemas/project-seo.schema";
-import {
-  SEO_LIGHT_AUDIT_PRICE,
-  type SeoLightAuditPrice,
-} from "@/schemas/seo-audit-price.schema";
+import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
 import { SEO_MAX_PACKET_CHARS } from "@/schemas/seo-task-pages.schema";
 import { normalizeSeoUrl } from "./project-seo-store";
 import type { PublicPageGoals } from "./seo-audit-brief-dispatch";
@@ -84,7 +82,7 @@ export function seoTaskPacket(
   pageUrls: string[],
   requestId: string,
   context?: PublicPageGoals,
-  lightAuditPrice: SeoLightAuditPrice = SEO_LIGHT_AUDIT_PRICE,
+  monitor?: SeoMonitorPlan,
   excludePageUrls: string[] = [],
   seedCompetitors: readonly string[] = [],
 ): Prisma.InputJsonObject {
@@ -106,7 +104,19 @@ export function seoTaskPacket(
     throw badRequest(
       "Select each audit page once, including equivalent URL encodings",
     );
-  const autoPages = seoFullAuditAutoPages(pageUrls.length);
+  // Fixed, capped and previously approved monitors keep the original page limits.
+  const legacyPages = Math.max(0, Math.min(4, SEO_MAX_PAGES - pageUrls.length));
+  const quoted = input.fullAuditPrice;
+  const maximum =
+    quoted && quoted.maxCredits === undefined
+      ? seoFullAuditAutoPages(
+          pageUrls.length,
+          quoted.version === 2 ? quoted.markets.length : 0,
+        )
+      : legacyPages;
+  const autoPages = monitor
+    ? Math.min(monitor.autoPages ?? legacyPages, maximum)
+    : maximum;
   const normalizedSeeds =
     input.kind === "audit_full" && seedCompetitors.length
       ? normalizeSeedCompetitors(seedCompetitors, pageUrls)
@@ -137,7 +147,10 @@ export function seoTaskPacket(
           version: 1,
           requestId,
           kind: input.kind,
-          ...(input.lightAudit && { lightAudit: true, price: lightAuditPrice }),
+          ...(input.lightAudit && {
+            lightAudit: true,
+            price: monitor?.lightAuditPrice ?? SEO_LIGHT_AUDIT_PRICE,
+          }),
           pageUrls,
           competitorUrls: input.competitorUrls.map(normalizeSeoUrl),
           keywords: input.keywords,

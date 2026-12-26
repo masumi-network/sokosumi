@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { SEO_FULL_AUDIT_MAX_PAGES } from "@sokosumi/utils";
 import type { PublicSeoPayload } from "./project-seo-report";
 import { auditedSeoPageKey } from "./project-seo-site-findings";
 
@@ -6,7 +7,7 @@ const siteActions = z.object({
   selection: z.object({
     pages: z
       .array(z.object({ n: z.number().int().positive(), url: z.string() }))
-      .max(10),
+      .max(SEO_FULL_AUDIT_MAX_PAGES),
   }),
   actions: z
     .array(

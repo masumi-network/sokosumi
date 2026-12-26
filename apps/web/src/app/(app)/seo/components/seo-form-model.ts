@@ -7,6 +7,7 @@ import {
   normalizeWebsiteUrl,
   SEO_FULL_AUDIT_MAX_SECONDS,
   seoAuditSiteHost,
+  seoDefaultTargetPages,
   seoMaxCredits,
 } from "@sokosumi/utils";
 import type { SeoCommand } from "@/lib/actions/seo/types";
@@ -195,6 +196,21 @@ export function seoAnalysisRequirements(
     wantsCompetitors,
     usesPaidData: wantsKeywords || wantsCompetitors,
   };
+}
+
+/** Bound only the implicit All pages request. Keep the report and explicit selections intact. */
+export function seoRequestWorkspace(workspace: ProjectSeoWorkspace) {
+  const { scope, pages } = workspace;
+  if (
+    scope.id ||
+    scope.pageIds.length <= SEO_MAX_PAGES ||
+    scope.pageIds.length !== pages.length
+  )
+    return workspace;
+  const pageIds = seoDefaultTargetPages(pages, SEO_MAX_PAGES).map(
+    (page) => page.id,
+  );
+  return { ...workspace, scope: { ...scope, pageIds } };
 }
 
 /** The first page of the selection: the page a default (a market, a statistics property) is read from. */

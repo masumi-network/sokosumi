@@ -1,5 +1,8 @@
 import { z } from "@hono/zod-openapi";
-import { publicExplorationUrl } from "@sokosumi/utils";
+import {
+  publicExplorationUrl,
+  SEO_FULL_AUDIT_MAX_PAGES,
+} from "@sokosumi/utils";
 import {
   fieldTimings,
   labTimings,
@@ -620,11 +623,11 @@ function storedWorkerVerdict(
   };
 }
 
-const PAGE_SPEED_ROWS = 20;
+const PAGE_SPEED_ROWS = 2 * SEO_FULL_AUDIT_MAX_PAGES;
 
 /**
  * Stored page speed rows before the schema reads them. A measurement the row schema refuses goes, not the
- * audit: so does a collection that is no array, and each readable measurement past the schema's 20.
+ * audit: so does a collection that is no array, and each readable measurement past the two-device limit for a full audit.
  */
 export function readableStoredPageSpeed(rows: unknown) {
   if (!Array.isArray(rows)) return undefined;

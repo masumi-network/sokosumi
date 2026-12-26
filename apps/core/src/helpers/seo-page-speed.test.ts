@@ -609,7 +609,7 @@ describe("imported full-audit PageSpeed evidence", () => {
     ).toEqual({ scores, insights: [valid] });
   });
 
-  it("reads a stored collection that is no array as absent and keeps the first 20 measurements", () => {
+  it("reads a stored collection that is no array as absent and keeps two measurements per audit slot", () => {
     const stored = JSON.parse(
       JSON.stringify(
         parsePublicSeoArtifact({
@@ -626,9 +626,9 @@ describe("imported full-audit PageSpeed evidence", () => {
     expect([none.success, none.data?.pageSpeed]).toEqual([true, undefined]);
     const many = publicSeoPayloadSchema.safeParse({
       ...stored,
-      pageSpeed: Array.from({ length: 21 }, () => valid),
+      pageSpeed: Array.from({ length: 41 }, () => valid),
     });
-    expect([many.success, many.data?.pageSpeed?.length]).toEqual([true, 20]);
+    expect([many.success, many.data?.pageSpeed?.length]).toEqual([true, 40]);
   });
 
   it("stores the checked form of a field URL and reads a stored spelling with another host case", () => {

@@ -1,3 +1,4 @@
+import { SEO_FULL_AUDIT_MAX_PAGES } from "@sokosumi/utils";
 import { z } from "zod";
 import { badRequest } from "@/helpers/error";
 import { seoUrlSchema } from "@/schemas/seo-page.schema";
@@ -219,13 +220,17 @@ const siteSkipped = z.object({
   selection: z.object({
     skipped: z
       .array(z.object({ url: seoUrlSchema, reason: z.string() }))
-      .max(10),
+      .max(SEO_FULL_AUDIT_MAX_PAGES),
   }),
 });
 export const skippedPages = (raw: unknown) => {
   if (reportObject(raw)?.kind !== "site") return [];
   const parsed = siteSkipped.safeParse(raw);
-  return parsed.success ? parsed.data.selection.skipped : [];
+  if (parsed.success) return parsed.data.selection.skipped;
+  // Ignoring an overlong list would bypass the frozen budget for attempted pages.
+  if (reportObject(reportObject(raw)?.selection)?.skipped !== undefined)
+    throw badRequest("The site report has an invalid skipped page list");
+  return [];
 };
 
 export const finiteReportNumber = (

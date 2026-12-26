@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { seoTaskPacket } from "@/services/project-seo-analysis-request";
 import {
   hasReadableSeoMonitorPlan,
   parseSeoMonitorPlan,
@@ -170,6 +171,50 @@ describe("SEO monitor rule edits", () => {
       targetRunCount: 2,
     });
   });
+
+  it.each([
+    [1, undefined, 4],
+    [8, undefined, 2],
+    [10, undefined, undefined],
+    [1, 11, 11],
+    [1, 6, 6],
+  ] as const)(
+    "keeps the approved related pages after a rule edit (%i selected, %s saved)",
+    (count, autoPages, expected) => {
+      const pageIds = Array.from({ length: count }, () => crypto.randomUUID());
+      const stored = description({
+        version: 1,
+        scopeVersion: 1,
+        rule: rule(),
+        autoPages,
+        analysis: {
+          ...plan.analysis,
+          kind: "audit_full",
+          devices: ["mobile", "desktop"],
+          pageIds,
+          fullAuditPrice: {
+            kind: "cost_plus",
+            version: 1,
+            minimumCredits: 750,
+            markupPercent: 50,
+          },
+        },
+      });
+      const edited = seoMonitorDescriptionWithRule(stored, {
+        expectedRevision: 1,
+        rule: rule({ expr: "0 9 * * *" }),
+      });
+      const monitor = parseSeoMonitorPlan(edited)!;
+      const packet = seoTaskPacket(
+        monitor.analysis,
+        pageIds.map((id) => `https://example.test/${id}`),
+        "audit-id",
+        undefined,
+        monitor,
+      );
+      expect(packet.autoPages).toBe(expected);
+    },
+  );
 
   it("accepts monthly and daily rules with a run count", () => {
     for (const expr of ["0 9 31 * *", "5 23 * * *"])

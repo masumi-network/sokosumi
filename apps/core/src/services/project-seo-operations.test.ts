@@ -177,6 +177,34 @@ describe("SEO worker request compatibility before Task dispatch", () => {
       undefined,
     ]);
     expect([legacy.autoPages, added(8)]).toEqual([undefined, undefined]);
+    const primary = {
+      kind: "cost_plus",
+      version: 1,
+      minimumCredits: 750,
+      markupPercent: 50,
+    } as const;
+    const extras = [
+      { countryCode: "DE", languageCode: "de" },
+      { countryCode: "FR", languageCode: "fr" },
+    ];
+    const counts = [
+      primary,
+      { ...primary, maxCredits: 750 as const },
+      ...[1, 2].map((n) => ({
+        ...primary,
+        version: 2 as const,
+        marketMinimumCredits: 500 as const,
+        markets: extras.slice(0, n),
+      })),
+    ].map(
+      (fullAuditPrice) =>
+        seoTaskPacket(
+          { ...base, kind: "audit_full", fullAuditPrice },
+          [page],
+          "01951111-1111-7111-8111-111111111111",
+        ).autoPages,
+    );
+    expect(counts).toEqual([11, 4, 15, 19]);
     expect(
       seoTaskPacket(base, [page], "01951111-1111-7111-8111-111111111111")
         .autoPages,

@@ -4,6 +4,7 @@ export {
   type SeoAuditPlan,
   seoAuditPlan,
   seoAuditSiteHost,
+  seoDefaultTargetPages,
 } from "./seo-audit-plan.js";
 export { seoBrandMatcher } from "./seo-brand.js";
 export {
@@ -22,6 +23,7 @@ export {
   SEO_EXTRA_MARKET_LIMIT,
   SEO_FULL_AUDIT_CREDITS,
   SEO_FULL_AUDIT_MARKUP_PERCENT,
+  SEO_FULL_AUDIT_MAX_PAGES,
   SEO_FULL_AUDIT_MAX_PROVIDER_USD,
   SEO_FULL_AUDIT_MAX_SECONDS,
   SEO_LIGHT_AUDIT_MIN_CREDITS,
@@ -95,6 +97,7 @@ export {
   seoStatisticsKeywordsLeftOutNote,
   seoStatisticsLostData,
   seoStatisticsQueryRowsCutNote,
+  seoStatisticsScopeNote,
 } from "./seo-statistics-notes.js";
 export * from "./seo-task-request.js";
 export {

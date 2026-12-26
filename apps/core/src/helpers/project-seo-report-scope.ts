@@ -1,7 +1,20 @@
+import { seoFullAuditAutoPages } from "@sokosumi/utils";
 import { badRequest } from "@/helpers/error";
 import { seoPageIdentityKey } from "@/lib/seo/related-page-selection";
+import { seoCostPlusPriceSchema } from "@/schemas/seo-audit-price.schema";
+import { SEO_MAX_PAGES } from "@/schemas/seo-page.schema";
 import { skippedPages } from "./project-seo-public-report";
 import { auditedSeoPageKey } from "./project-seo-site-findings";
+
+// Only the frozen offer can authorize the larger sample. A returned report cannot grant itself another market.
+function allowedAdditions(selected: number, price: unknown, country: string) {
+  const offer = seoCostPlusPriceSchema.safeParse(price).data;
+  if (!offer || offer.maxCredits !== undefined)
+    return Math.min(4, SEO_MAX_PAGES - selected);
+  const markets = offer.version === 2 ? offer.markets : [];
+  if (markets.some((market) => market.countryCode === country)) return 0;
+  return seoFullAuditAutoPages(selected, markets.length);
+}
 
 /**
  * The pages a report may name: the frozen pages of its request, then the pages
@@ -16,6 +29,8 @@ export function seoReportPageScope(
   reportedUrls: string[],
   request: {
     pageUrls: string[];
+    countryCode: string;
+    price?: unknown;
     autoPages?: number;
     excludePageUrls?: string[];
   },
@@ -32,10 +47,16 @@ export function seoReportPageScope(
   const excluded = new Set(
     (request.excludePageUrls ?? []).map(seoPageIdentityKey),
   );
+  const authorized = fullAudit
+    ? Math.min(
+        request.autoPages ?? 0,
+        allowedAdditions(frozen.length, request.price, request.countryCode),
+      )
+    : 0;
   // Every frozen page is reported or named as skipped, never both.
   if (
     new Set(reported).size !== reported.length ||
-    added.length > (fullAudit ? (request.autoPages ?? 0) : 0) ||
+    added.length > authorized ||
     added.some((url) => excluded.has(seoPageIdentityKey(url))) ||
     frozen.some((url) => !reported.includes(url) && !skipped.includes(url)) ||
     skipped.some((url) => reported.includes(url))

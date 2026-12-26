@@ -6931,7 +6931,7 @@ describe("SEO workspace integration", () => {
     const dialog = screen.getByRole("dialog");
     expect(
       screen.getByText(
-        "Your selection plus up to 4 related pages chosen automatically. Up to 10 internal links and 10 indexing checks.",
+        "Your selection plus up to 11 related pages chosen automatically. Up to 10 internal links and 10 indexing checks.",
       ),
     ).toBeVisible();
     // The full audit reviews its pages and its price: it asks for no check type or keyword, its market sits

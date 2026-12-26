@@ -38,7 +38,7 @@ export type SeoAnalysisLimits =
 export function SeoAnalysisSummary({
   pages,
   scopeName,
-  allPages,
+  allPageCount,
   market,
   devices,
   keywords,
@@ -47,8 +47,8 @@ export function SeoAnalysisSummary({
   pages: number;
   /** The name of a saved page group; null for all pages or a picked page, which the count says alone. */
   scopeName: string | null;
-  /** Every page of the Audit: the line reads "All 2 pages", the words of the page picker. */
-  allPages: boolean;
+  /** Size of the All pages selection before the request limit, null for a chosen page or group. */
+  allPageCount: number | null;
   /** The search market of a check that reads one; null where the check reads none, so the line says none. */
   market: { countryCode: string; languageCode: string } | null;
   /** The devices of a check that reads them; none where the check reads none. */
@@ -61,8 +61,10 @@ export function SeoAnalysisSummary({
   const locale = useLocale();
   const words = keywords === null ? [] : formLines(keywords);
   const parts = [
-    allPages
-      ? t("allPagesCount", { count: pages })
+    allPageCount !== null
+      ? allPageCount > pages
+        ? t("planMessage.scope.pagesOf", { pages, sitePages: allPageCount })
+        : t("allPagesCount", { count: pages })
       : [t("pages.count", { count: pages }), scopeName]
           .filter(Boolean)
           .join("\u00a0·\u00a0"),
@@ -151,9 +153,11 @@ export function SeoFullAuditOptionsButton({
 export function SeoFullAuditScopeNote({
   sendsFocus,
   selectedPageCount,
+  extraMarkets,
 }: {
   sendsFocus: boolean;
   selectedPageCount: number;
+  extraMarkets: number;
 }) {
   const t = useTranslations("App.Seo");
   return (
@@ -162,7 +166,7 @@ export function SeoFullAuditScopeNote({
         ? t("analysis.publicLinkScope", { limit: SEO_MAX_PAGES })
         : t("analysis.relatedPages", {
             count: SEO_MAX_PAGES,
-            added: seoFullAuditAutoPages(selectedPageCount),
+            added: seoFullAuditAutoPages(selectedPageCount, extraMarkets),
           })}
     </p>
   );

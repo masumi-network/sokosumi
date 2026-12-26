@@ -6,7 +6,6 @@ import {
   seoReportFileFormat,
 } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
-
 import {
   badRequest,
   conflict,
@@ -34,6 +33,7 @@ import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { SeoActor } from "@/schemas/project-seo.schema";
+import { SEO_MAX_PAGES } from "@/schemas/seo-page.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { SEO_TASK_ENDED_WITHOUT_RESULT } from "./project-seo-analysis-concurrency";
 import { contradicts, readIssues } from "./project-seo-audit-recheck";
@@ -301,6 +301,10 @@ export async function importProjectSeoAudit(
   if (payload.kind === "crawl_next" || analysis?.kind === "crawl_next")
     assertCrawlNextMatchesRequest(payload, analysis);
   else if (analysis) assertSeoArtifactMatchesRequest(raw, payload, analysis);
+  else if (payload.pageUrls.length > SEO_MAX_PAGES)
+    throw badRequest(
+      "An expanded site report requires its original audit request",
+    );
   let createdId: string | null = null;
   const result = await serializableTransaction(async (tx) => {
     createdId = null;

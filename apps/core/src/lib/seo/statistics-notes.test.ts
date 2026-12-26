@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 /** One sample call per note builder; the web reads each built note back. */
 const BUILDERS: Record<string, () => string> = {
+  seoStatisticsScopeNote: () => utils.seoStatisticsScopeNote(10, 12),
   seoStatisticsQueryRowsCutNote: () => utils.seoStatisticsQueryRowsCutNote(500),
   seoStatisticsKeywordRowsCutNote: () =>
     utils.seoStatisticsKeywordRowsCutNote(500),
