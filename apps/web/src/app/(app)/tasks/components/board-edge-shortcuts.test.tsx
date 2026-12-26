@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TASKS_BOARD_EDGE_ROW_CLASS } from "@/app/tasks/constants";
 import { BoardEdgeShortcuts } from "./board-edge-shortcuts";
 
 vi.mock("next-intl", () => ({
@@ -99,7 +98,7 @@ describe("BoardEdgeShortcuts", () => {
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
-  // The row scrolls sideways, so it clips anything drawn outside a button:
+  // The nav scrolls sideways, so it clips anything drawn outside a button:
   // the focus ring sits inside the pill instead of around it.
   it("draws each shortcut's focus ring inside the button", () => {
     const { rerender } = render(<Board />);
@@ -118,9 +117,9 @@ describe("BoardEdgeShortcuts", () => {
     expect(button).not.toHaveClass("focus-visible:ring-2");
   });
 
-  // On a narrow screen the row scrolls sideways; a shortcut reached with Tab
+  // On a narrow screen the nav scrolls sideways; a shortcut reached with Tab
   // must come fully into view, not sit focused past the row's edge.
-  it("brings a focused shortcut into view inside its row", () => {
+  it("brings a focused shortcut into view inside its nav", () => {
     const { rerender } = render(<Board />);
     layOut(screen.getByTestId("scroller"));
     rerender(<Board />);
@@ -139,20 +138,22 @@ describe("BoardEdgeShortcuts", () => {
     });
   });
 
-  // The shortcuts sit in their own row above the columns, never over a card,
-  // and the row keeps its height whether or not it has shortcuts.
-  it("keeps the shortcuts in a reserved row outside the scrolling board", () => {
+  // The shortcuts float over the column header band: out of flow, so they take
+  // no row and the columns never move, and outside the scrolling board.
+  it("floats the shortcuts out of flow, outside the scrolling board", () => {
     const { rerender } = render(<Board />);
     const scroller = screen.getByTestId("scroller");
-    const row = scroller.previousElementSibling as HTMLElement;
-    expect(row).toHaveClass(...TASKS_BOARD_EDGE_ROW_CLASS.split(" "));
+    const float = scroller.previousElementSibling as HTMLElement;
+    expect(float).toHaveClass("absolute", "pointer-events-none");
+    expect(float).not.toHaveClass("h-8");
     layOut(scroller);
     rerender(<Board />);
     act(() => {
       fireEvent.scroll(scroller);
     });
     const nav = screen.getByRole("navigation", { name: "label" });
-    expect(row.contains(nav)).toBe(true);
+    expect(float.contains(nav)).toBe(true);
+    expect(nav).toHaveClass("pointer-events-auto");
     expect(scroller.contains(nav)).toBe(false);
   });
 });
