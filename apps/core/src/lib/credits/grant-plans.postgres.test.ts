@@ -1547,6 +1547,32 @@ describe.skipIf(!enabled)(
         });
       }
 
+      inCase("changes nothing when a later period is refused", async () => {
+        const { id } = await createOrganization(
+          "refused enterprise Organization",
+        );
+        const contractId = await draftContract(id, { topUp: true });
+        const before = await rows({ organizationId: id });
+        const table = `"${testSchemaNames().DATABASE_SCHEMA_SHARED}"."enterprise_contract_period"`;
+        const client = new Client({
+          connectionString: process.env.DATABASE_URL,
+        });
+        await client.connect();
+        try {
+          // The first period passes; the second fails after it was written.
+          await client.query(`ALTER TABLE ${table} ADD CONSTRAINT refuse_later
+            CHECK ("periodStart" < now() + interval '20 days')`);
+
+          expect((await activate(contractId)).status).toBe(500);
+          expect(await rows({ organizationId: id })).toEqual(before);
+        } finally {
+          await client.query(
+            `ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS refuse_later`,
+          );
+          await client.end();
+        }
+      });
+
       inCase("grants nothing when it is activated again", async () => {
         const { id } = await createOrganization(
           "again enterprise Organization",
