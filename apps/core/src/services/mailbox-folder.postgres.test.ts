@@ -449,11 +449,19 @@ describe.skipIf(!enabled)("Mailbox thread folders", () => {
     const ann = await f.person("reply");
     f.threads.set("offer", "archive");
     resend.sentOnly.add("offer");
+    // Both requests must be let in as a replier before the level drops: one that
+    // arrives after is a reader's, and gets 404.
+    const bothAtResend = Promise.withResolvers<void>();
+    let calls = 0;
     slot.take = async () => {
-      await prisma.mailboxMember.updateMany({
-        where: { userId: ann.id },
-        data: { access: "read" },
-      });
+      if (++calls === 2) {
+        await prisma.mailboxMember.updateMany({
+          where: { userId: ann.id },
+          data: { access: "read" },
+        });
+        bothAtResend.resolve();
+      }
+      await bothAtResend.promise;
       return true;
     };
     expect(await ann.opens("offer")).toEqual([403, 403]);
