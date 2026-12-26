@@ -30,6 +30,11 @@ export function getPushDevicesQueryOptions(userId: string | undefined) {
       };
     },
     retry: false,
+    // Offline, the default pauses the read without a word, so Refresh would
+    // leave the old list up. Failing shows the list's error notice instead.
+    networkMode: "always",
+    // "always" turns reconnect refetch off; keep it so the error clears.
+    refetchOnReconnect: true,
   });
 }
 
