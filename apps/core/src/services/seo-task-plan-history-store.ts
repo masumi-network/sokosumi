@@ -108,20 +108,21 @@ export async function readPreviousSeoPlan(
           auditId: row.auditId,
           projectId: row.projectId,
           kind: "task_search_plan",
-          source: "search_console",
+          source: { in: ["search_console", "ga4"] },
           visibility: "SHARED",
           sourceKey: `task_search_plan:${row.id}`,
           sourceTaskId: row.sourceTaskId,
           sourceFileId: row.sourceFileId,
           artifactHash: row.artifactHash,
         },
-        select: { payload: true },
+        select: { payload: true, source: true },
       });
       return projectPreviousSeoPlan(
         reportObject(row.payload)?.plan,
         shared?.payload,
         siteKey,
         row.observedAt,
+        shared?.source === "ga4" ? "ga4" : "search_console",
       );
     }
     if (observations.length < AUDIT_PAGE_SIZE) return null;

@@ -78,10 +78,11 @@ export function projectPreviousSeoPlan(
   sharedPlan: unknown,
   siteKey: string,
   deliveredAt: Date,
+  sharedSource: "search_console" | "ga4" = "search_console",
 ): PreviousPlan | null {
   const deliveredOn = utcDay(deliveredAt);
   const shared = projectPlan(sharedPlan, siteKey);
-  if (shared) return { deliveredOn, source: "search_console", ...shared };
+  if (shared) return { deliveredOn, source: sharedSource, ...shared };
   const publicFallback = projectPlan(publicPlan, siteKey);
   return publicFallback
     ? { deliveredOn, source: "public", ...publicFallback }

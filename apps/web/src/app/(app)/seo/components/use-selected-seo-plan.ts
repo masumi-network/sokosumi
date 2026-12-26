@@ -44,6 +44,7 @@ export function useSelectedSeoPlan(model: SeoWorkspaceModel) {
   }
   return {
     report,
+    selectedId: report?.id === picked ? picked : undefined,
     reports,
     options: useSeoPlanReportOptions(reports),
     plan,

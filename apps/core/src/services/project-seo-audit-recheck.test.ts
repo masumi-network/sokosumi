@@ -511,6 +511,85 @@ describe("seoRecheckRecord", () => {
     expect(recheck(next, baseline)?.status).not.toBe("done");
   });
 
+  it("counts a finding without a device once and requires both previous failures to pass", () => {
+    const desktop = { device: "desktop" } as const;
+    const baseline = audit("b", 1, [row("fired"), row("fired", desktop)]);
+    const finding = baseline.payload.findings[0]!;
+    baseline.payload.findings = [{ ...finding, device: null }];
+    baseline.payload.actions[0]!.findingIds = [finding.id];
+
+    const pass = audit("p", 2, [row("pass"), row("pass", desktop)]);
+    const missing = audit("m", 2, [row("pass")]);
+    const open = audit("o", 2, [row("pass"), row("fired", desktop)]);
+    expect(seoRecheckRecord(pass, [baseline])).toMatchObject({
+      findings: { passed: 1, unverified: 0 },
+      actions: { passed: 1 },
+    });
+    expect(recheck(pass, baseline)).toMatchObject({
+      status: "done",
+      pairs: [{ device: "desktop" }, { device: "mobile" }],
+    });
+    expect(seoRecheckRecord(missing, [baseline])).toMatchObject({
+      findings: { unverified: 1 },
+      actions: { unverified: 1 },
+    });
+    expect(recheck(missing, baseline)?.status).not.toBe("done");
+    expect(seoRecheckRecord(open, [baseline])).toMatchObject({
+      findings: { stillOpen: 1 },
+      actions: { stillOpen: 1 },
+    });
+    baseline.payload.checks = [row("fired")];
+    expect(seoRecheckRecord(pass, [baseline])).toMatchObject({
+      findings: { unverified: 1 },
+    });
+    expect(recheck(pass, baseline)?.status).not.toBe("done");
+  });
+
+  it("keeps non-page passes as evidence without crediting a fix", () => {
+    const nonPage = { pageOnly: undefined };
+    const baseline = audit("b", 1, [row("fired", nonPage)]);
+    const pass = audit("n", 2, [row("pass", nonPage)]);
+    const record = seoRecheckRecord(pass, [baseline]);
+    expect(record).toMatchObject({
+      nonPagePassIndices: [0],
+      findings: { unverified: 1, passed: 0 },
+      actions: { unverified: 1, passed: 0 },
+    });
+    expect(recheck(pass, baseline)?.status).toBe("not_compared");
+    expect(seoRecheckSummarySchema.parse(record)).not.toHaveProperty(
+      "nonPagePassIndices",
+    );
+    pass.payload.checks[0]!.ruleKey = "fedcba9876543210";
+    expect(seoRecheckRecord(pass, [baseline])).toMatchObject({
+      nonPagePassIndices: [],
+    });
+  });
+
+  it("limits a focused comparison to the requested page, preserving baseline indices", () => {
+    const other = "https://example.test/other";
+    const baseline = audit(
+      "b",
+      1,
+      [row("fired", { pageUrl: other, rowId: "heading" }), row("fired")],
+      { pageUrls: [other, PAGE] },
+    );
+    const action = baseline.payload.actions[0]!;
+    baseline.payload.actions = [
+      {
+        ...action,
+        id: "other",
+        pageUrl: other,
+        findingIds: ["heading:mobile"],
+      },
+      { ...action, findingIds: ["title:mobile"] },
+    ];
+    const next = audit("n", 2, [row("fired")], { kind: "page_check" });
+    expect(seoRecheckRecord(next, [baseline])).toMatchObject({
+      findingIndices: { stillOpen: [1], unverified: [] },
+      actionIndices: { stillOpen: [1], unverified: [] },
+    });
+  });
+
   it("rejects a pass contradicted by a current issue finding", () => {
     const baseline = audit("b", 1, [row("fired")]);
     const next = audit("n", 2, [row("pass")], {

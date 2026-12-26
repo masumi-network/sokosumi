@@ -48,6 +48,11 @@ const pairKey = (pair: Pick<RecheckPair, "pageUrl" | "rowId" | "device">) =>
 const isRead = (check: Check) =>
   check.result === "pass" || check.result === "fired";
 
+/** A finding with no device must be checked on both desktop and mobile. */
+export function findingDevices(finding: PublicSeoPayload["findings"][number]) {
+  return finding.device ? [finding.device] : (["desktop", "mobile"] as const);
+}
+
 /** Contradictory evidence must not turn a pass into a verified fix by row order. */
 export function checksByIssue(payload: PublicSeoPayload) {
   const checks = new Map<string, Check | undefined>();
@@ -58,9 +63,7 @@ export function checksByIssue(payload: PublicSeoPayload) {
   }
   for (const finding of payload.findings) {
     if (!SEO_ISSUE_SEVERITIES.has(finding.severity)) continue;
-    for (const device of finding.device
-      ? [finding.device]
-      : ["desktop", "mobile"]) {
+    for (const device of findingDevices(finding)) {
       const key = issueIdentity(payload, { ...finding, device });
       if (checks.get(key)?.result === "pass") checks.delete(key);
     }
@@ -130,7 +133,7 @@ export function recheckOutcome(
 ): RecheckOutcome {
   const before = baseline.check,
     after = next.check;
-  // Only a rule a full audit read on the page alone, with the same rule and the same final address, shows the owner's fix.
+  // Only a rule a full audit read on the page alone, with the same rule and the same final address, can close an action.
   if (
     baseline.audit.payload.kind === "audit_full" &&
     next.audit.payload.kind === "audit_full" &&
@@ -200,9 +203,24 @@ export function recheckSeoAuditActions(
         (stored?.pairs ?? []).map((pair) => [pairKey(pair), pair]),
       );
       const pairs = new Map<string, RecheckPair>();
-      for (const id of action.findingIds) {
+      const linked = action.findingIds.flatMap((id) => {
         const finding = findings.get(id);
-        if (!finding) continue;
+        if (!finding) return [];
+        if (finding.device) return [finding];
+        const rows = findingDevices(finding).map((device) => ({
+          ...finding,
+          device,
+        }));
+        // A later failure on another device cannot fill a gap in the original evidence.
+        return rows.every(
+          (row) =>
+            checks.get(audit)!.get(issueIdentity(audit.payload, row))
+              ?.result === "fired",
+        )
+          ? rows
+          : [finding];
+      });
+      for (const finding of linked) {
         const key = issueIdentity(audit.payload, finding);
         if (pairs.has(key)) continue;
         const pair: RecheckPair = {

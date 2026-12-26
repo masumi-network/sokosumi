@@ -104,7 +104,7 @@ async function delivered(
     fileStatus?: TaskFileStatus;
     kind?: string;
     projectId?: string;
-    shared?: boolean;
+    shared?: boolean | "ga4";
   } = {},
 ) {
   const audit = options.projectId ? null : await createAudit(context);
@@ -141,7 +141,10 @@ async function delivered(
       kind: options.kind ?? "audit_full",
       source: "seo_coworker",
       sourceKey: randomUUID(),
-      payload: { pageUrls: [url], plan: { steps: [{ action }] } },
+      payload: {
+        pageUrls: [url],
+        ...(options.shared !== "ga4" && { plan: { steps: [{ action }] } }),
+      },
     },
   });
   if (options.shared)
@@ -150,11 +153,20 @@ async function delivered(
       data: {
         ...provenance,
         kind: "task_search_plan",
-        source: "search_console",
+        source: options.shared === "ga4" ? "ga4" : "search_console",
         visibility: "SHARED",
         sourceKey: `task_search_plan:${report.id}`,
         ownerId: context.ownerId,
-        payload: { steps: [{ action: "Use the shared Search Console plan" }] },
+        payload: {
+          steps: [
+            {
+              action:
+                options.shared === "ga4"
+                  ? action
+                  : "Use the shared Search Console plan",
+            },
+          ],
+        },
       },
     });
 }
@@ -337,6 +349,26 @@ describe.skipIf(!enabled)("Task-bound SEO history on PostgreSQL", () => {
           windowEnd: null,
         },
       ],
+    });
+  });
+
+  it("keeps the previous Analytics-only plan when the public report has no plan", async () => {
+    const url = "https://shop.analytics-example.test/buy";
+    await delivered(
+      own,
+      url,
+      "Check the purchase path",
+      new Date("2026-10-04"),
+      { shared: "ga4" },
+    );
+    const response = await read(await createRunning(own, url));
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(
+      seoTaskPlanHistorySchema.parse((await response.json()).data).previousPlan,
+    ).toEqual({
+      deliveredOn: "2026-10-04",
+      source: "ga4",
+      steps: [{ action: "Check the purchase path" }],
     });
   });
 

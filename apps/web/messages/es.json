@@ -17663,7 +17663,7 @@
           "title": "Seguimiento de la auditoría del {day}",
           "actions": "Acciones anteriores ({total, number}) · {passed, number} superaron todas las pruebas, {partial, number} solo algunas, {stillOpen, number} siguen pendientes y {unverified, number} sin verificar.",
           "findings": "Problemas anteriores ({total, number}) · {passed, number} superaron la prueba, {stillOpen, number} persisten y {unverified, number} sin verificar.",
-          "note": "Incluido en esta auditoría. Contamos cada dispositivo por separado. Superar la prueba no indica qué cambio ayudó."
+          "note": "Incluido en esta auditoría. Un resultado queda sin verificar si faltan pruebas, si son distintas o si dependen de factores externos a la página. Superar la prueba no indica qué causó el cambio."
         },
         "title": "Desde la comprobación del {day}",
         "cardTitle": "Resultados de las pruebas desde la comprobación del {day}",

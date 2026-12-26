@@ -4739,6 +4739,97 @@ describe.skipIf(!enabled)(
         },
       };
     }
+    it("imports the Task strategy from GA4 only for readers of its source Task", async () => {
+      const { sharedWorkspaceId, sharedProjectId, requester, page, close } =
+        await sharedAuditProject();
+      try {
+        const task = await prisma.task.create({
+          data: {
+            name: "Completed Analytics strategy",
+            workspaceId: sharedWorkspaceId,
+            ownerId: userId,
+            projectId: sharedProjectId,
+            status: "COMPLETED",
+            visibility: "PUBLIC",
+            assigneeId: coworkerId,
+          },
+        });
+        const start = { ...legacyReport(), request: { url: page.url } };
+        const summary = "The guide received 12 sessions.";
+        const report = JSON.stringify({
+          kind: "site",
+          rulebookVersion: start.rulebookVersion,
+          pages: [start],
+          taskAnalyticsPlan: task.id,
+          recommendedPlan: {
+            pageUrl: page.url,
+            action: "Improve the guide",
+            why: summary,
+            summary,
+            nextCheck: "Compare the next period.",
+          },
+        });
+        const file = await prisma.taskFile.create({
+          data: {
+            taskId: task.id,
+            name: `seo-report-${task.id}.json`,
+            fileUrl: `https://seo-test.public.blob.vercel-storage.com/tasks/${task.id}/report.json`,
+            mimeType: "application/json",
+            size: BigInt(Buffer.byteLength(report)),
+            uploadedByCoworkerId: coworkerId,
+          },
+        });
+        const importPlan = () =>
+          importProjectSeoAudit(
+            requester,
+            { taskId: task.id, fileId: file.id },
+            { fetchImpl: async () => new Response(report) },
+          );
+        await expect(importPlan()).rejects.toThrow(/Analytics plan/);
+        expect(
+          await prisma.projectSeoObservation.count({
+            where: { sourceTaskId: task.id },
+          }),
+        ).toBe(0);
+        await prisma.projectSeoAnalysis.create({
+          data: {
+            projectId: sharedProjectId,
+            idempotencyKey: randomUUID(),
+            requestHash: "analytics-plan",
+            kind: "audit_full",
+            status: "completed",
+            taskId: task.id,
+            pageIds: [page.id],
+            requestedBy: userId,
+            request: {
+              pageUrls: [page.url],
+              countryCode: "US",
+              languageCode: "en",
+              analyticsAccess: {
+                propertyId: "properties/123",
+                connectionVersion: "a".repeat(64),
+              },
+            },
+          },
+        });
+        const imported = await importPlan();
+        expect(JSON.stringify(imported.payload)).not.toContain(summary);
+        const colleague = { ...requester, userId: otherId };
+        const plan = async (includeTaskPlans: boolean) =>
+          (
+            await getProjectSeoWorkspace(colleague, {}, { includeTaskPlans })
+          ).observations.find((r) => r.id === imported.id)?.auditPlan;
+        expect(await plan(true)).toMatchObject({ summary });
+        expect(await plan(false)).toBeUndefined();
+        await prisma.task.update({
+          where: { id: task.id },
+          data: { archivedAt: now },
+        });
+        expect(await plan(true)).toBeUndefined();
+      } finally {
+        await close();
+      }
+    });
     it("imports the Task strategy for organization members and withdraws it when the source is archived", async () => {
       const { sharedWorkspaceId, sharedProjectId, requester, page, close } =
         await sharedAuditProject();

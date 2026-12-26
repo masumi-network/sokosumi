@@ -382,6 +382,59 @@ describe.skipIf(!enabled)("SEO audit recheck against PostgreSQL", () => {
     ]);
   });
 
+  it("keeps the previous full comparison after 50 unrelated page checks", async () => {
+    const earlier = await audit(BEFORE, "fired", { needsAuditRecheck: false });
+    const page = "https://battery-sensei.app/contact";
+    await prisma.projectSeoObservation.createMany({
+      data: Array.from({ length: 50 }, (_, index) => {
+        const observedAt = new Date(+BEFORE + index + 1);
+        return {
+          projectId,
+          kind: "page_check",
+          source: "seo_coworker",
+          sourceKey: `test:${randomUUID()}`,
+          artifactHash: randomUUID(),
+          observedAt,
+          payload: {
+            version: 1,
+            kind: "page_check",
+            requestId: null,
+            pageUrls: [page],
+            observedAt: observedAt.toISOString(),
+            countryCode: "US",
+            languageCode: "en",
+            rulebookVersion: "r1",
+            checks: [],
+            keywords: [],
+            competitors: [],
+            findings: [],
+            actions: [],
+            coverage: { checked: 0, skipped: 0, failed: 0 },
+            notes: [],
+          },
+        };
+      }),
+    });
+    const next = await audit(AFTER, "pass");
+
+    await recheckSeoAudit(next.id);
+
+    expect(
+      await prisma.projectSeoObservation.findUniqueOrThrow({
+        where: { id: next.id },
+        select: { checkSummary: true },
+      }),
+    ).toMatchObject({
+      checkSummary: {
+        recheck: {
+          baselineId: earlier.id,
+          findings: { passed: 1 },
+          actions: { passed: 1 },
+        },
+      },
+    });
+  });
+
   it("changes nothing for an older audit that was not accepted for recheck", async () => {
     await audit(BEFORE, "fired");
     await audit(AFTER, "pass", { needsAuditRecheck: false });

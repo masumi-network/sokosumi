@@ -23755,7 +23755,7 @@ export type SeoTaskPlanHistory = {
     siteKey: string;
     previousPlan: {
         deliveredOn: Date;
-        source: 'search_console' | 'public';
+        source: 'search_console' | 'ga4' | 'public';
         thesis?: string;
         levers?: Array<{
             lever: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';

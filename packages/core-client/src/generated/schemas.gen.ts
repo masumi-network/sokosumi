@@ -98853,6 +98853,7 @@ export const SeoTaskPlanHistorySchema = {
                             type: 'string',
                             enum: [
                                 'search_console',
+                                'ga4',
                                 'public'
                             ]
                         },

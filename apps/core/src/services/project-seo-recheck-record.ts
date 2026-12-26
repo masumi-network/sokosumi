@@ -2,6 +2,7 @@ import type { z } from "@hono/zod-openapi";
 import type { seoRecheckSummarySchema } from "@/schemas/seo-recheck.schema";
 import {
   checksByIssue,
+  findingDevices,
   type RecheckAudit,
   recheckOutcome,
 } from "./project-seo-audit-recheck";
@@ -16,20 +17,26 @@ type Summary = z.infer<typeof seoRecheckSummarySchema>;
 type FindingResult = keyof Summary["findings"];
 type ActionResult = keyof Summary["actions"];
 
+export function recheckPageScope({ payload }: RecheckAudit) {
+  const site = seoHistorySiteKey(payload.pageUrls[0]);
+  const pages = new Set(payload.pageUrls.map(normalizeSeoUrl));
+  return (urls: string[]) =>
+    !!site &&
+    seoHistorySiteKey(urls[0]) === site &&
+    (payload.kind === "audit_full" ||
+      urls.some((page) => pages.has(normalizeSeoUrl(page))));
+}
+
 function baselineFor(next: RecheckAudit, earlier: RecheckAudit[]) {
   const current = next.payload;
-  const site = seoHistorySiteKey(current.pageUrls[0]);
-  const pages = new Set(current.pageUrls.map(normalizeSeoUrl));
+  const inScope = recheckPageScope(next);
   return earlier.find(
     ({ payload, observedAt }) =>
       observedAt < next.observedAt &&
       payload.countryCode === current.countryCode &&
       payload.languageCode === current.languageCode &&
-      site &&
-      seoHistorySiteKey(payload.pageUrls[0]) === site &&
-      (current.kind === "audit_full"
-        ? payload.kind === "audit_full"
-        : payload.pageUrls.some((page) => pages.has(normalizeSeoUrl(page)))),
+      (current.kind !== "audit_full" || payload.kind === "audit_full") &&
+      inScope(payload.pageUrls),
   );
 }
 
@@ -69,32 +76,56 @@ export function seoRecheckRecord(next: RecheckAudit, earlier: RecheckAudit[]) {
     unverified: [],
   };
 
+  const pages = new Set(next.payload.pageUrls.map(normalizeSeoUrl));
+  const inScope = (url: string) =>
+    next.payload.kind === "audit_full" || pages.has(normalizeSeoUrl(url));
+  // These passes depend on evidence beyond the page. Keep them for analysis
+  // within the unverified group, without crediting a fix or changing a status.
+  const nonPagePassIndices: number[] = [];
   for (const [index, finding] of baseline.payload.findings.entries()) {
-    const key = issueIdentity(baseline.payload, finding);
-    const previous = before.get(key);
-    const current = after.get(key);
-    let result: FindingResult = "unverified";
-    if (
-      finding.device &&
-      previous?.result === "fired" &&
-      current &&
-      previous.finalUrl === current.finalUrl &&
-      previous.pageOnly === current.pageOnly
-    ) {
-      const outcome = recheckOutcome(
+    if (!inScope(finding.pageUrl)) continue;
+    const outcomes = findingDevices(finding).map((device) => {
+      const key = issueIdentity(baseline.payload, { ...finding, device });
+      const previous = before.get(key);
+      const current = after.get(key);
+      if (
+        previous?.result !== "fired" ||
+        !current ||
+        previous.finalUrl !== current.finalUrl ||
+        previous.pageOnly !== current.pageOnly
+      )
+        return "not_compared";
+      if (
+        !current.pageOnly &&
+        next.payload.kind === "audit_full" &&
+        current.result === "pass" &&
+        current.ruleKey &&
+        current.ruleKey === previous.ruleKey &&
+        current.finalUrl
+      )
+        return "non_page_pass";
+      return recheckOutcome(
         { audit: baseline, check: previous },
         { audit: next, check: current },
       );
-      if (outcome === "closed") result = "passed";
-      if (outcome === "still_fired") result = "stillOpen";
-    }
-    if (SEO_ISSUE_SEVERITIES.has(finding.severity))
+    });
+    const result: FindingResult = outcomes.every((item) => item === "closed")
+      ? "passed"
+      : outcomes.includes("still_fired")
+        ? "stillOpen"
+        : "unverified";
+    if (SEO_ISSUE_SEVERITIES.has(finding.severity)) {
       findingIndices[result].push(index);
+      if (outcomes.every((item) => item === "non_page_pass"))
+        nonPagePassIndices.push(index);
+    }
     results.set(finding.id, results.has(finding.id) ? "unverified" : result);
   }
 
-  for (const [index, action] of baseline.payload.actions.entries())
+  for (const [index, action] of baseline.payload.actions.entries()) {
+    if (!inScope(action.pageUrl)) continue;
     actionIndices[actionResult(action.findingIds, results)].push(index);
+  }
 
   const summary: Summary = {
     baselineId: baseline.id,
@@ -111,5 +142,5 @@ export function seoRecheckRecord(next: RecheckAudit, earlier: RecheckAudit[]) {
       unverified: actionIndices.unverified.length,
     },
   };
-  return { ...summary, findingIndices, actionIndices };
+  return { ...summary, findingIndices, actionIndices, nonPagePassIndices };
 }

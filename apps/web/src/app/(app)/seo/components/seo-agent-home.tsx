@@ -509,7 +509,9 @@ function SeoAgentPanel({
           <SeoRecheck
             workspace={model.data}
             observationId={
-              message ? selectedPlan.report?.id : brief.lastCheck?.id
+              selectedPlan.selectedId ??
+              brief.lastCheck?.id ??
+              selectedPlan.report?.id
             }
           />
         )}

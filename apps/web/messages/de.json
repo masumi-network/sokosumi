@@ -17661,9 +17661,9 @@
       "runDiff": {
         "followUp": {
           "title": "Nachprüfung des Audits vom {day}",
-          "actions": "Frühere Maßnahmen ({total, number}) · {passed, number} bestanden alle Prüfungen, {partial, number} nur einen Teil, {stillOpen, number} noch offen, {unverified, number} ungeprüft.",
-          "findings": "Frühere Probleme ({total, number}) · {passed, number} jetzt behoben, {stillOpen, number} noch offen, {unverified, number} ungeprüft.",
-          "note": "Im Audit enthalten. Wir zählen jedes Gerät einzeln. Eine bestandene Prüfung zeigt nicht, welche Änderung geholfen hat."
+          "actions": "Frühere Maßnahmen ({total, number}) · {passed, number} bestanden alle Prüfungen, {partial, number} nur einen Teil, {stillOpen, number} noch offen, {unverified, number} unbestätigt.",
+          "findings": "Frühere Probleme ({total, number}) · {passed, number} bestehen jetzt die Prüfung, {stillOpen, number} noch offen, {unverified, number} unbestätigt.",
+          "note": "Im Audit enthalten. Ein Ergebnis bleibt unbestätigt, wenn Prüfungen fehlen, voneinander abweichen oder von weiteren Faktoren außerhalb der Seite abhängen. Eine bestandene Prüfung zeigt nicht, wodurch sich das Ergebnis geändert hat."
         },
         "title": "Seit der Prüfung vom {day}",
         "cardTitle": "Testergebnisse seit der Prüfung vom {day}",
