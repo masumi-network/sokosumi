@@ -72,21 +72,36 @@ function MarketEvidence({
 }) {
   const locale = useLocale();
   const t = useTranslations("App.Seo.analysis");
-  const { top, options } = markets;
-  const shipping = options.some(
-    (o) => o.ships && o.countryCode === active.countryCode,
+  const selected = markets.options.find(
+    (o) =>
+      o.countryCode === active.countryCode &&
+      o.languageCode === active.languageCode,
   );
-  if (!top && !shipping) return null;
+  if (!selected) return null;
   const country = seoMarketName(locale, active.countryCode, null);
+  const activity =
+    selected.completions && markets.period
+      ? t(markets.action === "buy" ? "marketPurchases" : "marketGoals", {
+          country,
+          count: selected.completions,
+          ...markets.period,
+        })
+      : markets.top?.key === active.countryCode
+        ? t("marketTraffic", {
+            country,
+            count: selected.clicks,
+            impressions: selected.impressions,
+          })
+        : null;
+  const demand = selected.volume
+    ? t("marketDemand", { count: selected.volume, country })
+    : null;
+  if (!activity && !selected.ships && !demand) return null;
   return (
     <SeoSetupStatus found>
-      {top
-        ? t("marketTraffic", {
-            country: seoMarketName(locale, top.key, null),
-            count: top.clicks,
-          })
-        : null}
-      {shipping ? " " + t("marketShipping", { country }) : null}
+      {[activity, demand, selected.ships && t("marketShipping", { country })]
+        .filter(Boolean)
+        .join(" ")}
     </SeoSetupStatus>
   );
 }
@@ -120,6 +135,12 @@ export function SeoMarketPreview({
     page?.url,
     now.valueOf(),
     model.statisticsSync?.searchConsolePropertyId,
+    model.statisticsSync?.analytics?.propertyId,
+    goal?.canEdit ? goal.action : detected?.action,
+    !!goal?.canEdit &&
+      goal.secondaryAction !==
+        model.brief.data?.pages.find((p) => p.pageId === page?.id)
+          ?.secondaryAction,
   );
   const preference = model.marketPreference;
   const main = editable
@@ -293,11 +314,13 @@ export function SeoMarketAlternatives({
                   >
                     <span className="font-medium text-foreground">{name}</span>
                     <span>
-                      {clicks
-                        ? t("countryClicks", { count: clicks })
-                        : ships
-                          ? t("shipsHere")
-                          : t("marketLanguage")}
+                      {option.completions
+                        ? t("countryGoals", { count: option.completions })
+                        : clicks
+                          ? t("countryClicks", { count: clicks })
+                          : ships
+                            ? t("shipsHere")
+                            : t("marketLanguage")}
                     </span>
                   </button>
                 </li>

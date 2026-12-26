@@ -90,3 +90,33 @@ it("requires a confident market decision and never sends audience text to the ju
     await suggestRankingMarkets({ ...page, shippingCountries: ["FR"] }),
   ).toEqual([]);
 });
+
+it("keeps country totals out of shared model requests and respects the commercial goal", async () => {
+  const { suggestRankingMarkets } = await import("./seo-brief-suggestion");
+  const input = {
+    action: "buy" as const,
+    locales: ["en", "de"],
+    primaryLocale: "en",
+    shippingCountries: ["DE"],
+    marketOutcomes: {
+      action: "buy" as const,
+      propertyId: "private-property",
+      from: "2026-01-01",
+      to: "2026-01-31",
+      countries: [{ countryCode: "DE", count: 1234 }],
+    },
+  };
+  evaluator.mockResolvedValueOnce({ answers: { DE: { probability: 0.94 } } });
+  expect(await suggestRankingMarkets(input, "newsletter")).toEqual([
+    { countryCode: "DE", languageCode: "de", reason: "shipping" },
+  ]);
+  const state = evaluator.mock.calls.at(-1)?.[0].state;
+  expect(JSON.parse(state)).toMatchObject({
+    action: "buy",
+    secondaryAction: "newsletter",
+  });
+  expect(state).not.toMatch(/1234|private-property/);
+  expect(await suggestRankingMarkets({ ...input, role: "support" })).toEqual(
+    [],
+  );
+});

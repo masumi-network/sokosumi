@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { seoMarketSuggestions } from "./seo-market-suggestions";
-import { seoTestWorkspace } from "./seo-test-fixture";
+import { seoTestKeyword, seoTestWorkspace } from "./seo-test-fixture";
 
 const now = Date.parse("2026-12-24");
 const page = { action: null, primaryLocale: "de", locales: ["de", "fr"] };
@@ -111,4 +111,120 @@ describe("SEO market suggestions", () => {
       market: { countryCode: "CH", languageCode: "de" },
     });
   });
+});
+
+it("does not promote two clicks and gives matching purchase evidence precedence over more clicks", () => {
+  const data = site();
+  expect(
+    seoMarketSuggestions(site([["ES", 2]]), page, undefined, now).top,
+  ).toBeUndefined();
+  const url = data.pages[0].url;
+  const goal = {
+    ...page,
+    action: "buy" as const,
+    marketOutcomes: {
+      propertyId: "properties/4",
+      action: "buy" as const,
+      from: "2026-11-20",
+      to: "2026-12-20",
+      countries: [{ countryCode: "CH", count: 6 }],
+    },
+  };
+  const result = seoMarketSuggestions(
+    data,
+    goal,
+    url,
+    now,
+    undefined,
+    "properties/4",
+  );
+  expect(result.origin).toMatchObject({
+    source: "outcomes",
+    market: { countryCode: "CH" },
+  });
+  expect(
+    seoMarketSuggestions(data, goal, url, now, undefined, "properties/5").origin
+      .source,
+  ).toBe("page");
+  expect(
+    seoMarketSuggestions(
+      data,
+      {
+        ...goal,
+        marketAdvice: [
+          { countryCode: "AT", languageCode: "de", reason: "traffic" },
+        ],
+      },
+      url,
+      now,
+      undefined,
+      "properties/5",
+    ).origin.source,
+  ).toBe("traffic");
+  expect(
+    seoMarketSuggestions(
+      data,
+      goal,
+      url,
+      now,
+      undefined,
+      "properties/4",
+      "read",
+    ).origin.source,
+  ).not.toBe("outcomes");
+  expect(
+    seoMarketSuggestions(
+      data,
+      goal,
+      url,
+      now + 40 * 86400000,
+      undefined,
+      "properties/4",
+    ).origin.source,
+  ).not.toBe("outcomes");
+  expect(
+    seoMarketSuggestions(
+      data,
+      { ...goal, shippingCountries: ["DE"] },
+      url,
+      now,
+      undefined,
+      "properties/4",
+    ).origin.market.countryCode,
+  ).toBe("DE");
+});
+it("ranks approved markets using direct-fit buying demand once per term and never adds a market on volume alone", () => {
+  const data = site([]);
+  const keyword = seoTestKeyword({
+    countryCode: "DE",
+    languageCode: "de",
+    fit: "direct",
+    conversion: "high",
+    observedAt: new Date(now),
+    volume: 200,
+  });
+  data.keywords = [
+    keyword,
+    { ...keyword, device: "mobile" },
+    { ...keyword, keyword: "books", fit: "partial", volume: 50000 },
+    { ...keyword, keyword: "history", conversion: "low" },
+    { ...keyword, keyword: "other", pageUrl: "https://other.com/" },
+  ];
+  const result = seoMarketSuggestions(
+    data,
+    {
+      ...page,
+      action: "buy",
+      marketAdvice: [
+        { countryCode: "AT", languageCode: "de", reason: "shipping" },
+        { countryCode: "DE", languageCode: "de", reason: "shipping" },
+      ],
+    },
+    data.pages[0].url,
+    now,
+  );
+  expect(result.advice.map((m) => [m.countryCode, m.volume])).toEqual([
+    ["DE", 200],
+    ["AT", 0],
+  ]);
 });

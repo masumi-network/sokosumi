@@ -124,12 +124,20 @@ export function SeoAnalysisDialog({
     full ? auditedPage?.id : undefined,
   );
   const now = useNow();
+  const pageGoal =
+    form.reviewGoal?.pageId === auditedPage?.id ? form.reviewGoal : null;
   const markets = seoMarketSuggestions(
     form.workspace,
     detected,
     auditedPage?.url,
     now.valueOf(),
     model.statisticsSync?.searchConsolePropertyId,
+    form.analytics.propertyId,
+    pageGoal ? pageGoal.action : detected?.action,
+    !!pageGoal &&
+      pageGoal.secondaryAction !==
+        model.brief?.data?.pages.find((p) => p.pageId === auditedPage?.id)
+          ?.secondaryAction,
   );
   const defaultMarket = markets.origin;
   const [freeMarket] = useState(() =>
@@ -218,7 +226,7 @@ export function SeoAnalysisDialog({
           checked={Boolean(detected)}
         />
       ) : null}
-      {full && !model.googleConnected && (
+      {full && model.googleDisconnected && (
         <div className="text-muted-foreground flex items-start gap-2 text-sm">
           <Search aria-hidden className="mt-0.5 size-4 shrink-0" />
           <p>

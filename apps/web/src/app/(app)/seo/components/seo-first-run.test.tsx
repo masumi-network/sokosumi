@@ -27,7 +27,6 @@ import messages from "../../../../../messages/en.json";
 import { SeoSetupCard } from "./seo-setup";
 import { seoSetup } from "./seo-setup-model";
 import {
-  openStatisticsSetup,
   SEO_TEST_AUDIT,
   seoTestCheckedAudit,
   seoTestMetric,
@@ -476,7 +475,10 @@ describe("SEO audit first run", () => {
     await renderWorkspace(workspace);
     const setup = within(screen.getByTestId("seo-setup"));
     await user.click(
-      await setup.findByRole("combobox", { name: "Suggested goal · Buy" }),
+      await setup.findByRole("button", { name: "Suggested goal · Buy" }),
+    );
+    await user.click(
+      setup.getByRole("combobox", { name: copy.setup.goal.question }),
     );
     await user.click(await screen.findByRole("option", { name: "Read" }));
     await user.click(
@@ -539,29 +541,31 @@ describe("SEO audit first run", () => {
     });
     await renderWorkspace(workspace);
     const setup = within(screen.getByTestId("seo-setup"));
-    const picker = (name = "Add secondary goal") =>
-      setup.findByRole("combobox", { name });
-    await user.click(await picker());
+    await user.click(
+      await setup.findByRole("button", { name: /Suggested goal.*Buy/ }),
+    );
+    const picker = (name = copy.brief.secondaryAction) =>
+      setup.getByRole("combobox", { name });
+    await user.click(picker());
     expect(screen.queryByRole("option", { name: "Buy" })).toBeNull();
     await user.click(await screen.findByRole("option", { name: "Read" }));
-    await user.click(
-      await setup.findByRole("combobox", { name: /goal.*Buy/i }),
-    );
+    await user.click(picker(copy.setup.goal.question));
     await user.click(await screen.findByRole("option", { name: "Read" }));
-    expect(await picker()).toBeVisible();
-    await user.click(
-      await setup.findByRole("combobox", { name: /goal.*Read/i }),
-    );
+    expect(picker()).toHaveTextContent(copy.brief.unset);
+    await user.click(picker(copy.setup.goal.question));
     await user.click(await screen.findByRole("option", { name: "Buy" }));
-    await user.click(await picker());
+    await user.click(picker());
     await user.click(
       await screen.findByRole("option", { name: "Newsletter signup" }),
     );
-    await user.click(await picker("Secondary · Newsletter signup"));
+    expect(
+      setup.getByRole("button", { name: /Buy.*Newsletter signup/ }),
+    ).toBeVisible();
+    await user.click(picker());
     await user.click(
-      await screen.findByRole("option", { name: "Remove secondary goal" }),
+      await screen.findByRole("option", { name: copy.brief.unset }),
     );
-    await user.click(await picker());
+    await user.click(picker());
     await user.click(
       await screen.findByRole("option", { name: "Newsletter signup" }),
     );
@@ -1023,27 +1027,73 @@ describe("SEO audit first run", () => {
     ).toHaveLength(1);
   });
 
-  it("offers Google settings in the agent's next step once the account is connected", async () => {
-    const workspace = seoTestWorkspace();
-    // A finished check: the setup card is gone and the agent lists its next steps.
-    workspace.observations = [
-      {
-        id: "962a86bb-5702-4d64-a6c4-15be5bf8ed80",
-        kind: "page_check",
-        source: "seo_coworker",
-        observedAt: new Date("2026-10-01T10:00:00Z"),
-        pageIds: workspace.scope.pageIds,
-        scopeVersion: 2,
-        sourceTaskId: null,
-        countryCode: "US",
-        languageCode: "en",
-        devices: ["desktop"],
-        rulebookVersion: "html-v1",
-        artifactHash: "checked-html",
-        issues: 0,
-        coverage: { checked: 2, skipped: 0, failed: 0 },
+  it.each([1, 9])(
+    "keeps Google connected without an exact metrics snapshot for %i pages",
+    async (count) => {
+      const workspace = seoTestCheckedAudit();
+      for (let i = 1; i < count; i++) {
+        const id = crypto.randomUUID();
+        workspace.pages.push({
+          ...workspace.pages[0],
+          id,
+          url: "https://example.com/" + i,
+        });
+        workspace.scope.pageIds.push(id);
+      }
+      network(workspace, {
+        connection: (provider) => ({
+          provider,
+          name: provider,
+          status: "connected",
+          source: "native",
+        }),
+      });
+      const pageId = workspace.pages[0].id;
+      await renderWorkspace(workspace, count === 1 ? "?pageId=" + pageId : "");
+      const verdict = await screen.findByTestId("seo-agent-verdict");
+      if (count === 1)
+        expect(
+          await screen.findByTestId("seo-plan-inline-chat"),
+        ).toContainElement(verdict);
+      expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
+      expect(screen.queryByTestId("seo-agent-statistics")).toBeNull();
+    },
+  );
+  it("keeps the click trend inside a single scoped conversation", async () => {
+    const workspace = seoTestCheckedAudit();
+    const metric = seoTestMetric();
+    metric.points.unshift({ date: "2026-01-01", value: 1 });
+    workspace.metrics = [metric];
+    network(workspace);
+    await renderWorkspace(workspace, "?pageId=" + workspace.pages[0].id);
+    expect(await screen.findByTestId("seo-plan-inline-chat")).toContainElement(
+      screen.getByTestId("seo-agent-graphics"),
+    );
+  });
+  it("does not offer a transient single-provider approval while Analytics is loading", async () => {
+    const workspace = seoTestCheckedAudit();
+    const waiting = Promise.withResolvers<void>();
+    network(workspace, {
+      connection: async (provider) => {
+        if (provider === "ga4") await waiting.promise;
+        return {
+          provider,
+          name: provider,
+          status: "not_connected",
+          source: "none",
+        };
       },
-    ];
+    });
+    await renderWorkspace(workspace);
+    await screen.findByTestId("seo-agent-verdict");
+    expect(screen.queryByTestId("seo-agent-statistics")).toBeNull();
+    waiting.resolve();
+    expect(
+      await screen.findByText(copy.agent.analyticsNotice.titleBoth),
+    ).toBeVisible();
+  });
+  it("only names the missing connection when no metrics match the selection", async () => {
+    const workspace = seoTestCheckedAudit();
     network(workspace, {
       connection: (provider) => ({
         provider,
@@ -1053,47 +1103,10 @@ describe("SEO audit first run", () => {
       }),
     });
     await renderWorkspace(workspace);
-    const text = await screen.findByText(copy.agent.steps.sync.search_console);
     expect(
-      screen.queryByText(copy.agent.steps.connect.search_console),
-    ).toBeNull();
-    // One action: the account's menu is in the sync dialog. The step is the banner, not a row of the list.
-    const row = text.closest<HTMLElement>(
-      '[data-testid="seo-statistics-banner"]',
-    );
-    if (!row) throw new Error("no statistics banner");
-    expect(
-      within(row).getByRole("heading", { name: copy.agent.connectedSearch }),
+      await screen.findByText(copy.agent.analyticsNotice.title),
     ).toBeVisible();
-    // The banner is the first thing on the tab: it stands over the result.
-    expect(
-      row.compareDocumentPosition(screen.getByTestId("seo-agent-verdict")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      within(row)
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(["Google connections"]);
-    // The dialog marks this banner's source.
-    await userEvent.click(within(row).getByRole("button"));
-    const dialog = await screen.findByRole("dialog", {
-      name: "Google connections",
-    });
-    expect(
-      within(dialog).getByRole("region", { name: "Search Console" }),
-    ).toHaveAttribute("aria-current", "true");
-    // Without a source no connected source is marked.
-    await userEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
-    await openStatisticsSetup(userEvent);
-    const reopened = await screen.findByRole("dialog", {
-      name: "Google connections",
-    });
-    expect(
-      await within(reopened).findByRole("region", { name: "Search Console" }),
-    ).toBeVisible();
-    for (const region of within(reopened).getAllByRole("region"))
-      expect(region).not.toHaveAttribute("aria-current");
+    expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
   });
 
   it("asks for the account on the Traffic tab while no account is connected", async () => {

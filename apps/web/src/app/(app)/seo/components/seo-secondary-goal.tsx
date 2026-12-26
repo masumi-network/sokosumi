@@ -1,63 +1,63 @@
 "use client";
 
-import { Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
-import { type BriefPage, SEO_SECONDARY_ACTIONS } from "./seo-brief-model";
+import { useId } from "react";
+import { SEO_BRIEF_ACTIONS, SEO_SECONDARY_ACTIONS } from "./seo-brief-model";
+import { SeoField, SeoSelect, seoFieldHelpId } from "./seo-form-fields";
+import type { useSeoSetupGoal } from "./use-seo-setup-goal";
 
-export function SeoSecondaryGoal({
-  page: { action, secondaryAction },
-  onChange,
+/** The same editor in the goal disclosure and in advanced setup. */
+export function SeoGoalFields({
+  goal,
 }: {
-  page: Pick<BriefPage, "action" | "secondaryAction">;
-  onChange: (value: BriefPage["secondaryAction"]) => void;
+  goal: ReturnType<typeof useSeoSetupGoal>;
 }) {
-  const t = useTranslations("App.Seo.brief");
-  if (!action || action === "none") return null;
-  const label = secondaryAction
-    ? t("secondary", {
-        goal: t(`actions.${secondaryAction.replaceAll(" ", "_")}`),
-      })
-    : t("addSecondary");
+  const t = useTranslations("App.Seo");
+  const main = useId();
+  const secondary = useId();
+  const option = (value: string) => ({
+    value,
+    label: t(`brief.actions.${value.replaceAll(" ", "_")}`),
+  });
   return (
-    <Select
-      value={secondaryAction ?? ""}
-      onValueChange={(value) =>
-        onChange(SEO_SECONDARY_ACTIONS.find((option) => option === value))
-      }
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={label}
-        className="max-w-full cursor-pointer justify-start gap-1.5 px-2 py-1 text-start text-sm whitespace-normal data-[size=sm]:h-auto pointer-coarse:min-h-12"
-      >
-        {!secondaryAction && <Plus aria-hidden className="size-3.5" />}
-        <span className="min-w-0 wrap-anywhere">{label}</span>
-      </SelectTrigger>
-      <SelectContent
-        align="start"
-        position="popper"
-        className="max-w-[min(18rem,calc(100vw-2rem))]"
-      >
-        <p className="max-w-60 px-2 py-1.5 text-muted-foreground text-xs whitespace-normal">
-          {t("secondaryHint")}
-        </p>
-        {secondaryAction && (
-          <SelectItem value="remove">{t("removeSecondary")}</SelectItem>
-        )}
-        {SEO_SECONDARY_ACTIONS.filter((value) => value !== action).map(
-          (value) => (
-            <SelectItem key={value} value={value}>
-              {t(`actions.${value.replaceAll(" ", "_")}`)}
-            </SelectItem>
-          ),
-        )}
-      </SelectContent>
-    </Select>
+    <>
+      <SeoField id={main} label={t("setup.goal.question")}>
+        <SeoSelect
+          id={main}
+          value={goal.action ?? "automatic"}
+          onValueChange={(value) =>
+            goal.choose(SEO_BRIEF_ACTIONS.find((a) => a === value) ?? null)
+          }
+          options={[
+            { value: "automatic", label: t("setup.goal.autoOption") },
+            ...SEO_BRIEF_ACTIONS.map(option),
+          ]}
+        />
+      </SeoField>
+      {goal.chooseSecondary && goal.action && goal.action !== "none" && (
+        <SeoField
+          id={secondary}
+          label={t("brief.secondaryAction")}
+          help={t("brief.secondaryHint")}
+        >
+          <SeoSelect
+            id={secondary}
+            describedBy={seoFieldHelpId(secondary)}
+            value={goal.secondaryAction ?? "remove"}
+            onValueChange={(value) =>
+              goal.chooseSecondary?.(
+                SEO_SECONDARY_ACTIONS.find((a) => a === value),
+              )
+            }
+            options={[
+              { value: "remove", label: t("brief.unset") },
+              ...SEO_SECONDARY_ACTIONS.filter((a) => a !== goal.action).map(
+                option,
+              ),
+            ]}
+          />
+        </SeoField>
+      )}
+    </>
   );
 }

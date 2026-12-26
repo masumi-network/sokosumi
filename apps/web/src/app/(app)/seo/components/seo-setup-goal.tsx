@@ -10,16 +10,13 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { SEO_BRIEF_ACTIONS, SEO_BRIEF_PAGE_LIMIT } from "./seo-brief-model";
-import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SEO_BRIEF_PAGE_LIMIT } from "./seo-brief-model";
+
 import { SeoMarketPreview } from "./seo-market-preview";
-import { SeoSecondaryGoal } from "./seo-secondary-goal";
+import { SeoGoalFields } from "./seo-secondary-goal";
 import { SeoGoalHeadline, SeoSetupStatus } from "./seo-setup-review";
 import type { useSeoSetupGoal } from "./use-seo-setup-goal";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
-
-const AUTOMATIC = "automatic";
-const ACTION_FIELD = "seo-setup-action";
 
 export function SeoSetupGoal({
   model,
@@ -66,7 +63,9 @@ export function SeoSetupGoal({
               <SeoGoalHeadline
                 goal={model.setupGoalAdvanced ? undefined : goal}
               >
-                {summary}
+                {model.setupGoalAdvanced && goal.secondaryAction
+                  ? [summary, label(goal.secondaryAction)].join(" + ")
+                  : summary}
               </SeoGoalHeadline>
             ) : (
               <SeoSetupStatus found={false}>{summary}</SeoSetupStatus>
@@ -78,7 +77,7 @@ export function SeoSetupGoal({
           {t("analysis.mapSearching")}
         </SeoSetupStatus>
       ) : (
-        <SeoMarketPreview model={model} editable={full} />
+        <SeoMarketPreview model={model} goal={goal} editable={full} />
       )}
       {suggestion?.audience && !model.brief.data?.revision ? (
         <p className="text-sm break-words">{suggestion.audience}</p>
@@ -118,31 +117,7 @@ export function SeoSetupGoal({
         <CollapsibleContent className="grid min-w-0 basis-full gap-3 py-1">
           {goal.canEdit ? (
             <>
-              <SeoField id={ACTION_FIELD} label={t("setup.goal.question")}>
-                <SeoSelect
-                  id={ACTION_FIELD}
-                  value={goal.action ?? AUTOMATIC}
-                  onValueChange={(value) =>
-                    goal.choose(
-                      SEO_BRIEF_ACTIONS.find((action) => action === value) ??
-                        null,
-                    )
-                  }
-                  options={[
-                    {
-                      value: AUTOMATIC,
-                      label: t("setup.goal.autoOption"),
-                    },
-                    ...SEO_BRIEF_ACTIONS.map((value) => ({
-                      value,
-                      label: label(value),
-                    })),
-                  ]}
-                />
-              </SeoField>
-              {goal.chooseSecondary && (
-                <SeoSecondaryGoal page={goal} onChange={goal.chooseSecondary} />
-              )}
+              <SeoGoalFields goal={goal} />
               {goal.changed ? (
                 <p role="status" className="text-muted-foreground text-sm">
                   {t(

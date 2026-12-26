@@ -106,11 +106,13 @@ export function RankingExtras({
         <span className="min-w-0 text-sm wrap-anywhere">
           {seoMarketName(locale, m.countryCode, m.languageCode)}
           <span className="text-muted-foreground block text-xs font-normal">
-            {m.reason === "shipping"
-              ? t("shipsHere")
-              : m.reason === "regional"
-                ? t("localVersion")
-                : t("countryClicks", { count: m.clicks })}
+            {m.completions
+              ? t("countryGoals", { count: m.completions })
+              : m.reason === "shipping"
+                ? t("shipsHere")
+                : m.reason === "regional"
+                  ? t("localVersion")
+                  : t("countryClicks", { count: m.clicks })}
           </span>
         </span>
         <span className="col-start-2 text-xs tabular-nums @min-[20rem]:col-start-3">

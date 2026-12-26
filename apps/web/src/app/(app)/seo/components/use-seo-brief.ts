@@ -20,6 +20,7 @@ import {
   seoViewerHeaders,
 } from "@/lib/seo/owner";
 import { SEO_BRIEF_ACTIONS } from "./seo-brief-model";
+import { savedSeoStatistics } from "./seo-statistics-model";
 
 export function suggestionPages(
   data: ProjectSeoWorkspace,
@@ -61,7 +62,9 @@ export function useSeoGoalSuggestion(
   viewerId: string | undefined,
   organizationId: string | null,
   pageId: string | undefined,
+  workspace: ProjectSeoWorkspace,
 ) {
+  const snapshot = savedSeoStatistics(workspace.metrics, "ga4");
   const suggestion = useQuery<SeoBriefSuggestion | null>({
     queryKey: [
       "seo-goal-suggestion",
@@ -70,6 +73,9 @@ export function useSeoGoalSuggestion(
       owner.kind,
       owner.id,
       pageId,
+      snapshot?.id,
+      snapshot?.propertyId,
+      snapshot?.observedAt,
     ],
     enabled: Boolean(viewerId && pageId),
     retry: false,
@@ -139,6 +145,20 @@ export function useSeoBrief(
       return response.json();
     },
   });
+  const refreshSuggestions = async (
+    refetchType: "active" | "none" = "active",
+  ) => {
+    const queryKey = [
+      "seo-goal-suggestion",
+      viewerId,
+      organizationId,
+      owner.kind,
+      owner.id,
+    ];
+    // Invalidation alone would reuse an in-flight first read for the previous goals.
+    await client.cancelQueries({ queryKey });
+    await client.invalidateQueries({ queryKey, refetchType });
+  };
   async function saveWithRevision(
     body: SaveSeoAuditBriefRequest,
   ): Promise<number | "conflict" | "error"> {
@@ -153,6 +173,7 @@ export function useSeoBrief(
       if (!result.ok) return result.error.status === 409 ? "conflict" : "error";
       await client.cancelQueries({ queryKey: key, exact: true });
       client.setQueryData(key, result.value);
+      void refreshSuggestions();
       return result.value.revision;
     } catch {
       return "error";
@@ -163,6 +184,7 @@ export function useSeoBrief(
       .contextual
       ? undefined
       : query.data,
+    refreshSuggestions,
     invalidate: () => client.invalidateQueries({ queryKey: key, exact: true }),
     error: query.isError,
     retrying: query.isPending && query.errorUpdatedAt > 0,

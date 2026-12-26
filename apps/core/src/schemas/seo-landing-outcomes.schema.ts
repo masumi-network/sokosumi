@@ -51,6 +51,16 @@ export const seoGoalInvestigation = z.strictObject({
 });
 export type SeoGoalInvestigation = z.infer<typeof seoGoalInvestigation>;
 
+// Only retain repeated outcomes. Unknown or small groups are never imputed as zero.
+export const seoOutcomeCountries = z
+  .array(
+    z.strictObject({
+      countryCode: z.string().regex(/^[A-Z]{2}$/),
+      count: z.number().int().min(3),
+    }),
+  )
+  .max(32);
+
 export const privateLandingOutcomeSchema = z
   .strictObject({
     version: z.literal(1),
@@ -68,6 +78,7 @@ export const privateLandingOutcomeSchema = z
         z.strictObject({
           pageUrl: seoUrlSchema,
           event: seoLandingEventSchema,
+          countries: seoOutcomeCountries.optional(),
           count: z.number().int().nonnegative(),
         }),
       )

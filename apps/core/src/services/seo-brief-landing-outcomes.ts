@@ -88,6 +88,20 @@ export function landingOutcome(
   return result;
 }
 
+export function landingOutcomesWhere(
+  actor: SeoActor,
+  pageIds: string[],
+): Prisma.ProjectSeoObservationWhereInput {
+  return {
+    ...seoOwnerWhere(actor),
+    ownerId: seoGoogleDataOwnerId(actor),
+    visibility: "PRIVATE",
+    kind: SEO_LANDING_OUTCOMES_KIND,
+    source: "ga4",
+    pageIds: { hasSome: pageIds },
+  };
+}
+
 export async function briefNamedOutcomes(
   actor: SeoActor,
   pages: { id: string; url: string }[],
@@ -109,14 +123,10 @@ export async function briefNamedOutcomes(
   // Use the same bounded history as other SEO projections. Older, unseen periods never contribute a zero.
   // In an organization Workspace any member's GA4 reads of the report count; the newest sets each page's source (ADR 0095).
   const records = await client.projectSeoObservation.findMany({
-    where: {
-      ...seoOwnerWhere(actor),
-      ownerId: seoGoogleDataOwnerId(actor),
-      visibility: "PRIVATE",
-      kind: SEO_LANDING_OUTCOMES_KIND,
-      source: "ga4",
-      pageIds: { hasSome: pages.map((p) => p.id) },
-    },
+    where: landingOutcomesWhere(
+      actor,
+      pages.map((p) => p.id),
+    ),
     orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     take: SEO_RESULT_LIMIT,
     select: {

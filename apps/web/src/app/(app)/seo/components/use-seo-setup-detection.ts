@@ -19,6 +19,7 @@ export function useSeoSetupDetection(
     session?.user.id,
     session?.session.activeOrganizationId ?? null,
     pageId,
+    model.data,
   );
   return { detected: setupGoalSuggestion, detecting: inspectingPage };
 }

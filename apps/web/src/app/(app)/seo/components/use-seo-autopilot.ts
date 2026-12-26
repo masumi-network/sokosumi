@@ -162,6 +162,8 @@ function useAutomaticProvider(
       (connected && (choice.propertiesUnavailable || collection.isError)));
   return {
     /** A collection finished for the property in use: an empty result is then a fact, not a guess. */
+    activeProperty:
+      enabled && connected && !failed ? choice.propertyId : undefined,
     collected: enabled && collection.isSuccess,
     selectingProperty:
       enabled &&
@@ -220,6 +222,7 @@ export function useSeoAutopilot(context: StatisticsContext) {
     sitesWithoutProperty: search.sitesWithoutProperty,
     /** Google Analytics alone: the Agent tab names why its statistics are missing. */
     analytics: {
+      propertyId: analytics.activeProperty,
       collected: analytics.collected,
       loading: analytics.loading,
       failed: analytics.failed,

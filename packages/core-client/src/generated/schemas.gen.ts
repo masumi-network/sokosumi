@@ -73201,6 +73201,65 @@ export const SeoBriefSuggestionSchema = {
         primaryLocale: {
             type: 'string'
         },
+        marketOutcomes: {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'sign up',
+                        'buy',
+                        'contact sales',
+                        'book',
+                        'subscribe',
+                        'download',
+                        'call',
+                        'visit',
+                        'read',
+                        'none'
+                    ]
+                },
+                propertyId: {
+                    type: 'string'
+                },
+                from: {
+                    type: 'string'
+                },
+                to: {
+                    type: 'string'
+                },
+                countries: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            countryCode: {
+                                type: 'string',
+                                pattern: '^[A-Z]{2}$'
+                            },
+                            count: {
+                                type: 'integer',
+                                minimum: 3
+                            }
+                        },
+                        required: [
+                            'countryCode',
+                            'count'
+                        ],
+                        additionalProperties: false
+                    },
+                    maxItems: 32
+                }
+            },
+            required: [
+                'action',
+                'propertyId',
+                'from',
+                'to',
+                'countries'
+            ],
+            additionalProperties: false
+        },
         marketAdvice: {
             type: 'array',
             items: {

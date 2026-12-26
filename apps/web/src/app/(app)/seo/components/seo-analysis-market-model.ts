@@ -90,7 +90,14 @@ export function localeMarket(
 export interface SeoMarketDefault {
   market: SeoMarket;
   /** What names the market: an earlier check, the page's language, the site's country domain, or nothing. */
-  source: "check" | "page" | "domain" | "default" | "shipping" | "traffic";
+  source:
+    | "check"
+    | "page"
+    | "domain"
+    | "default"
+    | "shipping"
+    | "traffic"
+    | "outcomes";
   /** The page names a language, and neither its region nor the site's domain names a supported country. */
   countryGuessed?: boolean;
 }

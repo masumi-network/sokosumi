@@ -193,7 +193,7 @@ export function SeoWorkspace({
     !setup &&
     !unavailable &&
     Boolean(model.data.auditId) &&
-    hasWrittenPlan;
+    (hasWrittenPlan || Boolean(model.filters.pageId));
   // Clear floating sheet visibility whenever inline chat owns the Agent tab so switching tabs later never reopens it.
   if (inlineChatActive && model.chatOpen) {
     model.setChatOpen(false);
