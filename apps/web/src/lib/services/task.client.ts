@@ -13,11 +13,13 @@ export const taskClientService = {
       path: { id },
     });
   },
+  /** Returns the status the Task came back with. */
   async restore(id: string) {
-    await postTasksByIdRestore({
+    const response = await postTasksByIdRestore({
       client: getBrowserCoreClient(),
       throwOnError: true,
       path: { id },
     });
+    return response.data.data.status;
   },
 };
