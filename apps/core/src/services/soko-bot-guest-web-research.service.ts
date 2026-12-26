@@ -3,6 +3,7 @@ import { createTaskEventTransaction } from "@/helpers/task-credits";
 import { companyDomain } from "@/lib/contacts/capture-filters";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { requireDailyCredits } from "@/lib/soko-bot/daily-credit-cap";
 import { type ExaSearchResult, searchExa } from "@/lib/soko-bot/exa";
 import {
   billingOwner,
@@ -116,7 +117,7 @@ export async function researchGuestOnWeb(
     null;
   const owner = await billingOwner(actor);
   const searches = organization ? Math.min(2, options.maxSearches) : 1;
-  await requireBalance(owner, searches * ENRICH_CREDITS);
+  await requireBalance(owner, searches * ENRICH_CREDITS, actor.sokoBotId);
 
   const since = (days: number) =>
     new Date(options.now.getTime() - days * DAY_MS).toISOString().slice(0, 10);
@@ -170,12 +171,14 @@ export async function researchGuestOnWeb(
       : []),
   ];
   const credits = runs.filter(({ found }) => found > 0).length * ENRICH_CREDITS;
+  const cents = convertCreditsToCents(credits);
 
   await inContactTransaction(async (tx) => {
+    await requireDailyCredits(tx, actor.sokoBotId, cents);
     const transactionId = await createTaskEventTransaction({
       userId: owner.userId,
       organizationId: owner.organizationId,
-      cents: convertCreditsToCents(credits),
+      cents,
       scope: createNetworkScope("mainnet"),
       tx,
     });
@@ -188,7 +191,7 @@ export async function researchGuestOnWeb(
           requested: run.requested,
           found: run.found,
           // The whole charge sits on the first row, with its transaction.
-          chargedCents: index === 0 ? convertCreditsToCents(credits) : 0n,
+          chargedCents: index === 0 ? cents : 0n,
           transactionId: index === 0 ? transactionId : null,
           costUsdMicros: Math.round(run.costUsd * 1_000_000),
           createdByUserId: actor.userId,

@@ -183,5 +183,67 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         }
       },
     );
+
+    it("keeps hires under the bot's daily limit, one at a time and together", async () => {
+      const world = await seedDecisionJob(connection);
+      const limit = (dailyCreditCap: number) =>
+        prisma.sokoBot.update({
+          where: { id: world.ids.bot },
+          data: { dailyCreditCap },
+        });
+      const debits = () =>
+        world.scope.networkDb.transaction.findMany({
+          where: { userId: world.ids.user, amount: { lt: 0n } },
+          select: { amount: true },
+        });
+      const notice = vi
+        .spyOn(notifications, "notifyLowBalanceAfterCharge")
+        .mockResolvedValue(undefined);
+      const node = stubMasumiSyncHttp();
+      node.purchaseId = (input) => `purchase-${input.identifierFromPurchaser}`;
+      const seller = vi.mocked(ssrfSafeFetch).mockReset();
+      try {
+        // The hire costs 3 credits: refused before the seller starts.
+        await limit(2);
+        const first = await world.decision("hire_agent");
+        await expect(first.resolve()).rejects.toMatchObject({
+          status: 422,
+          message: expect.stringContaining("daily credit limit is 2 credits"),
+        });
+        expect(seller).not.toHaveBeenCalled();
+        expect(await first.reservation()).toBeNull();
+        expect(await first.read()).toMatchObject({ status: "PENDING" });
+        expect(await debits()).toEqual([]);
+
+        // Both sellers start before either hire is charged.
+        await limit(5);
+        const second = await world.decision("hire_agent");
+        const bothStarted = Promise.withResolvers<void>();
+        seller.mockImplementation(async (url, init) => {
+          if (seller.mock.calls.length === 2) bothStarted.resolve();
+          await bothStarted.promise;
+          return decisionSellerResponse(world.ids.agent, url, init.body);
+        });
+        const results = await Promise.allSettled([
+          first.resolve(),
+          second.resolve(),
+        ]);
+
+        expect(results.map(({ status }) => status).sort()).toEqual([
+          "fulfilled",
+          "rejected",
+        ]);
+        expect(await debits()).toEqual([{ amount: -30000000000n }]);
+        expect(
+          await world.scope.networkDb.job.count({
+            where: { creatorSokoBotId: world.ids.bot },
+          }),
+        ).toBe(1);
+      } finally {
+        notice.mockRestore();
+        vi.unstubAllGlobals();
+        await world.cleanup();
+      }
+    });
   },
 );

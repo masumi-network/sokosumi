@@ -263,8 +263,8 @@ describe.runIf(
     vi.spyOn(jobs, "createAgentJobForUser").mockImplementationOnce((input) =>
       create({
         ...input,
-        beforeSellerStart: async () => {
-          await input.beforeSellerStart?.();
+        beforeSellerStart: async (cents) => {
+          await input.beforeSellerStart?.(cents);
           expect(await hire.reservation()).toMatchObject({
             outcome: "processing",
           });

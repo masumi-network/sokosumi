@@ -102,6 +102,7 @@
     "src/services/evals/ownerbench/journey-checks.postgres.test.ts",
     "src/services/file-table-index.postgres.test.ts",
     "src/services/fundraising.postgres.test.ts",
+    "src/services/image-studio-daily-limit.postgres.test.ts",
     "src/services/image-studio-recovery.postgres.test.ts",
     "src/services/polar-credit-grant.postgres.test.ts",
     "src/services/polar-subscription-end.postgres.test.ts",

@@ -281,6 +281,7 @@ import {
   turnedAway,
   withBrowser,
 } from "@/lib/site-capture";
+import { requireDailyCreditsForMedia } from "@/lib/soko-bot/daily-credit-cap";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
 import { isDiskFull } from "@/lib/temp-space";
 import {
@@ -1158,12 +1159,14 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
       input.platformPaid && input.letteringQuoteCents !== undefined
         ? 0n
         : input.letteringQuoteCents;
+    const quotedCents = chargedCents + (letteringQuoteCents ?? 0n);
+    await requireDailyCreditsForMedia(tx, input, quotedCents);
     await requireBalanceForQuote({
       userId: input.userId,
       organizationId: input.organizationId,
       workspaceId: input.workspaceId,
       projectId: input.projectId,
-      chargedCents: chargedCents + (letteringQuoteCents ?? 0n),
+      chargedCents: quotedCents,
       tx,
     });
 

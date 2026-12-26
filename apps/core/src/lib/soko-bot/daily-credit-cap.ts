@@ -1,6 +1,8 @@
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
+import { validate as isUuid } from "uuid";
+import { unprocessableEntity } from "@/helpers/error";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 
@@ -13,7 +15,8 @@ type RawClient = Pick<Prisma.TransactionClient, "$queryRaw">;
  * What this bot spent since `since`, in cents: its model turns and checks
  * (`SokoBotUsage`), the Jobs it created (x402 calls and hires, refunded ones
  * left out), its Contacts lookups, and the media it generated. Media still
- * rendering has no charge yet and is not counted. Raw SQL, so a debit
+ * rendering counts with its quote, lettering included: the follow-up job that
+ * letters it has a key of its own and is not counted. Raw SQL, so a debit
  * transaction can run it; Soko Bot spends on Mainnet only.
  */
 export async function botCreditsSpentSince(
@@ -36,7 +39,7 @@ export async function botCreditsSpentSince(
       + (SELECT COALESCE(SUM(c."chargedCents"), 0)
         FROM ${sharedTable("contact_people_search")} c
         WHERE c."sokoBotId" = ${bot.id}::uuid AND c."createdAt" >= ${since})
-      + (SELECT COALESCE(SUM(p."chargedCents"), 0)
+      + (SELECT COALESCE(SUM(p."chargedCents" + COALESCE(p."letteringQuoteCents", 0)), 0)
         FROM ${sharedTable("project_image_job")} p
         WHERE p."workspaceId" = ${bot.workspaceId}::uuid
           AND p."createdAt" >= ${since}
@@ -93,6 +96,40 @@ export async function dailyCreditCapRefusal(
   if (cents === 0n ? spent < cap : spent + cents <= cap) return null;
   const left = spent < cap ? credits(cap - spent) : 0;
   return `This Soko Bot's daily credit limit is ${capCredits} credits; it spent ${credits(spent)} in the last 24 hours, so ${left} are left. Nothing was charged. The owner can raise the limit in the bot's settings.`;
+}
+
+/**
+ * Refuses a spend of `cents` over the bot's daily limit. Run it in the
+ * Serializable transaction that writes the spend: two spends then conflict,
+ * and the later one counts the first. No bot, or a price of 0, always passes.
+ */
+export async function requireDailyCredits(
+  tx: RawClient,
+  sokoBotId: string | null | undefined,
+  cents: bigint,
+): Promise<void> {
+  if (!sokoBotId || cents <= 0n) return;
+  const refusal = await dailyCreditCapRefusal(tx, sokoBotId, cents);
+  if (refusal) throw unprocessableEntity(refusal);
+}
+
+/**
+ * `requireDailyCredits` for a media job, whose key names the turn that asked
+ * for it (`soko-bot:<turnId>:…`), as `botCreditsSpentSince` reads it.
+ */
+export async function requireDailyCreditsForMedia(
+  tx: Prisma.TransactionClient,
+  job: { workspaceId: string; idempotencyKey: string },
+  cents: bigint,
+): Promise<void> {
+  const [prefix, turnId] = job.idempotencyKey.split(":");
+  // Members choose their own keys over HTTP: not every one names a turn.
+  if (cents <= 0n || prefix !== "soko-bot" || !isUuid(turnId)) return;
+  const turn = await tx.sokoBotTurn.findFirst({
+    where: { id: turnId, workspaceId: job.workspaceId },
+    select: { sokoBotId: true },
+  });
+  await requireDailyCredits(tx, turn?.sokoBotId, cents);
 }
 
 /** Credits for a message, to two decimals. */

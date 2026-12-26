@@ -103,7 +103,7 @@ async function runTool(
     return runtime.executeSeoTool(input, authorized);
   if (PAID_CAPABILITIES.has(input.capability)) {
     // The owner's daily limit, before a paid tool: refused once it is used
-    // up. Prices are known only deeper; x402 re-checks with its price.
+    // up. Prices are known only deeper; the spend checks again with its own.
     const capped = await dailyCreditCapRefusalNow(
       authorized.turn.sokoBotId,
       0n,
