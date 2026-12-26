@@ -322,6 +322,22 @@ describe.runIf(enabled)("chat signals on PostgreSQL", () => {
       { take: 10 },
     );
     expect(page.messages.map((message) => message.id)).toEqual([decision]);
+    // A cursor pages to what is older than it.
+    expect(
+      await listChatRoomMessagesWithTag(channelId, bob, "decisionMade", {
+        cursor: decision,
+        take: 10,
+      }),
+    ).toEqual({ messages: [], total: 0, nextCursor: null });
+    expect(
+      (
+        await listChatRoomMessagesWithTag(channelId, bob, "question", {
+          cursor: decision,
+          take: 10,
+        })
+      ).messages.map((message) => message.id),
+    ).toEqual([question]);
+    expect(await getChatRoomNeedsYouCounts([], alice)).toEqual(new Map());
 
     await correctChatMessageSignal({
       messageId: decision,
