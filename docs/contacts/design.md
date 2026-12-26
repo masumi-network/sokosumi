@@ -15,9 +15,9 @@ Owner decisions (Patrick, final):
 
 Dedicated Core models (not generic Files `DataTable` rows), because channel uniqueness across the workspace, merges, list counts and derived fields (Last contact, Known by) must be enforced by the database. Core owns all data (Web uses the generated client only). Versioned routes under `apps/core/src/routes/v1/contacts/` with OpenAPI schemas; regenerate `packages/core-client`.
 
-## Data model (Prisma, `packages/database/prisma/schema.prisma`, new migration — never rename existing migrations)
+## Data model (Prisma, `packages/database/prisma/contact.prisma`, new migration in `packages/database/network-migrations/shared/migrations` — never rename existing migrations)
 
-- `Contact`: id uuid(7), workspaceId, name, organization?, role?, location?, summary? (bot-written about text), whyInteresting?, stage enum (PROSPECT, LEAD, ACTIVE, PARTNER, INVESTOR, CUSTOMER, DORMANT) default LEAD, ownerUserId?, nextStep?, followUpAt? (date), avatarUrl?, customFields Json default {}, firstContactAt?, lastContactAt?, interactionCount int default 0 (derived, maintained by Core on interaction writes), mergedIntoId? (tombstone after merge), createdByUserId?, createdBySokoBotId?, createdAt, updatedAt, archivedAt?, version int (optimistic concurrency like tables).
+- `Contact`: id uuid(7), workspaceId, name, organization?, role?, location?, summary? (bot-written about text), whyInteresting?, stage enum (CONTACT, PROSPECT, LEAD, ACTIVE, PARTNER, INVESTOR, CUSTOMER, VENDOR, ADVISOR, COMMUNITY, PRESS, FRIEND, DORMANT) default CONTACT, ownerUserId?, nextStep?, followUpAt? (date), avatarUrl?, customFields Json default {}, firstContactAt?, lastContactAt?, interactionCount int default 0 (derived, maintained by Core on interaction writes), mergedIntoId? (tombstone after merge), createdByUserId?, createdBySokoBotId?, createdAt, updatedAt, archivedAt?, version int (optimistic concurrency like tables).
 - `ContactChannel`: id, workspaceId, contactId, type enum (EMAIL, PHONE, SLACK, LINKEDIN, X, WEBSITE, TELEGRAM, WHATSAPP, GITHUB, OTHER), value (normalized: lowercased email, E.164 phone when parseable, canonical URL/handle; Slack = `teamId:userId`), label?, isPrimary, source enum (MANUAL, EMAIL, CALENDAR, SLACK, WEB_RESEARCH, IMPORT, OTHER), sourceUrl?, verified bool, createdAt. **@@unique([workspaceId, type, value])** — adding an existing channel attaches to that contact (or returns a merge suggestion if it belongs to another).
 - `ContactInteraction`: id, workspaceId, contactId, userId? (teammate), sokoBotId?, occurredAt, channel enum (EMAIL, MEETING, SLACK, CALL, MANUAL, OTHER), direction? (IN/OUT/BOTH), summary (one line), sourceRef? (provider message/event id — @@unique([workspaceId, channel, sourceRef]) for idempotent capture), sourceUrl?, createdAt. Writing/removing updates contact.firstContactAt/lastContactAt/interactionCount in the same transaction.
 - `ContactList`: id, workspaceId, name (@@unique([workspaceId, name]) case-insensitive), color (from a fixed palette of tokens), description?, smartFilter Json? (null = manual list; non-null = smart list definition over contact fields/channels/lists/known-by/last-contact), createdBy…, createdAt, updatedAt.
@@ -68,7 +68,7 @@ Dedicated Core models (not generic Files `DataTable` rows), because channel uniq
 
 ## Phase 1 as built (2026-10-22)
 
-Migration `packages/database/prisma/migrations/20261022151847_contacts` (schema in `packages/database/prisma/contact.prisma`). Core services: `apps/core/src/services/contacts.service.ts` (contacts, channels, interactions, merge, filters, activity), `contact-lists.service.ts`, `contacts-import.service.ts` (import and CSV). Shared inputs and channel normalization: `packages/utils/src/contacts.ts`. Bot tools: `apps/core/src/lib/soko-bot/contact-tools.ts`.
+Migration `20261022151847_contacts`, since folded into `packages/database/network-migrations/shared/migrations/20261209055118_baseline` (schema in `packages/database/prisma/contact.prisma`). Core services: `apps/core/src/services/contacts.service.ts` (contacts, channels, interactions, merge, filters, activity), `contact-lists.service.ts`, `contacts-import.service.ts` (import and CSV). Shared inputs and channel normalization: `packages/utils/src/contacts.ts`. Bot tools: `apps/core/src/lib/soko-bot/contact-tools.ts`.
 
 ### Routes (`/v1`)
 
@@ -116,7 +116,7 @@ Web lives in `apps/web/src/app/(app)/contacts/`: `page.tsx` (server; reads the m
 
 ## Phase 3 as built (2026-10-22)
 
-Migration `packages/database/prisma/migrations/20261022190000_contact_capture`: `Contact.enrichedAt` (null = queued for enrichment) and `ContactCaptureState` (one row per integration: `backfillFloor`, per-source `cursor`, `backfillCompletedAt`, `lastRunAt`, `lastError`; cascades with the integration).
+Migration `20261022190000_contact_capture`, since folded into `packages/database/network-migrations/shared/migrations/20261209055118_baseline`: `Contact.enrichedAt` (null = queued for enrichment) and `ContactCaptureState` (one row per integration: `backfillFloor`, per-source `cursor`, `backfillCompletedAt`, `lastRunAt`, `lastError`; cascades with the integration).
 
 ### Pipeline
 
