@@ -33,6 +33,7 @@ import {
   SETUP_TIMEOUT,
   serveResource,
   signed,
+  type World,
 } from "@/test-fixtures/x402-job-world";
 
 const pools = vi.hoisted(() => [] as Pool[]);
@@ -282,46 +283,99 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
     CASE_TIMEOUT,
   );
 
+  /** A Task of the person, assigned to their new Soko Bot, and its key. */
+  async function withBotTask(
+    world: World,
+    run: (bot: {
+      id: string;
+      key: string;
+      taskId: string;
+      userId: string;
+    }) => Promise<void>,
+  ) {
+    const person = await world.person("bot owner");
+    const key = await loaded.fixture.createSokoBotKey(person.userId);
+    const { id } = await loaded.prisma.sokoBot.findFirstOrThrow({
+      where: { userId: person.userId },
+    });
+    const task = await loaded.prisma.task.create({
+      data: {
+        ownerId: person.userId,
+        creatorUserId: person.userId,
+        workspaceId: person.workspaceId,
+        assigneeSokoBotId: id,
+        name: "x402 job bot fixture",
+        status: "RUNNING",
+      },
+    });
+    world.made.taskIds.push(task.id);
+    try {
+      await run({ id, key, taskId: task.id, userId: person.userId });
+    } finally {
+      await loaded
+        .mainnet()
+        .job.deleteMany({ where: { creatorSokoBotId: id } });
+      await loaded.prisma.task.deleteMany({ where: { id: task.id } });
+      await loaded.prisma.coworkerApiKey.deleteMany({
+        where: { sokoBotId: id },
+      });
+      await loaded.prisma.sokoBot.deleteMany({ where: { id } });
+    }
+  }
+
   it(
     "refuses a Soko Bot with an X-Context header on its own Task",
     () =>
       withWorld(async (world) => {
         const agentId = await world.agent();
         serveResource(outside.resource, () => demandOf());
-        const person = await world.person("bot owner");
-        const key = await loaded.fixture.createSokoBotKey(person.userId);
-        const bot = await loaded.prisma.sokoBot.findFirstOrThrow({
-          where: { userId: person.userId },
-        });
-        const task = await loaded.prisma.task.create({
-          data: {
-            ownerId: person.userId,
-            creatorUserId: person.userId,
-            workspaceId: person.workspaceId,
-            assigneeSokoBotId: bot.id,
-            name: "x402 job bot fixture",
-            status: "RUNNING",
-          },
-        });
-        world.made.taskIds.push(task.id);
-        try {
+        await withBotTask(world, async (bot) => {
           const answer = await post(
-            `/tasks/${task.id}/x402-jobs`,
-            key,
+            `/tasks/${bot.taskId}/x402-jobs`,
+            bot.key,
             { ...hire(), agentId },
-            { "X-Context-User-Id": person.userId },
+            { "X-Context-User-Id": bot.userId },
           );
           expect(answer.status).toBe(403);
           expect(answer.message).toContain("X-Context");
           expect(outside.resource).not.toHaveBeenCalled();
           expect(await world.debits()).toEqual([]);
-        } finally {
-          await loaded.prisma.task.deleteMany({ where: { id: task.id } });
-          await loaded.prisma.coworkerApiKey.deleteMany({
-            where: { sokoBotId: bot.id },
-          });
-          await loaded.prisma.sokoBot.deleteMany({ where: { id: bot.id } });
-        }
+        });
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "hires for a Soko Bot up to its daily credit limit, and charges nothing over it",
+    () =>
+      withWorld(async (world) => {
+        const agentId = await world.agent();
+        const paid = serveResource(outside.resource, () => demandOf());
+        await withBotTask(world, async (bot) => {
+          const limit = (dailyCreditCap: number) =>
+            loaded.prisma.sokoBot.update({
+              where: { id: bot.id },
+              data: { dailyCreditCap },
+            });
+          const ask = () =>
+            post(`/tasks/${bot.taskId}/x402-jobs`, bot.key, {
+              ...hire(),
+              agentId,
+            });
+          await limit(1);
+          const refused = await ask();
+          expect(refused.status).toBe(422);
+          expect(refused.message).toContain("daily credit limit is 1 credits");
+          expect(await world.debits()).toEqual([]);
+          expect(await world.jobs()).toEqual([]);
+          expect(paid).toEqual([]);
+
+          await limit(2);
+          expect((await ask()).status).toBe(201);
+          expect((await ask()).message).toContain("it spent 2 in");
+          expect(await world.debits()).toHaveLength(1);
+          expect(paid).toHaveLength(1);
+        });
       }),
     CASE_TIMEOUT,
   );

@@ -255,6 +255,7 @@ export async function runCusoCompetitorCheck(
         sokoBotId: cuso.sokoBotId,
         key: `cmo-competitor-check:${id}`,
         credits,
+        withinDailyLimit: true,
       });
       if (!competitorCheckUnfunded(charge) && charge.cusoProjectId)
         await notifyCusoLowCreditsAfterCharge(

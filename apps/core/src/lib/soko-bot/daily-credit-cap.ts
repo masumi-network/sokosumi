@@ -14,10 +14,12 @@ type RawClient = Pick<Prisma.TransactionClient, "$queryRaw">;
 /**
  * What this bot spent since `since`, in cents: its model turns and checks
  * (`SokoBotUsage`), the Jobs it created (x402 calls and hires, refunded ones
- * left out), its Contacts lookups, and the media it generated. Media still
- * rendering counts with its quote, lettering included: the follow-up job that
- * letters it has a key of its own and is not counted. Raw SQL, so a debit
- * transaction can run it; Soko Bot spends on Mainnet only.
+ * left out), its Contacts lookups, and the media it generated. Media is
+ * charged on delivery: until then its quote counts, lettering included, and a
+ * job that ended without delivering counts nothing. Once delivered, the
+ * lettering is a follow-up job with a key of its own, read through its first
+ * image. Raw SQL, so a debit transaction can run it; Soko Bot spends on
+ * Mainnet only.
  */
 export async function botCreditsSpentSince(
   client: RawClient,
@@ -25,6 +27,7 @@ export async function botCreditsSpentSince(
   since: Date,
 ): Promise<bigint> {
   const scope = createNetworkScope("mainnet");
+  const media = sharedTable("project_image_job");
   const [row] = await client.$queryRaw<{ cents: bigint | null }[]>`
     SELECT (
       (SELECT COALESCE(SUM(u."cents"), 0)
@@ -39,9 +42,16 @@ export async function botCreditsSpentSince(
       + (SELECT COALESCE(SUM(c."chargedCents"), 0)
         FROM ${sharedTable("contact_people_search")} c
         WHERE c."sokoBotId" = ${bot.id}::uuid AND c."createdAt" >= ${since})
-      + (SELECT COALESCE(SUM(p."chargedCents" + COALESCE(p."letteringQuoteCents", 0)), 0)
-        FROM ${sharedTable("project_image_job")} p
+      + (SELECT COALESCE(SUM(COALESCE(p."chargedCents", 0) + CASE
+          WHEN p."status" <> 'SUCCEEDED' THEN COALESCE(p."letteringQuoteCents", 0)
+          ELSE COALESCE((SELECT SUM(f."chargedCents") FROM ${media} f
+            WHERE f."projectId" = p."projectId"
+              AND f."idempotencyKey" IN ('studio-lettering:' || p."id", 'studio-realistic:' || p."id")
+              AND f."status" NOT IN ('FAILED', 'CANCELED', 'ORPHANED')), 0)
+          END), 0)
+        FROM ${media} p
         WHERE p."workspaceId" = ${bot.workspaceId}::uuid
+          AND p."status" NOT IN ('FAILED', 'CANCELED', 'ORPHANED')
           AND p."createdAt" >= ${since}
           AND p."idempotencyKey" LIKE 'soko-bot:%'
           AND split_part(p."idempotencyKey", ':', 2) IN (

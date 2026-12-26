@@ -37,6 +37,7 @@ import { creditBucketRepository } from "@sokosumi/database/repositories";
 
 import { COMPETITOR_CHECK_CREDITS } from "@/lib/competitors/price";
 import prisma from "@/lib/db/prisma";
+import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
 import { FIRST_WATCH_DELAY_MS } from "@/services/cmo-competitors.service";
 import { runProjectCompetitorCheck } from "@/services/competitor-check.service";
 import { syncCompetitorChecks } from "@/services/competitor-check-sync.service";
@@ -180,6 +181,58 @@ describe.skipIf(!enabled)("a Project's own weekly check (PostgreSQL)", () => {
     expect(await poolCredits(project)).toBe(5n);
     expect(await checks(project)).toEqual([]);
     expect(readers.readCompetitorPage).not.toHaveBeenCalled();
+  });
+
+  it("counts a check a bot started toward its daily limit, and runs none over it", async () => {
+    const project = await seedProject(100n);
+    await tracking(project, "Calendly");
+    await setCompetitorChecks(project.projectId, true);
+    const { id: botId } = await prisma.sokoBot.create({
+      data: {
+        workspaceId: project.workspaceId,
+        projectId: project.projectId,
+        createdByUserId: project.userId,
+        dailyCreditCap: COMPETITOR_CHECK_CREDITS - 1,
+      },
+    });
+    try {
+      expect(
+        await runProjectCompetitorCheck(project.projectId, MONDAY, botId),
+      ).toBe("unfunded");
+      expect(await checks(project)).toEqual([]);
+      expect(await poolCredits(project)).toBe(100n);
+      expect(readers.readCompetitorPage).not.toHaveBeenCalled();
+
+      await prisma.sokoBot.update({
+        where: { id: botId },
+        data: { dailyCreditCap: COMPETITOR_CHECK_CREDITS },
+      });
+      expect(
+        await runProjectCompetitorCheck(project.projectId, MONDAY, botId),
+      ).toBe("checked");
+      const [check] = await checks(project);
+      expect(
+        await mainnetDb.sokoBotUsage.findMany({ where: { sokoBotId: botId } }),
+      ).toMatchObject([
+        {
+          cents: check?.chargedCents,
+          transactionId: check?.transactionId,
+          organizationId: project.organizationId,
+        },
+      ]);
+      expect(await dailyCreditCapRefusalNow(botId, 1n)).toContain("so 0 are");
+
+      // Nobody's bot: the weekly sync's check is not held to the limit.
+      expect(
+        await runProjectCompetitorCheck(
+          project.projectId,
+          new Date(MONDAY.getTime() + 7 * DAY),
+        ),
+      ).toBe("checked");
+    } finally {
+      await mainnetDb.sokoBotUsage.deleteMany({ where: { sokoBotId: botId } });
+      await prisma.sokoBot.delete({ where: { id: botId } });
+    }
   });
 
   it("offers a bot the competitor tools only while a Project it works in has the check on", async () => {
