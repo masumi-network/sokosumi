@@ -1,3 +1,4 @@
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   CMO_SOKO_BOT_VERSION_IDS,
   cmoWriteOwnerEmailInputSchema,
@@ -14,7 +15,6 @@ import {
 import { z } from "zod";
 import { sendEmail, startInboxThread } from "@/clients/email.client";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { CMO_MCP_API_KEY_CONFIG_ID } from "@/lib/cmo-mcp/token-prefix";
 import {
   type CusoEmailConfig,

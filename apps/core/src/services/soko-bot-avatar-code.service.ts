@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   buildAvatarSvg,
   formatAvatarCode,
@@ -9,7 +10,6 @@ import { put } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
 import { getEnv } from "@/config/env";
 import { conflict, unprocessableEntity } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { recordCoreWarning } from "@/lib/evlog";

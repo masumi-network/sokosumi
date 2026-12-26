@@ -1,4 +1,5 @@
 import type { Prisma, SocialPostStatus } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { SOCIAL_POST_MIN_SCHEDULE_LEAD_MS } from "@sokosumi/utils";
 import {
   ComposioConfigError,
@@ -22,7 +23,6 @@ import { lockCalendarScope } from "@/helpers/calendar-locks";
 import { composioHandoffUrl } from "@/helpers/composio-handoff";
 import { conflict, integrationNotConfigured, notFound } from "@/helpers/error";
 import { linkedInPersonId, linkedInPersonUrn } from "@/helpers/linkedin-person";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import {
   type ProjectSocialConnectionSummary,
   projectSocialConnectionSummary,

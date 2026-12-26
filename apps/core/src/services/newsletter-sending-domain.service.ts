@@ -1,4 +1,5 @@
 import type { NewsletterSendingDomain } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   CloudflareApiError,
   type CloudflareZone,
@@ -17,10 +18,7 @@ import {
   notFound,
   unprocessableEntity,
 } from "@/helpers/error";
-import {
-  isPrismaRecordNotFoundError,
-  isPrismaUniqueViolation,
-} from "@/helpers/prisma";
+import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma, { type DbClient } from "@/lib/db/prisma";
 import { hasDmarcPolicy } from "@/lib/newsletter/dmarc";

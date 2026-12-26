@@ -1,4 +1,9 @@
 import * as Sentry from "@sentry/node";
+import {
+  isPrismaMissingSchemaObject,
+  isPrismaRawQueryConflict,
+  isPrismaTransientCode,
+} from "@/helpers/prisma";
 
 import { networkUsesSharedSchema } from "@/lib/network";
 
@@ -39,27 +44,6 @@ export function getErrorStatusCode(error: unknown): number | null | undefined {
     return statusCode;
   }
   return undefined;
-}
-
-export function getPrismaErrorCode(error: unknown): string | null {
-  if (error === null || typeof error !== "object" || !("code" in error)) {
-    return null;
-  }
-
-  const code = (error as { code: unknown }).code;
-  return typeof code === "string" ? code : null;
-}
-
-/** The driver's own SQLSTATE of a failed statement, from the adapter error. */
-export function getDriverSqlState(error: unknown): string | null {
-  if (error === null || typeof error !== "object") {
-    return null;
-  }
-  const { meta } = error as {
-    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
-  };
-  const originalCode = meta?.driverAdapterError?.cause?.originalCode;
-  return typeof originalCode === "string" ? originalCode : null;
 }
 
 /**
@@ -118,19 +102,14 @@ export function isTransientUpstreamHttpError(error: unknown): boolean {
  * a migration or connection pool recycle.
  */
 export function isTransientPrismaError(error: unknown): boolean {
-  const code = getPrismaErrorCode(error);
-  if (code === "P2034" || code === "P2028" || code === "P1017") {
+  if (isPrismaTransientCode(error)) {
     return true;
   }
   // The split layout runs raw SQL: a statement that loses a deadlock or a
-  // serialization race surfaces as P2010 with the driver's SQLSTATE (40P01,
-  // 40001) instead of the P2034 a model call answers. Only that structured
-  // code counts: the message quotes data and identifiers of the statement.
-  if (code === "P2010" && !networkUsesSharedSchema()) {
-    const sqlState = getDriverSqlState(error);
-    if (sqlState === "40P01" || sqlState === "40001") {
-      return true;
-    }
+  // serialization race surfaces as P2010 instead of the P2034 a model call
+  // answers.
+  if (!networkUsesSharedSchema() && isPrismaRawQueryConflict(error)) {
+    return true;
   }
 
   const message = getErrorMessage(error);
@@ -148,10 +127,9 @@ export function isTransientPrismaError(error: unknown): boolean {
  * brief window when migrations run before the matching app build is live.
  */
 export function isSchemaDriftPrismaError(error: unknown): boolean {
-  const code = getPrismaErrorCode(error);
-  // P2021: table missing; P2022: column missing — both appear when migrate
-  // deploy runs before the matching app release is fully promoted.
-  if (code === "P2021" || code === "P2022") {
+  // Missing tables or columns appear when migrate deploy runs before the
+  // matching app release is fully promoted.
+  if (isPrismaMissingSchemaObject(error)) {
     return true;
   }
 

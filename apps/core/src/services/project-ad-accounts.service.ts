@@ -3,6 +3,7 @@ import type {
   ProjectAdAccount,
   ProjectAdConnection,
 } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { META_ADS_OFFERED, metaFractionDigits } from "@sokosumi/utils";
 import {
   ComposioConfigError,
@@ -26,7 +27,6 @@ import {
   notFound,
   unprocessableEntity,
 } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import {
   type AdCampaign,
   type AdCampaignCreate,

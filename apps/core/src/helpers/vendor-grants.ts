@@ -10,6 +10,7 @@ import {
   VendorGrantStatus,
   VendorPermission,
 } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { VENDOR_GRANT_PENDING_MESSAGE_KEY } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
@@ -24,7 +25,6 @@ import {
   createNotification,
   deletePendingVendorGrantNotifications,
 } from "@/helpers/notifications";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { buildCoworkerPrivateTaskVisibilityWhere } from "@/helpers/task-visibility";
 import prisma from "@/lib/db/prisma";
 import { NETWORK_BY_NAME, type Network } from "@/lib/network";

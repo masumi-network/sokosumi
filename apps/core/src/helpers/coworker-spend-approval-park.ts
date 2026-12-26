@@ -5,11 +5,10 @@ import {
   TaskSpendApprovalStatus,
   TaskStatus,
 } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { convertCentsToCredits } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
-
 import { CHARGEABLE_TASK_STATUSES } from "@/helpers/coworker-credit-safety";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { dispatchTaskNotification } from "@/helpers/task-notifications";
 import prisma from "@/lib/db/prisma";
 

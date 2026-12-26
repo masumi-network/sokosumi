@@ -1,4 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { waitUntil } from "@vercel/functions";
 import { publishCreateAfterResponse } from "@/helpers/after-response";
 import {
@@ -23,7 +24,6 @@ import { assertCoworkerGrantNotBlocked } from "@/helpers/coworker-spend-guard";
 import { conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { networkStamp } from "@/helpers/preprod-control";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { created } from "@/helpers/response";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
 import prisma from "@/lib/db/prisma";

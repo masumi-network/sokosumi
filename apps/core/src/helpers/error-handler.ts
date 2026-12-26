@@ -5,6 +5,7 @@ import { createError } from "evlog";
 import type { ErrorHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { isPrismaPoolTimeout } from "@/helpers/prisma";
 
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { tryUseLogger } from "@/lib/evlog";
@@ -38,7 +39,7 @@ export function isPoolCheckoutTimeout(error: Error): boolean {
   return (
     (error.name === "PrismaClientKnownRequestError" ||
       error.name === "PrismaClientUnknownRequestError") &&
-    (("code" in error && error.code === "P2024") ||
+    (isPrismaPoolTimeout(error) ||
       PG_CHECKOUT_TIMEOUT_MESSAGES.some((message) =>
         error.message.trimEnd().endsWith(`\n${message}`),
       ))

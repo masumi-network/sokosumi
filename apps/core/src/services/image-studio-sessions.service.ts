@@ -1,6 +1,6 @@
 import { ProjectImageInitialTurn } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { conflict, notFound } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import {
   requireProjectAccess,

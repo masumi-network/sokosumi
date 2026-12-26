@@ -1,4 +1,5 @@
 import type { CompetitorPageKind, Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { InsufficientBalanceError } from "@sokosumi/database/repositories";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { z } from "zod";
@@ -9,7 +10,6 @@ import {
   searchMetaAds,
 } from "@/clients/meta-ad-library.client";
 import { getEnv } from "@/config/env";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import {
   type InstagramReader,
   type InstagramWeek,

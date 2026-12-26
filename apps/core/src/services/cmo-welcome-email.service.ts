@@ -1,6 +1,6 @@
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sendEmail } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { cmoFounderEmailFrom, cusoEmailConfig } from "@/lib/cuso-email/config";
 import prisma from "@/lib/db/prisma";
 import { emitCoreWarning } from "@/lib/evlog";

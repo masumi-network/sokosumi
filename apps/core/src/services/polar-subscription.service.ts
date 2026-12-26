@@ -5,6 +5,7 @@ import {
   type Prisma,
 } from "@sokosumi/database";
 import { getNextMonthlyPeriodEnd } from "@sokosumi/database/helpers";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { netTable, netType, sharedTable } from "@sokosumi/database/sql-tables";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
@@ -14,7 +15,6 @@ import {
   type PolarWebhookEvent,
   revokePolarSubscription,
 } from "@/clients/polar.client";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { escapeLikeText } from "@/helpers/query-params";
 import { writeOff } from "@/lib/credits/write-off";
 import {

@@ -1,8 +1,7 @@
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { waitUntil } from "@vercel/functions";
-
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { networkStamp } from "@/helpers/preprod-control";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
 import { chatRoomMessageInclude } from "@/routes/v1/chats/rooms/helpers";

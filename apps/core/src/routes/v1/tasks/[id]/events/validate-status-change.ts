@@ -5,7 +5,7 @@ import {
   userTaskStatusTransitionRequiresComment,
 } from "@sokosumi/utils";
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
-import { isPostgresLockTimeout } from "@/helpers/prisma";
+import { isPostgresLockNotAvailable } from "@/helpers/prisma";
 import {
   validateQueuedRequiresRunAt,
   validateStatusTransition,
@@ -28,12 +28,6 @@ export function requireExpectedTaskStatus(
   });
 }
 
-function isLockNotAvailable(error: unknown): boolean {
-  if (isPostgresLockTimeout(error)) return true;
-  if (!(error instanceof Error)) return false;
-  return /\b55P03\b|could not obtain lock on row/i.test(error.message);
-}
-
 /**
  * Locks the Task row FOR NO KEY UPDATE NOWAIT for non-status writes that carry `expectedStatus`.
  * Runs after billing/event writes (same point as `applyGuardedTaskStatusUpdate`) so User ->
@@ -54,7 +48,7 @@ export async function lockExpectedTaskRow(
     `;
     if (rows.length !== 1) throw notFound("Task not found");
   } catch (error) {
-    if (isLockNotAvailable(error)) {
+    if (isPostgresLockNotAvailable(error)) {
       // Surface NOWAIT contention as P2034 so serializableTransaction rolls back
       // (releasing any history row lock) and retries with a fresh snapshot.
       throw Object.assign(

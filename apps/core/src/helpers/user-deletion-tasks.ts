@@ -25,7 +25,7 @@ import {
   USER_DELETION_MESSAGES,
 } from "@/helpers/deletion-evaluate";
 import {
-  isPrismaForeignKeyViolation,
+  getUserClaimRefusalKey,
   isPrismaTransactionConflict,
 } from "@/helpers/prisma";
 import {
@@ -57,27 +57,6 @@ import {
 import { stopPlannedTaskScheduleRuns } from "@/services/task-schedule-runs.service";
 
 type PrismaClient = ReturnType<typeof createPrismaClient>;
-
-function userClaimRefusalKey(error: unknown) {
-  if (!isPrismaForeignKeyViolation(error)) return null;
-  const { meta } = error as {
-    meta?: {
-      modelName?: unknown;
-      driverAdapterError?: {
-        cause?: { kind?: unknown; constraint?: { index?: unknown } };
-      };
-    };
-  };
-  const cause = meta?.driverAdapterError?.cause;
-  const key = cause?.constraint?.index;
-  // PostgreSQL 18 reports RestrictViolation instead; it keeps the original 500.
-  return meta?.modelName === "User" &&
-    cause?.kind === "ForeignKeyConstraintViolation" &&
-    (key === "task_payment_claim_transactionId_fkey" ||
-      key === "task_payment_claim_refundTransactionId_fkey")
-    ? key
-    : null;
-}
 
 function throwPendingX402PaymentDeletionBlocker(
   userId: string,
@@ -621,7 +600,7 @@ export async function prepareTasksForUserDeletion(
     // claim. Name only the surviving dependency, after the transaction rolls back.
     const claimKey =
       !isPreprodOn() && !networkUsesSharedSchema()
-        ? userClaimRefusalKey(error)
+        ? getUserClaimRefusalKey(error)
         : null;
     if (claimKey) {
       recordCoreWarning(

@@ -1,8 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-
 import { badRequest, notFound } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { recordChannelMembershipStatus } from "@/routes/v1/chats/rooms/membership-status";
 import { CHAT_ROOM_ACCESS } from "@/schemas/chat-room.schema";
 

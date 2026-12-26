@@ -1,41 +1,11 @@
 import { v7 as uuidv7 } from "uuid";
 import { getEnv } from "@/config/env";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
+import { isLockKeyUniqueConstraintError } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 
 export interface AcquiredSyncLock {
   key: string;
   ownerToken: string;
-}
-
-/**
- * True when a P2002 is on the lock's logical key: the unique index
- * `Lock_key_key`, or an exact single-field target `key`. `helpers/prisma.ts`
- * matches by substring, and `Lock_pkey` contains `key` too. The pg adapter
- * reports the index in `meta.driverAdapterError.cause.constraint`, and older
- * clients in `meta.target`.
- */
-function isLockKeyViolation(error: unknown): boolean {
-  if (!isPrismaUniqueViolation(error)) return false;
-  const meta = (
-    error as {
-      meta?: {
-        target?: unknown;
-        driverAdapterError?: {
-          cause?: { constraint?: { index?: unknown; fields?: unknown } };
-        };
-      };
-    }
-  ).meta;
-  const constraint = meta?.driverAdapterError?.cause?.constraint;
-  const isKeyOnly = (target: unknown) =>
-    target === "Lock_key_key" ||
-    (Array.isArray(target) && target.length === 1 && target[0] === "key");
-  return (
-    isKeyOnly(constraint?.index) ||
-    isKeyOnly(constraint?.fields) ||
-    isKeyOnly(meta?.target)
-  );
 }
 
 export const syncLockService = {
@@ -98,7 +68,8 @@ export const syncLockService = {
       // unique constraint, and a violation of the lock's key means another
       // caller is creating this lock now. Any other constraint (the primary
       // key, say) is a real failure and keeps its original error.
-      if (isLockKeyViolation(error)) throw new Error("LOCK_IS_LOCKED");
+      if (isLockKeyUniqueConstraintError(error))
+        throw new Error("LOCK_IS_LOCKED");
       throw error;
     }
   },

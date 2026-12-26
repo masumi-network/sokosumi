@@ -6,6 +6,7 @@ import {
   TaskScheduleState,
   TaskVisibility,
 } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { requireRightOnWorkWithoutOwner } from "@/helpers/access-control";
@@ -16,10 +17,7 @@ import {
   notFound,
   unprocessableEntity,
 } from "@/helpers/error";
-import {
-  isOperationIdUniqueConstraintError,
-  isPrismaUniqueViolation,
-} from "@/helpers/prisma";
+import { isOperationIdUniqueConstraintError } from "@/helpers/prisma";
 import { requireTaskAssignableSokoBot } from "@/helpers/soko-bot-task-assign";
 import { nextAssigneeWrite } from "@/helpers/task-assignee-alias";
 import { validateTaskScheduleRule } from "@/helpers/task-schedule";

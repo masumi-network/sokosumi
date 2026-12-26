@@ -3,9 +3,9 @@ import { AgentJobStatus } from "@sokosumi/database";
 import { X402_JOB_STALE_MS } from "@sokosumi/database/helpers";
 import { netType } from "@sokosumi/database/sql-tables";
 import { v7 as uuidv7 } from "uuid";
+import { isPrismaBoundExceeded } from "@/helpers/prisma";
 
 import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
-import { getDriverSqlState } from "@/lib/external-service-errors";
 import type { X402ReplayResult } from "@/services/x402-job.resource";
 import {
   X402_JOB_RESULT_MARGIN_MS,
@@ -25,8 +25,6 @@ export const X402_JOB_REPLAY_BUDGET_MS =
   X402_JOB_STALE_MS -
   X402_JOB_RESULT_MARGIN_MS -
   X402_JOB_TERMINAL_WRITE_BOUND_MS;
-/** SQLSTATEs of a statement or lock wait that ran past the bound. */
-const BOUND_SQL_STATES = new Set(["57014", "55P03"]);
 
 export interface Terminal {
   status: AgentJobStatus;
@@ -111,22 +109,6 @@ function writeBounded(
 }
 
 /**
- * Whether the COMPLETED write ran past its bound or its transaction expired.
- * Every Prisma P2028 counts as a timeout, whatever expired the transaction:
- * that fails closed to FAILED, and Sentry gets the original error.
- */
-function isBoundExceeded(error: unknown): boolean {
-  const sqlState = getDriverSqlState(error);
-  if (sqlState !== null && BOUND_SQL_STATES.has(sqlState)) return true;
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === "P2028"
-  );
-}
-
-/**
  * Records the paid call's outcome as the Job's terminal event. A COMPLETED
  * write that runs past its bound becomes FAILED `timeout`; one that fails
  * otherwise becomes FAILED `unsupported_result`. So a Job never turns
@@ -163,7 +145,9 @@ export async function recordReplay(
       );
     } catch (error) {
       report(error, AgentJobStatus.COMPLETED);
-      if (isBoundExceeded(error))
+      // Every P2028 counts as a timeout, whatever expired the transaction: that
+      // fails closed to FAILED, and Sentry gets the original error.
+      if (isPrismaBoundExceeded(error))
         failed = { status: AgentJobStatus.FAILED, result: timeout };
     }
   }

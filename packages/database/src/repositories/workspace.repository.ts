@@ -5,7 +5,7 @@ import {
 } from "@sokosumi/utils";
 
 import { Prisma, type Workspace } from "../generated/prisma/client.js";
-import { isPrismaUniqueConstraintError } from "../prisma-errors.js";
+import { isPrismaUniqueViolation } from "../helpers/prisma-unique-violation.js";
 
 import { vendorGrantRepository } from "./vendor-grant.repository.js";
 import { PersonalWorkspaceMissingError } from "./workspace-errors.js";
@@ -125,7 +125,7 @@ export const workspaceRepository = {
 
       return workspace;
     } catch (error) {
-      if (isPrismaUniqueConstraintError(error)) {
+      if (isPrismaUniqueViolation(error)) {
         const racedWorkspace = await findOrganizationWorkspace({
           organizationId,
           tx,

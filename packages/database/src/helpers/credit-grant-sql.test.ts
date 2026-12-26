@@ -6,12 +6,12 @@ import {
   CreditBucketReferenceType,
   Prisma,
 } from "../generated/prisma/client.js";
-import { isPrismaUniqueConstraintError } from "../prisma-errors.js";
 import { configureSqlTables } from "../sql-tables.js";
 import {
   findCreditBucketByReference,
   insertCreditGrant,
 } from "./credit-grant-sql.js";
+import { isPrismaUniqueViolation } from "./prisma-unique-violation.js";
 
 /** The one row the grant statement answers; granted unless overridden. */
 function statementRow(overrides: Record<string, unknown> = {}) {
@@ -231,7 +231,7 @@ describe("credit-grant-sql boundaries and error mapping", () => {
       const known = answer as Prisma.PrismaClientKnownRequestError;
       expect(known.code, entry.name).toBe(entry.code);
       if (entry.code === "P2002") {
-        expect(isPrismaUniqueConstraintError(known)).toBe(true);
+        expect(isPrismaUniqueViolation(known)).toBe(true);
         expect(constraintOf(known)).toBe(
           "credit_bucket_referenceId_referenceType_key",
         );

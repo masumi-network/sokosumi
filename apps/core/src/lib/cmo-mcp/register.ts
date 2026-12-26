@@ -1,11 +1,8 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { z } from "zod";
-
-import {
-  isPrismaRecordNotFoundError,
-  isPrismaUniqueViolation,
-} from "@/helpers/prisma";
+import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";

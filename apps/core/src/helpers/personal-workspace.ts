@@ -6,19 +6,16 @@ import {
   FREE_SUBSCRIPTION_PLAN,
   getCreditExpiryDate,
 } from "@sokosumi/database/helpers";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   vendorGrantRepository,
   workspaceRepository,
 } from "@sokosumi/database/repositories";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-
 import { getEnv } from "@/config/env";
 import { conflict, notFound } from "@/helpers/error";
-import {
-  isPrismaForeignKeyViolation,
-  isPrismaUniqueViolation,
-} from "@/helpers/prisma";
+import { isPrismaForeignKeyViolation } from "@/helpers/prisma";
 import { applyRulesAfterDelete } from "@/helpers/user-deletion-crossing-rules";
 import { isLastWorkspace } from "@/helpers/workspace-access";
 import {

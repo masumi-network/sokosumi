@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ProjectImageJobStatus } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_PICKED_PRODUCTION_SKILL,
@@ -34,7 +35,6 @@ import {
 } from "@sokosumi/utils";
 import { head } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
-
 import { LIMITS } from "@/config/constants";
 import { getEnv } from "@/config/env";
 import {
@@ -48,7 +48,6 @@ import {
   planningMetaOf,
   postWritten,
 } from "@/helpers/cmo-post-plan";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import { cmoLanguageCode } from "@/lib/cmo-strategy-language";
