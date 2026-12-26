@@ -46,8 +46,6 @@ import {
   taskTagSnapshot,
 } from "./task-write-input";
 
-export type { TaskContextSelectionInput } from "./task-write-input";
-
 interface CreateTaskParameters extends AuthenticatedRequest, TaskTagWrite {
   tagSuggestionReceipt?: string;
   /** A copy takes this Task's tags in Core instead of being classified. */

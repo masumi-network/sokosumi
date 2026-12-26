@@ -3,10 +3,8 @@
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  loadTaskWorkspaceTags,
-  type TaskTagSnapshot,
-} from "@/lib/actions/task/load-workspace-tags";
+import { loadTaskWorkspaceTags } from "@/lib/actions/task/load-workspace-tags";
+import type { TaskTagSnapshot } from "@/lib/actions/task/task-write-input";
 
 export interface TaskTagConflictProps {
   taskId: string;

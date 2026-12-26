@@ -20,26 +20,6 @@ export function seoCapabilityGroups(
   })).filter((group) => group.items.length > 0);
 }
 
-/** Related roadmap entries become one customer-facing limit, rather than a feature backlog. */
-const CUSTOMER_LIMITATIONS = [
-  { message: "site", groups: ["technical"] },
-  { message: "content", groups: ["content"] },
-  { message: "research", groups: ["keywords", "links"] },
-  { message: "measurement", groups: ["local", "measurement", "ai"] },
-  { message: "publishing", groups: ["workflow"] },
-] as const;
-
-export function seoCustomerLimitations(
-  catalog: readonly SeoCapability[] = SEO_CAPABILITIES,
-) {
-  const openGroups = new Set(
-    seoCapabilityGroups(catalog).map(({ group }) => group),
-  );
-  return CUSTOMER_LIMITATIONS.filter((limit) =>
-    limit.groups.some((group) => openGroups.has(group)),
-  ).map((limit) => limit.message);
-}
-
 /** The step that fills a gap, where the reader may take it. */
 export type SeoAuditGapFix =
   | "connect_search_console"

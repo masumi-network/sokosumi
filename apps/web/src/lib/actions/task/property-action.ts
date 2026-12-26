@@ -6,8 +6,6 @@ import {
   type AuthenticatedRequest,
   withSession,
 } from "@/middleware/auth-middleware";
-
-import type { TaskContextSelectionInput } from "./action";
 import {
   normalizeOptionalProjectId,
   resolveAssigneeWrite,
@@ -19,6 +17,7 @@ import {
   toCoreTaskContext,
   toTaskMutationErrorKind,
 } from "./task-mutation";
+import type { TaskContextSelectionInput } from "./task-write-input";
 
 interface SetTaskAssigneeParameters extends AuthenticatedRequest {
   taskId: string;

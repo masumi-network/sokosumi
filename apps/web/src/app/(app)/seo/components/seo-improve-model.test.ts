@@ -19,7 +19,6 @@ import {
   seoAuditGaps,
   seoCapabilityGroups,
   seoCustomerAuditGaps,
-  seoCustomerLimitations,
   seoViewNarrowed,
 } from "./seo-improve-model";
 import {
@@ -131,22 +130,6 @@ describe("customer-facing limitations", () => {
       { ...evidence, pageUrls: ["https://unrelated.example/"] },
     ];
     expect(gaps()).toContain("noSearchConsole");
-  });
-
-  it("groups the open catalog into five limits and omits completed areas", () => {
-    expect(seoCustomerLimitations()).toEqual([
-      "site",
-      "content",
-      "research",
-      "measurement",
-      "publishing",
-    ]);
-    const onlyTechnical = SEO_CAPABILITIES.map((item) => ({
-      ...item,
-      status: item.group === "technical" ? item.status : ("built" as const),
-    }));
-    expect(seoCustomerLimitations(onlyTechnical)).toEqual(["site"]);
-    expect(seoCustomerLimitations([])).toEqual([]);
   });
 
   it("keeps a statistics recovery action when a later truncated-data note has no action", () => {
