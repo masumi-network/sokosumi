@@ -523,6 +523,9 @@ async function runX402ChargePhase(
         currentStatus: task.status,
         scope,
         tx,
+        ...(isSokoBotAuthContext(authContext)
+          ? { sokoBotId: authContext.sokoBotId }
+          : {}),
         ...(authContext.actor === "coworker"
           ? {
               attribution: {

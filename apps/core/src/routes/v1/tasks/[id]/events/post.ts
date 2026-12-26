@@ -79,6 +79,7 @@ import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
 import {
   isAgentAuthContext,
   isCoworkerAuthContext,
+  isSokoBotAuthContext,
   requireUserContext,
 } from "@/middleware/auth";
 import { paymentScope } from "@/middleware/network-scope";
@@ -332,6 +333,9 @@ function mountTaskEventRoute(
           masumiPayment,
           scope,
           tx,
+          ...(isSokoBotAuthContext(authContext)
+            ? { sokoBotId: authContext.sokoBotId }
+            : {}),
           ...(isCoworkerAuthContext(authContext)
             ? {
                 attribution: {

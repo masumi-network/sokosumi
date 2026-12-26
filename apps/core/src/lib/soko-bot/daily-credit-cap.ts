@@ -14,7 +14,8 @@ type RawClient = Pick<Prisma.TransactionClient, "$queryRaw">;
 /**
  * What this bot spent since `since`, in cents: its model turns and checks
  * (`SokoBotUsage`), the Jobs it created (x402 calls and hires, refunded ones
- * left out), its Contacts lookups, and the media it generated. Media is
+ * left out), its charged Task events (their refunded payments left out), its
+ * Contacts lookups, and the media it generated. Media is
  * charged on delivery: until then its quote counts, lettering included, and a
  * job that ended without delivering counts nothing. Once delivered, the
  * lettering is a follow-up job with a key of its own, read through its first
@@ -39,6 +40,16 @@ export async function botCreditsSpentSince(
         WHERE j."creatorSokoBotId" = ${bot.id}::uuid
           AND j."createdAt" >= ${since}
           AND j."refundedTransactionId" IS NULL)
+      + (SELECT COALESCE(SUM(GREATEST(-t."amount", 0)), 0)
+        FROM ${sharedTable("taskEvent")} e
+        JOIN ${scope.networkTable("task_event_charge")} l ON l."taskEventId" = e."id"
+        JOIN ${scope.networkTable("Transaction")} t ON t."id" = l."transactionId"
+        WHERE e."sokoBotId" = ${bot.id}::uuid
+          AND e."createdAt" >= ${since}
+          AND NOT EXISTS (SELECT 1 FROM ${scope.networkTable("task_x402_payment")} x
+            WHERE x."transactionId" = t."id" AND x."refundTransactionId" IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM ${scope.networkTable("task_payment_claim")} m
+            WHERE m."transactionId" = t."id" AND m."refundTransactionId" IS NOT NULL))
       + (SELECT COALESCE(SUM(c."chargedCents"), 0)
         FROM ${sharedTable("contact_people_search")} c
         WHERE c."sokoBotId" = ${bot.id}::uuid AND c."createdAt" >= ${since})

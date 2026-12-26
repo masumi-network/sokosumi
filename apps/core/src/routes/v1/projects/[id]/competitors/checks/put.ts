@@ -1,6 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 import { waitUntil } from "@vercel/functions";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
+import { forbidden } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import { COMPETITOR_CHECK_CREDITS } from "@/lib/competitors/price";
@@ -10,6 +11,7 @@ import {
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { isSokoBotAuthContext } from "@/middleware/auth";
 import {
   projectCompetitorChecksSchema,
   projectCompetitorsParamsSchema,
@@ -79,6 +81,11 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
       userId,
     );
     const { on } = c.req.valid("json");
+    // The weekly sync charges the Project, not a bot: a member decides on it.
+    if (on && isSokoBotAuthContext(c.var.authContext))
+      throw forbidden(
+        "A Soko Bot cannot turn the weekly competitor check on. A member turns it on on the Project's Competitors page.",
+      );
     await setCompetitorChecks(projectId, on);
     if (on) startFirstCheck(projectId);
     return ok(c, await competitorsResponse(projectId));
