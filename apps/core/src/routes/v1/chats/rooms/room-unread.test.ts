@@ -1,3 +1,4 @@
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -13,17 +14,17 @@ import {
 
 describe("getChatRoomUnreadCounts", () => {
   it("counts top-level by room lastReadAt and participant thread replies by look baseline", async () => {
-    const queryRawUnsafe = vi
+    const queryRaw = vi
       .fn()
       .mockResolvedValue([
         { roomId: "room-a", source: "channel", unreadCount: 3 },
       ]);
-    const tx = { $queryRawUnsafe: queryRawUnsafe } as never;
+    const tx = { $queryRaw: queryRaw } as never;
 
     const counts = await getChatRoomUnreadCounts(["room-a"], "user_1", tx);
 
     expect(counts.get("room-a")).toEqual({ channel: 3, thread: 0, total: 3 });
-    const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
+    const sql = (queryRaw.mock.calls[0]?.[0] as { text: string }).text;
     // Top-level leg uses room lastReadAt
     expect(sql).toContain('message."parentMessageId" IS NULL');
     expect(sql).toMatch(/read_state\."lastReadAt"/);
@@ -47,21 +48,21 @@ describe("getChatRoomUnreadCounts", () => {
 // the Thread leg. Keep this to the two gates; do not grow it.
 describe("getChatRoomUnreadCounts gating tripwire", () => {
   it("still gates the Thread leg by mute (ADR-0030) and Participant (ADR-0013)", async () => {
-    const queryRawUnsafe = vi.fn().mockResolvedValue([]);
+    const queryRaw = vi.fn().mockResolvedValue([]);
 
     await getChatRoomUnreadCounts(["room-a"], "user_1", {
-      $queryRawUnsafe: queryRawUnsafe,
+      $queryRaw: queryRaw,
     } as never);
 
-    const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
+    const sql = (queryRaw.mock.calls[0]?.[0] as { text: string }).text;
     expect(sql).toContain('"mutedAt" IS NULL');
-    expect(sql).toContain('parent."senderUserId" = $2');
+    expect(sql).toMatch(/parent\."senderUserId" = \$\d+/);
   });
 });
 
 describe("getChatRoomThreadAggregates", () => {
   it("counts participant unread after dual-baseline and excludes soft-deleted/self replies", async () => {
-    const queryRawUnsafe = vi.fn().mockResolvedValue([
+    const queryRaw = vi.fn().mockResolvedValue([
       {
         parentMessageId: "550e8400-e29b-41d4-a716-446655440001",
         replyCount: 5,
@@ -71,7 +72,7 @@ describe("getChatRoomThreadAggregates", () => {
         hasLooked: true,
       },
     ]);
-    const tx = { $queryRawUnsafe: queryRawUnsafe } as never;
+    const tx = { $queryRaw: queryRaw } as never;
 
     const rows = await getChatRoomThreadAggregates(
       "550e8400-e29b-41d4-a716-446655440000",
@@ -90,7 +91,7 @@ describe("getChatRoomThreadAggregates", () => {
       },
     ]);
 
-    const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
+    const sql = (queryRaw.mock.calls[0]?.[0] as { text: string }).text;
     expect(sql).toContain("chat_room_user_mention");
     expect(sql).toContain("own_reply");
     expect(sql).toContain('parent."senderUserId"');
@@ -108,8 +109,8 @@ describe("getChatRoomThreadAggregates", () => {
   });
 
   it("filters unread threads in SQL (participant dual-baseline), newest reply first", async () => {
-    const queryRawUnsafe = vi.fn().mockResolvedValue([]);
-    const tx = { $queryRawUnsafe: queryRawUnsafe } as never;
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const tx = { $queryRaw: queryRaw } as never;
 
     await getChatRoomThreadAggregates(
       "550e8400-e29b-41d4-a716-446655440000",
@@ -118,7 +119,7 @@ describe("getChatRoomThreadAggregates", () => {
       { unreadOnly: true },
     );
 
-    const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
+    const sql = (queryRaw.mock.calls[0]?.[0] as { text: string }).text;
     expect(sql).toContain('"unreadReplyCount" >= 1');
     expect(sql).toContain(
       'ORDER BY "lastReplyAt" DESC, "parentMessageId" DESC',
@@ -128,8 +129,8 @@ describe("getChatRoomThreadAggregates", () => {
   });
 
   it("pages looked and never-looked threads by last reply, excluding unread", async () => {
-    const queryRawUnsafe = vi.fn().mockResolvedValue([]);
-    const tx = { $queryRawUnsafe: queryRawUnsafe } as never;
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const tx = { $queryRaw: queryRaw } as never;
 
     await getChatRoomThreadAggregates(
       "550e8400-e29b-41d4-a716-446655440000",
@@ -143,10 +144,10 @@ describe("getChatRoomThreadAggregates", () => {
       },
     );
 
-    const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
+    const sql = (queryRaw.mock.calls[0]?.[0] as { text: string }).text;
     expect(sql).toContain('"unreadReplyCount" = 0');
     expect(sql).not.toContain('"attentionReplyCount"');
-    expect(sql).toContain("LIMIT $4");
+    expect(sql).toMatch(/LIMIT \$\d+/);
     expect(sql).toContain(
       'ORDER BY "lastReplyAt" DESC, "parentMessageId" DESC',
     );
@@ -160,15 +161,16 @@ describe("getChatRoomThreadAggregates", () => {
     expect(sql).not.toContain(
       'MAX(r."createdAt") FILTER (WHERE r."deletedAt" IS NULL)',
     );
-    expect(queryRawUnsafe.mock.calls[0]?.[3]).toBe(
-      "550e8400-e29b-41d4-a716-446655440099",
+    expect(
+      (queryRaw.mock.calls[0]?.[0] as { values: unknown[] }).values,
+    ).toEqual(
+      expect.arrayContaining(["550e8400-e29b-41d4-a716-446655440099", 51]),
     );
-    expect(queryRawUnsafe.mock.calls[0]?.[4]).toBe(51);
   });
 
   it("first recency page omits cursor baseline so null $3 never hits Postgres", async () => {
-    const queryRawUnsafe = vi.fn().mockResolvedValue([]);
-    const tx = { $queryRawUnsafe: queryRawUnsafe } as never;
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const tx = { $queryRaw: queryRaw } as never;
 
     await getChatRoomThreadAggregates(
       "550e8400-e29b-41d4-a716-446655440000",
@@ -181,22 +183,26 @@ describe("getChatRoomThreadAggregates", () => {
       },
     );
 
-    const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
+    const sql = (queryRaw.mock.calls[0]?.[0] as { text: string }).text;
     expect(sql).toContain('"unreadReplyCount" = 0');
-    expect(sql).toContain("LIMIT $3");
+    expect(sql).toMatch(/LIMIT \$\d+/);
     expect(sql).not.toContain("$3::uuid IS NULL");
     expect(sql).not.toContain('SELECT MAX(r."createdAt")');
-    expect(queryRawUnsafe.mock.calls[0]?.slice(1)).toEqual([
-      "550e8400-e29b-41d4-a716-446655440000",
-      "user_123",
-      51,
-    ]);
+    expect(
+      (queryRaw.mock.calls[0]?.[0] as { values: unknown[] }).values,
+    ).toEqual(
+      expect.arrayContaining([
+        "550e8400-e29b-41d4-a716-446655440000",
+        "user_123",
+        51,
+      ]),
+    );
   });
 });
 
 describe("markAllChatRoomThreadsRead", () => {
   it("upserts looks for participant unread parents including never-looked", async () => {
-    const queryRawUnsafe = vi
+    const queryRaw = vi
       .fn()
       .mockResolvedValue([
         { parentMessageId: "550e8400-e29b-41d4-a716-446655440001" },
@@ -204,7 +210,7 @@ describe("markAllChatRoomThreadsRead", () => {
       ]);
     const upsert = vi.fn().mockResolvedValue({});
     const tx = {
-      $queryRawUnsafe: queryRawUnsafe,
+      $queryRaw: queryRaw,
       chatRoomThreadReadState: { upsert },
     } as never;
 
@@ -215,7 +221,7 @@ describe("markAllChatRoomThreadsRead", () => {
     );
 
     expect(marked).toBe(2);
-    const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
+    const sql = (queryRaw.mock.calls[0]?.[0] as { text: string }).text;
     expect(sql).toContain('room_read."createdAt"');
     expect(sql).toContain("'-infinity'::timestamp");
     expect(sql).toContain('thread_read."lastReadAt"');
@@ -227,7 +233,7 @@ describe("markAllChatRoomThreadsRead", () => {
   it("returns 0 without upserting when no parents need a look", async () => {
     const upsert = vi.fn();
     const tx = {
-      $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+      $queryRaw: vi.fn().mockResolvedValue([]),
       chatRoomThreadReadState: { upsert },
     } as never;
 
@@ -244,7 +250,7 @@ describe("markAllChatRoomThreadsRead", () => {
 
 describe("completed reply attention", () => {
   it("uses the successful response transition without changing message identity", () => {
-    const sql = sqlMessageAttentionAt("message");
+    const sql = sqlMessageAttentionAt(Prisma.sql`message`).text;
     expect(sql).toContain('GREATEST(message."createdAt"');
     expect(sql).toContain('response_mention."responseMessageId" = message.id');
     expect(sql).toContain("response_mention.status = 'responded'");
@@ -256,18 +262,18 @@ describe("completed reply attention", () => {
   it("leaves Group name changes out of Room unread", async () => {
     const query = vi.fn().mockResolvedValue([]);
     await getChatRoomUnreadCounts(["room-a"], "user-a", {
-      $queryRawUnsafe: query,
+      $queryRaw: query,
     } as never);
-    const sql = String(query.mock.calls[0]?.[0]);
+    const sql = (query.mock.calls[0]?.[0] as { text: string }).text;
     expect(sql).toContain(`message."metadata"->'groupNameChange' IS NULL`);
   });
 
   it("uses completion for both room unread legs", async () => {
     const query = vi.fn().mockResolvedValue([]);
     await getChatRoomUnreadCounts(["room-a"], "user-a", {
-      $queryRawUnsafe: query,
+      $queryRaw: query,
     } as never);
-    const sql = String(query.mock.calls[0]?.[0]);
+    const sql = (query.mock.calls[0]?.[0] as { text: string }).text;
     // Both legs probe chat_room_mention via bounded LATERAL joins on
     // responseMessageId (never scanning chat_room_mention across orgs).
     expect(sql).toContain('response_mention."responseMessageId" = message.id');
@@ -279,14 +285,18 @@ describe("completed reply attention", () => {
 
   it("uses completion in every thread unread query while recency stays stable", async () => {
     const query = vi.fn().mockResolvedValue([]);
-    const tx = { $queryRawUnsafe: query } as never;
+    const tx = { $queryRaw: query } as never;
     await getChatRoomThreadAggregates("room-a", "user-a", tx);
     await markAllChatRoomThreadsRead("room-a", "user-a", tx);
     for (const [sql] of query.mock.calls) {
-      expect(String(sql)).toContain('GREATEST(reply."createdAt"');
-      expect(String(sql)).toContain("response_mention.status = 'responded'");
+      expect((sql as { text: string }).text).toContain(
+        'GREATEST(reply."createdAt"',
+      );
+      expect((sql as { text: string }).text).toContain(
+        "response_mention.status = 'responded'",
+      );
     }
-    const aggregateSql = String(query.mock.calls[0]?.[0]);
+    const aggregateSql = (query.mock.calls[0]?.[0] as { text: string }).text;
     expect(aggregateSql).toContain('MAX(GREATEST(reply."createdAt"');
     expect(aggregateSql).toContain('MAX(reply."createdAt") AS "lastReplyAt"');
     expect(aggregateSql).toContain('ORDER BY MAX(reply."createdAt") DESC');
@@ -304,13 +314,13 @@ describe("thread mute gate", () => {
   const USER_ID = "user_123";
 
   function sqlOf(run: (tx: never) => Promise<unknown>, rows: unknown[] = []) {
-    const queryRawUnsafe = vi.fn().mockResolvedValue(rows);
+    const queryRaw = vi.fn().mockResolvedValue(rows);
     const tx = {
-      $queryRawUnsafe: queryRawUnsafe,
+      $queryRaw: queryRaw,
       chatRoomThreadReadState: { upsert: vi.fn().mockResolvedValue({}) },
     } as never;
     return run(tx).then(() =>
-      queryRawUnsafe.mock.calls.map((call) => String(call[0])),
+      queryRaw.mock.calls.map((call) => (call[0] as { text: string }).text),
     );
   }
 
@@ -579,7 +589,7 @@ describe("listUnreadThreadsAcrossRooms", () => {
   }
 
   it("lists each unread Thread with its room, newest first, and states the rest", async () => {
-    const queryRawUnsafe = vi
+    const queryRaw = vi
       .fn()
       .mockResolvedValue([
         unreadRow("room-a", PARENT_A),
@@ -589,7 +599,7 @@ describe("listUnreadThreadsAcrossRooms", () => {
     const page = await listUnreadThreadsAcrossRooms(
       ["room-a", "room-b"],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
       { limit: 1 },
     );
 
@@ -611,14 +621,12 @@ describe("listUnreadThreadsAcrossRooms", () => {
   });
 
   it("ends the list when the page holds every remaining Thread", async () => {
-    const queryRawUnsafe = vi
-      .fn()
-      .mockResolvedValue([unreadRow("room-a", PARENT_A)]);
+    const queryRaw = vi.fn().mockResolvedValue([unreadRow("room-a", PARENT_A)]);
 
     const page = await listUnreadThreadsAcrossRooms(
       ["room-a"],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
       { limit: 20 },
     );
 
@@ -627,27 +635,24 @@ describe("listUnreadThreadsAcrossRooms", () => {
   });
 
   it("continues after the cursor Thread", async () => {
-    const queryRawUnsafe = vi.fn().mockResolvedValue([]);
+    const queryRaw = vi.fn().mockResolvedValue([]);
 
     await listUnreadThreadsAcrossRooms(
       ["room-a"],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
       { cursor: PARENT_A, limit: 20 },
     );
 
-    expect(queryRawUnsafe.mock.calls[0]?.slice(1)).toEqual([
-      "room-a",
-      "user_1",
-      21,
-      PARENT_A,
-    ]);
+    expect(
+      (queryRaw.mock.calls[0]?.[0] as { values: unknown[] }).values,
+    ).toEqual(expect.arrayContaining([["room-a"], "user_1", 21, PARENT_A]));
   });
 
   // A cursor Thread read since has no place left in the ranking, so its page
   // is empty. The total still counts every unread Thread (PR #5119 review).
   it("states the total even when the page after the cursor is empty", async () => {
-    const queryRawUnsafe = vi.fn().mockResolvedValue([
+    const queryRaw = vi.fn().mockResolvedValue([
       {
         roomId: null,
         parentMessageId: null,
@@ -662,7 +667,7 @@ describe("listUnreadThreadsAcrossRooms", () => {
     const page = await listUnreadThreadsAcrossRooms(
       ["room-a"],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
       { cursor: PARENT_A, limit: 20 },
     );
 
@@ -670,41 +675,41 @@ describe("listUnreadThreadsAcrossRooms", () => {
   });
 
   it("reads nothing when the reader is in no room", async () => {
-    const queryRawUnsafe = vi.fn();
+    const queryRaw = vi.fn();
 
     const page = await listUnreadThreadsAcrossRooms(
       [],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
       { limit: 20 },
     );
 
     expect(page).toEqual({ threads: [], nextCursor: null, total: 0 });
-    expect(queryRawUnsafe).not.toHaveBeenCalled();
+    expect(queryRaw).not.toHaveBeenCalled();
   });
 
   // Tripwire (SOK-1159): the list must stay on the fragment the room's
   // Thread unread number counts, so a Thread cannot be listed here while
   // adding nothing to that number. Keep this to the two gates.
   it("still gates by mute (ADR-0030) and Participant (ADR-0013)", async () => {
-    const queryRawUnsafe = vi.fn().mockResolvedValue([]);
+    const queryRaw = vi.fn().mockResolvedValue([]);
 
     await listUnreadThreadsAcrossRooms(
       ["room-a"],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
       { limit: 20 },
     );
 
-    const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
+    const sql = (queryRaw.mock.calls[0]?.[0] as { text: string }).text;
     expect(sql).toContain('"mutedAt" IS NULL');
-    expect(sql).toContain('parent."senderUserId" = $2');
+    expect(sql).toMatch(/parent\."senderUserId" = \$\d+/);
   });
 });
 
 describe("listChatRoomUnreadThreadsWithCounts", () => {
   it("states a room's Thread mentions past the cap, not only the listed ones", async () => {
-    const queryRawUnsafe = vi.fn().mockResolvedValue([
+    const queryRaw = vi.fn().mockResolvedValue([
       {
         roomId: "room-a",
         parentMessageId: "p1",
@@ -720,7 +725,7 @@ describe("listChatRoomUnreadThreadsWithCounts", () => {
     const { threadsByRoom } = await listChatRoomUnreadThreadsWithCounts(
       ["room-a"],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
     );
 
     expect(threadsByRoom.get("room-a")).toMatchObject({
@@ -748,14 +753,14 @@ describe("listEarlierThreadsAcrossRooms", () => {
   }
 
   it("lists the reader's read Threads across rooms, newest reply first, one page", async () => {
-    const queryRawUnsafe = vi
+    const queryRaw = vi
       .fn()
       .mockResolvedValue([earlierRow(PARENT), earlierRow("next")]);
 
     const page = await listEarlierThreadsAcrossRooms(
       ["room-a"],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
       { limit: 1 },
     );
 
@@ -776,49 +781,51 @@ describe("listEarlierThreadsAcrossRooms", () => {
   });
 
   it("states the total even when the page after the cursor is empty", async () => {
-    const queryRawUnsafe = vi
+    const queryRaw = vi
       .fn()
       .mockResolvedValue([{ parentMessageId: null, totalThreadCount: 4 }]);
 
     const page = await listEarlierThreadsAcrossRooms(
       ["room-a"],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
       { cursor: PARENT, limit: 20 },
     );
 
     expect(page).toEqual({ threads: [], nextCursor: null, total: 4 });
-    expect(queryRawUnsafe.mock.calls[0]?.slice(-2)).toEqual([21, PARENT]);
+    expect(
+      (queryRaw.mock.calls[0]?.[0] as { values: unknown[] }).values,
+    ).toEqual(expect.arrayContaining([21, PARENT]));
   });
 
   it("reads nothing when the reader is in no room", async () => {
-    const queryRawUnsafe = vi.fn();
+    const queryRaw = vi.fn();
 
     const page = await listEarlierThreadsAcrossRooms(
       [],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
       { limit: 20 },
     );
 
     expect(page).toEqual({ threads: [], nextCursor: null, total: 0 });
-    expect(queryRawUnsafe).not.toHaveBeenCalled();
+    expect(queryRaw).not.toHaveBeenCalled();
   });
 
   // Tripwire (SOK-1159): Earlier is the reader's Participant Threads less the
   // unread ones, and the unread ones are the unread list's own fragment, so a
   // Thread is in exactly one of the two groups. Keep this to those two gates.
   it("still takes Participant (ADR-0013) and leaves out the unread fragment", async () => {
-    const queryRawUnsafe = vi.fn().mockResolvedValue([]);
+    const queryRaw = vi.fn().mockResolvedValue([]);
 
     await listEarlierThreadsAcrossRooms(
       ["room-a"],
       "user_1",
-      { $queryRawUnsafe: queryRawUnsafe } as never,
+      { $queryRaw: queryRaw } as never,
       { limit: 20 },
     );
 
-    const sql = String(queryRawUnsafe.mock.calls[0]?.[0]);
+    const sql = (queryRaw.mock.calls[0]?.[0] as { text: string }).text;
     expect(sql).toContain("own_reply");
     expect(sql).toContain('"mutedAt" IS NULL');
   });

@@ -29,7 +29,7 @@ const {
   messageCountMock,
   messageGroupByMock,
   prismaTransactionMock,
-  queryRawUnsafeMock,
+  queryRawMock,
   listStaleSentChatRoomMentionIdsMock,
 } = vi.hoisted(() => ({
   roomFindFirstMock: vi.fn(),
@@ -40,7 +40,7 @@ const {
   messageCountMock: vi.fn(),
   messageGroupByMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
   listStaleSentChatRoomMentionIdsMock: vi.fn(),
 }));
 
@@ -62,7 +62,7 @@ vi.mock("@/lib/db/prisma", () => ({
       count: messageCountMock,
     },
     $transaction: prismaTransactionMock,
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
   },
 }));
 
@@ -199,8 +199,8 @@ beforeEach(() => {
   memberFindUniqueMock.mockResolvedValue({ role: MemberRole.MEMBER });
   messageFindManyMock.mockResolvedValue([message()]);
   messageCountMock.mockResolvedValue(1);
-  queryRawUnsafeMock.mockReset();
-  queryRawUnsafeMock.mockResolvedValue([]);
+  queryRawMock.mockReset();
+  queryRawMock.mockResolvedValue([]);
   listStaleSentChatRoomMentionIdsMock.mockResolvedValue([]);
   assertChatMessageReadBudgetMock.mockResolvedValue(undefined);
 });
@@ -587,9 +587,7 @@ describe("GET /chats/rooms/{id}/messages", () => {
     messageFindManyMock.mockResolvedValue([unreadParent, lurkedParent]);
     messageCountMock.mockResolvedValue(2);
     replyCounts({ [PARENT_MESSAGE_ID]: 5, [OLDER_MESSAGE_ID]: 20 });
-    queryRawUnsafeMock.mockResolvedValue([
-      unreadThreadRow(PARENT_MESSAGE_ID, 2),
-    ]);
+    queryRawMock.mockResolvedValue([unreadThreadRow(PARENT_MESSAGE_ID, 2)]);
 
     const response = await createApp(userAuthContext).request(
       `/${ROOM_ID}/messages`,
@@ -620,10 +618,10 @@ describe("GET /chats/rooms/{id}/messages", () => {
     const body = await response.json();
     expect(body.data[0].threadUnreadReplyCount).toBe(0);
     // Only the Unread divider's query runs; no thread aggregate.
-    expect(queryRawUnsafeMock).toHaveBeenCalledOnce();
-    expect(String(queryRawUnsafeMock.mock.calls[0]?.[0])).not.toContain(
-      "chat_room_thread_read_state",
-    );
+    expect(queryRawMock).toHaveBeenCalledOnce();
+    expect(
+      (queryRawMock.mock.calls[0]?.[0] as { text: string }).text,
+    ).not.toContain("chat_room_thread_read_state");
   });
 
   it("reports no unread reply count on search hits", async () => {
@@ -631,9 +629,7 @@ describe("GET /chats/rooms/{id}/messages", () => {
       { ...message(), id: PARENT_MESSAGE_ID },
     ]);
     replyCounts({ [PARENT_MESSAGE_ID]: 5 });
-    queryRawUnsafeMock.mockResolvedValue([
-      unreadThreadRow(PARENT_MESSAGE_ID, 2),
-    ]);
+    queryRawMock.mockResolvedValue([unreadThreadRow(PARENT_MESSAGE_ID, 2)]);
 
     const response = await createApp(userAuthContext).request(
       `/${ROOM_ID}/messages?q=Hello`,
@@ -646,7 +642,7 @@ describe("GET /chats/rooms/{id}/messages", () => {
       threadReplyCount: 5,
       threadUnreadReplyCount: 0,
     });
-    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
   });
 
   it("reports the unread reply count inside an around window", async () => {
@@ -659,9 +655,7 @@ describe("GET /chats/rooms/{id}/messages", () => {
     messageFindManyMock.mockResolvedValue([]);
     messageCountMock.mockResolvedValue(1);
     replyCounts({ [PARENT_MESSAGE_ID]: 4 });
-    queryRawUnsafeMock.mockResolvedValue([
-      unreadThreadRow(PARENT_MESSAGE_ID, 3),
-    ]);
+    queryRawMock.mockResolvedValue([unreadThreadRow(PARENT_MESSAGE_ID, 3)]);
 
     const response = await createApp(userAuthContext).request(
       `/${ROOM_ID}/messages?around=${PARENT_MESSAGE_ID}&limit=3`,
@@ -773,7 +767,7 @@ describe("GET /chats/rooms/{id}/messages", () => {
     function firstUnreadIs(
       firstUnread: { id: string; createdAt: Date } | null,
     ) {
-      queryRawUnsafeMock.mockImplementation(async (sql: string) =>
+      queryRawMock.mockImplementation(async ({ sql }: { sql: string }) =>
         sql.includes("chat_room_thread_read_state") || !firstUnread
           ? []
           : [firstUnread],
@@ -781,10 +775,13 @@ describe("GET /chats/rooms/{id}/messages", () => {
     }
 
     function firstUnreadSql(): string {
-      const call = queryRawUnsafeMock.mock.calls.find(
-        ([sql]) => !String(sql).includes("chat_room_thread_read_state"),
+      const call = queryRawMock.mock.calls.find(
+        ([sql]) =>
+          !(sql as { text: string }).text.includes(
+            "chat_room_thread_read_state",
+          ),
       );
-      return String(call?.[0]);
+      return (call?.[0] as { text: string }).text;
     }
 
     async function get(query: string) {
@@ -840,7 +837,7 @@ describe("GET /chats/rooms/{id}/messages", () => {
 
       expect(older.meta.pagination).not.toHaveProperty("firstUnreadMessageId");
       expect(search.meta.pagination).not.toHaveProperty("firstUnreadMessageId");
-      expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+      expect(queryRawMock).not.toHaveBeenCalled();
     });
 
     it("opens at the newest page when the first unread message is on it", async () => {
@@ -976,13 +973,17 @@ describe("GET /chats/rooms/{id}/messages", () => {
       await get("?openAtUnread=true");
 
       const sql = firstUnreadSql();
-      expect(queryRawUnsafeMock).toHaveBeenCalledWith(sql, ROOM_ID, USER_ID);
+      expect(queryRawMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          values: expect.arrayContaining([[ROOM_ID], USER_ID]),
+        }),
+      );
       // Top-level only: Thread replies, and User mentions inside a Thread,
       // never place it.
       expect(sql).toContain('message."parentMessageId" IS NULL');
       expect(sql).not.toContain("chat_room_user_mention");
       // Never the viewer's own message.
-      expect(sql).toContain('message."senderUserId" <> $2');
+      expect(sql).toMatch(/message\."senderUserId" <> \$\d+/);
       // Newer than Room last-read, which joining the room sets, so messages
       // from before the viewer joined never place it.
       expect(sql).toContain(
@@ -1012,10 +1013,10 @@ describe("GET /chats/rooms/{id}/messages", () => {
       const body = await get("?openAtUnread=true");
 
       expect(body.meta.pagination.firstUnreadMessageId).toBe(FIRST_UNREAD_ID);
-      expect(queryRawUnsafeMock).toHaveBeenCalledWith(
-        expect.any(String),
-        ROOM_ID,
-        USER_ID,
+      expect(queryRawMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          values: expect.arrayContaining([[ROOM_ID], USER_ID]),
+        }),
       );
     });
 

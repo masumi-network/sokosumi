@@ -1,4 +1,4 @@
-import type { Prisma } from "@sokosumi/database";
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import pLimit from "p-limit";
 
@@ -28,23 +28,15 @@ import { getChatRoomUnreadMentionCounts } from "./room-mention-counts";
  * A completed response becomes readable when its mention reaches responded.
  * Reading a Thought placeholder cannot consume an answer that arrives later.
  * Ordinary edits do not change the mention's terminal timestamp. Keep message
- * createdAt for timeline position and pagination. Aliases are code constants.
+ * createdAt for timeline position and pagination.
  */
-export function sqlMessageAttentionAt(alias: "message" | "reply"): string {
-  return `GREATEST(${alias}."createdAt", (
+export function sqlMessageAttentionAt(alias: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`GREATEST(${alias}."createdAt", (
     SELECT response_mention."updatedAt"
-    FROM ${sharedTable("chat_room_mention").sql} response_mention
+    FROM ${sharedTable("chat_room_mention")} response_mention
     WHERE response_mention."responseMessageId" = ${alias}.id
       AND response_mention.status = 'responded'
   ))`;
-}
-
-/** `$1::uuid, …, $n::uuid`: the room ids lead every multi-room query. */
-function sqlRoomIdPlaceholders(count: number): string {
-  return Array.from(
-    { length: count },
-    (_, index) => `$${index + 1}::uuid`,
-  ).join(", ");
 }
 
 /**
@@ -54,26 +46,26 @@ function sqlRoomIdPlaceholders(count: number): string {
  * can build once per query, even when a busy Thread has many replies to check.
  */
 function sqlViewerIsThreadParticipant(
-  roomIdPlaceholders: string,
-  userIdSql: string,
-): string {
-  return `(
-    parent."senderUserId" = ${userIdSql}
+  roomIds: string[],
+  userId: string,
+): Prisma.Sql {
+  return Prisma.sql`(
+    parent."senderUserId" = ${userId}
     OR (parent."roomId", parent.id) IN (
       SELECT own_reply."roomId", own_reply."parentMessageId"
-      FROM ${sharedTable("chat_room_message").sql} own_reply
-      WHERE own_reply."senderUserId" = ${userIdSql}
-        AND own_reply."roomId" IN (${roomIdPlaceholders})
+      FROM ${sharedTable("chat_room_message")} own_reply
+      WHERE own_reply."senderUserId" = ${userId}
+        AND own_reply."roomId" = ANY(${roomIds}::uuid[])
         AND own_reply."parentMessageId" IS NOT NULL
         AND own_reply."deletedAt" IS NULL
     )
     OR (parent."roomId", parent.id) IN (
       SELECT um_msg."roomId", COALESCE(um_msg."parentMessageId", um_msg.id)
-      FROM ${sharedTable("chat_room_user_mention").sql} um
-      INNER JOIN ${sharedTable("chat_room_message").sql} um_msg
+      FROM ${sharedTable("chat_room_user_mention")} um
+      INNER JOIN ${sharedTable("chat_room_message")} um_msg
         ON um_msg.id = um."messageId"
-      WHERE um."userId" = ${userIdSql}
-        AND um_msg."roomId" IN (${roomIdPlaceholders})
+      WHERE um."userId" = ${userId}
+        AND um_msg."roomId" = ANY(${roomIds}::uuid[])
         AND um_msg."deletedAt" IS NULL
     )
   )`;
@@ -92,18 +84,18 @@ function sqlViewerIsThreadParticipant(
  * for the look baseline.
  */
 function sqlThreadReplyPagesViewer(
-  roomIdPlaceholders: string,
-  userIdSql: string,
-): string {
-  return `(
+  roomIds: string[],
+  userId: string,
+): Prisma.Sql {
+  return Prisma.sql`(
     (
       thread_read."mutedAt" IS NULL
-      AND ${sqlViewerIsThreadParticipant(roomIdPlaceholders, userIdSql)}
+      AND ${sqlViewerIsThreadParticipant(roomIds, userId)}
     )
     OR EXISTS (
       SELECT 1
-      FROM ${sharedTable("chat_room_user_mention").sql} reply_mention
-      WHERE reply_mention."userId" = ${userIdSql}
+      FROM ${sharedTable("chat_room_user_mention")} reply_mention
+      WHERE reply_mention."userId" = ${userId}
         AND reply_mention."messageId" = reply.id
     )
   )`;
@@ -123,16 +115,14 @@ export async function getChatRoomFirstUnreadMessage(
   userId: string,
   tx: Prisma.TransactionClient,
 ): Promise<{ id: string; createdAt: Date } | null> {
-  const rows = await tx.$queryRawUnsafe<Array<{ id: string; createdAt: Date }>>(
-    `
-    WITH ${sqlSingleRoomUnread()}
+  const rows = await tx.$queryRaw<Array<{ id: string; createdAt: Date }>>(
+    Prisma.sql`
+    WITH ${sqlSingleRoomUnread(roomId, userId)}
     SELECT id, "createdAt"
     FROM unread_channel_messages
     ORDER BY "createdAt" ASC, id ASC
     LIMIT 1
   `,
-    roomId,
-    userId,
   );
   return rows[0] ?? null;
 }
@@ -185,20 +175,17 @@ export function unreadCountFields(
  * Shared `target_rooms` CTE carrying each requested room's read-state baselines
  * (`rawLastReadAt`, `lastReadAt`, and `joinedAt`) for the viewer.
  */
-function sqlTargetRoomsCte(
-  roomIdPlaceholders: string,
-  userIdSql: string,
-): string {
-  return `target_rooms AS MATERIALIZED (
+function sqlTargetRoomsCte(roomIds: string[], userId: string): Prisma.Sql {
+  return Prisma.sql`target_rooms AS MATERIALIZED (
       SELECT
         r."roomId",
         read_state."lastReadAt" AS "rawLastReadAt",
         COALESCE(read_state."lastReadAt", '-infinity'::timestamp) AS "lastReadAt",
         COALESCE(read_state."createdAt", '-infinity'::timestamp) AS "joinedAt"
-      FROM unnest(ARRAY[${roomIdPlaceholders}]) AS r("roomId")
-      LEFT JOIN ${sharedTable("chat_room_read_state").sql} read_state
+      FROM unnest(${roomIds}::uuid[]) AS r("roomId")
+      LEFT JOIN ${sharedTable("chat_room_read_state")} read_state
         ON read_state."roomId" = r."roomId"
-        AND read_state."userId" = ${userIdSql}
+        AND read_state."userId" = ${userId}
     )`;
 }
 
@@ -220,16 +207,16 @@ function sqlTargetRoomsCte(
  *    `INNER JOIN LATERAL`.
  */
 function sqlUnreadChannelMessagesCtes(
-  roomIdPlaceholders: string,
-  userIdSql: string,
-): string {
-  return `${sqlTargetRoomsCte(roomIdPlaceholders, userIdSql)},
+  roomIds: string[],
+  userId: string,
+): Prisma.Sql {
+  return Prisma.sql`${sqlTargetRoomsCte(roomIds, userId)},
     unread_channel_messages AS (
       SELECT tr."roomId", direct.id, direct."createdAt"
       FROM target_rooms tr
       CROSS JOIN LATERAL (
         SELECT message.id, message."createdAt"
-        FROM ${sharedTable("chat_room_message").sql} message
+        FROM ${sharedTable("chat_room_message")} message
         WHERE message."roomId" = tr."roomId"
           AND message."createdAt" > tr."lastReadAt"
           AND message."parentMessageId" IS NULL
@@ -237,7 +224,7 @@ function sqlUnreadChannelMessagesCtes(
           -- A Group name change has no sender, so it would be unread even for
           -- whoever made it; a rename never marks the room unread.
           AND message."metadata"->'groupNameChange' IS NULL
-          AND (message."senderUserId" IS NULL OR message."senderUserId" <> ${userIdSql})
+          AND (message."senderUserId" IS NULL OR message."senderUserId" <> ${userId})
         OFFSET 0
       ) direct
 
@@ -247,10 +234,10 @@ function sqlUnreadChannelMessagesCtes(
       FROM target_rooms tr
       CROSS JOIN LATERAL (
         SELECT message.id, message."createdAt"
-        FROM ${sharedTable("chat_room_message").sql} message
+        FROM ${sharedTable("chat_room_message")} message
         INNER JOIN LATERAL (
           SELECT response_mention."updatedAt"
-          FROM ${sharedTable("chat_room_mention").sql} response_mention
+          FROM ${sharedTable("chat_room_mention")} response_mention
           WHERE response_mention."responseMessageId" = message.id
             AND response_mention.status = 'responded'
             AND response_mention."updatedAt" > tr."rawLastReadAt"
@@ -272,9 +259,9 @@ function sqlUnreadChannelMessagesCtes(
     )`;
 }
 
-/** Top-level unread IDs for one room ($1) and viewer ($2), including late responses. */
-export function sqlSingleRoomUnread() {
-  return sqlUnreadChannelMessagesCtes("$1::uuid", "$2");
+/** Top-level unread IDs for one room and viewer, including late responses. */
+export function sqlSingleRoomUnread(roomId: string, userId: string) {
+  return sqlUnreadChannelMessagesCtes([roomId], userId);
 }
 
 /**
@@ -287,19 +274,19 @@ export function sqlSingleRoomUnread() {
  * `LEFT JOIN LATERAL` only for non-human replies (`reply."senderUserId" IS NULL`).
  * Assumes `target_rooms` (`roomId`, `joinedAt`) is already in scope.
  */
-function sqlUnreadThreadRepliesCtes(userIdSql: string): string {
-  return `viewer_mentions AS MATERIALIZED (
+function sqlUnreadThreadRepliesCtes(userId: string): Prisma.Sql {
+  return Prisma.sql`viewer_mentions AS MATERIALIZED (
       SELECT reply_mention."messageId"
-      FROM ${sharedTable("chat_room_user_mention").sql} reply_mention
-      WHERE reply_mention."userId" = ${userIdSql}
+      FROM ${sharedTable("chat_room_user_mention")} reply_mention
+      WHERE reply_mention."userId" = ${userId}
     ),
     viewer_thread_reads AS MATERIALIZED (
       SELECT
         thread_read."parentMessageId",
         thread_read."lastReadAt",
         thread_read."mutedAt"
-      FROM ${sharedTable("chat_room_thread_read_state").sql} thread_read
-      WHERE thread_read."userId" = ${userIdSql}
+      FROM ${sharedTable("chat_room_thread_read_state")} thread_read
+      WHERE thread_read."userId" = ${userId}
     ),
     candidate_replies AS MATERIALIZED (
       SELECT
@@ -311,18 +298,18 @@ function sqlUnreadThreadRepliesCtes(userIdSql: string): string {
       FROM target_rooms room_read
       CROSS JOIN LATERAL (
         SELECT r.id, r."parentMessageId", r."createdAt", r."senderUserId"
-        FROM ${sharedTable("chat_room_message").sql} r
+        FROM ${sharedTable("chat_room_message")} r
         WHERE r."roomId" = room_read."roomId"
           AND r."parentMessageId" IS NOT NULL
           AND r."deletedAt" IS NULL
-          AND (r."senderUserId" IS NULL OR r."senderUserId" <> ${userIdSql})
+          AND (r."senderUserId" IS NULL OR r."senderUserId" <> ${userId})
         OFFSET 0
       ) reply
       LEFT JOIN viewer_thread_reads thread_read
         ON thread_read."parentMessageId" = reply."parentMessageId"
       LEFT JOIN LATERAL (
         SELECT response_mention."updatedAt"
-        FROM ${sharedTable("chat_room_mention").sql} response_mention
+        FROM ${sharedTable("chat_room_mention")} response_mention
         WHERE reply."senderUserId" IS NULL
           AND response_mention."responseMessageId" = reply.id
           AND response_mention.status = 'responded'
@@ -336,14 +323,14 @@ function sqlUnreadThreadRepliesCtes(userIdSql: string): string {
         parent.id,
         parent."roomId",
         parent."senderUserId",
-        LEFT(parent.content, ${CHAT_ROOM_UNREAD_THREAD_CONTENT_CHARS}) AS "parentContent"
+        LEFT(parent.content, ${CHAT_ROOM_UNREAD_THREAD_CONTENT_CHARS}::int) AS "parentContent"
       FROM (
         SELECT DISTINCT "parentMessageId", "roomId"
         FROM candidate_replies
       ) cp
       CROSS JOIN LATERAL (
         SELECT m.id, m."roomId", m."senderUserId", m.content, m."deletedAt", m."parentMessageId"
-        FROM ${sharedTable("chat_room_message").sql} m
+        FROM ${sharedTable("chat_room_message")} m
         WHERE m.id = cp."parentMessageId"
         LIMIT 1
       ) parent
@@ -356,10 +343,10 @@ function sqlUnreadThreadRepliesCtes(userIdSql: string): string {
       FROM candidate_parents cp
       CROSS JOIN LATERAL (
         SELECT 1
-        FROM ${sharedTable("chat_room_message").sql} own_reply
+        FROM ${sharedTable("chat_room_message")} own_reply
         WHERE own_reply."roomId" = cp."roomId"
           AND own_reply."parentMessageId" = cp.id
-          AND own_reply."senderUserId" = ${userIdSql}
+          AND own_reply."senderUserId" = ${userId}
           AND own_reply."deletedAt" IS NULL
         LIMIT 1
       ) matched_own_reply
@@ -369,7 +356,7 @@ function sqlUnreadThreadRepliesCtes(userIdSql: string): string {
       FROM viewer_mentions vm
       CROSS JOIN LATERAL (
         SELECT m.id, m."roomId", m."parentMessageId", m."deletedAt"
-        FROM ${sharedTable("chat_room_message").sql} m
+        FROM ${sharedTable("chat_room_message")} m
         WHERE m.id = vm."messageId"
         LIMIT 1
       ) um_msg
@@ -382,7 +369,7 @@ function sqlUnreadThreadRepliesCtes(userIdSql: string): string {
         parent."roomId",
         parent."parentContent",
         (
-          parent."senderUserId" = ${userIdSql}
+          parent."senderUserId" = ${userId}
           OR EXISTS (
             SELECT 1 FROM own_replied_parents o
             WHERE o.id = parent.id AND o."roomId" = parent."roomId"
@@ -417,8 +404,8 @@ function sqlUnreadThreadRepliesCtes(userIdSql: string): string {
  * One row per unread Thread grouped from `unread_thread_replies`: shared by
  * the sidebar's per-room list and the cross-room Threads view (ADR-0037).
  */
-function sqlUnreadThreadsAggregateFromReplies(): string {
-  return `SELECT
+function sqlUnreadThreadsAggregateFromReplies(): Prisma.Sql {
+  return Prisma.sql`SELECT
         "roomId",
         "parentMessageId",
         (ARRAY_AGG("replyId" ORDER BY "attentionAt" ASC, "replyId" ASC))[1]
@@ -455,19 +442,16 @@ export async function getChatRoomUnreadCounts(
     return new Map();
   }
 
-  const roomIdPlaceholders = sqlRoomIdPlaceholders(uniqueRoomIds.length);
-  const userIdPlaceholder = `$${uniqueRoomIds.length + 1}`;
-
-  const rows = await tx.$queryRawUnsafe<
+  const rows = await tx.$queryRaw<
     Array<{
       roomId: string;
       source: "channel" | "thread";
       unreadCount: number | bigint;
     }>
   >(
-    `
-    WITH ${sqlUnreadChannelMessagesCtes(roomIdPlaceholders, userIdPlaceholder)},
-    ${sqlUnreadThreadRepliesCtes(userIdPlaceholder)}
+    Prisma.sql`
+    WITH ${sqlUnreadChannelMessagesCtes(uniqueRoomIds, userId)},
+    ${sqlUnreadThreadRepliesCtes(userId)}
     SELECT "roomId", 'channel'::text AS source, "unreadCount"
     FROM channel_unread
 
@@ -477,8 +461,6 @@ export async function getChatRoomUnreadCounts(
     FROM unread_thread_replies
     GROUP BY "roomId"
   `,
-    ...uniqueRoomIds,
-    userId,
   );
 
   const byRoom = new Map<string, ChatRoomUnreadBreakdown>();
@@ -509,23 +491,18 @@ async function getChatRoomChannelUnreadCounts(
     return new Map();
   }
 
-  const roomIdPlaceholders = sqlRoomIdPlaceholders(uniqueRoomIds.length);
-  const userIdPlaceholder = `$${uniqueRoomIds.length + 1}`;
-
-  const rows = await tx.$queryRawUnsafe<
+  const rows = await tx.$queryRaw<
     Array<{
       roomId: string;
       source?: "channel" | "thread";
       unreadCount: number | bigint;
     }>
   >(
-    `
-    WITH ${sqlUnreadChannelMessagesCtes(roomIdPlaceholders, userIdPlaceholder)}
+    Prisma.sql`
+    WITH ${sqlUnreadChannelMessagesCtes(uniqueRoomIds, userId)}
     SELECT "roomId", 'channel'::text AS source, "unreadCount"
     FROM channel_unread
   `,
-    ...uniqueRoomIds,
-    userId,
   );
 
   const byRoom = new Map<string, ChatRoomUnreadBreakdown>();
@@ -609,10 +586,7 @@ export async function listChatRoomUnreadThreadsWithCounts(
     return { threadsByRoom: new Map(), threadCountsByRoom: new Map() };
   }
 
-  const roomIdPlaceholders = sqlRoomIdPlaceholders(uniqueRoomIds.length);
-  const userIdPlaceholder = `$${uniqueRoomIds.length + 1}`;
-
-  const rows = await tx.$queryRawUnsafe<
+  const rows = await tx.$queryRaw<
     Array<
       UnreadThreadRow & {
         unreadThreadCount: number | bigint;
@@ -621,9 +595,9 @@ export async function listChatRoomUnreadThreadsWithCounts(
       }
     >
   >(
-    `
-    WITH ${sqlTargetRoomsCte(roomIdPlaceholders, userIdPlaceholder)},
-    ${sqlUnreadThreadRepliesCtes(userIdPlaceholder)},
+    Prisma.sql`
+    WITH ${sqlTargetRoomsCte(uniqueRoomIds, userId)},
+    ${sqlUnreadThreadRepliesCtes(userId)},
     unread AS (
       ${sqlUnreadThreadsAggregateFromReplies()}
     ),
@@ -657,8 +631,6 @@ export async function listChatRoomUnreadThreadsWithCounts(
     WHERE rank <= ${CHAT_ROOM_UNREAD_THREAD_CAP}
     ORDER BY "roomId", rank
   `,
-    ...uniqueRoomIds,
-    userId,
   );
 
   const threadsByRoom = new Map<string, ChatRoomUnreadThreads>();
@@ -748,22 +720,18 @@ export async function listUnreadThreadsAcrossRooms(
   }
 
   const { cursor, limit } = options;
-  const roomIdPlaceholders = sqlRoomIdPlaceholders(uniqueRoomIds.length);
-  const userIdPlaceholder = `$${uniqueRoomIds.length + 1}`;
-  const limitPlaceholder = `$${uniqueRoomIds.length + 2}`;
-  const cursorPlaceholder = `$${uniqueRoomIds.length + 3}::uuid`;
 
   // The total rides a one-row count joined to the page, so an empty page
   // still says how many Threads are unread; that row's page columns are null.
-  const rows = await tx.$queryRawUnsafe<
+  const rows = await tx.$queryRaw<
     Array<
       | (UnreadThreadRow & { totalThreadCount: number | bigint })
       | { parentMessageId: null; totalThreadCount: number | bigint }
     >
   >(
-    `
-    WITH ${sqlTargetRoomsCte(roomIdPlaceholders, userIdPlaceholder)},
-    ${sqlUnreadThreadRepliesCtes(userIdPlaceholder)},
+    Prisma.sql`
+    WITH ${sqlTargetRoomsCte(uniqueRoomIds, userId)},
+    ${sqlUnreadThreadRepliesCtes(userId)},
     unread AS (
       ${sqlUnreadThreadsAggregateFromReplies()}
     ),
@@ -772,25 +740,21 @@ export async function listUnreadThreadsAcrossRooms(
       FROM unread
       ${
         cursor
-          ? `WHERE ("lastUnreadAt", "parentMessageId") < (
+          ? Prisma.sql`WHERE ("lastUnreadAt", "parentMessageId") < (
         SELECT cursor_thread."lastUnreadAt", cursor_thread."parentMessageId"
         FROM unread cursor_thread
-        WHERE cursor_thread."parentMessageId" = ${cursorPlaceholder}
+        WHERE cursor_thread."parentMessageId" = ${cursor}::uuid
       )`
-          : ""
+          : Prisma.empty
       }
       ORDER BY "lastUnreadAt" DESC, "parentMessageId" DESC
-      LIMIT ${limitPlaceholder}
+      LIMIT ${limit + 1}
     )
     SELECT page.*, totals."totalThreadCount"
     FROM (SELECT COUNT(*)::int AS "totalThreadCount" FROM unread) totals
     LEFT JOIN page ON true
     ORDER BY page."lastUnreadAt" DESC, page."parentMessageId" DESC
   `,
-    ...uniqueRoomIds,
-    userId,
-    limit + 1,
-    ...(cursor ? [cursor] : []),
   );
 
   const pageRows = rows.filter(
@@ -965,10 +929,6 @@ export async function listEarlierThreadsAcrossRooms(
   }
 
   const { cursor, limit } = options;
-  const roomIdPlaceholders = sqlRoomIdPlaceholders(uniqueRoomIds.length);
-  const userIdPlaceholder = `$${uniqueRoomIds.length + 1}`;
-  const limitPlaceholder = `$${uniqueRoomIds.length + 2}`;
-  const cursorPlaceholder = `$${uniqueRoomIds.length + 3}::uuid`;
 
   type EarlierRow = {
     roomId: string;
@@ -979,14 +939,14 @@ export async function listEarlierThreadsAcrossRooms(
     lastReplyId: string;
     totalThreadCount: number | bigint;
   };
-  const rows = await tx.$queryRawUnsafe<
+  const rows = await tx.$queryRaw<
     Array<
       EarlierRow | { parentMessageId: null; totalThreadCount: number | bigint }
     >
   >(
-    `
-    WITH ${sqlTargetRoomsCte(roomIdPlaceholders, userIdPlaceholder)},
-    ${sqlUnreadThreadRepliesCtes(userIdPlaceholder)},
+    Prisma.sql`
+    WITH ${sqlTargetRoomsCte(uniqueRoomIds, userId)},
+    ${sqlUnreadThreadRepliesCtes(userId)},
     unread_parent AS (
       SELECT DISTINCT "parentMessageId" AS id
       FROM unread_thread_replies
@@ -995,21 +955,21 @@ export async function listEarlierThreadsAcrossRooms(
       SELECT
         parent."roomId" AS "roomId",
         parent.id AS "parentMessageId",
-        LEFT(parent.content, ${CHAT_ROOM_UNREAD_THREAD_CONTENT_CHARS})
+        LEFT(parent.content, ${CHAT_ROOM_UNREAD_THREAD_CONTENT_CHARS}::int)
           AS "parentContent",
         COUNT(reply.id)::int AS "replyCount",
         MAX(reply."createdAt") AS "lastReplyAt",
         (ARRAY_AGG(reply.id ORDER BY reply."createdAt" DESC, reply.id DESC))[1]
           AS "lastReplyId"
-      FROM ${sharedTable("chat_room_message").sql} reply
-      INNER JOIN ${sharedTable("chat_room_message").sql} parent
+      FROM ${sharedTable("chat_room_message")} reply
+      INNER JOIN ${sharedTable("chat_room_message")} parent
         ON parent.id = reply."parentMessageId"
         AND parent."roomId" = reply."roomId"
-      WHERE reply."roomId" IN (${roomIdPlaceholders})
+      WHERE reply."roomId" = ANY(${uniqueRoomIds}::uuid[])
         AND reply."deletedAt" IS NULL
         AND parent."deletedAt" IS NULL
         AND parent."parentMessageId" IS NULL
-        AND ${sqlViewerIsThreadParticipant(roomIdPlaceholders, userIdPlaceholder)}
+        AND ${sqlViewerIsThreadParticipant(uniqueRoomIds, userId)}
         AND parent.id NOT IN (SELECT id FROM unread_parent)
       -- parent.id is the primary key, so its other columns ride along.
       GROUP BY parent.id
@@ -1019,25 +979,21 @@ export async function listEarlierThreadsAcrossRooms(
       FROM earlier
       ${
         cursor
-          ? `WHERE ("lastReplyAt", "parentMessageId") < (
+          ? Prisma.sql`WHERE ("lastReplyAt", "parentMessageId") < (
         SELECT cursor_thread."lastReplyAt", cursor_thread."parentMessageId"
         FROM earlier cursor_thread
-        WHERE cursor_thread."parentMessageId" = ${cursorPlaceholder}
+        WHERE cursor_thread."parentMessageId" = ${cursor}::uuid
       )`
-          : ""
+          : Prisma.empty
       }
       ORDER BY "lastReplyAt" DESC, "parentMessageId" DESC
-      LIMIT ${limitPlaceholder}
+      LIMIT ${limit + 1}
     )
     SELECT page.*, totals."totalThreadCount"
     FROM (SELECT COUNT(*)::int AS "totalThreadCount" FROM earlier) totals
     LEFT JOIN page ON true
     ORDER BY page."lastReplyAt" DESC, page."parentMessageId" DESC
   `,
-    ...uniqueRoomIds,
-    userId,
-    limit + 1,
-    ...(cursor ? [cursor] : []),
   );
 
   const pageRows = rows.filter(
@@ -1094,24 +1050,24 @@ export async function getChatRoomThreadAggregates(
   const unreadOnly = options?.unreadOnly === true;
   const parentMessageId = options?.parentMessageId;
   const recency = options?.recency;
-  const innerSelect = `
+  const innerSelect = Prisma.sql`
     SELECT
       parent.id AS "parentMessageId",
       COUNT(reply.id)::int AS "replyCount",
       MAX(reply."createdAt") AS "lastReplyAt",
       COUNT(reply.id) FILTER (
-        WHERE ${sqlThreadReplyPagesViewer("$1::uuid", "$2")}
-          AND (reply."senderUserId" IS NULL OR reply."senderUserId" <> $2)
-          AND ${sqlMessageAttentionAt("reply")} > COALESCE(
+        WHERE ${sqlThreadReplyPagesViewer([roomId], userId)}
+          AND (reply."senderUserId" IS NULL OR reply."senderUserId" <> ${userId})
+          AND ${sqlMessageAttentionAt(Prisma.sql`reply`)} > COALESCE(
             thread_read."lastReadAt",
             room_read."createdAt",
             '-infinity'::timestamp
           )
       )::int AS "unreadReplyCount",
-      MAX(${sqlMessageAttentionAt("reply")}) FILTER (
-        WHERE ${sqlThreadReplyPagesViewer("$1::uuid", "$2")}
-          AND (reply."senderUserId" IS NULL OR reply."senderUserId" <> $2)
-          AND ${sqlMessageAttentionAt("reply")} > COALESCE(
+      MAX(${sqlMessageAttentionAt(Prisma.sql`reply`)}) FILTER (
+        WHERE ${sqlThreadReplyPagesViewer([roomId], userId)}
+          AND (reply."senderUserId" IS NULL OR reply."senderUserId" <> ${userId})
+          AND ${sqlMessageAttentionAt(Prisma.sql`reply`)} > COALESCE(
             thread_read."lastReadAt",
             room_read."createdAt",
             '-infinity'::timestamp
@@ -1119,22 +1075,22 @@ export async function getChatRoomThreadAggregates(
       ) AS "lastUnreadReplyAt",
       (MAX(thread_read."lastReadAt") IS NOT NULL) AS "hasLooked",
       MAX(thread_read."mutedAt") AS "mutedAt"
-    FROM ${sharedTable("chat_room_message").sql} reply
-    INNER JOIN ${sharedTable("chat_room_message").sql} parent
+    FROM ${sharedTable("chat_room_message")} reply
+    INNER JOIN ${sharedTable("chat_room_message")} parent
       ON parent.id = reply."parentMessageId"
       AND parent."roomId" = reply."roomId"
-    LEFT JOIN ${sharedTable("chat_room_thread_read_state").sql} thread_read
+    LEFT JOIN ${sharedTable("chat_room_thread_read_state")} thread_read
       ON thread_read."parentMessageId" = parent.id
-      AND thread_read."userId" = $2
-    LEFT JOIN ${sharedTable("chat_room_read_state").sql} room_read
+      AND thread_read."userId" = ${userId}
+    LEFT JOIN ${sharedTable("chat_room_read_state")} room_read
       ON room_read."roomId" = reply."roomId"
-      AND room_read."userId" = $2
-    WHERE reply."roomId" = $1::uuid
+      AND room_read."userId" = ${userId}
+    WHERE reply."roomId" = ${roomId}::uuid
       AND reply."parentMessageId" IS NOT NULL
       AND reply."deletedAt" IS NULL
       AND parent."deletedAt" IS NULL
       AND parent."parentMessageId" IS NULL
-      ${parentMessageId ? "AND parent.id = $3::uuid" : ""}
+      ${parentMessageId ? Prisma.sql`AND parent.id = ${parentMessageId}::uuid` : Prisma.empty}
     GROUP BY parent.id
     HAVING COUNT(reply.id) >= 1
   `;
@@ -1143,66 +1099,59 @@ export async function getChatRoomThreadAggregates(
   // replies then selecting MAX(...) + p.createdAt without GROUP BY is Postgres
   // 42803 (SOKOSUMI-CORE-32) — every GET …/threads?limit=… 500s in prod.
   const recencyCursorFilter = recency?.cursor
-    ? `
+    ? Prisma.sql`
       AND ("lastReplyAt", "parentMessageId") < (
         SELECT COALESCE(
           (
             SELECT MAX(r."createdAt")
-            FROM ${sharedTable("chat_room_message").sql} r
-            WHERE r."parentMessageId" = $3::uuid
+            FROM ${sharedTable("chat_room_message")} r
+            WHERE r."parentMessageId" = ${recency.cursor}::uuid
               AND r."deletedAt" IS NULL
-              AND r."roomId" = $1::uuid
+              AND r."roomId" = ${roomId}::uuid
           ),
           (
             SELECT p."createdAt"
-            FROM ${sharedTable("chat_room_message").sql} p
-            WHERE p.id = $3::uuid
-              AND p."roomId" = $1::uuid
+            FROM ${sharedTable("chat_room_message")} p
+            WHERE p.id = ${recency.cursor}::uuid
+              AND p."roomId" = ${roomId}::uuid
           )
         ),
-        $3::uuid
+        ${recency.cursor}::uuid
       )
     `
-    : "";
+    : Prisma.empty;
 
   const recencySql = recency
-    ? `
+    ? Prisma.sql`
     SELECT * FROM (${innerSelect}) threads
     WHERE "unreadReplyCount" = 0
     ${recencyCursorFilter}
     ORDER BY "lastReplyAt" DESC, "parentMessageId" DESC
-    LIMIT $${recency.cursor ? 4 : 3}
+    LIMIT ${recency.limit + 1}
     `
     : unreadOnly
-      ? `
+      ? Prisma.sql`
     SELECT * FROM (${innerSelect}) threads
     WHERE "unreadReplyCount" >= 1
     ORDER BY "lastReplyAt" DESC, "parentMessageId" DESC
     `
-      : `
+      : Prisma.sql`
     ${innerSelect}
     ORDER BY MAX(reply."createdAt") DESC
     `;
 
-  const queryArgs = recency
-    ? recency.cursor
-      ? [roomId, userId, recency.cursor, recency.limit + 1]
-      : [roomId, userId, recency.limit + 1]
-    : parentMessageId
-      ? [roomId, userId, parentMessageId]
-      : [roomId, userId];
-
-  const rows = await tx.$queryRawUnsafe<
-    Array<{
-      parentMessageId: string;
-      replyCount: number | bigint;
-      lastReplyAt: Date;
-      unreadReplyCount: number | bigint;
-      lastUnreadReplyAt: Date | null;
-      hasLooked: boolean;
-      mutedAt: Date | null;
-    }>
-  >(recencySql, ...queryArgs);
+  const rows =
+    await tx.$queryRaw<
+      Array<{
+        parentMessageId: string;
+        replyCount: number | bigint;
+        lastReplyAt: Date;
+        unreadReplyCount: number | bigint;
+        lastUnreadReplyAt: Date | null;
+        hasLooked: boolean;
+        mutedAt: Date | null;
+      }>
+    >(recencySql);
 
   return rows.map((row) => ({
     parentMessageId: row.parentMessageId,
@@ -1304,15 +1253,15 @@ export async function listChatRoomThreadListPage(
     getChatRoomThreadAggregates(roomId, userId, tx, {
       recency: { cursor, limit },
     }),
-    tx.$queryRawUnsafe<Array<{ count: number | bigint }>>(
-      `
+    tx.$queryRaw<Array<{ count: number | bigint }>>(
+      Prisma.sql`
     SELECT COUNT(*)::int AS count FROM (
       SELECT parent.id
-      FROM ${sharedTable("chat_room_message").sql} reply
-      INNER JOIN ${sharedTable("chat_room_message").sql} parent
+      FROM ${sharedTable("chat_room_message")} reply
+      INNER JOIN ${sharedTable("chat_room_message")} parent
         ON parent.id = reply."parentMessageId"
         AND parent."roomId" = reply."roomId"
-      WHERE reply."roomId" = $1::uuid
+      WHERE reply."roomId" = ${roomId}::uuid
         AND reply."parentMessageId" IS NOT NULL
         AND reply."deletedAt" IS NULL
         AND parent."deletedAt" IS NULL
@@ -1321,7 +1270,6 @@ export async function listChatRoomThreadListPage(
       HAVING COUNT(reply.id) >= 1
     ) threads
     `,
-      roomId,
     ),
   ]);
   const hasMore = recencyPlus.length > limit;
@@ -1524,34 +1472,32 @@ export async function markAllChatRoomThreadsRead(
   userId: string,
   tx: Prisma.TransactionClient,
 ): Promise<number> {
-  const parents = await tx.$queryRawUnsafe<Array<{ parentMessageId: string }>>(
-    `
+  const parents = await tx.$queryRaw<Array<{ parentMessageId: string }>>(
+    Prisma.sql`
     SELECT DISTINCT parent.id AS "parentMessageId"
-    FROM ${sharedTable("chat_room_message").sql} reply
-    INNER JOIN ${sharedTable("chat_room_message").sql} parent
+    FROM ${sharedTable("chat_room_message")} reply
+    INNER JOIN ${sharedTable("chat_room_message")} parent
       ON parent.id = reply."parentMessageId"
       AND parent."roomId" = reply."roomId"
-    LEFT JOIN ${sharedTable("chat_room_thread_read_state").sql} thread_read
+    LEFT JOIN ${sharedTable("chat_room_thread_read_state")} thread_read
       ON thread_read."parentMessageId" = parent.id
-      AND thread_read."userId" = $2
-    LEFT JOIN ${sharedTable("chat_room_read_state").sql} room_read
+      AND thread_read."userId" = ${userId}
+    LEFT JOIN ${sharedTable("chat_room_read_state")} room_read
       ON room_read."roomId" = reply."roomId"
-      AND room_read."userId" = $2
-    WHERE reply."roomId" = $1::uuid
+      AND room_read."userId" = ${userId}
+    WHERE reply."roomId" = ${roomId}::uuid
       AND reply."parentMessageId" IS NOT NULL
       AND reply."deletedAt" IS NULL
       AND parent."deletedAt" IS NULL
       AND parent."parentMessageId" IS NULL
-      AND thread_read."mutedAt" IS NULL AND ${sqlViewerIsThreadParticipant("$1::uuid", "$2")}
-      AND (reply."senderUserId" IS NULL OR reply."senderUserId" <> $2)
-      AND ${sqlMessageAttentionAt("reply")} > COALESCE(
+      AND thread_read."mutedAt" IS NULL AND ${sqlViewerIsThreadParticipant([roomId], userId)}
+      AND (reply."senderUserId" IS NULL OR reply."senderUserId" <> ${userId})
+      AND ${sqlMessageAttentionAt(Prisma.sql`reply`)} > COALESCE(
         thread_read."lastReadAt",
         room_read."createdAt",
         '-infinity'::timestamp
       )
     `,
-    roomId,
-    userId,
   );
   if (parents.length === 0) {
     return 0;

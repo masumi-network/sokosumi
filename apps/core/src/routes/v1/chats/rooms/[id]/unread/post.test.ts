@@ -42,7 +42,7 @@ vi.mock("@/lib/db/prisma", () => ({
     chatRoom: { findFirst: roomFindFirstMock },
     organization: { findUnique: organizationFindUniqueMock },
     member: { findUnique: memberFindUniqueMock },
-    $queryRawUnsafe: unreadQueryMock,
+    $queryRaw: unreadQueryMock,
     notification: { findMany: mentionFindManyMock },
     chatRoomUserMember: { findMany: membershipFindManyMock },
     chatRoomReadState: {

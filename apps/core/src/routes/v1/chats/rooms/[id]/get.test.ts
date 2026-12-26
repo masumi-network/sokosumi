@@ -26,7 +26,7 @@ const {
   organizationFindUniqueMock,
   memberFindUniqueMock,
   memberFindManyMock,
-  queryRawUnsafeMock,
+  queryRawMock,
   notificationFindManyMock,
   pinGroupByMock,
   membershipFindManyMock,
@@ -37,7 +37,7 @@ const {
   organizationFindUniqueMock: vi.fn(),
   memberFindUniqueMock: vi.fn(),
   memberFindManyMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
   notificationFindManyMock: vi.fn(),
   pinGroupByMock: vi.fn(),
   membershipFindManyMock: vi.fn(),
@@ -75,7 +75,7 @@ vi.mock("@/lib/db/prisma", () => ({
     user: {
       findMany: userFindManyMock,
     },
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
     $transaction: prismaTransactionMock,
   },
 }));
@@ -173,7 +173,7 @@ function mockUnreadCounts(
   rows: Array<Record<string, unknown>>,
   threads: Array<Record<string, unknown>> = [],
 ) {
-  answerRoomUnreadReads(queryRawUnsafeMock, rows, threads);
+  answerRoomUnreadReads(queryRawMock, rows, threads);
 }
 
 beforeEach(() => {
@@ -208,7 +208,7 @@ describe("GET /chats/rooms/{id}", () => {
     expect(organizationFindUniqueMock).toHaveBeenCalledTimes(2);
     expect(memberFindUniqueMock).toHaveBeenCalledOnce();
     // Channel unread, thread unread + previews, and needs-you count in parallel.
-    expect(queryRawUnsafeMock).toHaveBeenCalledTimes(3);
+    expect(queryRawMock).toHaveBeenCalledTimes(3);
     expect(notificationFindManyMock).toHaveBeenCalledOnce();
     // Derived from the already-loaded room.userMembers and room.readStates.
     expect(membershipFindManyMock).not.toHaveBeenCalled();
@@ -313,7 +313,7 @@ describe("GET /chats/rooms/{id}", () => {
   });
 
   it("zeroes all three counts for a room with nothing unread", async () => {
-    queryRawUnsafeMock.mockResolvedValue([]);
+    queryRawMock.mockResolvedValue([]);
 
     const response = await createApp(userAuthContext).request(`/${ROOM_ID}`);
 
@@ -442,6 +442,6 @@ describe("GET /chats/rooms/{id}", () => {
     expect(prismaTransactionMock).not.toHaveBeenCalled();
     expect(organizationFindUniqueMock).not.toHaveBeenCalled();
     expect(memberFindUniqueMock).not.toHaveBeenCalled();
-    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
   });
 });

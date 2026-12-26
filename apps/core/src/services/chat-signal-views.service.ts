@@ -1,4 +1,4 @@
-import type { Prisma } from "@sokosumi/database";
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { notFound } from "@/helpers/error";
 import {
@@ -38,19 +38,14 @@ export const chatSignalSelect = {
   },
 } as const satisfies Prisma.ChatMessageSignalSelect;
 
-/** `$1::uuid, …, $n::uuid` for a list of room ids leading the parameters. */
-function placeholders(count: number): string {
-  return Array.from({ length: count }, (_, i) => `$${i + 1}::uuid`).join(", ");
-}
-
 /**
- * SQL predicate: message `m` is unread for the viewer `userSql`, by the same
+ * SQL predicate: message `m` is unread for the viewer, by the same
  * baselines as room unread: a top-level message after the room's last read,
  * a reply after the Thread's Look (else the viewer's join). Needs the
  * `room_read` and `thread_read` joins.
  */
-function sqlUnreadForViewer(): string {
-  return `(
+function sqlUnreadForViewer(): Prisma.Sql {
+  return Prisma.sql`(
     (m."parentMessageId" IS NULL
       AND m."createdAt" > COALESCE(room_read."lastReadAt", '-infinity'::timestamp))
     OR (m."parentMessageId" IS NOT NULL
@@ -58,17 +53,17 @@ function sqlUnreadForViewer(): string {
   )`;
 }
 
-function sqlReadJoins(userSql: string): string {
-  return `LEFT JOIN ${sharedTable("chat_room_read_state").sql} room_read
-      ON room_read."roomId" = m."roomId" AND room_read."userId" = ${userSql}
-    LEFT JOIN ${sharedTable("chat_room_thread_read_state").sql} thread_read
-      ON thread_read."parentMessageId" = m."parentMessageId" AND thread_read."userId" = ${userSql}`;
+function sqlReadJoins(userId: string): Prisma.Sql {
+  return Prisma.sql`LEFT JOIN ${sharedTable("chat_room_read_state")} room_read
+      ON room_read."roomId" = m."roomId" AND room_read."userId" = ${userId}
+    LEFT JOIN ${sharedTable("chat_room_thread_read_state")} thread_read
+      ON thread_read."parentMessageId" = m."parentMessageId" AND thread_read."userId" = ${userId}`;
 }
 
-/** SQL predicate: signal `s` asks something of the viewer `userSql`. */
-function sqlNeedsViewer(userSql: string): string {
-  return `(${userSql} = ANY(s."addressedUserIds")
-    AND (${sqlChatSignalHasTag("s", "question")} OR ${sqlChatSignalHasTag("s", "needsDecision")}))`;
+/** SQL predicate: signal `s` asks something of the viewer. */
+function sqlNeedsViewer(userId: string): Prisma.Sql {
+  return Prisma.sql`(${userId} = ANY(s."addressedUserIds")
+    AND (${sqlChatSignalHasTag("question")} OR ${sqlChatSignalHasTag("needsDecision")}))`;
 }
 
 /**
@@ -82,33 +77,28 @@ export async function getChatRoomNeedsYouCounts(
 ): Promise<Map<string, number>> {
   const ids = [...new Set(roomIds)];
   if (ids.length === 0) return new Map();
-  const user = `$${ids.length + 1}`;
-  const rows = await client.$queryRawUnsafe<
-    Array<{ roomId: string; count: number }>
-  >(
-    `WITH unread_addressed AS MATERIALIZED (
+  const rows = await client.$queryRaw<Array<{ roomId: string; count: number }>>(
+    Prisma.sql`WITH unread_addressed AS MATERIALIZED (
       SELECT s.id, s.probabilities, s."addressedUserIds", m."roomId"
-      FROM ${sharedTable("chat_message_signal").sql} s
+      FROM ${sharedTable("chat_message_signal")} s
       CROSS JOIN LATERAL (
         SELECT m."roomId", m."parentMessageId", m."createdAt", m."deletedAt", m."senderUserId"
-        FROM ${sharedTable("chat_room_message").sql} m
+        FROM ${sharedTable("chat_room_message")} m
         WHERE m.id = s."messageId"
         LIMIT 1
       ) m
-      ${sqlReadJoins(user)}
-      WHERE s."roomId" IN (${placeholders(ids.length)})
+      ${sqlReadJoins(userId)}
+      WHERE s."roomId" = ANY(${ids}::uuid[])
         AND s.state = 'tagged'
-        AND ${user} = ANY(s."addressedUserIds")
+        AND ${userId} = ANY(s."addressedUserIds")
         AND m."deletedAt" IS NULL
-        AND (m."senderUserId" IS NULL OR m."senderUserId" <> ${user})
+        AND (m."senderUserId" IS NULL OR m."senderUserId" <> ${userId})
         AND ${sqlUnreadForViewer()}
     )
     SELECT s."roomId" AS "roomId", COUNT(*)::int AS count
     FROM unread_addressed s
-    WHERE ${sqlNeedsViewer(user)}
+    WHERE ${sqlNeedsViewer(userId)}
     GROUP BY s."roomId"`,
-    ...ids,
-    userId,
   );
   return new Map(rows.map((row) => [row.roomId, Number(row.count)]));
 }
@@ -127,21 +117,19 @@ export async function getChatRoomCatchUp(
   userId: string,
 ): Promise<ChatCatchUp> {
   await requireChatRoomUserMembership(roomId, userId, prisma);
-  const rows = await prisma.$queryRawUnsafe<
+  const rows = await prisma.$queryRaw<
     Array<{ id: string; signalId: string | null }>
   >(
-    `SELECT m.id, s.id AS "signalId"
-    FROM ${sharedTable("chat_room_message").sql} m
-    LEFT JOIN ${sharedTable("chat_message_signal").sql} s ON s."messageId" = m.id AND s.state = 'tagged'
-    ${sqlReadJoins("$2")}
-    WHERE m."roomId" = $1::uuid
+    Prisma.sql`SELECT m.id, s.id AS "signalId"
+    FROM ${sharedTable("chat_room_message")} m
+    LEFT JOIN ${sharedTable("chat_message_signal")} s ON s."messageId" = m.id AND s.state = 'tagged'
+    ${sqlReadJoins(userId)}
+    WHERE m."roomId" = ${roomId}::uuid
       AND m."deletedAt" IS NULL
       AND m."parentMessageId" IS NULL
-      AND (m."senderUserId" IS NULL OR m."senderUserId" <> $2)
+      AND (m."senderUserId" IS NULL OR m."senderUserId" <> ${userId})
       AND ${sqlUnreadForViewer()}
     ORDER BY m."createdAt" ASC`,
-    roomId,
-    userId,
   );
   const signals = await prisma.chatMessageSignal.findMany({
     where: {
@@ -193,22 +181,17 @@ export async function listChatRoomMessagesWithTag(
         })
       )?.createdAt
     : undefined;
-  const rows = await prisma.$queryRawUnsafe<
-    Array<{ id: string; total: number }>
-  >(
-    `SELECT m.id, COUNT(*) OVER ()::int AS total
-    FROM ${sharedTable("chat_message_signal").sql} s
-    INNER JOIN ${sharedTable("chat_room_message").sql} m ON m.id = s."messageId"
-    WHERE s."roomId" = $1::uuid
+  const rows = await prisma.$queryRaw<Array<{ id: string; total: number }>>(
+    Prisma.sql`SELECT m.id, COUNT(*) OVER ()::int AS total
+    FROM ${sharedTable("chat_message_signal")} s
+    INNER JOIN ${sharedTable("chat_room_message")} m ON m.id = s."messageId"
+    WHERE s."roomId" = ${roomId}::uuid
       AND s.state = 'tagged'
       AND m."deletedAt" IS NULL
-      AND ${sqlChatSignalHasTag("s", tag)}
-      ${cursorAt ? `AND m."createdAt" < $3` : ""}
+      AND ${sqlChatSignalHasTag(tag)}
+      ${cursorAt ? Prisma.sql`AND m."createdAt" < ${cursorAt}` : Prisma.empty}
     ORDER BY m."createdAt" DESC
-    LIMIT $2`,
-    roomId,
-    page.take + 1,
-    ...(cursorAt ? [cursorAt] : []),
+    LIMIT ${page.take + 1}`,
   );
   const hasMore = rows.length > page.take;
   const ids = rows.slice(0, page.take).map((row) => row.id);
@@ -249,27 +232,21 @@ export async function listChatDecisions(
     select: { id: true },
   });
   if (rooms.length === 0) return { messages: [], total: 0, hasMore: false };
-  const n = rooms.length;
-  const rows = await prisma.$queryRawUnsafe<
-    Array<{ id: string; total: number }>
-  >(
-    `WITH decisions AS (
+  const rows = await prisma.$queryRaw<Array<{ id: string; total: number }>>(
+    Prisma.sql`WITH decisions AS (
       SELECT m.id, m."createdAt"
-      FROM ${sharedTable("chat_message_signal").sql} s
-      INNER JOIN ${sharedTable("chat_room_message").sql} m ON m.id = s."messageId"
-      WHERE s."roomId" IN (${placeholders(n)})
+      FROM ${sharedTable("chat_message_signal")} s
+      INNER JOIN ${sharedTable("chat_room_message")} m ON m.id = s."messageId"
+      WHERE s."roomId" = ANY(${rooms.map((room) => room.id)}::uuid[])
         AND s.state = 'tagged'
         AND m."deletedAt" IS NULL
-        AND ${sqlChatSignalHasTag("s", "decisionMade")}
+        AND ${sqlChatSignalHasTag("decisionMade")}
     )
     SELECT id, (SELECT COUNT(*) FROM decisions)::int AS total
     FROM decisions
-    ${page.after ? `WHERE ("createdAt", id) < ($${n + 2}, $${n + 3}::uuid)` : ""}
+    ${page.after ? Prisma.sql`WHERE ("createdAt", id) < (${page.after.createdAt}, ${page.after.id}::uuid)` : Prisma.empty}
     ORDER BY "createdAt" DESC, id DESC
-    LIMIT $${n + 1}`,
-    ...rooms.map((room) => room.id),
-    page.take + 1,
-    ...(page.after ? [page.after.createdAt, page.after.id] : []),
+    LIMIT ${page.take + 1}`,
   );
   const ids = rows.slice(0, page.take).map((row) => row.id);
   const messages = await loadListedMessages(ids);

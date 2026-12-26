@@ -1,3 +1,4 @@
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CHAT_SIGNAL_TAGS,
@@ -156,16 +157,16 @@ export function chatOpenLoopKind(input: {
  * probability against the threshold. `tag` comes from the closed vocabulary,
  * never from input.
  */
-export function sqlChatSignalHasTag(alias: string, tag: ChatSignalTag): string {
+export function sqlChatSignalHasTag(tag: ChatSignalTag): Prisma.Sql {
   if (!(CHAT_SIGNAL_TAGS as readonly string[]).includes(tag)) {
     throw new Error("Unknown chat signal tag");
   }
-  return `COALESCE(
+  return Prisma.sql`COALESCE(
     (SELECT correction.applies
-     FROM ${sharedTable("chat_message_signal_correction").sql} correction
-     WHERE correction."signalId" = ${alias}.id AND correction.tag = '${tag}'
+     FROM ${sharedTable("chat_message_signal_correction")} correction
+     WHERE correction."signalId" = s.id AND correction.tag = ${tag}
      ORDER BY correction."updatedAt" DESC
      LIMIT 1),
-    COALESCE((${alias}.probabilities->>'${tag}')::float, 0) >= ${chatSignalThreshold(tag)}
+    COALESCE((s.probabilities->>${tag})::float, 0) >= ${chatSignalThreshold(tag)}::float8
   )`;
 }

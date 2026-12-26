@@ -232,13 +232,6 @@
       "apps/core/src/services/project-seo-import.service.ts": 6,
       "apps/core/src/services/soko-bot-control-plane.service.ts": 2
     },
-    "rawUnsafe": {
-      "apps/core/src/lib/agent-catalog/admin.ts": 2,
-      "apps/core/src/routes/v1/chats/rooms/room-unread.ts": 9,
-      "apps/core/src/routes/v1/cmo/chat-unread.ts": 1,
-      "apps/core/src/services/chat-catch-up-summary.service.ts": 2,
-      "apps/core/src/services/chat-signal-views.service.ts": 4
-    },
     "view": {
       "packages/database/prisma/task.prisma": 1
     }

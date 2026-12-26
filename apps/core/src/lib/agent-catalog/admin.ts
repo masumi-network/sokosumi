@@ -1,5 +1,6 @@
 import type { z } from "@hono/zod-openapi";
 import type { AgentStatus } from "@sokosumi/database";
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { netTable, netType } from "@sokosumi/database/sql-tables";
 
 import {
@@ -31,8 +32,7 @@ function escapeIlikeLiteral(value: string): string {
     .replaceAll("_", "\\_");
 }
 
-// On the shared client with the Network's schema-qualified names: the scope's
-// Network side has tagged raw SQL only, which cannot bind one value twice.
+// On the shared client with the Network's schema-qualified names.
 async function findAdminAgentIdsOrderedByDisplayName(
   scope: NetworkScope,
   options: {
@@ -44,17 +44,18 @@ async function findAdminAgentIdsOrderedByDisplayName(
   },
 ): Promise<string[]> {
   const client: SharedDb = scope.sharedDb;
-  const agentTable = netTable(scope.network, "Agent").sql;
-  const overrideTable = netTable(scope.network, "AgentMetadataOverride").sql;
-  const statusType = netType(scope.network, "AgentStatus").sql;
-  const direction = options.sortOrder === "asc" ? "ASC" : "DESC";
+  const agentTable = netTable(scope.network, "Agent");
+  const overrideTable = netTable(scope.network, "AgentMetadataOverride");
+  const statusType = netType(scope.network, "AgentStatus");
+  const direction =
+    options.sortOrder === "asc" ? Prisma.sql`ASC` : Prisma.sql`DESC`;
   const trimmed = options.q?.trim();
   const searchPattern = trimmed ? `%${escapeIlikeLiteral(trimmed)}%` : null;
   const status = options.status ?? null;
 
   if (options.cursor) {
-    const rows = await client.$queryRawUnsafe<Array<{ id: string }>>(
-      `
+    const rows = await client.$queryRaw<Array<{ id: string }>>(
+      Prisma.sql`
       WITH ordered AS (
         SELECT
           a.id,
@@ -64,45 +65,38 @@ async function findAdminAgentIdsOrderedByDisplayName(
         FROM ${agentTable} a
         LEFT JOIN ${overrideTable} o ON o."agentId" = a.id
         WHERE (
-          $1::text IS NULL
-          OR a.name ILIKE $1 ESCAPE '\\'
-          OR a."blockchainIdentifier" ILIKE $1 ESCAPE '\\'
-          OR o.name ILIKE $1 ESCAPE '\\'
+          ${searchPattern}::text IS NULL
+          OR a.name ILIKE ${searchPattern} ESCAPE '\\'
+          OR a."blockchainIdentifier" ILIKE ${searchPattern} ESCAPE '\\'
+          OR o.name ILIKE ${searchPattern} ESCAPE '\\'
         )
-        AND ($2::${statusType} IS NULL OR a.status = $2::${statusType})
+        AND (${status}::${statusType} IS NULL OR a.status = ${status}::${statusType})
       )
       SELECT id
       FROM ordered
-      WHERE rn > (SELECT rn FROM ordered WHERE id = $3)
+      WHERE rn > (SELECT rn FROM ordered WHERE id = ${options.cursor})
       ORDER BY rn
-      LIMIT $4
+      LIMIT ${options.take}
       `,
-      searchPattern,
-      status,
-      options.cursor,
-      options.take,
     );
     return rows.map((row) => row.id);
   }
 
-  const rows = await client.$queryRawUnsafe<Array<{ id: string }>>(
-    `
+  const rows = await client.$queryRaw<Array<{ id: string }>>(
+    Prisma.sql`
     SELECT a.id
     FROM ${agentTable} a
     LEFT JOIN ${overrideTable} o ON o."agentId" = a.id
     WHERE (
-      $1::text IS NULL
-      OR a.name ILIKE $1 ESCAPE '\\'
-      OR a."blockchainIdentifier" ILIKE $1 ESCAPE '\\'
-      OR o.name ILIKE $1 ESCAPE '\\'
+      ${searchPattern}::text IS NULL
+      OR a.name ILIKE ${searchPattern} ESCAPE '\\'
+      OR a."blockchainIdentifier" ILIKE ${searchPattern} ESCAPE '\\'
+      OR o.name ILIKE ${searchPattern} ESCAPE '\\'
     )
-    AND ($2::${statusType} IS NULL OR a.status = $2::${statusType})
+    AND (${status}::${statusType} IS NULL OR a.status = ${status}::${statusType})
     ORDER BY COALESCE(o.name, a.name) ${direction}, a.id ${direction}
-    LIMIT $3
+    LIMIT ${options.take}
     `,
-    searchPattern,
-    status,
-    options.take,
   );
   return rows.map((row) => row.id);
 }

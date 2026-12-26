@@ -95,7 +95,7 @@ vi.mock("@/lib/db/prisma", () => {
     $transaction: transactionMock,
   };
   return {
-    default: { $queryRawUnsafe: queryRawMock },
+    default: { $queryRaw: queryRawMock },
     networkPrisma: () => network,
   };
 });
