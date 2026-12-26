@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 import {
   buildDailyNewsPacket,
@@ -16,6 +16,7 @@ const hoisted = vi.hoisted(() => ({
   readCmoIndustry: vi.fn(),
   getBrandBrain: vi.fn(),
   cusoDrive: vi.fn(),
+  isCmoSubscribed: vi.fn(async () => true),
 }));
 
 vi.mock("@/services/cmo-brand-media.service", () => ({
@@ -29,6 +30,16 @@ vi.mock("@/services/cmo-industry.service", () => ({
 vi.mock("@/services/brand-brain.service", () => ({
   getBrandBrain: hoisted.getBrandBrain,
   parseBrandBrain: () => null,
+}));
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () => ({ ...actual.getEnv(), EXA_API_KEY: "exa-key" }),
+  };
+});
+vi.mock("@/services/cmo-billing.service", () => ({
+  isCmoSubscribed: hoisted.isCmoSubscribed,
 }));
 vi.mock("@/services/cuso-project-files.service", () => ({
   cusoDrive: hoisted.cusoDrive,
@@ -275,6 +286,92 @@ describe("cmo-daily-news.service", () => {
     });
 
     expect(res).toEqual({ markdown: "", itemCount: 0, refreshed: false });
+    expect(hoisted.saveCmoResearchFile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ended: "before the search", paid: [false], searches: 0 },
+    { ended: "during the search", paid: [true, false], searches: 2 },
+  ])(
+    "buys nothing more once the subscription ended $ended",
+    async ({ paid, searches }) => {
+      const now = new Date("2026-12-08T10:00:00Z");
+      hoisted.readCmoResearchJson.mockResolvedValueOnce(null);
+      hoisted.readCmoIndustry.mockResolvedValueOnce({
+        industry: "Cardano NFT infrastructure",
+        buyer: "Web3 founders",
+        topics: [{ name: "CIP-68", why: "Metadata", itemIds: ["i1"] }],
+      });
+      hoisted.getBrandBrain.mockResolvedValueOnce(null);
+      hoisted.saveCmoResearchFile.mockClear();
+      for (const answer of paid)
+        hoisted.isCmoSubscribed.mockResolvedValueOnce(answer);
+      const search = vi.fn(async () => ({
+        results: [
+          {
+            title: "Fresh story today",
+            url: "https://coindesk.com/tech/fresh-today",
+            publishedDate: "2026-12-08",
+            passages: [
+              "Fresh verified passage with concrete industry numbers for buyers.",
+            ],
+          },
+        ],
+        costUsd: 0.01,
+      }));
+      const distill = vi.fn(async () => ({ output: { items: [] } }));
+
+      const res = await buildDailyNewsPacket({
+        cuso: {
+          projectId: "proj-1",
+          workspaceId: "ws-1",
+          businessName: "NMKR",
+        },
+        now,
+        search,
+        distill: distill as never,
+      });
+
+      expect(res).toEqual({ markdown: "", itemCount: 0, refreshed: false });
+      expect(search).toHaveBeenCalledTimes(searches);
+      expect(distill).not.toHaveBeenCalled();
+      // An unfinished refresh is not cached: the next paid run searches again.
+      expect(hoisted.saveCmoResearchFile).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never repeats a rate-limited search, which could bill after the subscription ended", async () => {
+    let paid = true;
+    hoisted.isCmoSubscribed.mockImplementation(async () => paid);
+    const fetchMock = vi.fn(async () => {
+      paid = false;
+      return new Response("{}", {
+        status: 429,
+        headers: { "retry-after": "0.01" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      hoisted.isCmoSubscribed.mockImplementation(async () => true);
+    });
+    hoisted.readCmoResearchJson.mockResolvedValueOnce(null);
+    hoisted.readCmoIndustry.mockResolvedValueOnce({
+      industry: "Cardano NFT infrastructure",
+      buyer: "Web3 founders",
+      topics: [{ name: "CIP-68", why: "Metadata", itemIds: ["i1"] }],
+    });
+    hoisted.getBrandBrain.mockResolvedValueOnce(null);
+    hoisted.saveCmoResearchFile.mockClear();
+
+    const res = await buildDailyNewsPacket({
+      cuso: { projectId: "proj-1", workspaceId: "ws-1", businessName: "NMKR" },
+      now: new Date("2026-12-08T10:00:00Z"),
+    });
+
+    expect(res).toEqual({ markdown: "", itemCount: 0, refreshed: false });
+    // One POST for each of the two queries.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(hoisted.saveCmoResearchFile).not.toHaveBeenCalled();
   });
 

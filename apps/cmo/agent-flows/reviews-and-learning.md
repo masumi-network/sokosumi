@@ -14,6 +14,8 @@
    - On `cmo-v41` memory holds only what he cannot look up: no counts, statuses or lists a tool returns fresh.
 4. Month end: writes the month review (with a compact 3-lens Marketing Council stress-test on `cmo-v30` covering positioning, distribution, and conversion/retention before major shifts), proposes next month (more of what worked), and makes it once the owner approves. From cmo-v21 Core researches the buyers' industry again from the 25th, so the 27th's strategy starts from this month's news, trends and competitors. After a month is made, Jev grades every piece (including cross-posted `videoOf` captions, video scripts, `hookLine`, visible carousel slide headlines and strategy-scoped `firstComment`, holding live LinkedIn to its specific skill and checking every piece against a human-and-non-slop bar at `0.55` pass probability with bounded concurrency, retry and incomplete-round resumption) against the full Brand Brain (including pending owner corrections), documented site pages and industry research before triggering one rewrite run on anything that misses.
 
+**Waiting for a plan:** while nothing pays for Cuso (from strategy approval until the owner subscribes, or after a subscription ends), his routines skip their runs and cost nothing. They stay switched on, so the next one runs once a plan is paid.
+
 **The owner should see:** a short weekly note; a clear month review with one decision.
 
 **Missing today:** the month-end handoff into the next month's making isn't automatic end to end.

@@ -6,12 +6,12 @@ import {
   connectionFindMany,
   cusoFind,
   messageFindMany,
+  polarSubscriptionFindFirst,
   postFindMany,
   resetCmoServiceMocks,
   seedStrategy,
   sokoBotFindUnique,
   strategy,
-  subscriptionFindFirst,
 } from "@/test-fixtures/cmo-service";
 
 const getSokoBotVersionOverride = vi.hoisted(() => ({
@@ -772,7 +772,7 @@ describe("cmo-weekly-metrics.service", () => {
         updates: [],
       });
       seedStrategy(strategy, { approvedAt: new Date("2026-11-01T09:00:00Z") });
-      subscriptionFindFirst.mockResolvedValue(null);
+      polarSubscriptionFindFirst.mockResolvedValue({ id: "sub-1" });
       connectionFindMany.mockResolvedValue([]);
       sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v29" });
       messageFindMany.mockResolvedValue([
