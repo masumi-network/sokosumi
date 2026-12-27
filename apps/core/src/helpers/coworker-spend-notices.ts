@@ -19,6 +19,7 @@ import {
   networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { recordCoreError } from "@/lib/evlog";
 import { getRedisClient } from "@/lib/redis";
 import {
   extractMasumiExternalDisputeUnlockTime,
@@ -193,6 +194,18 @@ export async function emitThirdPartySpendNotice(
   } catch {
     // Best-effort notice: never fail a committed spend.
   }
+}
+
+function reportReleaseFailure(cause: unknown): void {
+  recordCoreError(
+    { operation: "task_spend_approval_expiry" },
+    {
+      message: "Expired spend requests were not fully released",
+      why: "Expiring the requests or returning their Tasks to Ready failed",
+      fix: "Check for Tasks waiting for approval without an open spend request.",
+      cause,
+    },
+  );
 }
 
 /**
@@ -612,7 +625,10 @@ export async function sweepMasumiDisputesAndReminders(
         select: { id: true, taskId: true },
         take: 200,
       })
-      .catch(() => []);
+      .catch((error: unknown) => {
+        reportReleaseFailure(error);
+        return [];
+      });
     if (staleApprovals.length > 0) {
       const staleIds = staleApprovals.map((row) => row.id);
       const staleTaskIds = [
@@ -627,13 +643,13 @@ export async function sweepMasumiDisputesAndReminders(
           },
           data: { status: TaskSpendApprovalStatus.EXPIRED },
         })
-        .catch(() => undefined);
+        .catch(reportReleaseFailure);
       await prisma.task
         .updateMany({
           where: {
             id: { in: staleTaskIds },
             status: TaskStatus.APPROVAL_REQUIRED,
-            taskSpendApprovals: {
+            spendApprovals: {
               none: {
                 status: TaskSpendApprovalStatus.PENDING,
                 expiresAt: { gt: now },
@@ -642,7 +658,7 @@ export async function sweepMasumiDisputesAndReminders(
           },
           data: { status: TaskStatus.READY },
         })
-        .catch(() => undefined);
+        .catch(reportReleaseFailure);
     }
   }
 

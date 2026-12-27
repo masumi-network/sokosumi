@@ -575,7 +575,7 @@ export async function revokeCoworkerGrant(
         where: {
           id: { in: affectedTaskIds },
           status: TaskStatus.APPROVAL_REQUIRED,
-          taskSpendApprovals: {
+          spendApprovals: {
             none: {
               status: TaskSpendApprovalStatus.PENDING,
               expiresAt: { gt: now },
