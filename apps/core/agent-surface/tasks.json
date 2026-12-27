@@ -223,6 +223,16 @@
       "mcp": false,
       "reason": "SEO worker runtime call for the assigned Coworker; not a person's action."
     },
+    "POST /tasks/{id}/seo-drafts/consent-v1": {
+      "cli": false,
+      "mcp": false,
+      "reason": "A first-party human approves or withdraws personal data room evidence."
+    },
+    "POST /tasks/{id}/seo-drafts/context-v1": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Assigned SEO worker runtime read of approved claims."
+    },
     "POST /tasks/{id}/seo-indexing/context-v1": {
       "cli": false,
       "mcp": false,

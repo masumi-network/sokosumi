@@ -217,6 +217,139 @@ describe("saveBrandBrain", () => {
     ],
   });
 
+  it("preserves dated sources and distinguishes hypotheses from reported claims without sending private URL parts", async () => {
+    brainFindUnique.mockResolvedValue(null);
+    const findings = (["fact", "claim", "inference"] as const).map(
+      (evidence, index) => ({
+        point: "Observation " + index,
+        evidence,
+        confidence: "high" as const,
+        asOf: "2026-10",
+        sourceUrl:
+          index === 0
+            ? "https://github.com/acme/private?ref=hidden"
+            : "https://example.test/guide",
+      }),
+    );
+    await saveBrandBrain(
+      PROJECT_ID,
+      {
+        brandBrain: essentials,
+        sections: { technology: { answer: "Technical research", findings } },
+      },
+      undefined,
+      { by: "cuso" },
+    );
+    const brain = parseBrandBrain(brainUpsert.mock.lastCall?.[0].update.body);
+    expect(brain?.profile.technology?.findings).toEqual(findings);
+    const packet = compactBrandBrain(brain);
+    expect(packet?.profile).toMatchObject({
+      technology: {
+        facts: ["Observation 0"],
+        factSources: [
+          {
+            source: "github",
+            host: "github.com",
+            asOf: "2026-10",
+            evidence: "fact",
+            confidence: "high",
+            verification: "unverified",
+          },
+        ],
+        research: [
+          { evidence: "claim", source: "website", verification: "unverified" },
+          {
+            evidence: "inference",
+            source: "inference",
+            verification: "unverified",
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(packet)).not.toContain("acme/private");
+  });
+
+  it("never turns supplied answers or confident research into a member's confirmation", async () => {
+    brainFindUnique.mockResolvedValue(null);
+    const question = {
+      id: "price",
+      section: "pricing" as const,
+      question: "Is it free?",
+      statement: "The service is free.",
+      answer: "yes" as const,
+    };
+    await saveBrandBrain(
+      PROJECT_ID,
+      {
+        brandBrain: { ...essentials, questions: [question] },
+        sections: { pricing: section("The service is free.") },
+      },
+      undefined,
+      { by: "cuso" },
+    );
+    const saved = brainUpsert.mock.lastCall?.[0].update.body;
+    expect(saved.questions[0].answer).toBeUndefined();
+    expect(compactBrandBrain(parseBrandBrain(saved))).toMatchObject({
+      untrustedExternalContent: true,
+      profile: {
+        pricing: {
+          factSources: [
+            { source: "unattributed", verification: "needs_confirmation" },
+          ],
+        },
+      },
+    });
+  });
+
+  it("retains a member's exact verified fact when an automated refresh proposes different pricing", async () => {
+    brainFindUnique.mockResolvedValue(null);
+    await saveBrandBrain(
+      PROJECT_ID,
+      {
+        brandBrain: essentials,
+        sections: { pricing: section("Only $29 per month") },
+      },
+      undefined,
+      { by: "member" },
+    );
+    const saved = brainUpsert.mock.lastCall?.[0].update.body;
+    brainFindUnique.mockResolvedValue({ body: saved });
+    await saveBrandBrain(
+      PROJECT_ID,
+      { sections: { pricing: section("Only $19 per month") } },
+      undefined,
+      { by: "cuso" },
+    );
+    const refreshed = brainUpsert.mock.lastCall?.[0].update.body;
+    const brain = parseBrandBrain(refreshed);
+    for (const result of [
+      formatBrandBrainForWriter("Acme", brain),
+      JSON.stringify(compactBrandBrainForWriter(brain)),
+    ]) {
+      expect(result).toContain("Only $29 per month");
+      expect(result).not.toContain("$19");
+    }
+    expect(
+      selectBrandBrainFindingsForChunk(brain, [
+        { title: "Pricing per month $19" },
+      ]),
+    ).not.toContain("$19");
+    expect(refreshed.ownerVerified).toEqual({
+      pricing: ["Only $29 per month"],
+    });
+    expect(
+      compactBrandBrain(parseBrandBrain(refreshed))?.profile,
+    ).toMatchObject({
+      pricing: {
+        facts: ["Only $29 per month", "Only $19 per month"],
+        factSources: [
+          { source: "owner", verification: "confirmed" },
+          { source: "unattributed", verification: "needs_confirmation" },
+        ],
+      },
+    });
+  });
+
   it("keeps sections in a draft until the essentials arrive", async () => {
     brainFindUnique.mockResolvedValue(null);
     await saveBrandBrain(PROJECT_ID, {
@@ -552,7 +685,7 @@ describe("Brand Brain questions", () => {
     expect(brain.profile.marketing.findings).toHaveLength(1);
   });
 
-  it("keeps the details on a yes and a not sure in the section", async () => {
+  it("keeps yes details in the section and uncertainty on the question", async () => {
     brainFindUnique.mockResolvedValue(stored());
 
     await answerBrandBrainQuestion(PROJECT_ID, {
@@ -581,7 +714,11 @@ describe("Brand Brain questions", () => {
     const points = brain.profile.marketing.findings.map(
       (f: { point: string }) => f.point,
     );
-    expect(points[0]).toBe("Depends on the season");
+    expect(brain.questions[0]).toMatchObject({
+      answer: "unsure",
+      note: "Depends on the season",
+    });
+    expect(points).not.toContain("Depends on the season");
     expect(points).not.toContain(`${question.statement} (Mostly in Europe)`);
   });
 
@@ -1129,6 +1266,10 @@ describe("compactBrandBrain", () => {
   it("preserves owner answers, UI-added confirmed facts without implication, and key profile findings", () => {
     const packet = compactBrandBrain({
       ...baseBrain,
+      ownerVerified: {
+        pricing: ["Enterprise includes a dedicated launch engineer."],
+        marketing: ["Owner-added UI fact without implication."],
+      },
       profile: {
         offer: {
           answer: "Launch API and turnkey minting.",
@@ -1291,9 +1432,16 @@ describe("compactBrandBrain", () => {
     expect(packet.profile.company?.facts).toEqual([
       "We moved HQ to Berlin in 2025.",
     ]);
-    expect(packet.profile.positioning?.facts).toEqual([
-      "Reliability matters just as much.",
-    ]);
+    expect(packet.profile.positioning?.facts).toBeUndefined();
+    expect(packet).toMatchObject({
+      questions: [
+        {
+          id: "q3",
+          answer: "unsure",
+          note: "Reliability matters just as much.",
+        },
+      ],
+    });
   });
 
   it("excludes unverified claims and low-confidence guesses from the four verified key-section slots", () => {
@@ -1836,6 +1984,14 @@ describe("compactBrandBrain", () => {
     const unapprovedProof = "Named enterprise customer cut churn by 60%.";
     const complaint = "Onboarding broke twice last quarter.";
     const brain = parseBrandBrain({
+      ownerVerified: {
+        offer: [
+          "Northwind is a financial technology company, not a bank. Banking services provided by Partner Bank, Member FDIC.",
+        ],
+        customers: [
+          "400+ seed-to-Series-B teams run monthly close through Northwind.",
+        ],
+      },
       summary: "Northwind builds automated treasury controls for startups.",
       voice: {
         tone: "Dry, precise, founder-to-founder",
@@ -1990,7 +2146,7 @@ describe("compactBrandBrain", () => {
       WRITER_FORMATTED_BRAND_BRAIN_MAX_CHARS,
     );
     expect(formatted).toContain("VOICE DNA");
-    expect(formatted).toContain("VERIFIED RECEIPTS & PRODUCT MECHANICS");
+    expect(formatted).toContain("BRAND CONTEXT & PRODUCT MECHANICS");
     expect(formatted).toContain("BRAND TENSION & BUYER REALITY");
     expect(formatted).toContain("HARD GROUNDING BOUNDARIES");
     // Preserves verbatim voice examples + siteSignatureLines supplement

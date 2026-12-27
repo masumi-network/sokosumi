@@ -88,6 +88,7 @@ import mountSkipCmoSubscriptionForProject from "./projects/[projectId]/skip-subs
 import mountDisconnectCmoSocialConnectionForProject from "./projects/[projectId]/social-connections/[connectionId]/delete.js";
 import mountFinalizeCmoSocialConnectionForProject from "./projects/[projectId]/social-connections/finalize/post.js";
 import mountInitiateCmoSocialConnectionForProject from "./projects/[projectId]/social-connections/initiate/post.js";
+import mountCheckCmoEvidence from "./projects/[projectId]/spot-check/post.js";
 import mountStartCmoOverForProject from "./projects/[projectId]/start-over/post.js";
 import mountSetCmoAdBudgetForProject from "./projects/[projectId]/strategy/ads/post.js";
 import mountApplyCmoPlanAnswersForProject from "./projects/[projectId]/strategy/answers/apply/post.js";
@@ -197,6 +198,7 @@ mountSetCmoTimeZoneForProject(app);
 mountMarkCmoUpgradeSeenForProject(app);
 mountGetCmoResultsForProject(app);
 mountGetCmoSeoForProject(app);
+mountCheckCmoEvidence(app);
 mountSetCmoSiteBuilderForProject(app);
 mountSendCmoSeoChangesToBuilderForProject(app);
 mountSetCmoGoogleAuditAccessForProject(app);

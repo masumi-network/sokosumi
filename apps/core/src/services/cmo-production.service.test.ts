@@ -3438,6 +3438,10 @@ describe("cmoPieceLine", () => {
 describe("cmoProofPoints", () => {
   it("keeps proof and customer facts while quarantining reputation and pain/objection quotes", () => {
     const points = cmoProofPoints({
+      ownerVerified: {
+        proof: ["Book.io sold over 130,000 NFT books with NMKR."],
+        customers: ["TURF saved weeks of custom minting code using the API."],
+      },
       profile: {
         proof: {
           answer: "Customer milestones.",
@@ -3465,8 +3469,13 @@ describe("cmoProofPoints", () => {
           answer: "Who uses it.",
           findings: [
             {
+              point: "Unconfirmed customer result.",
+              evidence: "fact",
+              confidence: "high",
+            },
+            {
               point: "TURF saved weeks of custom minting code using the API.",
-              evidence: "claim",
+              evidence: "fact",
               confidence: "high",
             },
             {

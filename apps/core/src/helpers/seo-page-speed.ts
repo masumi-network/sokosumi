@@ -19,6 +19,7 @@ import {
   speedPageVerdict,
   speedRecommendation,
   speedValue,
+  speedWaterfall,
 } from "@/schemas/seo-page-speed.schema";
 import { reportObject } from "./project-seo-public-report";
 import { auditedSeoPageKey } from "./project-seo-site-findings";
@@ -128,6 +129,13 @@ function successfulSource(raw: unknown) {
 
 /** The insights of one lab result that Core reads. The stored list holds no more. */
 const SPEED_INSIGHTS = 20;
+function readWaterfall(value: unknown) {
+  const row = reportObject(value);
+  if (!row || !Array.isArray(row.requests) || row.requests.length > 100)
+    return {};
+  const waterfall = speedWaterfall.safeParse(row).data;
+  return waterfall ? { waterfall } : {};
+}
 function details(raw: unknown) {
   const lab = reportObject(raw);
   const row = reportObject(lab?.pageSpeed);
@@ -154,6 +162,7 @@ function details(raw: unknown) {
   return {
     scores: scores.success ? scores.data : {},
     insights,
+    ...readWaterfall(row.waterfall),
     ...(measuredAt.success && { measuredAt: measuredAt.data }),
   };
 }
@@ -574,6 +583,7 @@ export function readableStoredMeasurement(value: unknown): unknown[] {
       ...(details && {
         pageSpeed: {
           scores: scores.success ? scores.data : {},
+          ...readWaterfall(details.waterfall),
           // The first 20 are read: a longer list does not cost the device.
           insights: (Array.isArray(details.insights) ? details.insights : [])
             .slice(0, SPEED_INSIGHTS)

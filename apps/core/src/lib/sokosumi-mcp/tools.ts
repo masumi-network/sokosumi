@@ -1667,13 +1667,6 @@ export const MCP_TOOLS: readonly McpTool[] = [
     destructive: true,
   },
   {
-    name: "projects_answer_brand_brain",
-    toolset: "project-brand",
-    operation: "POST /projects/{id}/brand-brain/answers",
-    description:
-      "Answer one of the Brand Brain's yes/no questions with the person's answer: `body.questionId`, `body.answer` (yes, no or unsure) and an optional `body.note`. Ask the person; do not guess.",
-  },
-  {
     name: "projects_competitors",
     toolset: "project-brand",
     operation: "GET /projects/{id}/competitors",

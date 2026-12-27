@@ -1,4 +1,6 @@
+import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { HTTPException } from "hono/http-exception";
 
 import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
@@ -10,10 +12,7 @@ import { GSC_INSPECT_TOOL } from "@/lib/seo/native-gsc-inspection";
 import { withDeadline } from "@/lib/with-deadline";
 import type { SeoImpactReason } from "@/schemas/seo-impact.schema";
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
-import {
-  pickProperty,
-  searchConsoleAccount,
-} from "@/services/cmo-seo-research.service";
+import { pickProperty } from "@/services/cmo-seo-research.service";
 import type { ComposioIntegrationAccount } from "@/services/composio-integration-tools.service";
 import {
   propertyChoices,
@@ -21,6 +20,12 @@ import {
 } from "@/services/project-seo-statistics.service";
 import { inspectStatisticsPage } from "@/services/project-seo-statistics-inspections";
 import { trackedSeoChange } from "@/services/seo-impact-record";
+import { composioEntityId } from "./composio-integration-tools.service";
+import {
+  requireSeoConnectionOwner,
+  seoConnectionKey,
+} from "./seo-connections.service";
+import { resolveProvider } from "./soko-bot-integrations.service";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -145,9 +150,8 @@ async function recordDoneChanges(
   }
 }
 
-/** The tick's lookups: each Project's connection and each account's properties, read once. */
+/** Only the property list is reusable. The connector can lose access during the tick. */
 interface TickLookups {
-  accounts: Map<string, Promise<ComposioIntegrationAccount | SeoImpactReason>>;
   properties: Map<string, Promise<string[] | null>>;
 }
 
@@ -164,16 +168,85 @@ function once<T>(
   return value;
 }
 
-/** The Search Console connection of the Project's Cuso. */
+/** A test copy cannot authorize a worker with the original project's account.
+ * Use the same live connector for inspection, preparation, claim and result. */
 export async function projectAccount(
   projectId: string,
-): Promise<ComposioIntegrationAccount | SeoImpactReason> {
-  const cuso = await prisma.sokoBot.findFirst({
-    where: { ...LIVE_CUSO_WHERE, projectId },
-    select: { id: true },
+  tx: Prisma.TransactionClient = prisma,
+) {
+  const cuso = await tx.sokoBot.findFirst({
+    where: {
+      ...LIVE_CUSO_WHERE,
+      projectId,
+      project: { closingAt: null, closedAt: null, testCopyOfProjectId: null },
+    },
+    select: {
+      id: true,
+      workspaceId: true,
+      project: { select: { workspaceId: true } },
+      integrations: {
+        where: { provider: "google_search_console", status: "ACTIVE" },
+        select: {
+          connectorUserId: true,
+          connectedAt: true,
+          composioAccountId: true,
+        },
+      },
+    },
   });
-  if (!cuso) return "no_cuso";
-  return (await searchConsoleAccount(cuso.id)) ?? "not_connected";
+  if (!cuso) return "no_cuso" as const;
+  const account = cuso.integrations[0];
+  if (
+    !account?.connectorUserId ||
+    !account.connectedAt ||
+    !account.composioAccountId ||
+    cuso.workspaceId !== cuso.project?.workspaceId
+  )
+    return "not_connected" as const;
+  const owner = {
+    userId: account.connectorUserId,
+    workspaceId: cuso.workspaceId,
+  };
+  try {
+    await requireSeoConnectionOwner(owner, tx);
+  } catch (error) {
+    if (error instanceof HTTPException && [403, 404].includes(error.status))
+      return "not_connected" as const;
+    throw error;
+  }
+  const policy = await tx.seoConnection.findUnique({
+    where: {
+      workspaceId_userId_provider: seoConnectionKey(owner, "search_console"),
+    },
+    select: { status: true },
+  });
+  if (policy?.status === "DISCONNECTED") return "not_connected" as const;
+  return {
+    provider: resolveProvider("google_search_console"),
+    composioAccountId: account.composioAccountId,
+    sokoBotId: cuso.id,
+    entityId: composioEntityId(cuso.id),
+    connectedAt: account.connectedAt,
+    connectorUserId: account.connectorUserId,
+  };
+}
+
+export async function stillConnected(
+  projectId: string,
+  account: ComposioIntegrationAccount & {
+    connectedAt: Date;
+    connectorUserId: string;
+  },
+  tx: Prisma.TransactionClient = prisma,
+) {
+  const current = await projectAccount(projectId, tx);
+  return (
+    typeof current !== "string" &&
+    current.connectorUserId === account.connectorUserId &&
+    current.composioAccountId === account.composioAccountId &&
+    current.sokoBotId === account.sokoBotId &&
+    current.connectedAt.getTime() === account.connectedAt.getTime()
+  );
 }
 
 async function accountProperties(
@@ -205,9 +278,7 @@ async function inspectRow(
   const protocol = URL.parse(row.pageUrl)?.protocol;
   if (protocol !== "http:" && protocol !== "https:")
     return { reason: "no_property", property: null, final: true };
-  const account = await once(lookups.accounts, row.projectId, () =>
-    projectAccount(row.projectId),
-  );
+  const account = await projectAccount(row.projectId);
   if (typeof account === "string") return { reason: account, property: null };
   const asksGoogle = !lookups.properties.has(account.composioAccountId);
   // The connection lookup can have spent the tick: start no read it cannot finish.
@@ -225,6 +296,8 @@ async function inspectRow(
   const property = pickProperty(ids, row.pageUrl);
   if (!property) return { reason: "no_property", property: null };
   // The property lookup can have spent the tick: start no read it cannot finish.
+  if (asksGoogle && !(await stillConnected(row.projectId, account)))
+    return { reason: "not_connected", property: null };
   const inspectMs = budgetMs();
   if (inspectMs <= 0) return DEFERRED;
   try {
@@ -235,6 +308,8 @@ async function inspectRow(
       inspectMs,
       "URL Inspection timed out",
     );
+    if (!(await stillConnected(row.projectId, account)))
+      return { reason: "not_connected", property: null };
     const crawledAt = page.lastCrawlTime ? new Date(page.lastCrawlTime) : null;
     // Google reports only its last crawl: one before the change says nothing about it.
     return crawledAt && crawledAt > (row.changeLatest ?? row.changedAt)
@@ -345,7 +420,7 @@ export async function syncSeoImpact(
   const recording = await recordDoneChanges(tick);
   result.recorded = recording.recorded;
   if (recording.stopped) return { ...result, stopped: true };
-  const lookups: TickLookups = { accounts: new Map(), properties: new Map() };
+  const lookups: TickLookups = { properties: new Map() };
   const budgetMs = () => tick.msRemaining() - WRITE_RESERVE_MS;
   // A project whose Search Console read failed waits for the next tick. Its
   // pages leave the query, so they cannot fill a page and starve the others.

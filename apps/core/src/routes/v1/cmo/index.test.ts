@@ -240,7 +240,7 @@ function overview() {
   };
 }
 
-function createApp() {
+function createApp(firstPartyClient = true) {
   const app = new OpenAPIHonoWithAuth();
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
@@ -251,6 +251,7 @@ function createApp() {
       role: "user",
       authenticationMethod: "oauth",
       oauthClientId: "cmo-oauth-client",
+      firstPartyClient,
     });
     return await next();
   });
@@ -488,6 +489,19 @@ describe("CMO routes", () => {
         personalProfile: true,
       },
     ]);
+  });
+
+  it("rejects a Brand Brain answer from a client without first-party approval", async () => {
+    const response = await createApp(false).request(
+      `/projects/${PROJECT_ID}/brand-brain/answers`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ questionId: "q1", answer: "yes" }),
+      },
+    );
+    expect(response.status).toBe(403);
+    expect(answerMock).not.toHaveBeenCalled();
   });
 
   it("sends a Brand Brain answer to Cuso, who fixes the section for a no", async () => {

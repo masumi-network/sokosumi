@@ -18,3 +18,7 @@
 - A promise they rewrite reads as theirs, without the site named as its source.
 - Competitors are real and relevant.
 - A competitor they add shows in the list at once, marked "You added", and Cuso's research never drops it. It joins the market map only at Cuso's next market read.
+
+**Check a claim after hiring**
+
+Open the GitHub check on Brand Brain. Compare a name or phrase with the homepage and one documentation or page file. Public repositories need a direct link from the homepage. Authorizing a connected account applies to one submission. Only the requester sees the result. No repository text becomes a brand fact.

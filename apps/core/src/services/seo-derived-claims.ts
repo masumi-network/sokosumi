@@ -6,10 +6,12 @@ import {
   seoStatisticsLostData,
 } from "@sokosumi/utils";
 
+import { HTTPException } from "hono/http-exception";
 import { getEnv } from "@/config/env";
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import { recordCoreWarning } from "@/lib/evlog";
 import { keptAuditPageDiscovery } from "@/lib/seo/audit-performance-retry";
 import type { SeoActor } from "@/schemas/project-seo.schema";
@@ -17,6 +19,7 @@ import {
   type NativeSeoMetrics,
   nativeSeoMetricsSchema,
 } from "@/schemas/project-seo-native-metrics.schema";
+import { AUDIT_PERFORMANCE_KIND } from "@/schemas/seo-audit-performance.schema";
 import {
   AUDIT_DISCOVERY_FEED,
   GA4_FOLLOWUP_FEED,
@@ -32,8 +35,16 @@ import {
   seoDerivedInputSchema,
 } from "@/schemas/seo-derived.schema";
 import type { SeoPageDiscovery } from "@/schemas/seo-page-discovery.schema";
+import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { loadSeoBrandTerms } from "./project-seo-settings.service";
-import { sha256 } from "./project-seo-store";
+import { requireSeoOwner, sha256 } from "./project-seo-store";
+import {
+  connectionVersion,
+  resolveAuditSearchConsole,
+  resolveSeoStatisticsIntegration,
+  seoConnectionKey,
+} from "./seo-connections.service";
+import { seoQueueWorkspace } from "./seo-queue-access";
 
 /** A claim ends this long after it starts, and another claim can take the derivation. Same as the impact queue. */
 export const SEO_DERIVED_CLAIM_MS = 30 * 60_000;
@@ -189,6 +200,179 @@ export async function queueSeoDerivation(
   });
 }
 
+function observationScope(vendorId: string) {
+  const workspace = seoQueueWorkspace(vendorId);
+  return {
+    OR: [
+      {
+        project: { workspace, closingAt: null, closedAt: null },
+        auditId: null,
+      },
+      {
+        audit: { workspace, archivedAt: null, deletedAt: null },
+        projectId: null,
+      },
+    ],
+  } satisfies Prisma.ProjectSeoObservationWhereInput;
+}
+
+// Reauthorize the observation that schedules this job. GA4 follow-ups can
+// include historical samples shared with the report under ADR 0095.
+async function canProcess(
+  tx: Prisma.TransactionClient,
+  vendorId: string,
+  row: { id: string; observationId: string; feed: string },
+  input: ReturnType<typeof seoDerivedInputSchema.parse>,
+) {
+  if (input.derivationId !== row.id || input.feed !== feedOf(row.feed))
+    return false;
+  const parent = {
+    select: {
+      id: true,
+      workspaceId: true,
+      workspace: { select: { organizationId: true } },
+    },
+  };
+  const source = await tx.projectSeoObservation.findUnique({
+    where: { id: row.observationId, ...observationScope(vendorId) },
+    select: {
+      ownerId: true,
+      source: true,
+      kind: true,
+      sourceTaskId: true,
+      createdAt: true,
+      payload: true,
+      pageIds: true,
+      project: parent,
+      audit: parent,
+    },
+  });
+  const owner = source?.audit ?? source?.project;
+  if (!owner || !source?.ownerId || (source.audit && source.project))
+    return false;
+  const actor: SeoActor = {
+    userId: source.ownerId,
+    workspaceId: owner.workspaceId,
+    organizationId: owner.workspace.organizationId,
+    owner: { kind: source.audit ? "audit" : "project", id: owner.id },
+  };
+  const site = input.feed === SITE_EVIDENCE_FEED;
+  const ga4 = input.feed === GA4_FOLLOWUP_FEED;
+  const provider = ga4 ? "ga4" : "search_console";
+  if (
+    site
+      ? source.kind !== "site_evidence" || source.source !== "seo_worker"
+      : source.source !== provider ||
+        (source.kind !== "metrics" && source.kind !== AUDIT_PERFORMANCE_KIND)
+  )
+    return false;
+  if (
+    ga4
+      ? !source.pageIds.some(
+          (id) => row.feed === seoDerivationFeedKey(input.feed, id),
+        )
+      : row.feed !== input.feed
+  )
+    return false;
+  if (
+    "property" in input &&
+    (!source.payload ||
+      typeof source.payload !== "object" ||
+      Array.isArray(source.payload) ||
+      input.property !== source.payload.propertyId)
+  )
+    return false;
+  try {
+    await requireSeoOwner(actor, tx, true);
+    if (source.sourceTaskId) {
+      const analysis = await tx.projectSeoAnalysis.findFirst({
+        where: {
+          taskId: source.sourceTaskId,
+          requestedBy: actor.userId,
+          kind: "audit_full",
+          projectId: source.project?.id ?? null,
+          auditId: source.audit?.id ?? null,
+        },
+        select: { request: true },
+      });
+      const stored = storedSeoAuditSearchConsoleSchema.safeParse(
+        analysis?.request,
+      );
+      if (!stored.success) return false;
+      const proof = stored.data.searchConsoleAccess;
+      if (site) {
+        const request = analysis?.request;
+        if (
+          !request ||
+          typeof request !== "object" ||
+          Array.isArray(request) ||
+          request.inspectRelated !== true
+        )
+          return false;
+        // A public crawl can have no Google grant. It may still report links
+        // and HTTP status for this Task, never a private inspection.
+        if (!proof) return !input.targets.some((target) => target.google);
+      }
+      if (
+        !proof ||
+        ga4 ||
+        ("property" in input && proof.propertyId !== input.property) ||
+        (input.feed === AUDIT_DISCOVERY_FEED && !proof.includePageDiscovery)
+      )
+        return false;
+      const integration = await resolveAuditSearchConsole(actor, proof, tx);
+      return (
+        !!integration &&
+        connectionVersion(integration) === proof.connectionVersion
+      );
+    }
+    if (
+      site ||
+      source.kind === AUDIT_PERFORMANCE_KIND ||
+      input.feed === AUDIT_DISCOVERY_FEED
+    )
+      return false;
+    const integration = await resolveSeoStatisticsIntegration(
+      actor,
+      provider,
+      tx,
+    );
+    if (!integration) return false;
+    if (ga4) {
+      const data = nativeSeoMetricsSchema.safeParse(source.payload).data;
+      return (
+        data?.landingEngagementEvidence?.connectionVersion ===
+          connectionVersion(integration) &&
+        data.pageUrls.includes(input.pageUrl)
+      );
+    }
+    // A standalone Search Console sync carries no Task proof. Never use an
+    // account connected after the observation to release its predecessor's data.
+    const account = integration.connectionRevision.startsWith("native:")
+      ? await tx.seoConnection.findUnique({
+          where: {
+            workspaceId_userId_provider: seoConnectionKey(actor, provider),
+          },
+          select: { connectedAt: true, updatedAt: true },
+        })
+      : await tx.sokoBotIntegration.findUnique({
+          where: { composioAccountId: integration.composioAccountId },
+          select: { connectedAt: true, updatedAt: true },
+        });
+    return (
+      !!account &&
+      (account.connectedAt ?? account.updatedAt) <= source.createdAt
+    );
+  } catch (error) {
+    if (
+      error instanceof HTTPException &&
+      [403, 404, 409].includes(error.status)
+    )
+      return false;
+    throw error;
+  }
+}
+
 const unclaimed = (now: Date): Prisma.ProjectSeoDerivationWhereInput => ({
   state: "pending",
   OR: [{ claimedUntil: null }, { claimedUntil: { lte: now } }],
@@ -213,6 +397,7 @@ const claimable = (
  * SEO_DERIVED_MAX_CLAIMS claims the derivation fails with worker_failed.
  */
 export async function claimSeoDerived(
+  vendorId: string,
   requested: readonly string[],
   now: Date = new Date(),
 ) {
@@ -227,7 +412,14 @@ export async function claimSeoDerived(
     const row = await prisma.projectSeoDerivation.findFirst({
       where: claimable(now, feeds),
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, attempts: true, input: true, updatedAt: true },
+      select: {
+        id: true,
+        attempts: true,
+        input: true,
+        updatedAt: true,
+        feed: true,
+        observationId: true,
+      },
     });
     if (!row) return null;
     const parsed = seoDerivedInputSchema.safeParse(row.input);
@@ -244,15 +436,32 @@ export async function claimSeoDerived(
     const claimedUntil = new Date(now.getTime() + SEO_DERIVED_CLAIM_MS);
     // The attempts this read saw: of two claims at once, one wins the row.
     // updatedAt: an input queued again since this read is not served.
-    const { count } = await prisma.projectSeoDerivation.updateMany({
-      where: {
-        id: row.id,
-        attempts: row.attempts,
-        updatedAt: row.updatedAt,
-        ...claimable(now, feeds),
-      },
-      data: { claimId, claimedUntil, attempts: { increment: 1 } },
-    });
+    const { count } = await serializableTransaction(async (tx) => {
+      if (!(await canProcess(tx, vendorId, row, parsed.data))) {
+        await tx.projectSeoDerivation.updateMany({
+          where: {
+            id: row.id,
+            updatedAt: row.updatedAt,
+            ...claimable(now, feeds),
+          },
+          data: {
+            state: "failed",
+            reason: "access_revoked",
+            claimedUntil: null,
+          },
+        });
+        return { count: 0 };
+      }
+      return tx.projectSeoDerivation.updateMany({
+        where: {
+          id: row.id,
+          attempts: row.attempts,
+          updatedAt: row.updatedAt,
+          ...claimable(now, feeds),
+        },
+        data: { claimId, claimedUntil, attempts: { increment: 1 } },
+      });
+    }, "The SEO claim changed");
     if (count)
       return {
         claimId,
@@ -336,11 +545,12 @@ async function storeAuditPageDiscovery(
 
 /**
  * Saves the worker's result for its claim. The same result again gets the
- * same answer, so a worker can retry a post whose reply it lost. A claim past
- * claimedUntil still saves until a later claim takes the derivation. An audit
+ * same answer, so a worker can retry a post whose reply it lost. Only a live
+ * claim can save a new result. An audit
  * discovery is written into its audit observation in the same transaction.
  */
 export async function recordSeoDerivedResult(
+  vendorId: string,
   claimId: string,
   result: SeoDerivedResult,
   now: Date = new Date(),
@@ -365,10 +575,21 @@ export async function recordSeoDerivedResult(
     state: "derived" as const,
   };
   const stored = jsonInput(result);
-  if (row.state === "derived" && isDeepStrictEqual(row.result, stored))
+  if (row.state === "derived" && isDeepStrictEqual(row.result, stored)) {
+    const source = await prisma.projectSeoObservation.findUnique({
+      where: { id: row.observationId, ...observationScope(vendorId) },
+      select: { id: true },
+    });
+    if (!source) throw conflict("Access to this SEO input changed");
     return receipt;
+  }
   // Derived, failed, or queued again with a new input since this claim.
-  if (row.state !== "pending" || !row.claimedUntil)
+  if (
+    !getEnv().SEO_DERIVED_DISPATCH_ENABLED ||
+    row.state !== "pending" ||
+    !row.claimedUntil ||
+    row.claimedUntil <= now
+  )
     throw conflict("The claim ended, or the derivation has another input");
   const input = seoDerivedInputSchema.safeParse(row.input);
   if (!input.success)
@@ -380,39 +601,39 @@ export async function recordSeoDerivedResult(
     !answersInput(result, input.data)
   )
     throw unprocessableEntity("The result answers another input");
-  const count = await prisma
-    .$transaction(async (tx) => {
-      // The observation before the derivation, the order a collection that queues
-      // the audit again locks them in, so neither deadlocks the other.
-      if (result.feed === AUDIT_DISCOVERY_FEED)
-        await storeAuditPageDiscovery(tx, row.observationId, result.discovery);
-      const written = await tx.projectSeoDerivation.updateMany({
-        where: {
-          id: row.id,
-          claimId,
-          state: "pending",
-          updatedAt: row.updatedAt,
-        },
-        data: {
-          state: "derived",
-          reason: null,
-          result: stored,
-          resultAt: now,
-          rulesVersion: result.rulesVersion,
-          claimedUntil: null,
-        },
-      });
-      // Not written: the stored discovery is rolled back with it.
-      if (!written.count) throw UNWRITTEN;
-      return written.count;
-    })
-    .catch((error: unknown) => {
-      if (error === UNWRITTEN) return 0;
-      throw error;
+  const count = await serializableTransaction(async (tx) => {
+    if (!(await canProcess(tx, vendorId, row, input.data)))
+      throw conflict("Access to this SEO input changed");
+    // The observation before the derivation, the order a collection that queues
+    // the audit again locks them in, so neither deadlocks the other.
+    if (result.feed === AUDIT_DISCOVERY_FEED)
+      await storeAuditPageDiscovery(tx, row.observationId, result.discovery);
+    const written = await tx.projectSeoDerivation.updateMany({
+      where: {
+        id: row.id,
+        claimId,
+        state: "pending",
+        updatedAt: row.updatedAt,
+      },
+      data: {
+        state: "derived",
+        reason: null,
+        result: stored,
+        resultAt: now,
+        rulesVersion: result.rulesVersion,
+        claimedUntil: null,
+      },
     });
+    // Not written: the stored discovery is rolled back with it.
+    if (!written.count) throw UNWRITTEN;
+    return written.count;
+  }, "The SEO claim changed").catch((error: unknown) => {
+    if (error === UNWRITTEN) return 0;
+    throw error;
+  });
   if (count) return receipt;
   const latest = await prisma.projectSeoDerivation.findUnique({
-    where: { id: row.id },
+    where: { id: row.id, observation: observationScope(vendorId) },
     select: { claimId: true, state: true, result: true },
   });
   // A later claim took it between the read and the write: the worker ends its tick.

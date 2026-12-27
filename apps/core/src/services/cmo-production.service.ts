@@ -61,7 +61,11 @@ import { getSeoAnalysisExecution } from "@/lib/seo/analysis-executor-config";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import type { CmoPublishing } from "@/schemas/cmo.schema";
-import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
+import {
+  getBrandBrain,
+  ownerAnsweredMap,
+  parseBrandBrain,
+} from "@/services/brand-brain.service";
 import { cmoPlanLevel, isCmoSubscribed } from "@/services/cmo-billing.service";
 import { scheduleMissingCmoBrandIndex } from "@/services/cmo-brand-media.service";
 import { nextCmoCommercial } from "@/services/cmo-commercial";
@@ -894,7 +898,9 @@ function normalizeProofText(value: string): string {
  * complaints and objections never leak into promotional proof.
  */
 export function cmoProofPoints(brain: BrandBrain | null): string[] {
-  const negativeVoc = (brain?.voiceOfCustomer ?? [])
+  if (!brain) return [];
+  const { answeredBySection } = ownerAnsweredMap(brain);
+  const negativeVoc = (brain.voiceOfCustomer ?? [])
     .filter((item) => item.kind === "pain" || item.kind === "objection")
     .map((item) => normalizeProofText(item.quote))
     .filter(Boolean);
@@ -911,7 +917,11 @@ export function cmoProofPoints(brain: BrandBrain | null): string[] {
   const points = PROOF_SECTIONS.flatMap(
     (key) =>
       brain?.profile?.[key]?.findings
-        .filter((finding) => finding.evidence !== "inference")
+        .filter(
+          (finding) =>
+            finding.evidence === "fact" &&
+            answeredBySection.get(key)?.includes(finding.point.trim()),
+        )
         .map((finding) => finding.point?.trim())
         .filter(
           (point): point is string =>

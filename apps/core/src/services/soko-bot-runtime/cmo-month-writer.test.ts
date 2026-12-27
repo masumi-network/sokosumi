@@ -2889,6 +2889,9 @@ describe("a cmo-v20 short video", () => {
 describe("repair prompt grounding and remaining-deadline guard", () => {
   it("passes proof lead, written openings, and batch-scoped options to repair when enough deadline remains", async () => {
     m.brain = {
+      ownerVerified: {
+        proof: ["Book.io sold over 130,000 NFT books with NMKR."],
+      },
       profile: {
         proof: {
           answer: "Milestones.",
@@ -3036,6 +3039,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     const complaint = "Support tickets waited ten days on an older version.";
     const win = "A partner launched 12,000 passes on day one.";
     m.brain = {
+      ownerVerified: { customers: [complaint, win] },
       profile: {
         customers: {
           answer: "Customer results.",
@@ -3339,6 +3343,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       "Our glaze was used at Sun Gallery.",
     ];
     m.brain = {
+      ownerVerified: { proof: leads },
       profile: {
         proof: {
           findings: leads.map((point) => ({
@@ -5720,6 +5725,9 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
       "Relevant Brand Brain details for this batch's topics",
     );
     expect(chunkPrompt).toContain(
+      "Co-founder Lena previously led checkout reliability",
+    );
+    expect(chunkPrompt).not.toContain(
       "Idempotency keys guarantee zero duplicate mints",
     );
   });

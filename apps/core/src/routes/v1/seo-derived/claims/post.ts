@@ -50,7 +50,7 @@ const resultRoute = createRoute({
   path: "/claims/{claimId}/result",
   tags: ["SEO"],
   description:
-    "The global SEO worker saves its result for its claim: a sync's opportunities and insight, or an audit's page discovery. A claim past claimedUntil still saves until a later claim takes the derivation. The same result again gets the same answer.",
+    "The global SEO worker saves its result for its claim, covering a sync's opportunities and insight or an audit's page discovery. A new result requires an unexpired claim and current access. The same result again gets the same answer.",
   request: {
     params: z.object({ claimId: z.uuid() }),
     body: {
@@ -71,22 +71,25 @@ const resultRoute = createRoute({
 
 /** Only the configured global SEO worker, on a direct call. */
 function requireSeoDerivedWorker(authContext: AuthenticationContext) {
-  if (!isGlobalSeoExecutor(requireCoworkerAuthContext(authContext)))
+  const worker = requireCoworkerAuthContext(authContext);
+  if (!isGlobalSeoExecutor(worker) || !worker.vendorId)
     throw forbidden("Only the global SEO worker can use the derivation queue.");
+  return worker.vendorId;
 }
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(claimRoute, async (c) => {
-    requireSeoDerivedWorker(c.var.authContext);
+    const vendorId = requireSeoDerivedWorker(c.var.authContext);
     c.header("Cache-Control", "no-store");
-    return ok(c, await claimSeoDerived(c.req.valid("json").feeds));
+    return ok(c, await claimSeoDerived(vendorId, c.req.valid("json").feeds));
   });
   app.openapi(resultRoute, async (c) => {
-    requireSeoDerivedWorker(c.var.authContext);
+    const vendorId = requireSeoDerivedWorker(c.var.authContext);
     c.header("Cache-Control", "no-store");
     return ok(
       c,
       await recordSeoDerivedResult(
+        vendorId,
         c.req.valid("param").claimId,
         c.req.valid("json"),
       ),

@@ -21,12 +21,10 @@ import {
   type ProjectSocialProvider,
 } from "@/config/social-providers";
 import { serviceUnavailable } from "@/helpers/error";
-import { changesPlan } from "@/helpers/question-answers";
 import prisma from "@/lib/db/prisma";
 import { QUESTION_NOTE_MAX } from "@/schemas/question-answer.schema";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
 import {
-  confirmBrandBrain,
   getBrandBrain,
   parseBrandBrain,
   saveBrandBrain,
@@ -56,7 +54,6 @@ import {
   setCmoPresenter,
 } from "@/services/cmo-presenter.service";
 import {
-  answerCmoBrandQuestion,
   applyCmoPlanAnswers,
   fixCmoBrandSection,
   generateCmoCalendarEntry,
@@ -732,9 +729,9 @@ export function createCmoMcpServer(
   server.registerTool(
     "cuso_brand_update",
     {
-      title: "Update, retry, or confirm Brand Brain",
+      title: "Update or retry Brand Brain",
       description:
-        "Confirms the Brand Brain, answers one of Cuso's yes/no Brand Brain questions, requests a targeted section fix, updates summary/audience/tone copy directly, or retries Brand Brain research if startup stalled after payment.",
+        "Confirmation and answers require the owner in CMO. Requests a targeted section fix, updates summary/audience/tone copy directly, or retries Brand Brain research if startup stalled after payment.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         action: z.enum([
@@ -794,7 +791,7 @@ export function createCmoMcpServer(
           .describe("Approved example lines for action='update_copy'."),
       }),
       annotations: {
-        title: "Update, retry, or confirm Brand Brain",
+        title: "Update or retry Brand Brain",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -835,50 +832,11 @@ export function createCmoMcpServer(
           });
         }
 
-        if (args.action === "confirm") {
-          const confirmed = await confirmBrandBrain(
-            cuso.projectId,
-            caller.userId,
+        if (args.action === "confirm" || args.action === "answer_question") {
+          return errorToolResult(
+            "person_approval_required",
+            "Open the Brand Brain in CMO to confirm it or answer a question.",
           );
-          return jsonToolResult({
-            action: "confirm",
-            projectId: cuso.projectId,
-            confirmedAt: confirmed.confirmedAt?.toISOString() ?? null,
-            nextAction:
-              "Brand Brain confirmed. Call cuso_strategy_request to generate the 4-week marketing strategy.",
-          });
-        }
-
-        if (args.action === "answer_question") {
-          if (!args.questionId || !args.answer) {
-            return errorToolResult(
-              "invalid_input",
-              "questionId and answer are required when action is 'answer_question'.",
-            );
-          }
-          if (args.note && args.note.length > QUESTION_NOTE_MAX) {
-            return errorToolResult(
-              "invalid_input",
-              `A note on a question holds at most ${QUESTION_NOTE_MAX} characters.`,
-            );
-          }
-          if (changesPlan({ answer: args.answer, note: args.note })) {
-            await assertCmoMcpPaidForWork(cuso);
-          }
-          await answerCmoBrandQuestion({
-            userId: caller.userId,
-            projectId: cuso.projectId,
-            questionId: args.questionId,
-            answer: args.answer,
-            ...(args.note ? { note: args.note } : {}),
-          });
-          return jsonToolResult({
-            action: "answer_question",
-            projectId: cuso.projectId,
-            questionId: args.questionId,
-            answer: args.answer,
-            saved: true,
-          });
         }
 
         if (args.action === "request_fix") {
@@ -924,18 +882,23 @@ export function createCmoMcpServer(
             "Brand Brain is not ready yet. Wait for Brand Brain research to finish before updating copy.",
           );
         }
-        const updated = await saveBrandBrain(cuso.projectId, {
-          brandBrain: {
-            ...existing,
-            ...(args.summary ? { summary: args.summary } : {}),
-            ...(args.audience ? { audience: args.audience } : {}),
-            voice: {
-              ...existing.voice,
-              ...(args.tone ? { tone: args.tone } : {}),
-              ...(args.approvedLines ? { examples: args.approvedLines } : {}),
+        const updated = await saveBrandBrain(
+          cuso.projectId,
+          {
+            brandBrain: {
+              ...existing,
+              ...(args.summary ? { summary: args.summary } : {}),
+              ...(args.audience ? { audience: args.audience } : {}),
+              voice: {
+                ...existing.voice,
+                ...(args.tone ? { tone: args.tone } : {}),
+                ...(args.approvedLines ? { examples: args.approvedLines } : {}),
+              },
             },
           },
-        });
+          undefined,
+          { by: "cuso" },
+        );
         return jsonToolResult({
           action: "update_copy",
           projectId: cuso.projectId,

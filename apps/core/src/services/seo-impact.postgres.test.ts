@@ -219,6 +219,8 @@ describe.skipIf(!enabled)("SEO impact tracking against PostgreSQL", () => {
       data: {
         sokoBotId: failingBot.id,
         provider: "google_search_console",
+        connectorUserId: userId,
+        connectedAt: CHANGED_AT,
         composioAccountId: `ca_${randomUUID()}`,
         status: "ACTIVE",
       },
@@ -237,6 +239,8 @@ describe.skipIf(!enabled)("SEO impact tracking against PostgreSQL", () => {
       data: {
         sokoBotId: bot.id,
         provider: "google_search_console",
+        connectorUserId: userId,
+        connectedAt: CHANGED_AT,
         composioAccountId: `ca_${randomUUID()}`,
         status: "ACTIVE",
       },
@@ -1011,6 +1015,35 @@ describe.skipIf(!enabled)("SEO impact tracking against PostgreSQL", () => {
       ]),
     );
     expect(propertyChoices).toHaveBeenCalledOnce();
+  });
+
+  it("checks consent again before URL Inspection when the owner disconnects during property lookup", async () => {
+    const { id } = await doneChange("https://battery-sensei.app/pricing");
+    const connection = randomUUID();
+    vi.mocked(propertyChoices).mockImplementationOnce(async () => {
+      await prisma.seoConnection.create({
+        data: {
+          id: connection,
+          userId,
+          workspaceId,
+          provider: "search_console",
+          status: "DISCONNECTED",
+        },
+      });
+      return {
+        provider: "search_console",
+        status: "available",
+        reason: null,
+        properties: [{ id: "sc-domain:battery-sensei.app", name: "Site" }],
+      };
+    });
+    try {
+      await syncSeoImpact();
+      expect(beforeAnswer).not.toHaveBeenCalled();
+      expect(await rowsOf(id)).toMatchObject([{ reason: "not_connected" }]);
+    } finally {
+      await prisma.seoConnection.deleteMany({ where: { id: connection } });
+    }
   });
 
   it("starts no URL Inspection once the property lookup spent the tick", async () => {

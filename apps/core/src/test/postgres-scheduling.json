@@ -1,5 +1,7 @@
 {
   "serial": [
+    "src/services/seo-derived.postgres.test.ts",
+    "src/services/seo-impact-queue.postgres.test.ts",
     "src/services/soko-bot-guest-turn.postgres.test.ts",
     "src/helpers/job-hire-network.postgres.test.ts",
     "src/routes/v1/coworkers/me/usage/post-spend.postgres.test.ts",
@@ -72,6 +74,7 @@
     "src/routes/v1/tasks/[id]/integrations/search-console/reads/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/integrations/google-analytics/reads/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-corrections/post.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/seo-drafts/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-indexing/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-plan-history/post.postgres.test.ts",
     "src/routes/v1/tasks/task-readers-network.postgres.test.ts",

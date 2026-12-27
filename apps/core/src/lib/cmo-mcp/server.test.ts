@@ -968,6 +968,25 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     h.setCmoPresenter.mockResolvedValue(undefined);
     h.clearCmoPresenter.mockResolvedValue(undefined);
 
+    for (const action of ["confirm", "answer_question"]) {
+      const result = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
+        method: "tools/call",
+        params: {
+          name: "cuso_brand_update",
+          arguments: {
+            projectId: PROJECT_ID,
+            action,
+            questionId: "price",
+            answer: "yes",
+          },
+        },
+      });
+      expect(result.data.result?.isError).toBe(true);
+      expect(
+        JSON.parse(result.data.result?.content[0]?.text ?? "{}"),
+      ).toMatchObject({ error: "person_approval_required" });
+    }
+
     // 1. cuso_hire: OAuth succeeds & normalizes bare domain; agent_token is rejected.
     const hireOk = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
       method: "tools/call",

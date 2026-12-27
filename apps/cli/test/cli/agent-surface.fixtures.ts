@@ -1742,16 +1742,6 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"brandBrain":{"summary":"Running shoes","voice":{},"audience":[],"products":[],"competitors":[],"channels":[]}}',
     ],
   },
-  "POST /projects/{id}/brand-brain/answers": {
-    argv: [
-      ...API,
-      "projects",
-      "answer-brand-brain",
-      "p-1",
-      "--input-json",
-      '{"questionId":"q-1","answer":"yes"}',
-    ],
-  },
   "GET /projects/{id}/competitors": {
     argv: [...API, "projects", "competitors", "p-1"],
   },

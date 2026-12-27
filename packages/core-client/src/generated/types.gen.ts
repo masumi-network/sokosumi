@@ -15815,6 +15815,15 @@ export type ProjectSeoObservation = {
             ok: number;
             lighthouse: string | null;
             pageSpeed?: {
+                waterfall?: {
+                    requests: Array<{
+                        startMs: number;
+                        endMs: number;
+                        resourceType: 'Document' | 'Stylesheet' | 'Image' | 'Media' | 'Font' | 'Script' | 'XHR' | 'Fetch' | 'Other';
+                        transferBytes?: number;
+                    }>;
+                    omitted: number;
+                };
                 scores: {
                     performance?: number;
                     accessibility?: number;
@@ -16776,6 +16785,15 @@ export type ProjectSeoSiteSpeed = {
                 ok: number;
                 lighthouse: string | null;
                 pageSpeed?: {
+                    waterfall?: {
+                        requests: Array<{
+                            startMs: number;
+                            endMs: number;
+                            resourceType: 'Document' | 'Stylesheet' | 'Image' | 'Media' | 'Font' | 'Script' | 'XHR' | 'Fetch' | 'Other';
+                            transferBytes?: number;
+                        }>;
+                        omitted: number;
+                    };
                     scores: {
                         performance?: number;
                         accessibility?: number;
@@ -22106,6 +22124,61 @@ export type CmoKeywordIdea = {
     positionSource: 'search_console' | 'weekly_audit' | null;
     impressions: number | null;
     clicks: number | null;
+};
+
+export type CmoSpotCheckResult = {
+    page: string;
+    phrase: string;
+    repository: 'not_requested' | 'unverified' | 'unavailable' | 'present' | 'absent';
+    html: {
+        title: string;
+        description: string;
+        inDescription: boolean;
+        heading: string;
+        inTitle: boolean;
+        inHeading: boolean;
+        inBody: boolean;
+        intent: 'learn' | 'compare' | 'buy' | 'support' | null;
+    } | null;
+    search: {
+        from: string;
+        to: string;
+        totals: {
+            clicks: number;
+            impressions: number;
+            position: number | null;
+        } | null;
+        queries: Array<{
+            clicks: number;
+            impressions: number;
+            position: number | null;
+            query: string;
+            matches: boolean;
+            intent: 'learn' | 'compare' | 'buy' | 'support' | null;
+        }>;
+    } | null;
+    observations: Array<string>;
+};
+
+export type CmoSpotCheckInput = {
+    purpose: 'brand';
+    phrase: string;
+    source: {
+        repository: string;
+        file: string;
+        access: 'public' | 'authorize_once';
+    };
+} | {
+    purpose: 'seo';
+    phrase: string;
+    intent?: 'learn' | 'compare' | 'buy' | 'support';
+    page: string;
+    source?: {
+        repository: string;
+        file: string;
+        access: 'public' | 'authorize_once';
+    };
+    searchConsole: boolean;
 };
 
 export type CmoSiteBuilderUpdate = {
@@ -117177,6 +117250,96 @@ export type GetCmoSeoForProjectResponses = {
 
 export type GetCmoSeoForProjectResponse = GetCmoSeoForProjectResponses[keyof GetCmoSeoForProjectResponses];
 
+export type CheckCmoProjectEvidenceData = {
+    body: CmoSpotCheckInput;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/spot-check';
+};
+
+export type CheckCmoProjectEvidenceErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Project unavailable
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Page outside this site
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CheckCmoProjectEvidenceError = CheckCmoProjectEvidenceErrors[keyof CheckCmoProjectEvidenceErrors];
+
+export type CheckCmoProjectEvidenceResponses = {
+    /**
+     * Private spot check
+     */
+    200: {
+        data: CmoSpotCheckResult;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CheckCmoProjectEvidenceResponse = CheckCmoProjectEvidenceResponses[keyof CheckCmoProjectEvidenceResponses];
+
 export type SetCmoSiteBuilderForProjectData = {
     body: CmoSiteBuilderUpdate;
     path: {
@@ -133699,6 +133862,309 @@ export type PostTasksByIdSeoCorrectionsContextV1Responses = {
 };
 
 export type PostTasksByIdSeoCorrectionsContextV1Response = PostTasksByIdSeoCorrectionsContextV1Responses[keyof PostTasksByIdSeoCorrectionsContextV1Responses];
+
+export type PostTasksByIdSeoDraftsConsentV1Data = {
+    body: {
+        action: 'share';
+        page: string;
+        pathname: string;
+        sha256: string;
+        expectedContext: TaskWorkerContext;
+        allowTaskReport: true;
+    } | {
+        action: 'withdraw';
+        evidence: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/seo-drafts/consent-v1';
+};
+
+export type PostTasksByIdSeoDraftsConsentV1Errors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid evidence
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Storage unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdSeoDraftsConsentV1Error = PostTasksByIdSeoDraftsConsentV1Errors[keyof PostTasksByIdSeoDraftsConsentV1Errors];
+
+export type PostTasksByIdSeoDraftsConsentV1Responses = {
+    /**
+     * Task draft consent
+     */
+    200: {
+        data: {
+            evidence: string;
+            active: boolean;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdSeoDraftsConsentV1Response = PostTasksByIdSeoDraftsConsentV1Responses[keyof PostTasksByIdSeoDraftsConsentV1Responses];
+
+export type PostTasksByIdSeoDraftsContextV1Data = {
+    body: {
+        expectedContext: TaskWorkerContext;
+        evidence: string;
+        page: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/seo-drafts/context-v1';
+};
+
+export type PostTasksByIdSeoDraftsContextV1Errors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid evidence
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Storage unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdSeoDraftsContextV1Error = PostTasksByIdSeoDraftsContextV1Errors[keyof PostTasksByIdSeoDraftsContextV1Errors];
+
+export type PostTasksByIdSeoDraftsContextV1Responses = {
+    /**
+     * Approved first-hand claims
+     */
+    200: {
+        data: {
+            version: 1;
+            taskId: string;
+            evidence: string;
+            page: string;
+            claims: Array<{
+                id: string;
+                proposition: string;
+                scope: {
+                    product: string | null;
+                    version: string | null;
+                    market: string | null;
+                    population: string | null;
+                    conditions: Array<string>;
+                };
+            }>;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdSeoDraftsContextV1Response = PostTasksByIdSeoDraftsContextV1Responses[keyof PostTasksByIdSeoDraftsContextV1Responses];
 
 export type PostTasksByIdSeoPlanHistoryContextV1Data = {
     body: SeoTaskCorrectionsRequest;

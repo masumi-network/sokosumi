@@ -86,6 +86,7 @@ describe("SEO derivation claim routes", () => {
       "a user",
       { actor: "user", userId: "u1", organizationId: null, role: "user" },
     ],
+    ["a worker with no vendor identity", worker({ vendorId: "" })],
     ["another coworker", worker({ coworkerId: "someone-else" })],
     [
       "the worker acting for a user",
@@ -125,11 +126,14 @@ describe("SEO derivation claim routes", () => {
     // The claimId is a lease: no cache may hand it to another caller.
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toMatchObject({ data: claimed });
-    expect(claimSeoDerived).toHaveBeenCalledWith(["search_console"]);
+    expect(claimSeoDerived).toHaveBeenCalledWith(TEST_VENDOR_ID, [
+      "search_console",
+    ]);
     const saved = await result(worker());
     expect(saved.status).toBe(200);
     expect(saved.headers.get("Cache-Control")).toBe("no-store");
     expect(recordSeoDerivedResult).toHaveBeenCalledWith(
+      TEST_VENDOR_ID,
       CLAIM_ID,
       fixture.result,
     );

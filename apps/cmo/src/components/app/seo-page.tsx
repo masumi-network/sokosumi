@@ -8,7 +8,7 @@ import type {
   CmoSeoSuggestion,
 } from "@sokosumi/core-client";
 import { Loader2 } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useContext, useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useInterval } from "../../hooks/effects/use-interval";
 import { AGENT_NAME } from "../../lib/agent";
@@ -36,8 +36,11 @@ import { Ideas, OnIt, SiteBuilderHandoff } from "./seo-briefing";
 import { Article, LandingPage, PageChange, type SeoStatus } from "./seo-items";
 import { KeywordSearch, SearchConsoleCard } from "./seo-research";
 import { count, day, NOT_KNOWN, pagePath } from "./seo-research-format";
+import { type CheckEvidence, SpotCheck } from "./spot-check";
+import { CmoProjectIdContext } from "./view-link";
 
 export interface SeoActions {
+  checkEvidence?: CheckEvidence;
   loadSeo: () => Promise<CmoSeo | null>;
   setAuditAccess?: (access: CmoAuditAccess) => Promise<string | null>;
   searchKeywords: (
@@ -312,6 +315,7 @@ export function SeoPage({
   /** The clock Cuso works on, for when the next audit runs. */
   timeZone: string;
 }) {
+  const projectId = useContext(CmoProjectIdContext);
   const [seo, setSeo] = useState<CmoSeo | null>(null);
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -660,6 +664,14 @@ export function SeoPage({
           ) : null}
         </section>
         <div className="seo-folds">
+          {actions.checkEvidence && (
+            <SpotCheck
+              key={JSON.stringify([projectId, seo.websiteUrl])}
+              website={seo.websiteUrl}
+              changes={[...approved, ...closed]}
+              check={actions.checkEvidence}
+            />
+          )}
           <details className="seo-fold">
             <summary>
               Weekly site audit

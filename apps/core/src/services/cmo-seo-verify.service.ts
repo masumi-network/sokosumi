@@ -15,14 +15,16 @@ import { tellSenderChangesLive } from "./cmo-seo-builder.service";
  */
 export function pageElementTexts(
   html: string,
-  element: "title" | "description" | "heading",
+  element: "title" | "description" | "heading" | "h1",
 ): string[] {
   const found: string[] = [];
   let open: string[] | null = null;
   const wanted = (name: string) =>
     element === "title"
       ? name === "title"
-      : element === "heading" && /^h[1-6]$/.test(name);
+      : element === "h1"
+        ? name === "h1"
+        : element === "heading" && /^h[1-6]$/.test(name);
   const parser = new Parser(
     {
       onopentag(name, attributes) {

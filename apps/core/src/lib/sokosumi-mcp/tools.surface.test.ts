@@ -512,10 +512,6 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
       },
     },
   },
-  projects_answer_brand_brain: {
-    id: "p-1",
-    body: { questionId: "q-1", answer: "yes" },
-  },
   projects_competitors: { id: "p-1" },
   projects_add_competitor: { id: "p-1", body: { name: "Acme" } },
   projects_update_competitor: {

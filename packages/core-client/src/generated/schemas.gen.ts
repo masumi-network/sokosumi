@@ -62647,6 +62647,64 @@ export const ProjectSeoObservationSchema = {
                                     pageSpeed: {
                                         type: 'object',
                                         properties: {
+                                            waterfall: {
+                                                type: 'object',
+                                                properties: {
+                                                    requests: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                startMs: {
+                                                                    type: 'number',
+                                                                    minimum: 0,
+                                                                    maximum: 3600000
+                                                                },
+                                                                endMs: {
+                                                                    type: 'number',
+                                                                    minimum: 0,
+                                                                    maximum: 3600000
+                                                                },
+                                                                resourceType: {
+                                                                    type: 'string',
+                                                                    enum: [
+                                                                        'Document',
+                                                                        'Stylesheet',
+                                                                        'Image',
+                                                                        'Media',
+                                                                        'Font',
+                                                                        'Script',
+                                                                        'XHR',
+                                                                        'Fetch',
+                                                                        'Other'
+                                                                    ]
+                                                                },
+                                                                transferBytes: {
+                                                                    type: 'integer',
+                                                                    minimum: 0
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'startMs',
+                                                                'endMs',
+                                                                'resourceType'
+                                                            ],
+                                                            additionalProperties: false
+                                                        },
+                                                        minItems: 1,
+                                                        maxItems: 100
+                                                    },
+                                                    omitted: {
+                                                        type: 'integer',
+                                                        minimum: 0
+                                                    }
+                                                },
+                                                required: [
+                                                    'requests',
+                                                    'omitted'
+                                                ],
+                                                additionalProperties: false
+                                            },
                                             scores: {
                                                 type: 'object',
                                                 properties: {
@@ -68348,6 +68406,64 @@ export const ProjectSeoSiteSpeedSchema = {
                                                 pageSpeed: {
                                                     type: 'object',
                                                     properties: {
+                                                        waterfall: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                requests: {
+                                                                    type: 'array',
+                                                                    items: {
+                                                                        type: 'object',
+                                                                        properties: {
+                                                                            startMs: {
+                                                                                type: 'number',
+                                                                                minimum: 0,
+                                                                                maximum: 3600000
+                                                                            },
+                                                                            endMs: {
+                                                                                type: 'number',
+                                                                                minimum: 0,
+                                                                                maximum: 3600000
+                                                                            },
+                                                                            resourceType: {
+                                                                                type: 'string',
+                                                                                enum: [
+                                                                                    'Document',
+                                                                                    'Stylesheet',
+                                                                                    'Image',
+                                                                                    'Media',
+                                                                                    'Font',
+                                                                                    'Script',
+                                                                                    'XHR',
+                                                                                    'Fetch',
+                                                                                    'Other'
+                                                                                ]
+                                                                            },
+                                                                            transferBytes: {
+                                                                                type: 'integer',
+                                                                                minimum: 0
+                                                                            }
+                                                                        },
+                                                                        required: [
+                                                                            'startMs',
+                                                                            'endMs',
+                                                                            'resourceType'
+                                                                        ],
+                                                                        additionalProperties: false
+                                                                    },
+                                                                    minItems: 1,
+                                                                    maxItems: 100
+                                                                },
+                                                                omitted: {
+                                                                    type: 'integer',
+                                                                    minimum: 0
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'requests',
+                                                                'omitted'
+                                                            ],
+                                                            additionalProperties: false
+                                                        },
                                                         scores: {
                                                             type: 'object',
                                                             properties: {
@@ -92898,6 +93014,309 @@ export const CmoKeywordIdeaSchema = {
         'positionSource',
         'impressions',
         'clicks'
+    ]
+} as const;
+
+export const CmoSpotCheckResultSchema = {
+    type: 'object',
+    properties: {
+        page: {
+            type: 'string'
+        },
+        phrase: {
+            type: 'string'
+        },
+        repository: {
+            type: 'string',
+            enum: [
+                'not_requested',
+                'unverified',
+                'unavailable',
+                'present',
+                'absent'
+            ]
+        },
+        html: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                title: {
+                    type: 'string'
+                },
+                description: {
+                    type: 'string'
+                },
+                inDescription: {
+                    type: 'boolean'
+                },
+                heading: {
+                    type: 'string'
+                },
+                inTitle: {
+                    type: 'boolean'
+                },
+                inHeading: {
+                    type: 'boolean'
+                },
+                inBody: {
+                    type: 'boolean'
+                },
+                intent: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    enum: [
+                        'learn',
+                        'compare',
+                        'buy',
+                        'support',
+                        null
+                    ]
+                }
+            },
+            required: [
+                'title',
+                'description',
+                'inDescription',
+                'heading',
+                'inTitle',
+                'inHeading',
+                'inBody',
+                'intent'
+            ]
+        },
+        search: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                from: {
+                    type: 'string'
+                },
+                to: {
+                    type: 'string'
+                },
+                totals: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
+                    properties: {
+                        clicks: {
+                            type: 'number'
+                        },
+                        impressions: {
+                            type: 'number'
+                        },
+                        position: {
+                            type: [
+                                'number',
+                                'null'
+                            ]
+                        }
+                    },
+                    required: [
+                        'clicks',
+                        'impressions',
+                        'position'
+                    ]
+                },
+                queries: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            clicks: {
+                                type: 'number'
+                            },
+                            impressions: {
+                                type: 'number'
+                            },
+                            position: {
+                                type: [
+                                    'number',
+                                    'null'
+                                ]
+                            },
+                            query: {
+                                type: 'string'
+                            },
+                            matches: {
+                                type: 'boolean'
+                            },
+                            intent: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                enum: [
+                                    'learn',
+                                    'compare',
+                                    'buy',
+                                    'support',
+                                    null
+                                ]
+                            }
+                        },
+                        required: [
+                            'clicks',
+                            'impressions',
+                            'position',
+                            'query',
+                            'matches',
+                            'intent'
+                        ]
+                    }
+                }
+            },
+            required: [
+                'from',
+                'to',
+                'totals',
+                'queries'
+            ]
+        },
+        observations: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'page',
+        'phrase',
+        'repository',
+        'html',
+        'search',
+        'observations'
+    ]
+} as const;
+
+export const CmoSpotCheckInputSchema = {
+    oneOf: [
+        {
+            type: 'object',
+            properties: {
+                purpose: {
+                    type: 'string',
+                    enum: [
+                        'brand'
+                    ]
+                },
+                phrase: {
+                    type: 'string',
+                    minLength: 2,
+                    maxLength: 140
+                },
+                source: {
+                    type: 'object',
+                    properties: {
+                        repository: {
+                            type: 'string',
+                            maxLength: 140,
+                            pattern: '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\\/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$'
+                        },
+                        file: {
+                            type: 'string',
+                            maxLength: 240,
+                            pattern: '^(?:[\\w-]+\\/){0,12}[\\w-]+(?:\\.[\\w-]+)*\\.(?:md|mdx|html|tsx|jsx|astro|vue|svelte)$/i'
+                        },
+                        access: {
+                            type: 'string',
+                            enum: [
+                                'public',
+                                'authorize_once'
+                            ]
+                        }
+                    },
+                    required: [
+                        'repository',
+                        'file',
+                        'access'
+                    ],
+                    additionalProperties: false
+                }
+            },
+            required: [
+                'purpose',
+                'phrase',
+                'source'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                purpose: {
+                    type: 'string',
+                    enum: [
+                        'seo'
+                    ]
+                },
+                phrase: {
+                    type: 'string',
+                    minLength: 2,
+                    maxLength: 140
+                },
+                intent: {
+                    type: 'string',
+                    enum: [
+                        'learn',
+                        'compare',
+                        'buy',
+                        'support'
+                    ]
+                },
+                page: {
+                    type: 'string',
+                    maxLength: 2048,
+                    format: 'uri'
+                },
+                source: {
+                    type: 'object',
+                    properties: {
+                        repository: {
+                            type: 'string',
+                            maxLength: 140,
+                            pattern: '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\\/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$'
+                        },
+                        file: {
+                            type: 'string',
+                            maxLength: 240,
+                            pattern: '^(?:[\\w-]+\\/){0,12}[\\w-]+(?:\\.[\\w-]+)*\\.(?:md|mdx|html|tsx|jsx|astro|vue|svelte)$/i'
+                        },
+                        access: {
+                            type: 'string',
+                            enum: [
+                                'public',
+                                'authorize_once'
+                            ]
+                        }
+                    },
+                    required: [
+                        'repository',
+                        'file',
+                        'access'
+                    ],
+                    additionalProperties: false
+                },
+                searchConsole: {
+                    type: 'boolean'
+                }
+            },
+            required: [
+                'purpose',
+                'phrase',
+                'page',
+                'searchConsole'
+            ],
+            additionalProperties: false
+        }
     ]
 } as const;
 

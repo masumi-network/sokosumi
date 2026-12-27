@@ -1313,11 +1313,6 @@ export const CLI_COMMAND_CATALOG = [
     operation: "PUT /projects/{id}/brand-brain",
   },
   {
-    command: "projects answer-brand-brain",
-    usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
-    operation: "POST /projects/{id}/brand-brain/answers",
-  },
-  {
     command: "projects competitors",
     usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
     operation: "GET /projects/{id}/competitors",
