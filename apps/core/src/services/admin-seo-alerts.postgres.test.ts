@@ -4,9 +4,11 @@ import {
   netTable,
   sharedTable,
 } from "@sokosumi/database/sql-tables";
+import { seoFullAuditPrice } from "@sokosumi/utils";
 import { expect, it, onTestFinished } from "vitest";
 import { SEO_PRICE_PENDING_COMMENTS } from "@/helpers/admin-seo-billing";
 import prisma from "@/lib/db/prisma";
+import { seoPlanExperiment } from "@/lib/seo/experiment";
 import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
 import { linkFixtureEvents } from "@/test/charge-link";
 import {
@@ -1004,6 +1006,160 @@ it.skipIf(!enabled)(
       expect(
         await alerts({ period: "all", page: 1, view: "counts" }),
       ).toMatchObject({ total: 8, critical: 2, warning: 5, items: [] });
+
+      // The read keeps only part of each stored document. Missing, empty and wrongly typed parts must read as before.
+      const page = (name: string) => `https://json.test/${name}`;
+      const failedNote = `Page not audited: ${page("a")} (the page Run failed: timeout)`;
+      const approved = { pageUrls: [page("a"), page("b")] };
+      const oneOfTwo = ["pageException", "pageFailureRate"];
+      for (const [index, [request, reports, expected]] of (
+        [
+          [approved, [], undefined],
+          [null, [{}], undefined],
+          [[], [{ notes: [failedNote] }], undefined],
+          [approved, [{}], undefined],
+          [approved, [null], undefined],
+          [approved, [[]], undefined],
+          [approved, [["notes", "pageRunFailures"]], undefined],
+          [approved, ["notes"], undefined],
+          [approved, [{ notes: failedNote }], undefined],
+          [approved, [{ notes: [failedNote] }], oneOfTwo],
+          [approved, [{ notes: [failedNote], pageUrls: null }], oneOfTwo],
+          [
+            approved,
+            [{ notes: [failedNote], pageUrls: [page("a")] }],
+            undefined,
+          ],
+          [
+            approved,
+            [{ notes: [failedNote], pageRunFailures: null }],
+            undefined,
+          ],
+          [approved, [{ pageRunFailures: "1" }], undefined],
+          [
+            approved,
+            [
+              { specialistFailures: ["seasonal"], notes: [failedNote] },
+              { sourceFailures: ["lighthouseFailed"], findings: ["unused"] },
+            ],
+            ["lighthouseFailed"],
+          ],
+        ] satisfies [unknown, unknown[], string[] | undefined][]
+      ).entries()) {
+        const n = 600 + index;
+        const label = JSON.stringify([request, reports]);
+        await tx.$executeRaw`INSERT INTO seo_audit VALUES (${id(n)}::uuid,${workspace}::uuid,NULL)`;
+        await tx.$executeRaw`INSERT INTO project_seo_analysis VALUES (${id(n + 100)}::uuid,${id(n)}::uuid,NULL,'json-owner',${JSON.stringify(request)}::jsonb,'completed',${"json" + n},'audit_full',timezone('UTC',now()),timezone('UTC',now()),NULL)`;
+        for (const [age, report] of reports.toReversed().entries())
+          await tx.$executeRaw`INSERT INTO project_seo_observation VALUES(${id(n * 10 + age)}::uuid,${id(n)}::uuid,NULL,${"json" + n},'seo_coworker','audit_full',NULL,${JSON.stringify(report)}::jsonb,ARRAY[${id(n)}::uuid],timezone('UTC',now())-make_interval(hours=>${age}::int))`;
+        const alert = (await alerts({ period: "all", page: 1 })).items.find(
+          (row) => row.id === id(n),
+        );
+        expect(alert?.reasons, label).toEqual(expected);
+        if (expected === oneOfTwo)
+          expect(alert, label).toMatchObject({
+            failedPages: 1,
+            attemptedPages: 2,
+            failedPageUrls: [page("a")],
+          });
+      }
+      // Several analyses of one audit: each run keeps the reasons of its own newest report.
+      await tx.$executeRaw`INSERT INTO project_seo_analysis VALUES (${id(790)}::uuid,${id(614)}::uuid,NULL,'json-owner','{}','failed','json790','audit_full',timezone('UTC',now())+interval '1 minute',timezone('UTC',now()),NULL)`;
+      await tx.$executeRaw`INSERT INTO project_seo_observation VALUES(${id(7900)}::uuid,${id(614)}::uuid,NULL,'json790','seo_coworker','audit_full',NULL,'{"specialistFailures":["exploration"]}',ARRAY[${id(614)}::uuid],timezone('UTC',now()))`;
+      expect(
+        (await alerts({ period: "all", page: 1 })).items
+          .find((row) => row.id === id(614))
+          ?.runs.map((row) => row.reasons),
+      ).toEqual([["auditFailed", "explorationFailed"], ["lighthouseFailed"]]);
+
+      const spans = (step: string) => [{ step, startMs: 1, endMs: 2 }];
+      for (const [index, [costDetail, hasTimeline, shown]] of (
+        [
+          [undefined, false, null],
+          [null, false, null],
+          [[], false, null],
+          [{}, false, null],
+          [detail, false, detail],
+          [{ ...detail, timeline: null }, false, detail],
+          [{ ...detail, timeline: [] }, false, detail],
+          [{ ...detail, timeline: "text" }, false, detail],
+          [{ ...detail, timeline: {} }, true, detail],
+          [
+            { ...detail, timeline: { omitted: 0, spans: spans("crawl") } },
+            true,
+            detail,
+          ],
+        ] satisfies [unknown, boolean, unknown][]
+      ).entries()) {
+        const n = 800 + index;
+        const request = {
+          ...lightRequest,
+          pendingFullAuditCost: lightCost,
+          fullAuditCostDetail: costDetail,
+        };
+        await tx.$executeRaw`INSERT INTO seo_audit VALUES (${id(n)}::uuid,${workspace}::uuid,NULL)`;
+        await tx.$executeRaw`INSERT INTO project_seo_analysis VALUES (${id(n + 100)}::uuid,${id(n)}::uuid,NULL,'lightowner',${JSON.stringify(request)}::jsonb,'requested',${"json" + n},'audit_lite',timezone('UTC',now()),timezone('UTC',now()),NULL)`;
+        await tx.$executeRaw`INSERT INTO task VALUES (${"json" + n},'worker','OUT_OF_CREDITS',timezone('UTC',now()))`;
+        await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId",cents,"createdAt",id) VALUES (${"json" + n},'OUT_OF_CREDITS','worker',1500000000000,timezone('UTC',now()),${"json" + n})`;
+        const row = (
+          await alerts({ period: "all", page: 1, view: "billing" })
+        ).billing.find((item) => item.taskId === "json" + n);
+        expect(row, JSON.stringify(costDetail)).toMatchObject({
+          status: "needsCredits",
+          cost: lightCost,
+          hasTimeline,
+          costDetail: shown,
+        });
+      }
+
+      // The experiment comparison confirms a release from the recorded timeline of that same run.
+      for (const [index, [arm, timeline]] of (
+        [
+          ["A", { omitted: 0, spans: spans("plan.release.baseline") }],
+          ["A", { omitted: 0, spans: spans("plan.release.candidate") }],
+          ["A", { omitted: 0, spans: spans("plan.release.baseline")[0] }],
+          ["A", undefined],
+          [
+            "B",
+            {
+              omitted: 0,
+              spans: [...spans("crawl"), ...spans("plan.release.candidate")],
+            },
+          ],
+        ] as const
+      ).entries()) {
+        const run = id(960 + index);
+        const release = arm === "A" ? "baseline" : "candidate";
+        const experiment = { test: "json", epoch: 1, arm, release };
+        const request = {
+          price: seoFullAuditPrice(),
+          fullAuditBillingContext,
+          fullAuditCostDetail: { ...detail, timeline },
+          seoExperiment: experiment,
+          experimentAssignment: {
+            ...experiment,
+            enrollmentBps: 10_000,
+            candidateBps: 5_000,
+            candidate: "candidate",
+            surface: seoPlanExperiment.surface,
+            environment: "test",
+            indexId: run,
+          },
+        };
+        await tx.$executeRaw`INSERT INTO seo_audit VALUES (${id(950 + index)}::uuid,${workspace}::uuid,NULL)`;
+        await tx.$executeRaw`INSERT INTO project_seo_analysis VALUES (${run}::uuid,${id(950 + index)}::uuid,NULL,'owner',${JSON.stringify(request)}::jsonb,'requested',NULL,'audit_full',timezone('UTC',now()),timezone('UTC',now()),NULL)`;
+      }
+      expect(
+        (await alerts({ period: "all", page: 1, view: "billing" })).experiments,
+      ).toMatchObject([
+        {
+          test: "json",
+          arms: [
+            { arm: "A", assigned: 4, exposureConfirmed: 1 },
+            { arm: "B", assigned: 1, exposureConfirmed: 1 },
+          ],
+        },
+      ]);
       await tx.$executeRawUnsafe(
         `DROP SCHEMA "${sharedSchema}", "${mainnetSchema}" CASCADE`,
       );

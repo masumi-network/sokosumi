@@ -76,11 +76,12 @@ export async function saveSeoExperimentResults(
 
 // Keep the comparison independent of billing sort, page, period and success status.
 // Only the first assigned run for each workspace can contribute an observation.
-export const seoExperimentRows = PrismaRaw.sql`(
+export const seoExperimentRows = () => PrismaRaw.sql`(
   SELECT jsonb_agg(jsonb_build_object(
     'assignment',r.request -> 'experimentAssignment',
-    'exposureConfirmed',coalesce(
-      (r.request #> '{fullAuditCostDetail,timeline,spans}') @>
+    -- priced_runs carries no timeline, so its spans come from the stored run.
+    'exposureConfirmed',coalesce((
+      SELECT a.request #> '{fullAuditCostDetail,timeline,spans}' FROM ${sharedTable("project_seo_analysis")} a WHERE a.id = r.run) @>
       jsonb_build_array(jsonb_build_object('step','plan.release.' || (r.request #>> '{experimentAssignment,release}'))),false),
     'mature',r."createdAt" + make_interval(days => ${windowDays}::int) <= (now() AT TIME ZONE 'UTC'),
     'elapsedMs',extract(epoch FROM reported.at - r."createdAt") * 1000,
