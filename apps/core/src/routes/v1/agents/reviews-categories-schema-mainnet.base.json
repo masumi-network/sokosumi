@@ -1,12 +1,12 @@
 {
   "sql": [
     "SELECT \"public\".\"CreditCost\".\"id\", \"public\".\"CreditCost\".\"createdAt\", \"public\".\"CreditCost\".\"updatedAt\", \"public\".\"CreditCost\".\"unit\", \"public\".\"CreditCost\".\"centsPerUnit\" FROM \"public\".\"CreditCost\" WHERE 1=1 OFFSET $1",
+    "SELECT \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\" FROM \"public\".\"apikey\" WHERE \"public\".\"apikey\".\"id\" = $1 LIMIT $2 OFFSET $3",
     "SELECT \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\" FROM \"public\".\"apikey\" WHERE \"public\".\"apikey\".\"key\" = $1 LIMIT $2 OFFSET $3",
     "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE (\"public\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
     "SELECT \"public\".\"vendor_grant\".\"id\" FROM \"public\".\"vendor_grant\" WHERE ((\"public\".\"vendor_grant\".\"vendorId\" = $1 AND \"public\".\"vendor_grant\".\"workspaceId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
     "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-    "UPDATE \"public\".\"apikey\" SET \"lastRequest\" = $1 WHERE (\"public\".\"apikey\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
-    "UPDATE \"public\".\"apikey\" SET \"updatedAt\" = $1 WHERE (\"public\".\"apikey\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
+    "UPDATE \"public\".\"apikey\" SET \"lastRequest\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"apikey\".\"id\" = $3 AND (\"public\".\"apikey\".\"rateLimitEnabled\" = $4 AND \"public\".\"apikey\".\"rateLimitMax\" = $5 AND \"public\".\"apikey\".\"rateLimitTimeWindow\" = $6 AND \"public\".\"apikey\".\"remaining\" IS NULL)) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
     "BEGIN",
     "ROLLBACK",
     "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"apiBaseUrl\" FROM \"public\".\"Agent\" WHERE (\"public\".\"Agent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
@@ -37,28 +37,28 @@
       "body": "{\"error\":\"InternalServerError\",\"message\":\"Failed to get credit information for agents\",\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"catalog-pr2-request\",\"path\":\"/v1/agents/<agent-avail>/reviews\",\"method\":\"GET\"}}",
       "count": 6,
       "transactions": [],
-      "outside": [[0, 1], [1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[0, 1], [1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 500,
       "body": "{\"error\":\"InternalServerError\",\"message\":\"Failed to get credit information for agents\",\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"catalog-pr2-request\",\"path\":\"/v1/agents/<agent-avail>/reviews/me\",\"method\":\"GET\"}}",
       "count": 6,
       "transactions": [],
-      "outside": [[0, 1], [1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[0, 1], [1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 500,
       "body": "{\"error\":\"InternalServerError\",\"message\":\"Failed to get credit information for agents\",\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"catalog-pr2-request\",\"path\":\"/v1/agents/<agent-avail>/ratings/eligibility\",\"method\":\"GET\"}}",
       "count": 6,
       "transactions": [],
-      "outside": [[0, 1], [1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[0, 1], [1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 500,
       "body": "{\"error\":\"InternalServerError\",\"message\":\"Failed to get credit information for agents\",\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"catalog-pr2-request\",\"path\":\"/v1/agents/<agent-avail>/ratings\",\"method\":\"POST\"}}",
       "count": 8,
       "transactions": [[[7, []], [0, ["0"]], [8, []]]],
-      "outside": [[1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 500,
@@ -72,7 +72,7 @@
       "body": "{\"data\":{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"Prompt for https://agent.example.com\"}]},\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"catalog-pr2-request\"}}",
       "count": 7,
       "transactions": [],
-      "outside": [[9, 1], [10, 1], [1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[9, 1], [10, 1], [1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 200,
@@ -84,12 +84,12 @@
         [0, 1],
         [12, 1],
         [1, 1],
+        [2, 1],
         [13, 1],
         [14, 1],
-        [2, 1],
-        [4, 1],
-        [15, 1],
+        [3, 1],
         [5, 1],
+        [15, 1],
         [6, 1]
       ]
     },
@@ -103,12 +103,12 @@
         [0, 1],
         [12, 1],
         [1, 1],
+        [2, 1],
         [13, 1],
         [16, 1],
-        [2, 1],
-        [4, 1],
-        [15, 1],
+        [3, 1],
         [5, 1],
+        [15, 1],
         [6, 1]
       ]
     },
@@ -122,11 +122,11 @@
         [0, 1],
         [12, 1],
         [1, 1],
-        [13, 1],
         [2, 1],
-        [4, 1],
-        [15, 1],
+        [13, 1],
+        [3, 1],
         [5, 1],
+        [15, 1],
         [6, 1]
       ]
     },
@@ -139,9 +139,9 @@
         [11, 1],
         [0, 1],
         [1, 1],
-        [13, 1],
         [2, 1],
-        [4, 1],
+        [13, 1],
+        [3, 1],
         [5, 1],
         [6, 1]
       ]
@@ -156,8 +156,8 @@
         [0, 1],
         [17, 1],
         [1, 1],
-        [13, 1],
         [2, 1],
+        [13, 1],
         [3, 1],
         [4, 1],
         [5, 1],
@@ -174,9 +174,9 @@
         [0, 1],
         [17, 1],
         [1, 1],
-        [13, 1],
         [2, 1],
-        [4, 1],
+        [13, 1],
+        [3, 1],
         [5, 1],
         [6, 1]
       ]
@@ -191,9 +191,9 @@
         [0, 1],
         [17, 1],
         [1, 1],
-        [13, 1],
         [2, 1],
-        [4, 1],
+        [13, 1],
+        [3, 1],
         [5, 1],
         [6, 1]
       ]
@@ -207,9 +207,9 @@
         [11, 1],
         [0, 1],
         [1, 1],
-        [13, 1],
         [2, 1],
-        [4, 1],
+        [13, 1],
+        [3, 1],
         [5, 1],
         [6, 1]
       ]
@@ -223,11 +223,11 @@
         [11, 1],
         [0, 1],
         [1, 1],
-        [13, 1],
         [2, 1],
-        [4, 1],
-        [18, 1],
+        [13, 1],
+        [3, 1],
         [5, 1],
+        [18, 1],
         [6, 1]
       ]
     },
@@ -240,12 +240,12 @@
         [11, 1],
         [0, 1],
         [1, 1],
-        [13, 1],
         [2, 1],
+        [13, 1],
         [3, 1],
         [4, 1],
-        [18, 1],
         [5, 1],
+        [18, 1],
         [6, 1]
       ]
     },
@@ -258,11 +258,11 @@
         [11, 1],
         [0, 1],
         [1, 1],
-        [13, 1],
         [2, 1],
-        [4, 1],
-        [18, 1],
+        [13, 1],
+        [3, 1],
         [5, 1],
+        [18, 1],
         [6, 1]
       ]
     },
@@ -275,9 +275,9 @@
         [11, 1],
         [0, 1],
         [1, 1],
-        [13, 1],
         [2, 1],
-        [4, 1],
+        [13, 1],
+        [3, 1],
         [5, 1],
         [6, 1]
       ]
@@ -336,7 +336,7 @@
           [8, []]
         ]
       ],
-      "outside": [[1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 404,
@@ -378,7 +378,7 @@
           [8, []]
         ]
       ],
-      "outside": [[1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 201,
@@ -459,7 +459,7 @@
           [21, []]
         ]
       ],
-      "outside": [[1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 201,
@@ -540,7 +540,7 @@
           [21, []]
         ]
       ],
-      "outside": [[1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 200,
@@ -554,21 +554,21 @@
       "body": "{\"data\":{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"Prompt for https://override.example.com\"}]},\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"catalog-pr2-request\"}}",
       "count": 7,
       "transactions": [],
-      "outside": [[9, 1], [10, 1], [1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[9, 1], [10, 1], [1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 422,
       "body": "{\"error\":\"UnprocessableEntity\",\"message\":\"Agent has no API endpoint\",\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"catalog-pr2-request\",\"path\":\"/v1/agents/<agent-no-endpoint>/input-schema\",\"method\":\"GET\"}}",
       "count": 7,
       "transactions": [],
-      "outside": [[9, 1], [10, 1], [1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[9, 1], [10, 1], [1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     },
     {
       "status": 404,
       "body": "{\"error\":\"NotFound\",\"message\":\"Agent not found\",\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"catalog-pr2-request\",\"path\":\"/v1/agents/<agent-missing>/input-schema\",\"method\":\"GET\"}}",
       "count": 6,
       "transactions": [],
-      "outside": [[9, 1], [1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
+      "outside": [[9, 1], [1, 1], [2, 1], [3, 1], [5, 1], [6, 1]]
     }
   ],
   "calls": {
