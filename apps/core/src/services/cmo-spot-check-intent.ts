@@ -34,9 +34,9 @@ export function observations(
   input: SpotCheckInput,
   { repository, html, search }: Omit<SpotCheckResult, "observations">,
 ) {
-  const notes: string[] = [];
+  const observationsForPage: string[] = [];
   if (!html)
-    notes.push(
+    observationsForPage.push(
       "I couldn’t read the page. A redirect or a blocked request can prevent a comparison.",
     );
   else if (
@@ -45,34 +45,34 @@ export function observations(
     !html.inBody &&
     !html.inDescription
   ) {
-    notes.push(
+    observationsForPage.push(
       repository === "present"
         ? "The phrase appears in the file but is missing from the server HTML. Check the deployed version and whether JavaScript adds it later."
         : "The phrase is missing from the server HTML. Check the wording and whether JavaScript adds it later.",
     );
   } else if (repository === "absent") {
-    notes.push(
+    observationsForPage.push(
       "The page uses the phrase but the selected file doesn’t. Check which file and version produced this page.",
     );
   } else if (!html.inTitle && !html.inHeading && input.purpose === "seo") {
-    notes.push(
+    observationsForPage.push(
       "The phrase is missing from the title and main heading. Check whether the title and main heading explain the same offer.",
     );
   }
   if (input.purpose === "seo") {
     if (input.intent && html?.intent && input.intent !== html.intent)
-      notes.push(
+      observationsForPage.push(
         "The title and main heading suggest a different goal from the one you selected. Check what the opening promises.",
       );
     const top = search?.queries
       .filter((q) => q.clicks > 0)
       .sort((a, b) => b.clicks - a.clicks)[0];
     if (top && input.intent && top.intent && top.intent !== input.intent) {
-      notes.push(
+      observationsForPage.push(
         "The leading search by clicks suggests a different goal. Check whether the page serves those visitors or needs a separate page.",
       );
     } else if (top?.intent && html?.intent && top.intent !== html.intent) {
-      notes.push(
+      observationsForPage.push(
         "The leading search by clicks suggests a different goal from the page opening. Check whether visitors can find the answer they came for.",
       );
     } else if (
@@ -80,7 +80,7 @@ export function observations(
       !top.matches &&
       !search?.queries.some((q) => q.matches && q.clicks > 0)
     ) {
-      notes.push(
+      observationsForPage.push(
         "None of the listed searches with clicks uses the exact phrase. Check synonyms before changing the page.",
       );
     }
@@ -89,9 +89,9 @@ export function observations(
       search.totals.impressions > 0 &&
       !search.totals.clicks
     )
-      notes.push(
+      observationsForPage.push(
         "Google showed this page without a click in this period. Check its position and search snippet before blaming the wording.",
       );
   }
-  return notes;
+  return observationsForPage;
 }
