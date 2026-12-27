@@ -51,27 +51,37 @@ vi.mock("@/lib/clients/core.browser.client", () => ({
   },
 }));
 
-/** A comparable diff whose later check has these new and solved recommendations. */
-const actionDiff = (
+/** Show both timeline badges. Only rechecked actions count as solved. */
+const actionComparison = (
   from: string,
   to: string,
   newCount: number,
-  solvedCount: number,
-) => ({
-  from: new Date(`${from}T12:00:00Z`),
-  to: new Date(`${to}T12:00:00Z`),
-  comparable: true,
-  new: [],
-  newCount: 0,
-  fixed: [],
-  fixedCount: 0,
-  stillOpen: [],
-  stillOpenCount: 2,
-  notCheckedAgain: 0,
-  notCheckedBefore: 0,
-  actions: { newCount, solvedCount },
-  numbers: { issues: { from: 2, to: 2 }, moves: [], moveCount: 0 },
-});
+  passed: number,
+) => {
+  const baselineAt = new Date(`${from}T12:00:00Z`);
+  return {
+    runDiff: {
+      from: baselineAt,
+      to: new Date(`${to}T12:00:00Z`),
+      comparable: true,
+      new: [],
+      newCount: 0,
+      fixed: [],
+      fixedCount: 0,
+      stillOpen: [],
+      stillOpenCount: 2,
+      notCheckedAgain: 0,
+      notCheckedBefore: 0,
+      actions: { newCount, solvedCount: 0 },
+      numbers: { issues: { from: 2, to: 2 }, moves: [], moveCount: 0 },
+    },
+    recheck: {
+      baselineAt,
+      actions: { passed, stillOpen: 0, partial: 0, unverified: 0 },
+      findings: { passed: 0, stillOpen: 2, unverified: 0 },
+    },
+  };
+};
 
 /** An observation whose plan keeps only its first steps. */
 function withSteps<T>(observation: T, count: number): T {
@@ -213,7 +223,7 @@ function makeBatterySenseiFixture(): ProjectSeoWorkspace {
       kind: "audit_full",
       observedAt: new Date("2026-12-03T12:00:00Z"),
       issues: 2,
-      runDiff: actionDiff("2026-12-01", "2026-12-03", 3, 12),
+      ...actionComparison("2026-12-01", "2026-12-03", 3, 12),
       monitorId: null,
       batchPageCheck: false,
     },
@@ -238,7 +248,7 @@ function makeBatterySenseiFixture(): ProjectSeoWorkspace {
       kind: "audit_full",
       observedAt: new Date("2026-11-22T12:00:00Z"),
       issues: 2,
-      runDiff: actionDiff("2026-11-20", "2026-11-22", 10, 2),
+      ...actionComparison("2026-11-20", "2026-11-22", 10, 2),
       monitorId: null,
       batchPageCheck: false,
     },
