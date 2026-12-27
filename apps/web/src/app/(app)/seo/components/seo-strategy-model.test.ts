@@ -7,6 +7,7 @@ import {
   seoStrategyKey,
   seoStrategyPlaceHost,
   seoStrategyReason,
+  seoStrategyTargetLabels,
   seoStrategyTargetNotes,
 } from "./seo-strategy-model";
 import { seoTestStrategy } from "./seo-test-fixture";
@@ -196,4 +197,27 @@ describe("SEO strategy results", () => {
     });
     expect(seoStrategyTargetNotes(other)).toEqual({ type: null, state: null });
   });
+});
+
+it("names the different destinations behind identical link evidence", () => {
+  const title = "Links to one.example and two.example";
+  const targets = [
+    "https://journal.example/",
+    "https://guide.example/",
+    "https://journal.example/reviews",
+  ].map((url) => ({ url, title }));
+  expect(seoStrategyTargetLabels(targets)).toEqual({
+    shared: title,
+    labels: [
+      "journal.example",
+      "guide.example",
+      "https://journal.example/reviews",
+    ],
+  });
+  expect(
+    seoStrategyTargetLabels([
+      ...targets,
+      { title: "More", url: "https://another.example/" },
+    ]).labels[0],
+  ).toBe("https://journal.example/ · " + title);
 });

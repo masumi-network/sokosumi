@@ -129,7 +129,9 @@ export function SeoStepRow({
                 variant={variant}
                 className={SEO_WRAP_CLASS}
                 onClick={() =>
-                  model.setDialog(step.available ? "analysis" : "competitor")
+                  step.available
+                    ? model.openAnalysis("audit_full")
+                    : model.setDialog("competitor")
                 }
               >
                 {step.available ? <Search /> : <Plus />}
@@ -219,8 +221,10 @@ export function SeoStepRow({
  */
 export function SeoActionsLinkRow({
   model,
+  places,
   children,
 }: {
+  places: boolean;
   model: SeoWorkspaceModel;
   children: ReactNode;
 }) {
@@ -232,7 +236,7 @@ export function SeoActionsLinkRow({
           SEO_ROW_BUTTON_CLASS,
           "text-muted-foreground px-4 py-2.5 text-sm",
         )}
-        onClick={model.showStrategy}
+        onClick={() => model.showStrategy(places)}
       >
         <span className="min-w-0 flex-1">{children}</span>
         <ChevronRight className={SEO_ROW_ARROW_CLASS} />

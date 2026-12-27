@@ -16,7 +16,7 @@ import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { useNow, useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { PageEmpty } from "@/components/common/page-empty";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -133,6 +133,7 @@ export function SeoAuditIndex({
     onboarding,
   );
   const [pending, startRestore] = useTransition();
+  const createTrigger = useRef<HTMLButtonElement>(null);
   const [restoreId, setRestoreId] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<
     "restoreFailed" | "restoreTaskScopeConflict" | null
@@ -180,7 +181,7 @@ export function SeoAuditIndex({
                   </Link>
                 </Button>
               ) : null}
-              <Button onClick={() => form.setOpen(true)}>
+              <Button ref={createTrigger} onClick={() => form.setOpen(true)}>
                 <Plus className="size-4" />
                 {t("audits.create")}
               </Button>
@@ -406,7 +407,14 @@ export function SeoAuditIndex({
           if (!form.pending) form.setOpen(open);
         }}
       >
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            if (!createTrigger.current?.isConnected) return;
+            event.preventDefault();
+            createTrigger.current.focus();
+          }}
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain"
+        >
           <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
             <DialogTitle>{t("audits.create")}</DialogTitle>
             <DialogDescription>{t("audits.createHelp")}</DialogDescription>

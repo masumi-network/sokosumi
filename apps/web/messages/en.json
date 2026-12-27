@@ -16459,7 +16459,7 @@
         },
         "focusFilter": {
           "emptyTitle": "No open {lever} actions",
-          "emptyBody": "All recommendations in this category are already handled or dismissed.",
+          "emptyBody": "Check the other categories for more actions.",
           "showAll": "Show all actions",
           "openPromotion": "Open Promotion ({count})"
         },
@@ -17644,7 +17644,7 @@
             "ga4": "Google Analytics is connected. Statistics for the selected pages load automatically."
           },
           "competitors": {
-            "available": "No competitors checked yet. A ranking check uses credits to find pages that appear for your keywords.",
+            "available": "No competitors checked yet. A full audit uses credits to find sites that rank for your keywords.",
             "unavailable": "No competitors checked yet. Search data that costs credits is off in this workspace. Add competitors you know."
           },
           "strategy": "{places, select, yes {{count, plural, one {# place to show the product} other {# places to show the product}}} other {{count, plural, one {# action} other {# actions}} from the keyword strategy}}"
@@ -17666,7 +17666,7 @@
           "simpler": "Explain that in simpler words",
           "quickWin": "Which small change can I make today?"
         },
-        "researchCompetitors": "Research competitors",
+        "researchCompetitors": "Review full audit and cost",
         "verdict": {
           "actions": "{count, plural, one {# fix listed here} other {# fixes listed here}}",
           "issuesFound": "{count, plural, one {# issue found in the last check} other {# issues found in the last check}}",

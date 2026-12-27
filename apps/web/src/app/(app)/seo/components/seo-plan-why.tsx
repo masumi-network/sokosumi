@@ -4,6 +4,7 @@ import { Activity, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { SeoTab } from "../seo-query";
+import type { SeoOtherDestinations } from "./seo-action-counts";
 import { SEO_INSIGHT_SOURCE_ICON } from "./seo-plan-brief";
 import {
   SEO_PLAN_LEVERS,
@@ -30,7 +31,7 @@ const LEVER_CLASS =
   "group hover:bg-accent focus-visible:ring-ring -mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 items-start gap-3 rounded-md px-1.5 py-1 text-left outline-none focus-visible:ring-2";
 
 const LINK_CLASS =
-  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring -my-1 -me-2 inline-flex h-7 shrink-0 items-center gap-1 rounded-md ps-2 pe-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2";
+  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring -my-1 -me-2 inline-flex h-7 max-sm:min-h-11 shrink-0 items-center gap-1 rounded-md ps-2 pe-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2";
 
 /**
  * What the executive summary rests on, under the first steps, as one block in view: what the audit found, then
@@ -39,6 +40,7 @@ const LINK_CLASS =
  */
 export function SeoPlanWhy({
   message,
+  destinations = {},
   actionsByLever,
   onOpenTab,
   onOpenLever,
@@ -46,6 +48,7 @@ export function SeoPlanWhy({
 }: {
   message: SeoPlanMessageModel;
   /** The rows the Actions tab lists under each focus area: the count here is the count behind the click. */
+  destinations?: SeoOtherDestinations;
   actionsByLever: Record<SeoPlanLeverKey, number>;
   onOpenTab: (tab: SeoTab) => void;
   onOpenLever: (lever: SeoPlanLeverKey) => void;
@@ -60,6 +63,7 @@ export function SeoPlanWhy({
   // click away.
   const areas = [
     ...message.levers.map((lever) => ({
+      why: lever.why,
       key: lever.lever,
       held: lever.status !== "in_plan" || lever.allStepsDismissed,
       planned: lever.steps.length,
@@ -67,7 +71,14 @@ export function SeoPlanWhy({
     ...SEO_PLAN_LEVERS.filter(
       (key) => !message.levers.some((lever) => lever.lever === key),
     ).map((key) => ({ key, held: false, planned: 0 })),
-  ];
+  ].filter(
+    (area) =>
+      destinations[area.key] ||
+      actionsByLever[area.key] > 0 ||
+      ("why" in area && area.why),
+  );
+  if (!areas.length && (part === "focus" || !message.insights.length))
+    return null;
 
   return (
     <div
@@ -141,7 +152,7 @@ export function SeoPlanWhy({
           ) : null}
         </section>
       ) : null}
-      {part === "found" ? null : (
+      {part === "found" || !areas.length ? null : (
         <section className="space-y-4 pt-4">
           <h4 className="text-foreground text-sm font-medium">
             {ui("planMessage.why.focus")}
@@ -149,6 +160,26 @@ export function SeoPlanWhy({
           <ul className="divide-border divide-y">
             {areas.map((area) => {
               const count = actionsByLever[area.key];
+              const other = !count ? destinations[area.key] : undefined;
+              if (!count && !other && "why" in area)
+                return (
+                  <li
+                    key={area.key}
+                    className="space-y-1 py-2.5 text-sm first:pt-0 last:pb-0"
+                  >
+                    <span className="font-medium">
+                      {ui(`planMessage.levers.${area.key}`)}
+                    </span>
+                    <span className="text-muted-foreground ms-2 text-xs">
+                      {area.held
+                        ? ui("planMessage.focusAreas.onHold")
+                        : ui("planMessage.focusAreas.actionCount", { count })}
+                    </span>
+                    <p lang="en" className="text-muted-foreground text-sm">
+                      {area.why}
+                    </p>
+                  </li>
+                );
               // The reason names the area's planned steps, so the count says them apart from the rest.
               const planned = area.held ? 0 : Math.min(area.planned, count);
               const more = count - planned;
@@ -169,15 +200,22 @@ export function SeoPlanWhy({
                       </span>
                     </span>
                     <span className="text-muted-foreground group-hover:text-foreground mt-0.5 inline-flex shrink-0 items-center gap-0.5 text-xs tabular-nums">
-                      {area.held
+                      {area.held && !other
                         ? `${ui("planMessage.focusAreas.onHold")} · `
                         : null}
-                      {planned > 0 && more > 0
-                        ? ui("planMessage.focusAreas.plannedPlusMore", {
-                            planned,
-                            more,
-                          })
-                        : ui("planMessage.focusAreas.actionCount", { count })}
+                      {other
+                        ? ui(
+                            other.kind === "promotion"
+                              ? "actions.focusFilter.openPromotion"
+                              : "actions.dismissed.title",
+                            { count: other.count },
+                          )
+                        : planned > 0 && more > 0
+                          ? ui("planMessage.focusAreas.plannedPlusMore", {
+                              planned,
+                              more,
+                            })
+                          : ui("planMessage.focusAreas.actionCount", { count })}
                       <ChevronRight aria-hidden className="size-3" />
                     </span>
                   </button>

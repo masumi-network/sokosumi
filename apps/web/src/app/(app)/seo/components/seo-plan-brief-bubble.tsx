@@ -15,7 +15,7 @@ import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { buildFaviconCandidates } from "@/lib/utils/url";
 import type { SeoTab } from "../seo-query";
-import { seoActionsByLever } from "./seo-action-counts";
+import { seoActionsByLever, seoOtherDestinations } from "./seo-action-counts";
 import { seoAuditName } from "./seo-audit-name";
 import { SeoAgentOrb } from "./seo-chat-turn";
 import { seoOverviewModel } from "./seo-overview-model";
@@ -242,8 +242,21 @@ export function SeoPlanBriefBubble({
   };
 
   const handleOpenCategoryActions = (lever: SeoPlanLeverKey) => {
+    if (!actionsByLever[lever] && destinations[lever]?.kind === "promotion") {
+      model.showStrategy(true);
+      onNavigateToActions?.();
+      return;
+    }
+    if (actionsByLever[lever]) model.setShownStrategy?.("list");
+    else if (
+      lever &&
+      destinations[lever]?.kind === "dismissed" &&
+      model.requestedSection
+    )
+      model.requestedSection.current = "dismissed";
     void model.setFilters({
       tab: "actions",
+      actions: "fixes",
       focus: lever,
       category: null,
       actionsPage: null,
@@ -252,10 +265,25 @@ export function SeoPlanBriefBubble({
   };
 
   const handleOpenTab = (tab: SeoTab) => {
-    void model.setFilters({ tab });
+    if (tab === "keywords") model.setKeywordSearch("");
+    if (tab === "competitors") model.setCompetitorSearch("");
+    void model.setFilters({
+      tab,
+      ...(tab === "keywords"
+        ? {
+            keywords: "tracked" as const,
+            keywordStatus: "all" as const,
+            rankings: null,
+          }
+        : {}),
+      ...(tab === "health" ? { advancedView: "crawl" } : {}),
+      ...(tab === "traffic" ? { trafficView: null } : {}),
+      ...(tab === "competitors" ? { competitors: null, rankings: null } : {}),
+    });
     onNavigateToActions?.();
   };
   const actionsByLever = seoActionsByLever(model, message, reportText);
+  const destinations = seoOtherDestinations(model, message);
 
   const controls = compact ? undefined : planControls;
   // A quiet inline control in the kicker line: the full label is its name and its tooltip.
@@ -429,6 +457,7 @@ export function SeoPlanBriefBubble({
                     <SeoPlanWhy
                       part="found"
                       message={message}
+                      destinations={destinations}
                       actionsByLever={actionsByLever}
                       onOpenTab={handleOpenTab}
                       onOpenLever={handleOpenCategoryActions}
@@ -519,10 +548,11 @@ export function SeoPlanBriefBubble({
                 ) : null}
                 {/* Under the first steps: what the audit found and every focus area with its number of actions. */}
                 {executiveSummary ? (
-                  <div className="border-border mt-5 border-t pt-5">
+                  <div className="border-border mt-5 border-t pt-5 empty:hidden">
                     <SeoPlanWhy
                       part="focus"
                       message={message}
+                      destinations={destinations}
                       actionsByLever={actionsByLever}
                       onOpenTab={handleOpenTab}
                       onOpenLever={handleOpenCategoryActions}

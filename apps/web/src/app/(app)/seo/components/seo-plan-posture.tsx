@@ -21,6 +21,7 @@ import {
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { cn } from "@/lib/utils";
+import type { SeoOtherDestinations } from "./seo-action-counts";
 import { SeoAgentButton, SeoAgentIcon } from "./seo-agent-button";
 import type {
   SeoPlanLeverKey,
@@ -91,7 +92,8 @@ export function SeoPlanPosture({
   siteUrl,
   openLever: controlledOpenLever,
   onOpenLeverChange,
-  moreActionsByLever,
+  destinations = {},
+  actionsByLever,
   onOpenCategoryActions,
   onInspectAction,
   onInspectStep,
@@ -103,8 +105,9 @@ export function SeoPlanPosture({
   /** Optional controlled open lever (e.g. opened from a linked Key signal card). */
   openLever?: string | null;
   onOpenLeverChange?: (lever: string | null) => void;
-  /** Count of additional open actions outside First wave for each strategic focus category. */
-  moreActionsByLever?: Partial<Record<SeoPlanLeverKey, number>>;
+  /** Visible queue rows in the destination, including plan steps. */
+  destinations?: SeoOtherDestinations;
+  actionsByLever?: Partial<Record<SeoPlanLeverKey, number>>;
   /** Opens the Actions tab pre-filtered to this strategic focus category. */
   onOpenCategoryActions?: (lever: SeoPlanLeverKey) => void;
   onInspectAction?: (action: ProjectSeoAction, trigger: HTMLElement) => void;
@@ -169,9 +172,11 @@ export function SeoPlanPosture({
           const LeverIcon = Object.hasOwn(LEVER_ICON, row.lever)
             ? LEVER_ICON[row.lever]
             : Target;
-          const moreInCategory = moreActionsByLever?.[row.lever] ?? 0;
+          const other = !actionsByLever?.[row.lever]
+            ? destinations[row.lever]
+            : undefined;
           const canOpenCategory = Boolean(
-            onOpenCategoryActions && (moreInCategory > 0 || row.stepCount > 0),
+            onOpenCategoryActions && (actionsByLever?.[row.lever] || other),
           );
           const canAsk = Boolean(onAskQuestion || onAskLever);
           const hasPanel = row.steps.length > 0 || canAsk || canOpenCategory;
@@ -531,9 +536,16 @@ export function SeoPlanPosture({
                             className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area inline-flex items-center gap-1.5 rounded-sm text-xs font-medium underline-offset-4 transition-colors outline-none hover:underline focus-visible:ring-2 max-sm:min-h-10"
                           >
                             <span>
-                              {ui("planMessage.posture.openCategory", {
-                                lever: leverName,
-                              })}
+                              {other
+                                ? ui(
+                                    other.kind === "promotion"
+                                      ? "actions.focusFilter.openPromotion"
+                                      : "actions.dismissed.title",
+                                    { count: other.count },
+                                  )
+                                : ui("planMessage.posture.openCategory", {
+                                    lever: leverName,
+                                  })}
                             </span>
                             <ArrowRight
                               aria-hidden

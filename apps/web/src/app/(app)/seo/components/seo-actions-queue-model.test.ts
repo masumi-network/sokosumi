@@ -84,6 +84,12 @@ describe("seo-actions-queue-model", () => {
           read: 10,
           stop: "complete",
           gaps: [],
+          javascript: {
+            unseen: 0,
+            groups: [
+              { group: "/app/*", state: "needs javascript", shellPages: 2 },
+            ],
+          },
           pageChecks: {
             noindexInSitemap: {
               total: 1,
@@ -100,8 +106,14 @@ describe("seo-actions-queue-model", () => {
     ];
 
     const items = seoCrawlActionItems(workspace);
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
+    expect(items).toHaveLength(2);
+    expect(items.find((item) => item.check === "javascript")).toMatchObject({
+      urls: [],
+      sampleLabels: ["/app/*"],
+    });
+    expect(
+      items.find((item) => item.check === "noindexInSitemap"),
+    ).toMatchObject({
       check: "noindexInSitemap",
       severity: "major",
       total: 1,

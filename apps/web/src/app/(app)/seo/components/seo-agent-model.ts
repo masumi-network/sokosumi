@@ -57,15 +57,13 @@ export function seoAgentBrief(workspace: ProjectSeoWorkspace, now: Date) {
     kind: "action",
     action,
   }));
-  // The audit's strategy actions are one step that opens their list. It has no end,
-  // so it comes after the work that has one.
-  // One row per place: the list it opens has that many rows, without the ones the reader dismissed.
   const reviewDismissals = seoReviewDismissals(workspace);
-  const strategyRows = seoStrategyRows(
+  for (const group of seoStrategyRows(
     workspace.strategy,
     reviewDismissals.has,
-  );
-  if (strategyRows.count) steps.push({ kind: "strategy", ...strategyRows });
+  )) {
+    steps.push({ kind: "strategy", ...group });
+  }
   // Old saved figures refresh on their own (autoRefresh below): only missing query rows are a step to tell.
   if (refresh && !workspace.searchQueries)
     steps.push({ kind: "refresh", reason: "no_queries" });

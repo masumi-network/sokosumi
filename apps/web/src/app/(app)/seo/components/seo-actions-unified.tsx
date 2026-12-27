@@ -45,6 +45,7 @@ import {
 } from "./seo-plan-first-wave";
 import { type SeoPlanLeverKey } from "./seo-plan-message-model";
 import { SeoPlanStep } from "./seo-plan-step";
+import { normalizeQuery } from "./seo-search-model";
 import {
   seasonalIdeaTiming,
   seasonalPlanningOrder,
@@ -76,6 +77,7 @@ export interface SeoActionsUnifiedProps {
   /** The chosen category and page live in the URL, so they survive a trip to another tab. */
   category: SeoUnifiedQueueCategory | null;
   pageId: string | null;
+  onShowAll?: () => void;
   onCategoryChange: (category: SeoUnifiedQueueCategory | null) => void;
   onPageChange: (pageId: string | null) => void;
   onOpenSiteHealth: (target: SeoSiteHealthJumpTarget) => void;
@@ -102,6 +104,7 @@ export function SeoActionsUnified({
   csv,
   category,
   pageId,
+  onShowAll,
   onCategoryChange,
   onPageChange,
   onOpenSiteHealth,
@@ -139,6 +142,8 @@ export function SeoActionsUnified({
     (key) => key === "all" || globalCounts[key] > 0 || key === activeCategory,
   );
   const onPage = seoFixesQueueOnPage(selected, effectivePageUrl);
+  const single = Boolean(activeFocus && seoFixesQueueCount(onPage) === 1);
+  const directMatch = single && model.filters?.focus && !effectivePageUrl;
   const worklistActions = onPage.remainingActions;
   const worklistEvidence = onPage.evidence;
   const hasDismissedWorklist =
@@ -179,13 +184,13 @@ export function SeoActionsUnified({
         );
         return {
           kind: "row" as const,
-          key: `step:${step.index}`,
+          key: `step:${step.index}:${single}`,
           bucket: "high" as const,
           highlighted,
           node: (
             <SeoPlanStep
               step={step}
-              defaultOpen={highlighted}
+              defaultOpen={highlighted || single}
               highlighted={highlighted}
               lead={planLead}
               model={model}
@@ -194,26 +199,41 @@ export function SeoActionsUnified({
           ),
         };
       });
-  const seasonalRows = onPage.seasonalIdeas
-    .toSorted(
-      (a, b) => seasonalPlanningOrder(a, now) - seasonalPlanningOrder(b, now),
-    )
-    .map((idea) => ({
-      due: seoSeasonalStatus(seasonalIdeaTiming(idea, now)) === "now",
-      row: {
-        kind: "row" as const,
-        key: `seasonal:${JSON.stringify([
-          idea.url,
-          idea.country,
-          idea.language,
-          idea.keyword,
-          idea.audience,
-          idea.event?.date,
-        ])}`,
-        bucket: seoQueueRowBucket.seasonal(idea, now),
-        node: <SeoSeasonalRow model={model} idea={idea} now={now} />,
-      },
-    }));
+  const move = activeCategory === "content" ? model.shownMove : null;
+  const orderedSeasonal = onPage.seasonalIdeas.toSorted(
+    (a, b) => seasonalPlanningOrder(a, now) - seasonalPlanningOrder(b, now),
+  );
+  const targetSeasonal =
+    move?.kind === "seasonal"
+      ? orderedSeasonal.find(
+          (idea) =>
+            !seasonalIdeaTiming(idea, now).passed &&
+            normalizeQuery(idea.keyword) === move.keyword,
+        )
+      : undefined;
+  const seasonalRows = orderedSeasonal.map((idea) => ({
+    due: seoSeasonalStatus(seasonalIdeaTiming(idea, now)) === "now",
+    row: {
+      kind: "row" as const,
+      key: `seasonal:${JSON.stringify([
+        idea.url,
+        idea.country,
+        idea.language,
+        idea.keyword,
+        idea.audience,
+        idea.event?.date,
+      ])}`,
+      bucket: seoQueueRowBucket.seasonal(idea, now),
+      node: (
+        <SeoSeasonalRow
+          startOpen={single || idea === targetSeasonal}
+          model={model}
+          idea={idea}
+          now={now}
+        />
+      ),
+    },
+  }));
   // A seasonal page due now has a deadline: under the First wave it stays in view, above the closed fold.
   const dueSeasonal = firstWaveShown
     ? seasonalRows.filter((row) => row.due).map((row) => row.row)
@@ -224,7 +244,15 @@ export function SeoActionsUnified({
       kind: "row" as const,
       key: `plan:${plan.idea.id}`,
       bucket: seoQueueRowBucket.contentPlan(plan.gap),
-      node: <SeoContentPlanRow model={model} plan={plan} />,
+      node: (
+        <SeoContentPlanRow
+          startOpen={
+            single || (move?.kind === "content" && plan.idea.id === move.id)
+          }
+          model={model}
+          plan={plan}
+        />
+      ),
     })),
     ...seasonalRows
       .filter(({ row }) => !dueSeasonal.includes(row))
@@ -254,6 +282,13 @@ export function SeoActionsUnified({
       ),
     })),
   ];
+  // A specific keyword link leads with that move even when it would sort below the fold.
+  const targetMove =
+    move?.kind === "content"
+      ? otherRows.find((row) => row.key === "plan:" + move.id)
+      : seasonalRows.find(
+          (_, index) => orderedSeasonal[index] === targetSeasonal,
+        )?.row;
   const mountWorklist =
     worklistActions.length > 0 ||
     worklistEvidence.length > 0 ||
@@ -269,6 +304,12 @@ export function SeoActionsUnified({
     (activeCategory === "all" &&
       canEdit &&
       healthFindings.dismissedRows.length > 0);
+  const relatedOnly =
+    activeFocus &&
+    visibleItemCount === 0 &&
+    !effectivePageUrl &&
+    (hasAnyDismissed ||
+      (activeFocus === "authority" && promotionCount && onOpenPromotion));
   const isTrulyEmpty =
     totalQueueCount === 0 && !hasAnyDismissed && !activeFocus;
   const speed = seoSiteSpeedIssues(model.data.siteSpeed);
@@ -279,6 +320,7 @@ export function SeoActionsUnified({
 
   const worklist = mountWorklist ? (
     <SeoActionWorklist
+      startOpen={single}
       actions={worklistActions}
       dialogActions={overview.actions}
       dismissed={
@@ -289,9 +331,15 @@ export function SeoActionsUnified({
       }
       evidence={worklistEvidence}
       findings={worklistFindings}
-      otherRows={otherRows}
+      otherRows={
+        targetMove ? otherRows.filter((row) => row !== targetMove) : otherRows
+      }
       // A seasonal page due now has a deadline: it follows the plan's steps, ahead of the sorted rows.
-      leadRows={[...planRows, ...dueSeasonal]}
+      leadRows={[
+        ...(targetMove ? [targetMove] : []),
+        ...planRows,
+        ...dueSeasonal.filter((row) => row !== targetMove),
+      ]}
       isExperiment={overview.isExperiment}
       severity={overview.actionSeverity}
       model={model}
@@ -301,7 +349,7 @@ export function SeoActionsUnified({
   return (
     <div className="space-y-5">
       {/* The speed table is on Advanced; here one line says how many pages miss Google's limits. */}
-      {speed.hasIssues ? (
+      {!activeFocus && speed.hasIssues ? (
         <div className={HOLDER_CLASS}>
           <SeoSpeedPassingBar
             failing
@@ -324,39 +372,48 @@ export function SeoActionsUnified({
       ) : null}
 
       <SeoSection
-        title={t("actions.queue.title")}
-        actions={overview.actions.length ? csv : undefined}
-        titleHidden={isTrulyEmpty}
-      >
-        <SeoActionsQueueFilters
-          categories={visibleCategories}
-          activeCategory={activeCategory}
-          counts={categoryCounts}
-          onCategory={(next) => onCategoryChange(next === "all" ? null : next)}
-          pageOptions={pageFilterOptions}
-          totalCount={seoFixesQueueCount(selected)}
-          selectedPageId={effectivePage?.id ?? null}
-          onPage={onPageChange}
-        />
-        {/* Authority work is getting listed on other sites: the fixes below rarely hold it, Promotion does. */}
-        {activeFocus === "authority" &&
-        promotionCount > 0 &&
-        onOpenPromotion ? (
-          <div className="px-2">
+        title={
+          activeFocus
+            ? t(`planMessage.levers.${activeFocus}`) +
+              " · " +
+              t("planMessage.focusAreas.actionCount", {
+                count: visibleItemCount,
+              })
+            : t("actions.queue.title")
+        }
+        actions={
+          directMatch || relatedOnly ? (
             <Button
               type="button"
               size="sm"
-              variant="link"
-              onClick={onOpenPromotion}
-              className="h-7 px-0 text-xs max-sm:min-h-11"
+              variant="outline"
+              onClick={() => {
+                onShowAll?.();
+                onCategoryChange(null);
+              }}
             >
-              {t("actions.focusFilter.openPromotion", {
-                count: promotionCount,
-              })}
-              <ArrowRight aria-hidden className="size-3.5" />
+              {t("actions.focusFilter.showAll")}
             </Button>
-          </div>
-        ) : null}
+          ) : overview.actions.length ? (
+            csv
+          ) : undefined
+        }
+        titleHidden={isTrulyEmpty}
+      >
+        {directMatch ? null : (
+          <SeoActionsQueueFilters
+            categories={visibleCategories}
+            activeCategory={activeCategory}
+            counts={categoryCounts}
+            onCategory={(next) =>
+              onCategoryChange(next === "all" ? null : next)
+            }
+            pageOptions={pageFilterOptions}
+            totalCount={seoFixesQueueCount(selected)}
+            selectedPageId={effectivePage?.id ?? null}
+            onPage={onPageChange}
+          />
+        )}
         {planCardShown && planMessage ? (
           <SeoPlanFirstWave
             model={model}
@@ -376,6 +433,25 @@ export function SeoActionsUnified({
 
         {/* One flat list under every filter: the plan's steps lead, the rest follow in view. */}
         {worklist}
+        {/* Authority work is getting listed on other sites: the fixes below rarely hold it, Promotion does. */}
+        {activeFocus === "authority" &&
+        promotionCount > 0 &&
+        onOpenPromotion ? (
+          <div className="px-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="link"
+              onClick={onOpenPromotion}
+              className="h-7 px-0 text-xs max-sm:min-h-11"
+            >
+              {t("actions.focusFilter.openPromotion", {
+                count: promotionCount,
+              })}
+              <ArrowRight aria-hidden className="size-3.5" />
+            </Button>
+          </div>
+        ) : null}
         {!planCardShown && planMessage && planDismissed.length > 0 ? (
           <SeoPlanFirstWave
             dismissedOnly
@@ -424,17 +500,22 @@ export function SeoActionsUnified({
               ) : null}
             </div>
           </div>
-        ) : activeFocus && visibleItemCount === 0 && !hasAnyDismissed ? (
+        ) : activeFocus && visibleItemCount === 0 && !relatedOnly ? (
           <SeoEmpty
             title={t("actions.focusFilter.emptyTitle", {
               lever: t(`planMessage.levers.${activeFocus}`),
             })}
-            body={t("actions.focusFilter.emptyBody")}
+            body={
+              totalQueueCount ? t("actions.focusFilter.emptyBody") : undefined
+            }
           >
             <Button
               type="button"
               variant="outline"
-              onClick={() => onCategoryChange(null)}
+              onClick={() => {
+                onShowAll?.();
+                onCategoryChange(null);
+              }}
             >
               {t("actions.focusFilter.showAll")}
             </Button>
@@ -517,7 +598,7 @@ export function SeoActionsUnified({
           </p>
         ) : null}
 
-        {!speed.hasIssues && speed.passingCount > 0 ? (
+        {!activeFocus && !speed.hasIssues && speed.passingCount > 0 ? (
           <SeoSpeedPassingBar
             footer
             count={speed.passingCount}

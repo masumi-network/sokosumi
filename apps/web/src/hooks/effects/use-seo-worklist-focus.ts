@@ -42,7 +42,9 @@ export function useSeoWorklistFocus(
             )
           : null) ??
         list.current?.querySelector<HTMLElement>("button, summary");
-      target?.scrollIntoView?.({ block: "nearest" });
+      target?.scrollIntoView?.({
+        block: focusStrategy === "list" ? "center" : "nearest",
+      });
       target?.focus({ preventScroll: true });
       handleFocus();
       return;

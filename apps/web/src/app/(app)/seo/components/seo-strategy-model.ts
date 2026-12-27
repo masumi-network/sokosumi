@@ -190,3 +190,30 @@ export function seoStrategyTargetNotes(
       : null,
   };
 }
+
+/** A shared backlink description explains the set. Each link must still name its own destination. */
+export function seoStrategyTargetLabels(
+  targets: readonly { url: string; title?: string | null }[],
+) {
+  const title = targets[0]?.title;
+  const shared =
+    targets.length > 1 &&
+    title &&
+    targets.every((target) => target.title === title)
+      ? title
+      : null;
+  const labels = targets.map((target) => {
+    const duplicate = targets.some(
+      (other) => other.title === target.title && other.url !== target.url,
+    );
+    if (!shared && !duplicate) return target.title;
+    if (!shared)
+      return target.title ? target.url + " · " + target.title : target.url;
+    if (!URL.canParse(target.url)) return target.url;
+    const url = new URL(target.url);
+    return url.pathname === "/" && !url.search && !url.hash
+      ? url.host
+      : target.url;
+  });
+  return { shared, labels };
+}

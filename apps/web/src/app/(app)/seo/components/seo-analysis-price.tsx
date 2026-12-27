@@ -188,12 +188,13 @@ function CostBreakdown({
       </PopoverTrigger>
       <PopoverContent
         side="top"
+        sideOffset={8}
         align="start"
         container={container}
         collisionBoundary={container}
         collisionPadding={8}
         aria-label={t("costBreakdown.title")}
-        className="w-80 max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain space-y-2.5 p-3.5 text-left text-xs"
+        className="w-80 max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain space-y-2.5 p-3 sm:p-3.5 text-left text-xs"
       >
         <p className="text-foreground font-semibold">
           {t("costBreakdown.title")} · {price}

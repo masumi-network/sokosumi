@@ -16459,7 +16459,7 @@
         },
         "focusFilter": {
           "emptyTitle": "Keine offenen Aktionen für {lever}",
-          "emptyBody": "Alle Empfehlungen in dieser Kategorie sind bereits erledigt oder verworfen.",
+          "emptyBody": "Weitere Aktionen findest du in den anderen Kategorien.",
           "showAll": "Alle Aktionen anzeigen",
           "openPromotion": "Promotion öffnen ({count})"
         },
@@ -17644,7 +17644,7 @@
             "ga4": "Google Analytics ist verbunden. Statistiken für die ausgewählten Seiten werden automatisch geladen."
           },
           "competitors": {
-            "available": "Noch keine Wettbewerber geprüft. Eine Positionsprüfung kostet Credits und zeigt, welche Seiten für deine Keywords erscheinen.",
+            "available": "Ein vollständiges Audit kostet Credits und zeigt, welche Websites für deine Suchbegriffe erscheinen.",
             "unavailable": "Noch kein Wettbewerber wurde recherchiert. Kostenpflichtige Suchdaten sind in diesem Workspace aus, daher kann der Agent sie nicht finden. Füge bekannte Wettbewerber hinzu."
           },
           "strategy": "{places, select, yes {{count, plural, one {# Ort, an dem du das Produkt zeigst} other {# Orte, an denen du das Produkt zeigst}}} other {{count, plural, one {# Aktion} other {# Aktionen}} aus der Keyword-Strategie}}"
@@ -17666,7 +17666,7 @@
           "simpler": "Erkläre das in einfacheren Worten",
           "quickWin": "Was kann ich heute mit wenig Aufwand ändern?"
         },
-        "researchCompetitors": "Wettbewerber recherchieren",
+        "researchCompetitors": "Vollständiges Audit und Kosten prüfen",
         "verdict": {
           "actions": "{count, plural, one {# Korrektur in dieser Liste} other {# Korrekturen in dieser Liste}}",
           "issuesFound": "{count, plural, one {# Problem in der letzten Prüfung gefunden} other {# Probleme in der letzten Prüfung gefunden}}",

@@ -461,14 +461,14 @@ it("names each recommendation as Core does, and moves a dismissed one from the l
     ),
   ).toEqual(["strategy_action"]);
   // The step that counts the strategy rows counts the ones left.
-  expect(seoStrategyRows(data.strategy, dismissals.has)).toMatchObject({
-    count: 2,
-    places: false,
-  });
-  expect(seoStrategyRows(data.strategy)).toMatchObject({
-    count: 3,
-    places: false,
-  });
+  expect(seoStrategyRows(data.strategy, dismissals.has)).toEqual([
+    { count: 1, places: true },
+    { count: 1, places: false },
+  ]);
+  expect(seoStrategyRows(data.strategy)).toEqual([
+    { count: 2, places: true },
+    { count: 1, places: false },
+  ]);
 });
 
 it("omits promotion places from active and dismissed evidence when includePlaces is false", () => {

@@ -23,6 +23,7 @@ import {
   seoPlanStepLever,
   seoStepLeverMap,
 } from "./seo-plan-message-model";
+import { partitionPromotionPlaces } from "./seo-promotion-places";
 import { type SeoReviewDismissals } from "./seo-review-dismissals";
 import {
   type SeoEvidenceAction,
@@ -116,51 +117,6 @@ export function seoFixesQueue({
 }
 
 export type SeoFixesQueue = ReturnType<typeof seoFixesQueue>;
-
-/**
- * The open actions outside the plan's own steps, counted per focus area: the saved actions that are not done and
- * not a plan step, and the worklist evidence. The Actions tab and the executive summary show the same numbers.
- */
-export function seoMoreActionsByLever(
-  model: Pick<SeoWorkspaceModel, "data" | "filters" | "reviewDismissals">,
-  message: SeoPlanMessageModel,
-  reportText: ReturnType<typeof useSeoResultTranslations>,
-): Partial<Record<SeoPlanLeverKey, number>> {
-  const overview = seoOverviewModel(model.data);
-  const stepLeverByActionKey = seoStepLeverMap(message);
-  const searchResult = currentDiscoveryResult(
-    model.data,
-    Boolean(model.filters.pageId || model.filters.scopeId),
-  );
-  const worklistEvidence = seoWorklistEvidence(
-    model.data,
-    searchResult,
-    overview.actions,
-    reportText,
-    model.reviewDismissals,
-  );
-  const moreActionsByLever: Partial<Record<SeoPlanLeverKey, number>> = {};
-  for (const action of overview.actions) {
-    if (
-      action.status === "implemented" ||
-      action.status === "verified" ||
-      message.linkedActionKeys.has(seoActionKey(action))
-    ) {
-      continue;
-    }
-    const lever = seoActionLever(
-      action,
-      model.data.findings,
-      stepLeverByActionKey,
-    );
-    moreActionsByLever[lever] = (moreActionsByLever[lever] ?? 0) + 1;
-  }
-  for (const item of worklistEvidence) {
-    const lever = seoEvidenceLever(item);
-    moreActionsByLever[lever] = (moreActionsByLever[lever] ?? 0) + 1;
-  }
-  return moreActionsByLever;
-}
 
 /**
  * The open rows of the Fixes & actions queue per focus area: the number a focus area shows in the executive
@@ -360,3 +316,30 @@ export function useSeoFixesQueue(model: SeoWorkspaceModel, report: PlanReport) {
   const queue = seoFixesQueue(input);
   return { ...queue, total: queue.count };
 }
+
+/** Secondary destinations are separate from the open work counted on Fixes. */
+export function seoOtherDestinations(
+  model: SeoWorkspaceModel,
+  message: SeoPlanMessageModel | null,
+) {
+  const destinations: Partial<
+    Record<SeoPlanLeverKey, { kind: "dismissed" | "promotion"; count: number }>
+  > = {};
+  if (model.data.availableActions.canEdit) {
+    for (const step of message?.dismissedSteps ?? []) {
+      const area = seoPlanStepLever(step);
+      if (area)
+        destinations[area] = {
+          kind: "dismissed",
+          count: (destinations[area]?.count ?? 0) + 1,
+        };
+    }
+  }
+  const places = partitionPromotionPlaces(
+    model.data.strategy,
+    model.reviewDismissals,
+  ).active.length;
+  if (places) destinations.authority ??= { kind: "promotion", count: places };
+  return destinations;
+}
+export type SeoOtherDestinations = ReturnType<typeof seoOtherDestinations>;

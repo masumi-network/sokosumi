@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/tabs";
 import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
 import { useSeoStickyTabsScrollPadding } from "@/hooks/effects/use-seo-ask-button-toast-offset";
+import { useSeoNavigationFocus } from "@/hooks/effects/use-seo-navigation-focus";
 import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";
 import { useSeoFixesQueue } from "./seo-action-counts";
@@ -83,6 +84,7 @@ import {
 } from "./seo-workspace-chunks";
 import { SeoWorkspaceHeader } from "./seo-workspace-header";
 import { useSelectedSeoPlan } from "./use-selected-seo-plan";
+import { SEO_FILTER_RESETS } from "./use-seo-filters";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
 const SEO_TAB_ICONS: Record<SeoTab, LucideIcon> = {
@@ -166,6 +168,13 @@ export function SeoWorkspace({
   // The tab bar scrolls sideways on a phone; keep the open tab in view.
   const tabBar = useRef<HTMLDivElement>(null);
   const activeTab = model.filters.tab;
+  useSeoNavigationFocus(
+    runOpener,
+    tabBar,
+    Boolean(model.dialog),
+    activeTab,
+    model.loadingScope,
+  );
   // Scroll the bar only; scrolling the tab into view could move the page.
   useScrollChildIntoViewX(
     tabBar,
@@ -214,13 +223,22 @@ export function SeoWorkspace({
     if (
       activeTab === "actions" &&
       pageId === model.filters.pageId &&
+      !model.filters.focus &&
+      !model.filters.category &&
+      !model.filters.actionsPage &&
+      model.filters.actions !== "promotion" &&
       actionsPanel.current
     ) {
       showActions(actionsPanel.current);
       return;
     }
     pickedPage.current = pageId;
-    void model.setFilters({ tab: "actions", pageId, scopeId: null });
+    void model.setFilters({
+      ...SEO_FILTER_RESETS.actions,
+      actions: "fixes",
+      pageId,
+      scopeId: null,
+    });
   };
   // A new function each render on purpose: React calls it again after each render, so the pick lands with its read.
   const holdActionsPanel = (panel: HTMLDivElement | null) => {
@@ -299,7 +317,10 @@ export function SeoWorkspace({
           event.target instanceof Element &&
           event.currentTarget.contains(event.target)
         ) {
-          runOpener.current = event.target.closest("button");
+          const trigger = event.target.closest<HTMLElement>(
+            "button, a[href], summary, input",
+          );
+          if (trigger) runOpener.current = trigger;
         }
       }}
       onPointerOver={preloadOnControlIntent}
@@ -389,8 +410,7 @@ export function SeoWorkspace({
         />
         <div
           data-seo-sticky-tabs
-          // On a phone the tabs fill the row; a fifth tab still scrolls, without a scroll track: the edges fade
-          // where a tab is cut. Under the checks card the tab gap and this room make 20 px, the room over the card;
+          // On a phone the tabs scroll horizontally. Keep the active label fully legible. Under the checks card the tab gap and this room make 20 px, the room over the card;
           // a phone keeps the 16 px gap. The row stays in reach on long tabs: `main` is the scroller, and on a
           // phone its padding edge sits 1rem below the fixed header, so -top-4 docks the row flush under it.
           // A desktop docks it 1rem higher too, and its own 1rem of top padding (cancelled by the margin in the flow)
@@ -402,7 +422,7 @@ export function SeoWorkspace({
         >
           <div
             ref={tabBar}
-            className="app-scrollbar min-w-0 flex-1 overflow-x-auto max-sm:[scrollbar-width:none] max-sm:scroll-edge-x"
+            className="app-scrollbar min-w-0 flex-1 overflow-x-auto max-sm:[scrollbar-width:none] max-sm:scroll-px-6"
           >
             <TabsList
               className={cn(

@@ -207,9 +207,16 @@ describe("SEO competitor baselines", () => {
     cleanup();
     workspace.strategy = seoTestStrategy();
     renderWorkspace(workspace);
-    expect(step()).toHaveTextContent(
-      "Next step: 3 actions from the keyword strategy",
-    );
+    expect(
+      screen.getByRole("button", {
+        name: "Next step: 2 places to show the product",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: "Next step: 1 action from the keyword strategy",
+      }),
+    ).toBeVisible();
     cleanup();
     // Without a site the list is its empty state: a step over it would lead away from nothing.
     workspace.competitors = [];
