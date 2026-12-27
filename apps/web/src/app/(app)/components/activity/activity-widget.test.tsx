@@ -27,7 +27,11 @@ vi.mock("next/navigation", () => ({
 vi.mock("sonner", () => ({
   toast: { success: mock.notice, error: mock.failed },
 }));
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    values ? key + JSON.stringify(values) : key,
+  useFormatter: () => ({ dateTime: (date: Date) => date.toISOString() }),
+}));
 const taskId = "01a28c23-860a-7739-bacf-2e4db9d7a952";
 const auditId = "01a2987d-1020-7729-9d5e-e6821b177d71";
 const jobId = "01a2987d-1020-7729-9d5e-e6821b177d73";
@@ -42,6 +46,18 @@ function Start() {
         }
       >
         Start
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          track({
+            kind: "seo",
+            owner: { kind: "audit", id: jobId },
+            taskId: jobId,
+          })
+        }
+      >
+        Start second
       </button>
       <button
         type="button"
@@ -148,7 +164,7 @@ describe("activity widget", () => {
       "href",
       "/studio?projectId=" + auditId,
     );
-    fireEvent.click(screen.getByRole("button", { name: "dismiss" }));
+    fireEvent.click(screen.getByRole("button", { name: /^dismiss/ }));
     await act(async () =>
       read.resolve(
         Response.json({
@@ -158,6 +174,63 @@ describe("activity widget", () => {
     );
     expect(mock.notice).not.toHaveBeenCalled();
     expect(screen.queryByRole("link")).toBeNull();
+  });
+  it("tells two jobs of one kind apart by their start, and closes the full list again", async () => {
+    mock.path = "/tasks";
+    mock.search = "";
+    mock.read.mockImplementation(async () => Response.json({}));
+    await act(async () => {
+      render(frame());
+    });
+    await act(async () => start());
+    await act(async () => {
+      vi.setSystemTime(Date.now() + 60_000);
+      fireEvent.click(screen.getByText("Start second"));
+    });
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /^more/ }));
+    const names = screen
+      .getAllByRole("link")
+      .map((link) => link.textContent ?? "");
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: "less" }));
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+  it("tells two audits of one request apart by their site", async () => {
+    mock.path = "/tasks";
+    mock.search = "";
+    mock.read.mockImplementation(async (path: string) => {
+      const first = path.includes(auditId);
+      return Response.json({
+        pages: [
+          { id: "a", url: "https://www.first.example/" },
+          { id: "b", url: "https://second.example/shop" },
+        ],
+        analyses: [
+          {
+            taskId: first ? taskId : jobId,
+            status: "running",
+            pageIds: ["a", "b"],
+            primaryPageId: first ? "a" : "b",
+          },
+        ],
+      });
+    });
+    await act(async () => {
+      render(frame());
+    });
+    await act(async () => {
+      start();
+      fireEvent.click(screen.getByText("Start second"));
+    });
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: /^more/ }));
+    const names = screen
+      .getAllByRole("link")
+      .map((link) => link.textContent ?? "");
+    expect(names[0]).toContain("second.example · ");
+    expect(names[1]).toContain("first.example · ");
   });
   it("expires without declaring a failed or successful audit", async () => {
     const page = render(frame());

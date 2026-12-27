@@ -469,7 +469,7 @@ export function TaskScheduleWhen({
                   })
                 }
               >
-                {formatWeekday(day, formatter).slice(0, 3)}
+                {formatWeekday(day, formatter, undefined, "short")}
               </button>
             );
           })}

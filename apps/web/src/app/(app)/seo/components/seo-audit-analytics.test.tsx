@@ -22,6 +22,7 @@ vi.mock("@/lib/auth/auth.client", () => ({
 }));
 
 const copy = messages.App.Seo.analysis.analytics;
+const SETTINGS = messages.App.Seo.statistics.title;
 const EXAMPLE = { id: "properties/1", name: "example" };
 const STAGING = { id: "properties/2", name: "example-staging" };
 const BAKERY = { id: "properties/3", name: "Bakery" };
@@ -274,6 +275,33 @@ describe("Google Analytics in the full audit form", () => {
       expect(await picker()).toHaveTextContent("Choose a property"),
     );
     expect(submit()).toBeDisabled();
+  });
+
+  it("reads the property the reader picks in the Google connections", async () => {
+    google.properties = [EXAMPLE, BAKERY];
+    const { dialog, user, picker, submit } = open();
+    expect(await picker()).toHaveTextContent(/^example$/);
+    google = { ...google, status: "not_connected" };
+    await act(() => client.invalidateQueries({ queryKey: ["seo-connection"] }));
+    await user.click(await dialog.findByRole("button", { name: SETTINGS }));
+    google = { ...google, status: "connected" };
+    await act(() => client.invalidateQueries({ queryKey: ["seo-connection"] }));
+    await user.click(
+      await screen.findByRole("combobox", {
+        name: messages.App.Seo.statistics.property,
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Bakery" }));
+    await user.click(
+      screen.getByRole("button", {
+        name: messages.App.Seo.analysis.backToAudit,
+      }),
+    );
+    expect(await picker()).toHaveTextContent("Bakery");
+    await waitFor(() => expect(submit()).toBeEnabled());
+    await user.click(submit());
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(sent().analyticsPropertyId).toBe(BAKERY.id);
   });
 
   it("sends no property for focus pages of two sites, and says why", async () => {

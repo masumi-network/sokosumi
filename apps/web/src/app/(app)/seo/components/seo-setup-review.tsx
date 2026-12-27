@@ -142,7 +142,8 @@ export function SeoMarketStatus({
   if (chosen || (origin.source !== "page" && origin.source !== "default"))
     return null;
   return (
-    <SeoSetupStatus found={origin.source === "page"}>
+    // The page never named its country, so the guess gets no check.
+    <SeoSetupStatus found={origin.source === "page" && !origin.countryGuessed}>
       {origin.source === "page"
         ? t(origin.countryGuessed ? "marketCheckCountry" : "marketDetected", {
             language: seoMarketName(locale, "", origin.market.languageCode),

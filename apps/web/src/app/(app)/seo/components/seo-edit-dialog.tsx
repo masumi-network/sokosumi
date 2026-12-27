@@ -132,6 +132,23 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
               />
             </SeoField>
           ) : null}
+          {kind === "page" && form.workspace.pages.length > 0 && (
+            <SeoField id="seo-edit-parent" label={t("relatedTo")}>
+              {/* A new page belongs to the main page unless the user says it stands alone. */}
+              <SeoSelect
+                id="seo-edit-parent"
+                name="relatedToPageId"
+                defaultValue={seoMainPageId(form.workspace)}
+                options={[
+                  ...form.workspace.pages.map((page) => ({
+                    value: page.id,
+                    label: page.label || page.url,
+                  })),
+                  { value: SEO_NO_RELATED_PAGE, label: t("notRelated") },
+                ]}
+              />
+            </SeoField>
+          )}
           {kind === "page" ? (
             <details className="group space-y-3">
               <summary className="text-muted-foreground flex min-h-9 w-fit cursor-pointer list-none items-center gap-2 rounded-sm text-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -144,23 +161,6 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
               <SeoField id="seo-edit-label" label={t("label")}>
                 <Input id="seo-edit-label" name="label" maxLength={200} />
               </SeoField>
-              {form.workspace.pages.length > 0 && (
-                <SeoField id="seo-edit-parent" label={t("relatedTo")}>
-                  {/* A new page belongs to the main page unless the user says it stands alone. */}
-                  <SeoSelect
-                    id="seo-edit-parent"
-                    name="relatedToPageId"
-                    defaultValue={seoMainPageId(form.workspace)}
-                    options={[
-                      ...form.workspace.pages.map((page) => ({
-                        value: page.id,
-                        label: page.label || page.url,
-                      })),
-                      { value: SEO_NO_RELATED_PAGE, label: t("notRelated") },
-                    ]}
-                  />
-                </SeoField>
-              )}
             </details>
           ) : null}
           {group ? (

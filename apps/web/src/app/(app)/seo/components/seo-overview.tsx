@@ -5,7 +5,7 @@ import { seoIssueKey } from "@sokosumi/utils";
 
 import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
@@ -55,31 +55,22 @@ export function SeoFindingRow({
   showPage = true,
   badgeLabel,
   rail,
+  group,
 }: {
   model: SeoWorkspaceModel;
   finding: SeoOverviewFinding;
   showPage?: boolean;
   badgeLabel?: string;
   rail?: string;
+  /** Rows of one group open one at a time. */
+  group?: string;
 }) {
   const result = useSeoResultTranslations("App.Seo");
   const { data } = model;
-  const reviewDismissals = seoReviewDismissals(data);
-  const sameDayAsTile = useSeoTileDay(data);
-  const { canEdit } = data.availableActions;
-  const checkedAt = seoCheckedAt(data, finding);
-  const isDismissed = finding.findingIds.every((id) =>
-    reviewDismissals.has({
-      kind: "finding",
-      observationId: finding.observationId,
-      targetId: id,
-    }),
-  );
-  const reason = seoFindingDismissalReason(reviewDismissals, finding);
   const affectedUrl = finding.relatedPageUrl ?? finding.pageUrl;
   return (
     <li>
-      <details className="group text-sm">
+      <details name={group} className="group text-sm">
         <summary
           className={cn(
             "focus-visible:ring-ring flex cursor-pointer list-none items-stretch gap-3 rounded-sm py-2.5 group-open:pb-1 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden",
@@ -172,90 +163,159 @@ export function SeoFindingRow({
             rail ? "ps-7 pe-4" : "px-4",
           )}
         >
-          {/* The page keeps its place under the title, as in an open action card: there it is the link. */}
-          {showPage ? (
-            <SeoPageLink
-              url={finding.pageUrl}
-              site={seoSiteUrl(data)}
-              label={seoPageLabel(data, finding.pageUrl)}
-              quiet
-            />
-          ) : null}
-          {finding.relatedPageUrl ? (
-            <div className="space-y-1">
-              <p className="text-xs">{result("overview.relatedFindingPage")}</p>
-              <SeoPageLink url={finding.relatedPageUrl} />
-            </div>
-          ) : null}
-          {finding.visibility === "PRIVATE" ? (
-            <p className="text-xs">{result("overview.privateFinding")}</p>
-          ) : null}
-          <ul className="list-disc space-y-1 ps-4">
-            {finding.evidence.map((evidence, index) => (
-              <li key={`${index}:${evidence}`} className="break-words">
-                {evidence}
-              </li>
-            ))}
-          </ul>
-          {finding.suggestedFix ? (
-            <div className="space-y-1">
-              <p className="text-foreground font-medium">
-                {result("overview.suggestedFix")}
-              </p>
-              <p className="break-words">{finding.suggestedFix}</p>
-            </div>
-          ) : null}
-          {/* The tests tile at the top of the tab dates the last check: a finding of that day repeats no date
-              (the date of the tile opens the results of that check). An older finding has its date,
-              with a word, and the date is the link to its check. */}
-          {sameDayAsTile(checkedAt) ? null : (
-            <p className="text-xs">
-              <SeoSource observationId={finding.observationId} workspace={data}>
-                {result("overview.checkedOn")}{" "}
-                <SeoDate report value={checkedAt} day />
-              </SeoSource>
-            </p>
-          )}
-          {isDismissed ? (
-            <p className="text-xs">{result("actions.dismissed.chip")}</p>
-          ) : null}
-          {isDismissed ? (
-            <SeoDismissalReason
-              reason={reason}
-              canEdit={canEdit}
-              pending={model.pending}
-              onSave={(nextReason) =>
-                model.setReviewDismissed(
-                  findingReviewTargets(finding),
-                  true,
-                  result("actions.dismissed.reasonSaved"),
-                  nextReason,
-                )
-              }
-            />
-          ) : null}
-          {canEdit ? (
-            // A quiet word under the evidence: the open row's own content is what the check found.
-            <Button
-              size="sm"
-              variant="link"
-              className="text-muted-foreground px-0"
-              loading={model.pending}
-              onClick={() =>
-                void model.setReviewDismissed(
-                  findingReviewTargets(finding),
-                  !isDismissed,
-                )
-              }
-            >
-              {isDismissed
-                ? result("actions.dismissed.restore")
-                : result("actions.dismiss")}
-            </Button>
-          ) : null}
+          <SeoFindingBody model={model} finding={finding} showPage={showPage} />
         </div>
       </details>
     </li>
+  );
+}
+
+/** The words the check recorded, or a line that says it recorded none. */
+export function SeoFindingEvidence({
+  finding,
+}: {
+  finding: SeoOverviewFinding;
+}) {
+  const t = useTranslations("App.Seo");
+  const lines = finding.evidence.filter((line) => line.trim());
+  if (!lines.length) return <p>{t("actions.finding.noDetails")}</p>;
+  if (lines.length === 1)
+    return (
+      <p lang="" dir="auto" className="whitespace-pre-wrap break-words">
+        {lines[0]}
+      </p>
+    );
+  return (
+    <ul className="list-disc space-y-1 ps-4">
+      {lines.map((evidence, index) => (
+        <li
+          key={`${index}:${evidence}`}
+          lang=""
+          dir="auto"
+          className="break-words"
+        >
+          {evidence}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What an open finding says: its pages, evidence and fix, and the way to dismiss it alone. */
+export function SeoFindingBody({
+  model,
+  finding,
+  showPage,
+  context = "row",
+}: {
+  model: SeoWorkspaceModel;
+  finding: SeoOverviewFinding;
+  showPage: boolean;
+  /** An action's dialog shows the evidence and its date above, in its own words. */
+  context?: "row" | "action";
+}) {
+  const t = useTranslations("App.Seo");
+  const result = useSeoResultTranslations("App.Seo");
+  const dismissHelpId = useId();
+  const { data } = model;
+  const reviewDismissals = seoReviewDismissals(data);
+  const sameDayAsTile = useSeoTileDay(data);
+  const { canEdit } = data.availableActions;
+  const checkedAt = seoCheckedAt(data, finding);
+  const isDismissed = finding.findingIds.every((id) =>
+    reviewDismissals.has({
+      kind: "finding",
+      observationId: finding.observationId,
+      targetId: id,
+    }),
+  );
+  const reason = seoFindingDismissalReason(reviewDismissals, finding);
+  return (
+    <>
+      {/* The page keeps its place under the title, as in an open action card: there it is the link. */}
+      {showPage ? (
+        <SeoPageLink
+          url={finding.pageUrl}
+          site={seoSiteUrl(data)}
+          label={seoPageLabel(data, finding.pageUrl)}
+          quiet
+        />
+      ) : null}
+      {finding.relatedPageUrl ? (
+        <div className="space-y-1">
+          <p className="text-xs">{result("overview.relatedFindingPage")}</p>
+          <SeoPageLink url={finding.relatedPageUrl} />
+        </div>
+      ) : null}
+      {finding.visibility === "PRIVATE" ? (
+        <p className="text-xs">{result("overview.privateFinding")}</p>
+      ) : null}
+      {context === "row" ? <SeoFindingEvidence finding={finding} /> : null}
+      {finding.suggestedFix ? (
+        <div className="space-y-1">
+          <p className="text-foreground font-medium">
+            {result("overview.suggestedFix")}
+          </p>
+          <p className="break-words">{finding.suggestedFix}</p>
+        </div>
+      ) : null}
+      {/* The tests tile at the top of the tab dates the last check: a finding of that day repeats no date
+              (the date of the tile opens the results of that check). An older finding has its date,
+              with a word, and the date is the link to its check. */}
+      {context === "action" || sameDayAsTile(checkedAt) ? null : (
+        <p className="text-xs">
+          <SeoSource observationId={finding.observationId} workspace={data}>
+            {result("overview.checkedOn")}{" "}
+            <SeoDate report value={checkedAt} day />
+          </SeoSource>
+        </p>
+      )}
+      {isDismissed ? (
+        <p className="text-xs">{result("actions.dismissed.chip")}</p>
+      ) : null}
+      {isDismissed ? (
+        <SeoDismissalReason
+          reason={reason}
+          canEdit={canEdit}
+          pending={model.pending}
+          onSave={(nextReason) =>
+            model.setReviewDismissed(
+              findingReviewTargets(finding),
+              true,
+              result("actions.dismissed.reasonSaved"),
+              nextReason,
+            )
+          }
+        />
+      ) : null}
+      {canEdit ? (
+        // A quiet word under the evidence: the open row's own content is what the check found.
+        <div className="space-y-1">
+          <Button
+            size="sm"
+            variant="link"
+            className="text-muted-foreground px-0"
+            aria-describedby={isDismissed ? undefined : dismissHelpId}
+            loading={model.pending}
+            onClick={() =>
+              void model.setReviewDismissed(
+                findingReviewTargets(finding),
+                !isDismissed,
+              )
+            }
+          >
+            {isDismissed
+              ? t("actions.dismissed.restore")
+              : t("actions.dismissFinding")}
+          </Button>
+          {isDismissed ? null : (
+            <p id={dismissHelpId} className="text-xs">
+              {t("actions.dismissFindingHelp")}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -266,10 +326,14 @@ export function SeoFindingRow({
 export function SeoFindingList({
   model,
   findings,
+  showPage,
 }: {
   model: SeoWorkspaceModel;
+  /** Findings of several pages: each open row names its own. */
+  showPage: boolean;
   findings: ReturnType<typeof seoOverviewModel>["issues"];
 }) {
+  const group = useId();
   return (
     <ul
       className={cn(
@@ -278,12 +342,12 @@ export function SeoFindingList({
       )}
     >
       {findings.map((finding) => (
-        // The dialog's head names the action's page: the rows need not repeat its link.
         <SeoFindingRow
           key={seoIssueKey(finding)}
           model={model}
           finding={finding}
-          showPage={false}
+          showPage={showPage}
+          group={group}
         />
       ))}
     </ul>

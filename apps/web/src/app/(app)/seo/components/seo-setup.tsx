@@ -145,6 +145,15 @@ export function SeoCheckRunning({
           ` ${t("setup.checkLate")}`
         ) : null}
       </span>
+      {/* A long wait needs a place to look: the Task shows what the agent does now. */}
+      {check.taskId && (progress.late || progress.stage === "checkingCost") ? (
+        <Link
+          href={taskHref({ id: check.taskId, identifier: null, name: "" })}
+          className="focus-visible:ring-ring hit-area rounded-sm text-sm underline underline-offset-4 outline-none focus-visible:ring-2"
+        >
+          {t("openTask")}
+        </Link>
+      ) : null}
       {progress.share === null ? null : (
         // A line of its own under the words, as wide as a short sentence.
         <Progress

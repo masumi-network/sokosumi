@@ -60,10 +60,8 @@ export function SeoSetupGoal({
           ) : null}
           {summary &&
             (goal.action ? (
-              <SeoGoalHeadline
-                goal={model.setupGoalAdvanced ? undefined : goal}
-              >
-                {model.setupGoalAdvanced && goal.secondaryAction
+              <SeoGoalHeadline>
+                {goal.secondaryAction
                   ? [summary, label(goal.secondaryAction)].join(" + ")
                   : summary}
               </SeoGoalHeadline>
@@ -107,7 +105,7 @@ export function SeoSetupGoal({
             size="sm"
             className="group h-auto min-h-10 max-w-full py-1.5 whitespace-normal @min-[20rem]:min-h-8"
           >
-            {t("setup.goal.advanced")}
+            {t("setup.goal.edit")}
             <ChevronDown
               aria-hidden
               className="size-3.5 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none"

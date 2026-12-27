@@ -203,8 +203,12 @@ describe("SEO action dismissal", () => {
     const bar = dialogBefore
       .getByRole("button", { name: "Copy agent instructions" })
       .closest("div");
-    expect(within(bar!).queryByRole("button", { name: "Dismiss" })).toBeNull();
-    await user.click(dialogBefore.getByRole("button", { name: "Dismiss" }));
+    expect(
+      within(bar!).queryByRole("button", { name: "Dismiss action" }),
+    ).toBeNull();
+    await user.click(
+      dialogBefore.getByRole("button", { name: "Dismiss action" }),
+    );
     expect(setActionDismissed).toHaveBeenCalledWith(low, true);
     // Core confirms: the row moves into the fold, and the dialog shows the new state with its Restore.
     rerender(
@@ -218,7 +222,7 @@ describe("SEO action dismissal", () => {
       dialog.getByText(messages.App.Seo.actions.dismissed.note),
     ).toBeVisible();
     expect(dialog.getByRole("button", { name: "Restore" })).toBeVisible();
-    expect(dialog.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Dismiss action" })).toBeNull();
     expect(rowsBehindDialog()).toEqual(["Fix the price"]);
     expect(fold()!.closest("details")).not.toHaveAttribute("open");
     // Closing the dialog opens the fold and gives the focus to its title: the row has one copy.
@@ -242,7 +246,7 @@ describe("SEO action dismissal", () => {
     await user.click(fold()!);
     await user.click(screen.getByRole("button", { name: /Fix the redirect/ }));
     const dialog = within(screen.getByRole("dialog"));
-    expect(dialog.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Dismiss action" })).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Restore" }));
     expect(setActionDismissed).toHaveBeenCalledWith(
       { ...low, dismissed: true },
@@ -250,7 +254,9 @@ describe("SEO action dismissal", () => {
     );
     rerender(withDismissed([high, low], [], { setActionDismissed }));
     expect(screen.queryByText(/^Dismissed \(/)).toBeNull();
-    expect(dialog.getByRole("button", { name: "Dismiss" })).toBeVisible();
+    expect(
+      dialog.getByRole("button", { name: "Dismiss action" }),
+    ).toBeVisible();
     expect(
       dialog.queryByText(messages.App.Seo.actions.dismissed.note),
     ).toBeNull();
@@ -315,14 +321,14 @@ describe("SEO action dismissal", () => {
     await user.click(screen.getByRole("button", { name: "Fix the redirect" }));
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Dismiss",
+        name: "Dismiss action",
       }),
     );
     expect(setActionDismissed).toHaveBeenCalledWith(low, true);
     // Nothing moved: the dialog still offers Dismiss, the list keeps its row, and no fold shows.
     expect(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Dismiss",
+        name: "Dismiss action",
       }),
     ).toBeVisible();
     expect(rowsBehindDialog()).toEqual(["Fix the price", "Fix the redirect"]);
@@ -343,7 +349,7 @@ describe("SEO action dismissal", () => {
     await user.click(screen.getByRole("button", { name: "Fix the price" }));
     expect(
       within(screen.getByRole("dialog")).queryByRole("button", {
-        name: "Dismiss",
+        name: "Dismiss action",
       }),
     ).toBeNull();
     await user.keyboard("{Escape}");
@@ -351,7 +357,7 @@ describe("SEO action dismissal", () => {
     await user.click(screen.getByRole("button", { name: "Fix the redirect" }));
     expect(
       within(screen.getByRole("dialog")).queryByRole("button", {
-        name: "Dismiss",
+        name: "Dismiss action",
       }),
     ).toBeVisible();
   });
@@ -651,7 +657,7 @@ it("dismisses a recommendation from its row, keeps one copy in the fold, and res
     }),
   );
   await user.click(screen.getByText("Improve mobile loading speed"));
-  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Dismiss action" })).toBeNull();
   // A row whose check cannot carry a decision offers none either.
   rerender(
     withEvidence([{ ...speedRow, review: undefined }], [], {
@@ -659,7 +665,7 @@ it("dismisses a recommendation from its row, keeps one copy in the fold, and res
     }),
   );
   await user.click(screen.getByText("Improve mobile loading speed"));
-  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Dismiss action" })).toBeNull();
 });
 
 it("shows a dismissal reason in the fold and saves a later one with a repeat dismissal", async () => {

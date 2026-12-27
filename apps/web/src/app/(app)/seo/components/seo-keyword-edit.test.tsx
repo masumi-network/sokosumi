@@ -979,7 +979,7 @@ describe("Keywords after a check", () => {
       );
       expect(intent.getByText(example.measure)).toBeVisible();
       expect(
-        intent.getByText("Buyer searches").parentElement,
+        intent.getByText("Research and purchase searches").parentElement,
       ).toHaveTextContent("At least 90 · 1 group without an estimate");
       expect(
         intent.getByText("Informational searches").parentElement,

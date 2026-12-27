@@ -148,7 +148,7 @@ describe("native SEO audit entry", () => {
     expect(
       screen.getByText(/read the public page to suggest settings/),
     ).toBeVisible();
-    expect(screen.getByText(/Also run a free HTML check/)).not.toBeVisible();
+    expect(screen.getByText(/Also run a free HTML check/)).toBeVisible();
     // One heading for the first run: the list's own title waits for a first audit.
     expect(screen.queryByRole("heading", { name: "Saved audits" })).toBeNull();
     expect(

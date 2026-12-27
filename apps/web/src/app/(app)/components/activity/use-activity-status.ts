@@ -70,7 +70,10 @@ export function useActivityStatus({
                 if (!forget(scope, id) || next.state === "remove") continue;
                 const notify =
                   next.state === "complete" ? toast.success : toast.error;
-                notify(t(next.state, { name: t(entry.kind) }), {
+                const name = [t(entry.kind), next.site]
+                  .filter(Boolean)
+                  .join(" · ");
+                notify(t(next.state, { name }), {
                   id: "work-" + id,
                   action: {
                     label: t("open"),

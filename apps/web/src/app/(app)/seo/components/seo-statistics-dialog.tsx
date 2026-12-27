@@ -1,10 +1,12 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -24,6 +26,8 @@ export function SeoStatisticsDialog({
   source,
   chooseSearchProperty = false,
   selectionContext,
+  backLabel,
+  onAnalyticsProperty,
   onClose = () => model.setDialog(null),
 }: {
   model: SeoWorkspaceModel;
@@ -31,11 +35,23 @@ export function SeoStatisticsDialog({
   onClose?: () => void;
   chooseSearchProperty?: boolean;
   selectionContext?: string;
+  /** Names the step below this one, where the dialog is a step of another form. */
+  backLabel?: string;
+  /** Hears the Google Analytics property the reader picks here, for a form that keeps its own choice. */
+  onAnalyticsProperty?: (propertyId: string) => void;
 }) {
   const t = useTranslations("App.Seo");
+  const analytics = useSeoStatistics(model, "ga4");
   const forms = {
     search_console: useSeoStatistics(model, "search_console", selectionContext),
-    ga4: useSeoStatistics(model, "ga4"),
+    ga4: {
+      ...analytics,
+      setPropertyId: (id: string) => {
+        // Radix reports "" when the value it holds leaves its list.
+        if (id) onAnalyticsProperty?.(id);
+        return analytics.setPropertyId(id);
+      },
+    },
   };
   return (
     <Dialog
@@ -81,6 +97,18 @@ export function SeoStatisticsDialog({
             <p>{t("statistics.shared")}</p>
           ) : null}
         </div>
+        {backLabel ? (
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={model.pending}
+              onClick={onClose}
+            >
+              {backLabel}
+            </Button>
+          </DialogFooter>
+        ) : null}
       </DialogContent>
     </Dialog>
   );
