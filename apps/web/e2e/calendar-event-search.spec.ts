@@ -64,7 +64,9 @@ test("a user finds a Calendar event in search and opens it on its day", async ({
 
   // Search from another page, by one word of the title.
   await page.goto("/tasks");
-  await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No tasks yet" }),
+  ).toBeVisible();
   const search = await openSearch(page, size, "quokka");
   const event = search
     .getByRole("group", { name: "Events" })

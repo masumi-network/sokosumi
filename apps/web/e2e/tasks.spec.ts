@@ -428,7 +428,7 @@ test("create, rename, archive, restore and complete a task", async ({
   await (await showTasksLink(page)).click();
 
   // Desktop checks that the loaded board fits the screen without main scrolling.
-  // Tablet (768px) currently scrolls 44px and has its own test.fail() test below.
+  // Tablet (768px) has its own test below.
   if (viewport.width >= 1024) {
     await assertBoardFitsViewport(page);
   }
@@ -547,8 +547,8 @@ test("create, rename, archive, restore and complete a task", async ({
     "a board card shows an empty tags line",
   ).toHaveCount(0);
 
-  // Keyboard order follows the screen: after the toolbar's last control,
-  // View options, come the shortcuts to columns past the board's edge, in
+  // Keyboard order follows the screen: after the header's last control,
+  // Filters on its second row, come the shortcuts to columns past the board's edge, in
   // order, then the card's task link, with no extra stop on the card.
   // Each shortcut shows its focus ring inside the pill, where the row
   // cannot clip it.
@@ -558,7 +558,7 @@ test("create, rename, archive, restore and complete a task", async ({
     .filter({ visible: true });
   const tabToCard = async () => {
     await page
-      .getByRole("button", { name: "View options" })
+      .getByRole("button", { name: "Filters" })
       .filter({ visible: true })
       .focus();
     const shortcuts = await shortcutButtons.evaluateAll((buttons) =>
@@ -686,7 +686,8 @@ test("create, rename, archive, restore and complete a task", async ({
     pathname: detailHref!,
     navigate: () => row.click(),
     shellSelector: '[aria-hidden="true"]:has(.animate-pulse)',
-    loadedSelector: "main div:has(> div > header h1)",
+    // The Task's own frame: list pages have a header of their own.
+    loadedSelector: "main .content-in:has(> div > header h1)",
     shellChecks: {
       back: 'a[href="/tasks/archived"]',
       status: '[role="status"]:not(:empty)',
@@ -787,10 +788,6 @@ test("tablet board page fits the viewport without scrolling", async ({
   signedInPage: page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "tablet", "tablet-only 768px check");
-  test.fail(
-    true,
-    "At 768px with the 72px app rail (layout.tsx:61), main is 684px wide and the toolbar wraps while tasks-view.tsx:282 hard-codes max-h-[calc(100dvh-150px-var(--app-strip-height,0px))], scrolling 44px.",
-  );
   await openDocument(page, "/tasks");
   await rejectNonEssentialCookies(page);
   await expect(
@@ -877,10 +874,6 @@ test("Archived draws its loading shell at once", async ({
 test("archived rows open where the loading frame drew them", async ({
   signedInPage: page,
 }) => {
-  test.fail(
-    true,
-    "Archived rows shift 2px (284 -> 286px) because archived-tasks-header.tsx:27 renders a shell h1 with text-xl (28px line) while TaskTitleHeading at archived-tasks-header.tsx:32 uses leading-normal (30px line).",
-  );
   trackPrefetches(page);
   await openDocument(page, "/tasks");
   await rejectNonEssentialCookies(page);

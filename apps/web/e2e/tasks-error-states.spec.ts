@@ -38,28 +38,8 @@ test("search, comment and archived-link dead ends explain themselves", async ({
     }),
   );
 
-  await page.goto("/tasks");
-  await rejectNonEssentialCookies(page);
-  await page
-    .getByRole("searchbox", { name: "Search tasks" })
-    .fill("zebra podcast");
-  await expect(
-    page.getByRole("heading", { name: "No tasks match your search" }),
-  ).toBeVisible();
-  const emptySearch = page
-    .getByRole("heading", { name: "No tasks match your search" })
-    .locator("..");
-  await expect(
-    emptySearch.getByText("Nothing matches “zebra podcast”"),
-  ).toBeVisible();
-  // The search field has its own "Clear search" icon; use the empty state's.
-  await emptySearch.getByRole("button", { name: "Clear search" }).click();
-  const search = page.getByRole("searchbox", { name: "Search tasks" });
-  await expect(page).not.toHaveURL(/q=/);
-  await expect(search).toHaveValue("");
-  await expect(search).toBeFocused();
-
   await page.goto("/tasks?create=true");
+  await rejectNonEssentialCookies(page);
   const newTask = page.getByRole("dialog", { name: "New task" });
   await newTask
     .getByRole("textbox", { name: "Task name" })
@@ -76,6 +56,35 @@ test("search, comment and archived-link dead ends explain themselves", async ({
   const taskUrl = page.url();
   const taskId = taskUrl.split("/").at(-1);
   const title = await page.getByRole("heading", { level: 1 }).innerText();
+
+  await page.goto("/tasks");
+  await page
+    .getByRole("searchbox", { name: "Search tasks" })
+    .fill("zebra podcast");
+  await expect(
+    page.getByRole("heading", { name: "No tasks match your search" }),
+  ).toBeVisible();
+  const emptySearch = page
+    .getByRole("heading", { name: "No tasks match your search" })
+    .locator("..");
+  await expect(
+    emptySearch.getByText("Nothing matches “zebra podcast”"),
+  ).toBeVisible();
+  // The search field has its own "Clear search" icon; use the empty state's.
+  await emptySearch
+    .locator("..")
+    .getByRole("button", { name: "Clear search" })
+    .click();
+  const search = page.getByRole("searchbox", { name: "Search tasks" });
+  await expect(page).not.toHaveURL(/q=/);
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+
+  // Open it in the app and let it settle: a page still loading its code when
+  // the network drops shows the error page instead.
+  await page.getByRole("link", { name: title }).click();
+  await expect(page).toHaveURL(taskUrl);
+  await page.waitForLoadState("networkidle");
 
   const errorsBeforeOffline = consoleErrors.length;
   await context.setOffline(true);

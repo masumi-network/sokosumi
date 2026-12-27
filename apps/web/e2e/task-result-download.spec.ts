@@ -38,16 +38,13 @@ const RESULT = [
 async function createOwnTask(page: Page) {
   await page.goto("/tasks");
   await rejectNonEssentialCookies(page);
-  await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
-  const fab = page.getByRole("button", { name: "Create task" });
-  const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-  const newTaskButton = page.getByRole("button", { name: "New task" });
-  await fab.or(showSidebar).or(newTaskButton).first().waitFor();
-  if (await fab.isVisible()) await fab.click();
-  else {
-    if (await showSidebar.isVisible()) await showSidebar.click();
-    await newTaskButton.click();
-  }
+  await expect(
+    page.getByRole("heading", { name: "No tasks yet" }),
+  ).toBeVisible();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "New task" })
+    .click();
   const newTask = page.getByRole("dialog", { name: "New task" });
   await newTask.getByRole("combobox", { name: /^Assignee:/ }).click();
   await page.keyboard.type("Playwright");

@@ -51,7 +51,7 @@ test("a new user's Calendar opens on today, then shows a new event", async ({
   // Opens on today's period in America/Los_Angeles.
   if (size === "phone") {
     await expect(
-      page.getByRole("heading", { level: 1, name: "Next two weeks" }),
+      page.getByRole("heading", { level: 2, name: "Next two weeks" }),
     ).toBeVisible();
   } else {
     const now = new Date();
@@ -64,7 +64,8 @@ test("a new user's Calendar opens on today, then shows a new event", async ({
       month: "short",
     }).format(now);
     const main = page.getByRole("main");
-    await expect(main.getByRole("heading", { level: 1 })).toContainText(
+    // The h1 names the page; the period on screen is the first h2.
+    await expect(main.getByRole("heading", { level: 2 }).first()).toContainText(
       monthInLa,
     );
     await expect(

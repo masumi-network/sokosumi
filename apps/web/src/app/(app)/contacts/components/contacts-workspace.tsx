@@ -606,7 +606,13 @@ export function ContactsWorkspace({
             </>
           )
         }
-        first={workspaceEmpty && !showCompanies}
+        // A restore leaves the cached list empty until it has refetched; the
+        // header keeps its views then, or "Back to contacts" loses focus.
+        first={
+          workspaceEmpty &&
+          !showCompanies &&
+          !(rows.isFetching && !rows.isFetchedAfterMount)
+        }
         archived={archived}
         view={view}
         layout={layout}

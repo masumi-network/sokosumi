@@ -47,30 +47,39 @@ test("Members card searches and fits; blocked Delete offers only Close", async (
 
   const members = page.locator("#members");
   await expect(
-    members.getByRole("heading", { level: 3, name: /^Members\s*1$/ }),
+    members.getByRole("heading", { level: 2, name: /^Members\s*1$/ }),
   ).toBeVisible();
   await expect(
     members.getByRole("button", { name: "Invite member" }),
   ).toBeVisible();
-  const search = members.getByRole("searchbox", { name: "Search members" });
+  // One search serves the page: the team list and the accounts card.
+  const main = page.getByRole("main");
+  const search = main.getByRole("searchbox", { name: "Filter this list" });
 
   const row = members.getByRole("row").filter({ hasText: OWNER_NAME });
   await expect(row).toBeVisible();
   await expectInside(row.getByText("Owner"), width, "Owner role");
   const email = (await row.innerText()).match(/\S+@\S+/)?.[0];
   expect(email, "the owner's row shows their email").toBeTruthy();
-  const status = members.getByRole("status");
+  const status = main
+    .getByRole("status")
+    .filter({ hasText: /^(No matches|\d+ match(es)?)$/ });
 
   // Each search starts from no match, so a row that returns proves the query
   // found it.
-  for (const query of [OWNER_NAME, email!]) {
+  // The name matches the team list and the accounts card; only the card
+  // holds the email.
+  for (const [query, found] of [
+    [OWNER_NAME, "2 matches"],
+    [email!, "1 match"],
+  ]) {
     await search.fill("nobody-by-this-name");
     await expect(members.getByText("No results.")).toBeVisible();
     await expect(row).toBeHidden();
-    await expect(status).toHaveText("No members match");
+    await expect(status).toHaveText("No matches");
     await search.fill(query);
     await expect(row).toBeVisible();
-    await expect(status).toHaveText("1 match");
+    await expect(status).toHaveText(found);
   }
   await search.fill("");
   await expect(row).toBeVisible();

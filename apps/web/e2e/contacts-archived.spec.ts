@@ -28,7 +28,7 @@ test("a user archives a contact and restores it", async ({
   // toolbar is live by then.
   await expect(page.getByRole("button", { name: "Add someone" })).toBeVisible();
   await page
-    .getByRole("button", { name: "Add contact" })
+    .getByRole("button", { name: /^Add (someone|contact)$/ })
     .filter({ visible: true })
     .click();
   const add = page.getByRole("dialog", { name: "Add contact" });

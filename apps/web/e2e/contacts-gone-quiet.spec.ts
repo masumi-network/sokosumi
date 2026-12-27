@@ -24,7 +24,7 @@ test.use(touchBelowDesktop);
 
 async function addContact(page: Page, name: string) {
   await page
-    .getByRole("button", { name: "Add contact" })
+    .getByRole("button", { name: /^Add (someone|contact)$/ })
     .filter({ visible: true })
     .click();
   const add = page.getByRole("dialog", { name: "Add contact" });

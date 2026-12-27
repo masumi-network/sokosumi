@@ -17,26 +17,17 @@ test.use({
 
 test("Tab reaches the details, Create and Edit put focus to work", async ({
   signedInPage: page,
-}, testInfo) => {
-  const size = testInfo.project.name;
+}) => {
   const errors = collectPageErrors(page);
 
   await page.goto("/tasks");
   await rejectNonEssentialCookies(page);
 
-  // Phone: the floating Create task button. Tablet: open the sidebar first.
-  if (size === "phone") {
-    await page.getByRole("button", { name: "Create task" }).click();
-  } else {
-    const newTaskButton = page.getByRole("button", { name: "New task" });
-    const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-    await expect(newTaskButton.or(showSidebar)).toBeVisible();
-    if (!(await newTaskButton.isVisible())) {
-      await showSidebar.click();
-      await expect(newTaskButton).toBeVisible();
-    }
-    await newTaskButton.click();
-  }
+  // A new workspace has no Tasks: the page holds its own New task button.
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "New task" })
+    .click();
   const dialog = page.getByRole("dialog", { name: "New task" });
   await expect(
     dialog.getByRole("textbox", { name: "Task name" }),

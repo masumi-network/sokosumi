@@ -47,6 +47,7 @@ const SAMPLES = {
   "packages-database": "packages/database/prisma/schema.prisma",
   "cmo-plugin": "apps/core/src/lib/cmo-mcp/tools.ts",
   e2e: "apps/web/e2e/smoke.spec.ts",
+  "page-chrome": "apps/web/src/components/page-header.tsx",
   "local-env": "scripts/local-env/bootstrap.mjs",
   "agent-db": "scripts/agent-db/provision.mjs",
   "design-md": "apps/web/DESIGN.md",

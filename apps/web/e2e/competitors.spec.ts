@@ -60,9 +60,12 @@ test("a user watches a competitor added by hand, at no cost", async ({
   await openCompetitors(page, size);
 
   await expect(
-    page.getByRole("heading", { name: "Pick a project" }),
+    page.getByRole("heading", { name: "No projects yet" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Create project" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "New project" })
+    .click();
   await page
     .getByRole("textbox", { name: "Project name" })
     .fill("Coffee Launch");

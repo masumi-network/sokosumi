@@ -39,8 +39,7 @@ async function allInside(row: Locator, dialog: Locator) {
 
 test("New task wraps with Jev's tag in view, and an unassigned Task reads Unassigned", async ({
   signedInPage: page,
-}, testInfo) => {
-  const size = testInfo.project.name;
+}) => {
   const errors = collectPageErrors(page);
 
   // The local stack has no Redis/LLM for Jev tag suggestions, so stub one tag in-spec.
@@ -54,16 +53,14 @@ test("New task wraps with Jev's tag in view, and an unassigned Task reads Unassi
 
   await page.goto("/tasks");
   await rejectNonEssentialCookies(page);
-  await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No tasks yet" }),
+  ).toBeVisible();
 
-  // Tablet: the sidebar overlays the board, so open it to reach New task and
-  // close it again after creating the task.
-  let openedSidebar = false;
-  if (size === "tablet") {
-    await page.getByRole("button", { name: "Show sidebar" }).click();
-    openedSidebar = true;
-  }
-  await page.getByRole("button", { name: "New task" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "New task" })
+    .click();
 
   const dialog = page.getByRole("dialog", { name: "New task" });
   await dialog.getByRole("textbox", { name: "Task name" }).fill(TASK);
@@ -96,9 +93,6 @@ test("New task wraps with Jev's tag in view, and an unassigned Task reads Unassi
     dialog.getByRole("heading", { name: "Task created" }),
   ).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
-  if (openedSidebar) {
-    await page.getByRole("button", { name: "Hide sidebar" }).click();
-  }
 
   // The board card names it Unassigned, with an outline, not "?".
   const backlog = page.getByRole("region", { name: "Backlog" });

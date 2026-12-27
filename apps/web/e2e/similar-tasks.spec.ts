@@ -21,19 +21,25 @@ const FIRST_BRIEF = "Write the launch newsletter for our new pricing plans";
 
 test.use(touchBelowDesktop);
 
-// Phone and desktop: the header New task button is visible.
-// Tablet: open the sidebar first.
+// The first Task comes from the empty page's button, the next from the sidebar
+// header (on a tablet the sidebar opens first).
 async function openNewTask(
   page: Page,
   brief: string,
   size: string,
   taskName?: string,
 ) {
-  if (size === "tablet") {
-    const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-    await showSidebar.click();
+  if (taskName) {
+    await page
+      .getByRole("main")
+      .getByRole("button", { name: "New task" })
+      .click();
+  } else {
+    if (size === "tablet") {
+      await page.getByRole("button", { name: "Show sidebar" }).click();
+    }
+    await page.getByRole("button", { name: "New task" }).click();
   }
-  await page.getByRole("button", { name: "New task" }).click();
   const newTask = page.getByRole("dialog", { name: "New task" });
   await newTask.getByRole("combobox", { name: /^Assignee:/ }).click();
   await page.keyboard.type("Playwright");
@@ -66,7 +72,9 @@ test("New task lists an open Task with a similar title", async ({
 
   await page.goto("/tasks");
   await rejectNonEssentialCookies(page);
-  await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No tasks yet" }),
+  ).toBeVisible();
   let newTask = await openNewTask(page, FIRST_BRIEF, size, FIRST_NAME);
   // Nothing to match yet.
   await expect(

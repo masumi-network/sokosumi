@@ -118,10 +118,17 @@
 }
 
 @media (width < 48rem) {
-  /* Open on a phone: a row of its own under the title. */
+  /* Open on a phone: a row of its own under the title. The row closes late,
+     so a tap on what sits below it still lands. */
+  .page-header-search {
+    transition:
+      flex 0s 200ms allow-discrete,
+      order 0s 200ms allow-discrete;
+  }
   .page-header-search:is(:focus-within, :has(> input:not(:placeholder-shown))) {
     order: 1;
     flex: 1 0 100%;
+    transition-delay: 0s;
   }
 }
 

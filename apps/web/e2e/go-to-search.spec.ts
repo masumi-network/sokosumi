@@ -88,7 +88,9 @@ test("a user opens a Project and a channel from search", async ({
 
   // Search from another page, by part of the shared word.
   await page.goto("/tasks");
-  await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No tasks yet" }),
+  ).toBeVisible();
   const search = await openSearch(page, size, "harb");
   const project = search
     .getByRole("group", { name: "Projects" })
