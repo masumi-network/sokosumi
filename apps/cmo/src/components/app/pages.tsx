@@ -12,6 +12,7 @@ import { monthStatus, planningLine } from "../../lib/production";
 import { mediaEntryIds, monthEntries, waitingLine } from "../../lib/today";
 import { type View } from "../../lib/views";
 import { type AdActions } from "../ads";
+import { businessDisplayName } from "../business-mark";
 import { ChannelIcon } from "../channel-icon";
 import type { WatchActions } from "../competitor-watch";
 import { LocalDay } from "../local-day";
@@ -22,6 +23,7 @@ import { MeasureFunnel } from "../strategy-core";
 import { AdsPanel } from "./ads-panel";
 import { monthSpendSummary } from "./credits-card";
 import { ResultsRoiCard } from "./results-roi-card";
+import { SpotCheck } from "./spot-check";
 import { MonthBar, NetworkBars } from "./today-month";
 
 interface PageProps {
@@ -353,6 +355,17 @@ export function BrandBrainPage({
         onSave={onSave}
         withLead={false}
         competitors={competitors}
+      />
+      <SpotCheck
+        key={overview.projectId}
+        website={overview.websiteUrl}
+        brand={businessDisplayName(overview)}
+        check={async (input) =>
+          (await import("../../app/spot-check-action")).runSpotCheck(
+            overview.projectId,
+            input,
+          )
+        }
       />
     </div>
   );

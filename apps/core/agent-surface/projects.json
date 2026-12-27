@@ -476,8 +476,9 @@
       "reason": "Records that a person checked the Brand Brain, so bots trust it; an agent confirming it would make that untrue (ADR 0077: a person approves)."
     },
     "POST /projects/{id}/brand-brain/answers": {
-      "cli": "projects answer-brand-brain",
-      "mcp": "projects_answer_brand_brain"
+      "cli": false,
+      "mcp": false,
+      "reason": "Answering a Brand Brain question records a member decision and requires a first-party person."
     },
     "GET /projects/{id}/competitors": {
       "cli": "projects competitors",

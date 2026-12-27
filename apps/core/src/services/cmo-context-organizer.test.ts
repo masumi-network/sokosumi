@@ -1,5 +1,6 @@
 import {
   type BrandBrain,
+  type CmoBrandFinding,
   isSokoBotCapability,
   type MarketingStrategyPlan,
   type SokoBotVersion,
@@ -54,10 +55,12 @@ function bytes(value: unknown): number {
 
 /** A Brand Brain the size of NMKR's: every section with long findings. */
 function bigBrain(): BrandBrain {
-  const finding = (index: number) => ({
-    text: `Finding ${index}: ${"the business sells minting and token tooling to creators and studios. ".repeat(3)}`,
+  const finding = (index: number): CmoBrandFinding => ({
+    point: `Finding ${index}: ${"the business sells minting and token tooling to creators and studios. ".repeat(3)}`,
     implication: `So what ${index}: lead with the outcome creators get, in their words.`,
-    source: "https://example.com/about",
+    sourceUrl: "https://example.com/about",
+    evidence: "fact",
+    confidence: "medium",
   });
   const sections = [
     "company",

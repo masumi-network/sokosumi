@@ -50,6 +50,61 @@ const readings = (url: string) => ({
 });
 
 describe("imported full-audit PageSpeed evidence", () => {
+  it("round-trips only source-bound, anonymous request timings with the measured insights", () => {
+    const speed = readings(SEO_TEST_PAGE);
+    const waterfall = {
+      requests: [
+        {
+          startMs: 1.25,
+          endMs: 22.5,
+          resourceType: "Script",
+          transferBytes: 1024,
+        },
+        { startMs: 20, endMs: 42, resourceType: "Other" },
+      ],
+      omitted: 2,
+    };
+    const read = (data: unknown, record = sourceRecord) => {
+      const lab = speed.mobile.lab;
+      const imported = parsePublicSeoArtifact({
+        ...legacyReport(),
+        speed: {
+          ...speed,
+          mobile: {
+            ...speed.mobile,
+            lab: {
+              ...lab,
+              pageSpeed: {
+                ...lab.pageSpeed,
+                sourceRecord: record,
+                waterfall: data,
+              },
+            },
+          },
+        },
+      });
+      return publicSeoPayloadSchema.parse(JSON.parse(JSON.stringify(imported)))
+        .pageSpeed?.[0]?.lab;
+    };
+    expect(read(waterfall)).toMatchObject({
+      status: "measured",
+      pageSpeed: { waterfall, insights: [insight] },
+    });
+    expect(read(waterfall, "0".repeat(64))).not.toHaveProperty("pageSpeed");
+    for (const requests of [
+      [{ ...waterfall.requests[0], url: "https://private.test/resource" }],
+      [{ ...waterfall.requests[0], endMs: 0 }],
+      [{ ...waterfall.requests[0], resourceType: "sensitive description" }],
+      Array(101).fill(waterfall.requests[0]),
+    ]) {
+      const lab = read({ requests, omitted: 0 });
+      expect(lab).not.toHaveProperty("pageSpeed.waterfall");
+      expect(lab).toMatchObject({
+        status: "measured",
+        pageSpeed: { insights: [insight] },
+      });
+    }
+  });
   it("saves both devices for each audited page and keeps lab diagnostics separate from absent field data", () => {
     const first = legacyReport(),
       other = "https://example.test/second";

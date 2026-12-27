@@ -18768,7 +18768,32 @@
         "show": "Show",
         "status": "Status"
       },
-      "pageOptions": "Page details (optional)"
+      "pageOptions": "Page details (optional)",
+      "intentMismatches": {
+        "title": "Brand and intent mismatches",
+        "note": "Estimates from the full audit of <date></date>. Check each one before you change a page.",
+        "kind": {
+          "product": "Product",
+          "repository": "Repository and content",
+          "intent": "Visitor intent",
+          "search": "Search",
+          "style": "Visual style"
+        },
+        "severity": {
+          "high": "High severity",
+          "medium": "Medium severity",
+          "low": "Low severity"
+        },
+        "confidence": {
+          "high": "High confidence",
+          "medium": "Medium confidence",
+          "low": "Low confidence"
+        },
+        "expected": "Expected",
+        "impact": "Likely impact",
+        "recommendation": "Recommended action",
+        "showMore": "{count, plural, one {Show # more finding} other {Show # more findings}}"
+      }
     },
     "AdDataConsent": {
       "title": "Ad data",

@@ -53,7 +53,7 @@ const notConnected = (
 });
 
 /** Only the frozen account and property count. A newer account never serves an older audit. */
-async function searchConsoleState(
+export async function searchConsoleState(
   actor: SeoActor,
   access: Access | null | undefined,
   tx: Prisma.TransactionClient,

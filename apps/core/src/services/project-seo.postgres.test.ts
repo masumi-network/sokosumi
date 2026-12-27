@@ -1095,6 +1095,20 @@ describe.skipIf(!enabled)(
       onTestFinished(() => {
         env.SEO_DERIVED_DISPATCH_ENABLED = dispatch;
       });
+      const connection = await prisma.seoConnection.create({
+        data: {
+          userId,
+          workspaceId,
+          provider: "search_console",
+          status: "ACTIVE",
+          composioAccountId: randomUUID(),
+          entityId: randomUUID(),
+          connectedAt: now,
+        },
+      });
+      onTestFinished(async () => {
+        await prisma.seoConnection.delete({ where: { id: connection.id } });
+      });
       const page = await addProjectSeoPage(actor, {
         url: SEO_TEST_PAGE,
         relationship: "primary",
@@ -1111,10 +1125,11 @@ describe.skipIf(!enabled)(
           rows: derivedFixture.input.rows,
         },
       });
-      const claim = await claimSeoDerived(["search_console"]);
+      const claim = await claimSeoDerived(vendorId, ["search_console"]);
       expect(claim).not.toBeNull();
       if (!claim) return;
       await recordSeoDerivedResult(
+        vendorId,
         claim.claimId,
         seoDerivedSearchConsoleResultSchema.parse({
           ...derivedFixture.result,
@@ -3685,9 +3700,61 @@ describe.skipIf(!enabled)(
         },
       });
       const base = legacyReport();
+      const sourceRecord = "a".repeat(64);
+      const waterfall = {
+        requests: [
+          {
+            startMs: 1.25,
+            endMs: 22.5,
+            resourceType: "Script",
+            transferBytes: 1024,
+          },
+          { startMs: 20, endMs: 42, resourceType: "Other" },
+        ],
+        omitted: 2,
+      };
+      const insights = [
+        {
+          id: "unused-javascript",
+          title: "Code the first screen did not use",
+          detail: "Lighthouse estimates 4.0 KiB of potential transfer savings.",
+          action:
+            "Load unused code later, then check that the controls still work.",
+        },
+      ];
       const body = JSON.stringify({
         ...base,
         speed: {
+          desktop: {
+            lab: {
+              runs: 1,
+              ok: 1,
+              median: { lcp: 7400, cls: 0, fcp: null, tbt: null, si: null },
+              lighthouse: "13.6.0",
+              sourceRefs: [
+                {
+                  record: sourceRecord,
+                  port: "psi",
+                  request: {
+                    port: "psi",
+                    url: base.request.url,
+                    device: "desktop",
+                  },
+                  outcome: { kind: "ok", status: 200 },
+                },
+              ],
+              pageSpeed: {
+                sourceRecord,
+                waterfall,
+                insights,
+                scores: { performance: 72 },
+              },
+            },
+            field: {
+              none: "Not checked: public worker excluded CrUX",
+              failed: true,
+            },
+          },
           mobile: {
             lab: {
               none: "Not checked: public worker excluded PageSpeed Insights",
@@ -3745,6 +3812,12 @@ describe.skipIf(!enabled)(
       expect(latest.pageSpeed?.[0]).toMatchObject({
         lab: { status: "not_checked" },
         field: { status: "not_checked" },
+      });
+      expect(
+        latest.pageSpeed?.find((row) => row.device === "desktop")?.lab,
+      ).toMatchObject({
+        status: "measured",
+        pageSpeed: { waterfall, insights },
       });
       expect(latest.pageSpeedRecoveryFileId).toBeUndefined();
     });

@@ -31,7 +31,32 @@ export const speedInsight = z.object({
   detail: z.string().min(1).max(600),
   action: z.string().min(1).max(600),
 });
+// The worker sends only relative times, fixed resource classes and byte counts.
+const timing = z.number().finite().min(0).max(3_600_000);
+const requestTiming = z
+  .strictObject({
+    startMs: timing,
+    endMs: timing,
+    resourceType: z.enum([
+      "Document",
+      "Stylesheet",
+      "Image",
+      "Media",
+      "Font",
+      "Script",
+      "XHR",
+      "Fetch",
+      "Other",
+    ]),
+    transferBytes: z.int().nonnegative().optional(),
+  })
+  .refine((row) => row.endMs >= row.startMs);
+export const speedWaterfall = z.strictObject({
+  requests: z.array(requestTiming).min(1).max(100),
+  omitted: z.int().nonnegative(),
+});
 export const lighthouseDetails = z.object({
+  waterfall: speedWaterfall.optional(),
   scores: lighthouseScores,
   insights: z.array(speedInsight).max(20),
   measuredAt: z.string().datetime().optional(),

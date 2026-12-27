@@ -229,14 +229,16 @@ export async function resolveSeoStatisticsIntegration(
 export async function resolveAuditSearchConsole(
   actor: SeoActor,
   access: { cmo?: true; propertyId: string; connectionVersion: string },
+  tx: Prisma.TransactionClient = prisma,
 ) {
   if (access.cmo)
     return (await import("./cmo-audit-access")).approvedCmoAccount(
       actor,
       "search_console",
       access,
+      tx,
     );
-  return resolveSeoStatisticsIntegration(actor, "search_console");
+  return resolveSeoStatisticsIntegration(actor, "search_console", tx);
 }
 
 export function lockSeoSearchConsoleIntegration(

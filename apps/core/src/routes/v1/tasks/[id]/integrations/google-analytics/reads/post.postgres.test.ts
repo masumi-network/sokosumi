@@ -156,7 +156,9 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
   let composioAccountId = "";
   let version = "";
   let reads: Array<{ slug: string; input: Record<string, unknown> }> = [];
-  let providerHook: ((slug: string) => Response | null) | undefined;
+  let providerHook:
+    | ((slug: string) => Response | null | Promise<Response | null>)
+    | undefined;
 
   const report = (extra: Record<string, unknown> = {}) => ({
     dateRanges: [{ startDate: day(-30), endDate: day(-1) }],
@@ -355,7 +357,7 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
         if (![RUN_TOOL, LIST_TOOL].includes(slug))
           throw new Error("Unexpected provider operation in the fixture");
         reads.push({ slug, input: JSON.parse(String(options.body)) });
-        const overridden = providerHook?.(slug);
+        const overridden = await providerHook?.(slug);
         if (overridden) return overridden;
         return Response.json({
           successful: true,
@@ -575,6 +577,42 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
     expect(spent.status).toBe(429);
     expect(reads).toHaveLength(1);
   });
+
+  it.each(["completion", "unassignment", "disconnect", "replacement"] as const)(
+    "withholds a successful provider reply after mid-read %s",
+    async (change) => {
+      let changed = false;
+      providerHook = async (slug) => {
+        if (slug !== RUN_TOOL || changed) return null;
+        if (change === "completion" || change === "unassignment") {
+          await prisma.task.update({
+            where: { id: taskId },
+            data:
+              change === "completion"
+                ? { status: "COMPLETED" }
+                : { assigneeId: null },
+          });
+        } else {
+          await prisma.seoConnection.update({
+            where: { id: connectionId },
+            data:
+              change === "disconnect"
+                ? { status: "DISCONNECTED" }
+                : {
+                    composioAccountId: randomUUID(),
+                    revision: { increment: 1 },
+                  },
+          });
+        }
+        changed = true;
+        return Response.json({ successful: true, data: REPORT });
+      };
+      const response = await read(body());
+      expect(changed).toBe(true);
+      expect(response.status).toBe(change === "unassignment" ? 403 : 409);
+      expect(await response.text()).not.toContain("metricHeaders");
+    },
+  );
 
   it("reads only while the Task runs", async () => {
     await prisma.task.update({

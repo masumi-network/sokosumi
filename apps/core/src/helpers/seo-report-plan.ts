@@ -405,6 +405,12 @@ export function scopedReportEvidence(
     group.sort((a, b) => rank(a) - rank(b)),
   );
   return {
+    ...(data.kind === "audit_full" &&
+      data.intentMismatches?.length && {
+        intentMismatches: data.intentMismatches.filter((item) =>
+          reportPage(item.pageUrl),
+        ),
+      }),
     ...scopedPageMarketEvidence(data, selected),
     planCandidates,
     planSignals: reportPlanSignals(data, reportPage),

@@ -455,6 +455,46 @@ describe("SEO workspace integration", () => {
     expect(dialog.queryByText(/Nov 5, 2026/)).toBeNull();
   });
 
+  it.each(["site", "page"])(
+    "shows the latest full audit's intent mismatches on the Agent tab (%s view)",
+    async (view) => {
+      const workspace = { ...seoTestWorkspace(), auditId: SEO_TEST_AUDIT };
+      const audit: ProjectSeoWorkspace["observations"][number] = {
+        ...seoTestObservation(workspace),
+        kind: "audit_full",
+        intentMismatches: [
+          {
+            pageUrl: workspace.pages[0].url,
+            kind: "product",
+            severity: "high",
+            confidence: "medium",
+            expected: "A page about invoicing software.",
+            observed: "The page sells consulting.",
+            impact: "Buyers of software leave.",
+            recommendation: "Lead with the product.",
+          },
+        ],
+      };
+      workspace.observations = [audit];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          url.endsWith("/chat")
+            ? Response.json({ sharing: "personal", turns: [] })
+            : connectedSeoResponse(workspace, url),
+        ),
+      );
+      renderWorkspace(
+        workspace,
+        view === "page" ? `?pageId=${workspace.pages[0].id}` : "",
+      );
+      const section = await screen.findByRole("region", {
+        name: messages.App.Seo.intentMismatches.title,
+      });
+      expect(section).toHaveTextContent("The page sells consulting.");
+    },
+  );
+
   it("shows the audit timeline after a single completed audit", () => {
     const workspace = seoTestWorkspace();
     workspace.runs = [

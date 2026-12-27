@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { overview, seo } from "../../app/design-system/app/fixtures";
 import { type SeoActions, SeoPage } from "./seo-page";
+import { CmoProjectIdContext } from "./view-link";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -773,4 +774,37 @@ it("says how many are approved when Core lists only the oldest", async () => {
   await render(actions({ ...seo, approvedCount: 140 }));
   expect(text()).toContain("140 are approved. This list shows the oldest 1");
   expect(text()).toContain("Send 140 changes to Dana");
+});
+
+it("does not carry spot check permission to a second project with the same website", async () => {
+  const checkEvidence = vi.fn(async () => null);
+  const page = actions(seo, { checkEvidence });
+  const switchProject = (id: string) =>
+    act(async () => {
+      root.render(
+        <CmoProjectIdContext.Provider value={id}>
+          <SeoPage
+            actions={page}
+            measurement={overview.measurement}
+            timeZone="Europe/Berlin"
+          />
+        </CmoProjectIdContext.Provider>,
+      );
+    });
+  const permission = (name: string) => {
+    const field = container.querySelector<HTMLInputElement>(
+      '.seo-fold input[name="' + name + '"]',
+    );
+    if (!field) throw new Error("Missing " + name);
+    return field;
+  };
+  await switchProject("one");
+  for (const name of ["private", "searchConsole"]) {
+    await act(async () => permission(name).click());
+    expect(permission(name).checked).toBe(true);
+  }
+  await switchProject("two");
+  expect(permission("private").checked).toBe(false);
+  expect(permission("searchConsole").checked).toBe(false);
+  expect(checkEvidence).not.toHaveBeenCalled();
 });

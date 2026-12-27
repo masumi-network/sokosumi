@@ -30,3 +30,13 @@ In a small market most searches have no measured monthly volume. Keyword search 
 A current report for your site and market can lead with up to three decisions. Open the dated evidence, review linked work or ask Cuso to talk it through. “Draft wording” prepares a chat request for an eligible page. Send it when ready. “Not for us” skips an idea. Today highlights one prepared before and after for approvers. Results shows what happened after you marked an edit done.
 
 After publishing a draft, open “Track a published article” and paste its final public URL. Cuso checks the article body. Reopen to correct the URL. Marking it published without a URL keeps it unverified. Verified articles can show clicks and impressions from the top reported Search Console queries once the full reporting period follows verification.
+
+**Check a page’s search intent**
+
+Choose an approved or live change, or enter a page and phrase. Pick the visitor’s goal. Optionally select one GitHub file and include the page’s Search Console results. Compare the source wording with the server HTML, page totals and leading searches. Missing access or missing observations never count as zero clicks. Results belong to the requester and stay out of chat and public reports.
+
+**Compare a full audit with the intended offer**
+
+The next full audit can compare the declared goal, initial HTML, settled browser view and the leading clicked search. An audited homepage with a single verified public GitHub repository link can also use its default README. Ambiguous evidence is left out. A missing section does not confirm that all sources agreed.
+
+The spot check stays private unless you choose to share a comparison. That choice lasts up to seven days for the same member, project and page. It replaces a previous selection. Withdraw it before the audit uses it. The comparison can flag a different product category, goal, wording or visual style. The saved audit, Markdown and PDF show the differences, likely impact and what to check next. Anyone with access to those reports can read the findings. Withdrawal does not recall earlier reports.

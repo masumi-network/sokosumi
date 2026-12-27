@@ -34,17 +34,25 @@ import {
 } from "@/schemas/seo-page-discovery.schema";
 import audit from "@/test-fixtures/seo-derived-audit-discovery.json";
 import fixture from "@/test-fixtures/seo-derived-search-console.json";
+import { connectionVersion } from "./seo-connections.service";
 import { queueAuditDiscoveryDerivation } from "./seo-derived-audit-discovery";
 import {
-  claimSeoDerived,
+  claimSeoDerived as claimSeoDerivedForVendor,
   queueSearchConsoleDerivation,
-  recordSeoDerivedResult,
+  recordSeoDerivedResult as recordSeoDerivedResultForVendor,
   SEO_DERIVED_CLAIM_MS,
 } from "./seo-derived-claims";
 import {
   findDerivedOpportunity,
   loadSearchDerivations,
 } from "./seo-derived-reads";
+
+const vendorId = randomUUID();
+const claimSeoDerived = claimSeoDerivedForVendor.bind(null, vendorId);
+const recordSeoDerivedResult = recordSeoDerivedResultForVendor.bind(
+  null,
+  vendorId,
+);
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -56,6 +64,9 @@ const later = (claims: number) =>
   new Date(NOW.getTime() + claims * (SEO_DERIVED_CLAIM_MS + 1));
 const FEEDS = ["search_console"];
 const created: string[] = [];
+const composioAccountId = randomUUID(),
+  entityId = randomUUID(),
+  connectionId = randomUUID();
 const userId = randomUUID(),
   organizationId = randomUUID(),
   workspaceId = randomUUID(),
@@ -110,6 +121,7 @@ async function sync(data = payload(), observedAt = NOW) {
   const row = await prisma.projectSeoObservation.create({
     data: {
       projectId,
+      ownerId: userId,
       kind: "metrics",
       source: "search_console",
       sourceKey: `test:${randomUUID()}`,
@@ -150,13 +162,41 @@ async function derive(observationId: string) {
 const discovery = seoPageDiscoverySchema.parse(audit.result.discovery);
 
 /** One audit's stored sync, its page discovery queued as Core queues it after the write. */
-async function auditSync(auditPageDiscovery?: SeoPageDiscovery) {
+async function auditSync(
+  auditPageDiscovery?: SeoPageDiscovery,
+  auditId?: string,
+) {
+  const owner = auditId ? { auditId } : { projectId };
+  const taskId = randomUUID();
+  await prisma.projectSeoAnalysis.create({
+    data: {
+      ...owner,
+      taskId,
+      requestedBy: userId,
+      requestHash: randomUUID(),
+      idempotencyKey: randomUUID(),
+      kind: "audit_full",
+      request: {
+        searchConsoleAccess: {
+          propertyId: audit.input.property,
+          includePageDiscovery: true,
+          connectionVersion: connectionVersion({
+            composioAccountId,
+            entityId,
+            connectionRevision: `native:${connectionId}:0`,
+          }),
+        },
+      },
+    },
+  });
   const row = await prisma.projectSeoObservation.create({
     data: {
-      projectId,
-      kind: "metrics",
+      ...owner,
+      ownerId: userId,
+      sourceTaskId: taskId,
+      kind: "audit_search_performance",
       source: "search_console",
-      sourceKey: `audit-search-console:${randomUUID()}`,
+      sourceKey: `audit-search-console:${taskId}`,
       artifactHash: randomUUID(),
       payload: {
         ...payload(),
@@ -215,6 +255,18 @@ describe.skipIf(!enabled)("SEO derivation queue against PostgreSQL", () => {
         },
       },
     });
+    await prisma.seoConnection.create({
+      data: {
+        id: connectionId,
+        userId,
+        workspaceId,
+        provider: "search_console",
+        status: "ACTIVE",
+        composioAccountId,
+        entityId,
+        connectedAt: NOW,
+      },
+    });
     await prisma.project.create({
       data: {
         id: projectId,
@@ -238,6 +290,28 @@ describe.skipIf(!enabled)("SEO derivation queue against PostgreSQL", () => {
     await prisma.project.deleteMany({ where: { workspaceId } });
     await prisma.organization.deleteMany({ where: { id: organizationId } });
     await prisma.user.deleteMany({ where: { id: userId } });
+  });
+
+  it("denies new claims and pending results after the source owner disconnects", async () => {
+    const row = await sync();
+    const claim = (await claimSeoDerived(FEEDS, NOW))!;
+    const { id } = await derivationOf(row.id);
+    await sync();
+    await prisma.seoConnection.update({
+      where: { id: connectionId },
+      data: { status: "DISCONNECTED" },
+    });
+    try {
+      expect(await claimSeoDerived(FEEDS, NOW)).toBeNull();
+      await expect(
+        recordSeoDerivedResult(claim.claimId, resultFor(id), NOW),
+      ).rejects.toMatchObject({ status: 409 });
+    } finally {
+      await prisma.seoConnection.update({
+        where: { id: connectionId },
+        data: { status: "ACTIVE" },
+      });
+    }
   });
 
   it("queues nothing and claims nothing while dispatch is off", async () => {
@@ -459,6 +533,88 @@ describe.skipIf(!enabled)("SEO derivation queue against PostgreSQL", () => {
       input: { ...audit.input, derivationId: id },
     });
   });
+
+  it.each(["vendor revocation", "archived audit", "closed project"])(
+    "blocks queued and leased discovery after %s without changing the observation",
+    async (change) => {
+      const report =
+        change === "archived audit"
+          ? await prisma.seoAudit.create({
+              data: {
+                workspaceId,
+                createdById: userId,
+                name: "Archive after claim",
+              },
+            })
+          : null;
+      if (change === "vendor revocation")
+        await prisma.vendor.create({
+          data: {
+            id: vendorId,
+            name: "SEO worker",
+            slug: vendorId,
+            vendorGrants: {
+              create: {
+                workspaceId,
+                permission: "workspace",
+                status: "GRANTED",
+              },
+            },
+          },
+        });
+      try {
+        const row = await auditSync(undefined, report?.id);
+        const claim = (await claimSeoDerived(["audit_discovery"], NOW))!;
+        const { id } = await derivationOf(row.id);
+        const queued = await auditSync(undefined, report?.id);
+        if (report)
+          await prisma.seoAudit.update({
+            where: { id: report.id },
+            data: { archivedAt: NOW },
+          });
+        else if (change === "closed project")
+          await prisma.project.update({
+            where: { id: projectId },
+            data: { closedAt: NOW },
+          });
+        else
+          await prisma.vendorGrant.update({
+            where: { vendorId_workspaceId: { vendorId, workspaceId } },
+            data: { status: "REVOKED" },
+          });
+        expect(await claimSeoDerived(["audit_discovery"], NOW)).toBeNull();
+        expect(await derivationOf(queued.id)).toMatchObject({
+          state: "failed",
+          reason: "access_revoked",
+        });
+        await expect(
+          recordSeoDerivedResult(
+            claim.claimId,
+            seoDerivedResultSchema.parse({ ...audit.result, derivationId: id }),
+            NOW,
+          ),
+        ).rejects.toMatchObject({ status: 409 });
+        expect(await derivationOf(row.id)).toMatchObject({
+          state: "pending",
+          result: null,
+        });
+        expect(
+          await prisma.projectSeoObservation.findUniqueOrThrow({
+            where: { id: row.id },
+            select: { payload: true, artifactHash: true },
+          }),
+        ).toEqual({ payload: row.payload, artifactHash: row.artifactHash });
+      } finally {
+        if (change === "closed project")
+          await prisma.project.update({
+            where: { id: projectId },
+            data: { closedAt: null },
+          });
+        if (change === "vendor revocation")
+          await prisma.vendor.delete({ where: { id: vendorId } });
+      }
+    },
+  );
 
   it("stores seo-bot's discovery in the audit's sync", async () => {
     const row = await auditSync();

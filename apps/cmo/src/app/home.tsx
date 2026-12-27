@@ -143,6 +143,7 @@ import {
   verifyNewsletterDomain,
 } from "./cmo-actions";
 import { saveName } from "./name-actions";
+import { runSpotCheck } from "./spot-check-action";
 
 /** A repeated query param arrives as a list; the first one counts. */
 function first(value: string | string[] | undefined): string | undefined {
@@ -511,6 +512,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         scheduleCommercial: scheduleCommercial.bind(null, projectId),
         loadResults: loadResults.bind(null, projectId),
         loadSeo: loadSeo.bind(null, projectId),
+        checkEvidence: runSpotCheck.bind(null, projectId),
         setAuditAccess: setAuditAccess.bind(null, projectId),
         searchKeywords: searchKeywords.bind(null, projectId),
         setSeoSuggestionStatus: setSeoSuggestionStatus.bind(null, projectId),
