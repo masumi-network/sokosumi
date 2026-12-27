@@ -537,7 +537,32 @@ const RELATION_WRITES = new Set(
     " ",
   ),
 );
+const COUNTER_WRITES = new Set([
+  "increment",
+  "decrement",
+  "multiply",
+  "divide",
+]);
 const PATH_SIBLINGS = new Set(["equals", "not", "lt", "lte", "gt", "gte"]);
+
+// `update: { calls: { increment: 1 } }` of an upsert.
+function isCounterUpsert(call) {
+  if (
+    !ts.isPropertyAccessExpression(call.expression) ||
+    call.expression.name.text !== "upsert"
+  ) {
+    return false;
+  }
+  const [input] = call.arguments;
+  if (!input || !ts.isObjectLiteralExpression(input)) return false;
+  const update = input.properties.find(
+    (property) => property.name?.text === "update",
+  );
+  const counts = (node) =>
+    (ts.isPropertyAssignment(node) && COUNTER_WRITES.has(node.name.text)) ||
+    (ts.forEachChild(node, counts) ?? false);
+  return update !== undefined && counts(update);
+}
 
 function prisma8Forms(text) {
   const source = ts.createSourceFile(
@@ -548,6 +573,9 @@ function prisma8Forms(text) {
   );
   const found = [];
   const visit = (node) => {
+    if (ts.isCallExpression(node) && isCounterUpsert(node)) {
+      found.push("counterUpsert");
+    }
     if (ts.isPropertyAccessExpression(node)) {
       const name = node.name.text;
       if (name === "$extends" || name === "$use") found.push(name);
@@ -1026,6 +1054,17 @@ describe("repo conventions", () => {
       `),
       [],
     );
+    assert.deepEqual(
+      prisma8Forms(`
+        tx.day.upsert({ where, create, update: { calls: { increment: 1 } } });
+        tx.day.upsert({ where, create, update: { ...(a ? { n: { decrement: 1 } } : {}) } });
+        tx.day.upsert({ where, create, update: {} });
+        tx.day.upsert({ where, create, update: { name, calls: 1 } });
+        tx.day.upsert({ where, create: { increment: 1 }, update });
+        tx.day.update({ where, data: { calls: { increment: 1 } } });
+      `),
+      ["counterUpsert", "counterUpsert"],
+    );
     const schema = (text) =>
       prisma8SchemaForms([{ file: "a.prisma", text }]).map(({ form }) => form);
     assert.deepEqual(
@@ -1253,6 +1292,8 @@ describe("repo conventions", () => {
     }
     if (!previous.prisma8) return;
     for (const [form, byFile] of Object.entries(prisma8)) {
+      // A form the base did not count yet has nothing to shrink from.
+      if (!previous.prisma8[form]) continue;
       for (const [file, count] of Object.entries(byFile)) {
         assert.ok(
           count <= (previous.prisma8[form]?.[file] ?? 0),

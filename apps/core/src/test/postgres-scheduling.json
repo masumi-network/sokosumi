@@ -186,6 +186,8 @@
     "src/services/x402-job-settlement.postgres.test.ts",
     "src/services/x402-job.postgres.test.ts",
     "src/services/coworker-chat-runtime.postgres.test.ts",
-    "src/lib/soko-bot/daily-credit-cap.postgres.test.ts"
+    "src/lib/soko-bot/daily-credit-cap.postgres.test.ts",
+    "src/routes/v1/admin/badge-campaigns/lifecycle.postgres.test.ts",
+    "src/routes/v1/chats/rooms/room-access.postgres.test.ts"
   ]
 }

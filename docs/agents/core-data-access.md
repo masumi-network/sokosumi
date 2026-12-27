@@ -102,8 +102,27 @@ Prisma 8 drops some forms we can still write on Prisma 7, so their number only g
 - JSON path filters and list filters (`has`, `hasSome`, `hasEvery`; `isEmpty` is not checked, as ordinary objects use the name)
 - parallel writes on one transaction client (`Promise.all` over `tx`); await them in a loop. The check sees writes spelled inside the `Promise` call, not ones inside a helper that receives the client
 - `view` blocks and implicit many-to-many relations
+- `upsert` whose `update` counts (`increment`, `decrement`, `multiply`, `divide`): 8 takes only plain values there. Write `INSERT … ON CONFLICT DO UPDATE` in raw SQL; `update: {}` is fine
 
 Existing uses are counted per file in `prisma8` in `scripts/ci/convention-baseline.json`; lower the count when you remove one. If nothing else works, or a use only moves to another file, add it to `prisma8Exceptions` there as `"<form>": { "<file>": { "count": 1, "reason": "…" } }`.
+
+### Translating a query
+
+Rules for the move itself, checked against a trial of Prisma 8 unless a line says otherwise:
+
+- Wrap every `update` and `delete` in `requireWrittenRow` (`src/helpers/prisma.ts`): 8 does not throw when no row matches.
+- Write `null` to a JSON column as `Prisma.JsonNull` or `Prisma.DbNull` (`jsonInput`, `nullableJsonInput`), never bare: 7 stores a bare `null` as JSON null, 8 as SQL NULL.
+- Turn a JSON or list filter into a raw predicate inside `where`, not into a raw query. Not tried inside a relation filter:
+
+  ```ts
+  C.where((c, { fns }) => fns.raw`${"openid"} = ANY(${c.scopes})`.returns("pg/bool@1"));
+  C.where((c, { fns }) => fns.raw`${c.metadata} #>> '{k,n}' = ${"x"}`.returns("pg/bool@1"));
+  ```
+
+- Set the client's transaction `timeout` to 5 seconds, once. Prisma 7 has that default; 8 has none (Prisma's documentation, not tried).
+- Turn `$transaction([…])` into `db.transaction`.
+- Better Auth: set `advanced.database.validateSchema: false` and give the Prisma 8 adapter `supportsArrays: true`. Its list columns stay native arrays and its JSON columns stay a JSON _string_ of the value (`"{\"k\":1}"`, and `"null"` for an explicit `null`), as `src/lib/auth-stored-forms.postgres.test.ts` pins. Check that our `better-auth` version is inside the adapter's peer range before the move.
+- 8 logs `CONTRACT.SIGNATURE_MISSING` on a database it has not signed, and `db sign` failed on ours. How to silence it is open.
 
 ## Optional reads
 

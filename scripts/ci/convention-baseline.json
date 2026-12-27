@@ -148,6 +148,12 @@
     "packages/soko-bot/src/versions/cmo-video-shapes-skill.ts": 1
   },
   "prisma8": {
+    "counterUpsert": {
+      "apps/core/src/lib/image-studio/ad-eval-budget.ts": 2,
+      "apps/core/src/services/project-seo.service.ts": 2,
+      "apps/core/src/services/seo-connection-oauth.service.ts": 2,
+      "apps/core/src/services/studio-ad-headline.service.ts": 1
+    },
     "implicitManyToMany": {
       "packages/database/prisma/schema.prisma": 3
     },
