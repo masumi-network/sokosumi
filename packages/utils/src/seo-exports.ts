@@ -8,11 +8,6 @@ export {
 } from "./seo-audit-plan.js";
 export { seoBrandMatcher } from "./seo-brand.js";
 export {
-  SEO_CAPABILITIES,
-  SEO_CAPABILITY_GROUPS,
-  type SeoCapability,
-} from "./seo-capabilities.js";
-export {
   allowsSeoCompletionEvent,
   seoCompletionEvent,
 } from "./seo-completion-event.js";
