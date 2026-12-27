@@ -339,7 +339,8 @@ export function seoOtherDestinations(
     model.data.strategy,
     model.reviewDismissals,
   ).active.length;
-  if (places) destinations.authority ??= { kind: "promotion", count: places };
+  // Active opportunities take priority over work the user dismissed.
+  if (places) destinations.authority = { kind: "promotion", count: places };
   return destinations;
 }
 export type SeoOtherDestinations = ReturnType<typeof seoOtherDestinations>;
