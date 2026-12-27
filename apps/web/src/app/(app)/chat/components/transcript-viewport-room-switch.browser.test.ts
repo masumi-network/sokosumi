@@ -47,8 +47,6 @@ it.each([
     const visits = await visitRooms(query);
     const offEdge = visits.flatMap((frames, visit) =>
       frames
-        // Frame 0 is sampled before the switch commits.
-        .slice(1)
         .filter((frame) => frame.rowsInView === 0 || frame.jumpToLatest)
         .map((frame) => ({ visit, ...frame })),
     );

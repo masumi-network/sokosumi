@@ -32,6 +32,7 @@ Install engines once with `pnpm --filter web exec playwright install chromium we
 - **Keyboard.** WebKit's Tab skips buttons; press `Alt+Tab`.
 - **Fast animations.** A 200 ms slide can end before the next frame on a loaded runner. Read its keyframes in the same `ResizeObserver` delivery that starts it.
 - **Virtualized transcript.** The newest row can sit at the live edge while older rows still use estimated heights. For the 40-message history fixture, wait for the loading boundary to mount and measurements to settle before recording a baseline. Keep first-frame room-switch sampling separate.
+- **Frame sampling.** A state update made outside an event can commit more than one `requestAnimationFrame` later on a loaded runner. Count frames from the one whose DOM shows the new state, keyed on a marker other than what the test asserts; do not drop a fixed number of frames.
 - **Dependency scan.** Keep `optimizeDeps.entries` pointed at both test extensions, or Vite reloads during the first run.
 
 ## Playwright Test journeys
