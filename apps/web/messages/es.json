@@ -16879,6 +16879,8 @@
         "marketDemand": "Las palabras clave relevantes en {country} suman unas {count, number} búsquedas al mes.",
         "marketShipping": "La ficha del producto indica envíos a {country}.",
         "marketMore": "Cambiar mercado principal",
+        "marketHelp": "Elige dónde comprobar las posiciones en Google. El cambio no añade otro mercado de pago.",
+        "marketShowMore": "{count, plural, one {Mostrar # mercado más} other {Mostrar # mercados más}}",
         "extraMarketPreview": "Posiciones opcionales en {markets}, desde 500 créditos por mercado. Elige antes de iniciar la auditoría.",
         "extraRankings": "Posiciones en otros mercados",
         "localVersion": "Versión regional",

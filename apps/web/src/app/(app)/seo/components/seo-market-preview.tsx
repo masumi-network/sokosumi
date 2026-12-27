@@ -1,7 +1,7 @@
 "use client";
 
 import type { SeoBriefSuggestion } from "@sokosumi/core-client";
-import { ChevronDown, Globe2, Languages } from "lucide-react";
+import { Check, ChevronDown, Globe2, Languages } from "lucide-react";
 import { useLocale, useNow, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +9,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 import { SeoMarketFields } from "./seo-analysis-fields";
 import {
   initialSeoAnalysisMarket,
@@ -63,7 +64,8 @@ function PageLanguages({ page }: { page: SeoBriefSuggestion }) {
   );
 }
 
-function MarketEvidence({
+/** What Google, GA4 or the page itself says for the chosen market. */
+export function SeoMarketEvidence({
   markets,
   active,
 }: {
@@ -182,7 +184,7 @@ export function SeoMarketPreview({
             )}
           </div>
         )}
-        <MarketEvidence markets={markets} active={main} />
+        <SeoMarketEvidence markets={markets} active={main} />
       </>
     );
   return (
@@ -253,7 +255,7 @@ export function SeoMarketPreview({
           </SeoSetupStatus>
         )
       )}
-      <MarketEvidence markets={markets} active={main} />
+      <SeoMarketEvidence markets={markets} active={main} />
       {suggested.length > 0 && (
         <SeoSetupStatus found={false} suggested>
           {t("extraMarketPreview", {
@@ -273,6 +275,58 @@ export function SeoMarketPreview({
   );
 }
 
+/** Free choices of the main market, each with what speaks for it. */
+export function SeoMarketChoices({
+  options,
+  active,
+  choose,
+}: {
+  options: Markets["options"];
+  /** Marks the current market where the list keeps it, so a choice never takes its own button away. */
+  active?: SeoMarket;
+  choose: (market: SeoMarket) => void;
+}) {
+  const t = useTranslations("App.Seo.analysis");
+  const locale = useLocale();
+  return (
+    <ul>
+      {options.map((option) => {
+        const { countryCode, languageCode, clicks, ships } = option;
+        const chosen =
+          active?.countryCode === countryCode &&
+          active.languageCode === languageCode;
+        return (
+          <li key={countryCode + languageCode}>
+            <button
+              type="button"
+              aria-pressed={active ? chosen : undefined}
+              className={cn(
+                "flex w-full min-h-9 flex-wrap items-center justify-between gap-x-3 rounded-sm py-1 text-start hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+                active && "outline-hidden pointer-coarse:min-h-11",
+              )}
+              onClick={() => choose({ countryCode, languageCode })}
+            >
+              <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+                {seoMarketName(locale, countryCode, languageCode)}
+                {chosen && <Check aria-hidden className="size-4 shrink-0" />}
+              </span>
+              <span>
+                {option.completions
+                  ? t("countryGoals", { count: option.completions })
+                  : clicks
+                    ? t("countryClicks", { count: clicks })
+                    : ships
+                      ? t("shipsHere")
+                      : t("marketLanguage")}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** The ranking market is a single choice. The report can still compare other regions. */
 export function SeoMarketAlternatives({
   markets,
@@ -284,7 +338,6 @@ export function SeoMarketAlternatives({
   choose: (market: SeoMarket) => void;
 }) {
   const t = useTranslations("App.Seo.analysis");
-  const locale = useLocale();
   const other = markets.options.filter(
     (o) =>
       o.countryCode !== active.countryCode ||
@@ -292,7 +345,7 @@ export function SeoMarketAlternatives({
   );
   return (
     <>
-      <MarketEvidence markets={markets} active={active} />
+      <SeoMarketEvidence markets={markets} active={active} />
       {other.length > 0 && (
         <details className="group text-muted-foreground text-xs">
           <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-2 rounded-sm text-foreground text-sm focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -301,32 +354,7 @@ export function SeoMarketAlternatives({
             <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
           </summary>
           <p className="mb-1">{t("marketScope")}</p>
-          <ul>
-            {other.map((option) => {
-              const { countryCode, languageCode, clicks, ships } = option;
-              const name = seoMarketName(locale, countryCode, languageCode);
-              return (
-                <li key={countryCode + languageCode}>
-                  <button
-                    type="button"
-                    className="flex w-full min-h-9 flex-wrap items-center justify-between gap-x-3 rounded-sm py-1 text-start hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => choose({ countryCode, languageCode })}
-                  >
-                    <span className="font-medium text-foreground">{name}</span>
-                    <span>
-                      {option.completions
-                        ? t("countryGoals", { count: option.completions })
-                        : clicks
-                          ? t("countryClicks", { count: clicks })
-                          : ships
-                            ? t("shipsHere")
-                            : t("marketLanguage")}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <SeoMarketChoices options={other} choose={choose} />
         </details>
       )}
     </>

@@ -16879,6 +16879,8 @@
         "marketDemand": "Relevant keywords in {country} have an estimated {count, number} searches per month.",
         "marketShipping": "The product ships to {country}.",
         "marketMore": "Switch main market",
+        "marketHelp": "Choose where to check Google rankings. Switching won’t add a paid market.",
+        "marketShowMore": "{count, plural, one {Show # more market} other {Show # more markets}}",
         "extraMarketPreview": "Optional ranking checks for {markets}, from 500 credits each. Choose when you review the audit.",
         "extraRankings": "Extra ranking checks",
         "localVersion": "Local page version",
