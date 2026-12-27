@@ -82,3 +82,78 @@ it("lists one Project's tables and leaves its cursor behind when the filter clea
   );
   expect(screen.queryByText("Launch")).toBeNull();
 });
+
+it("keeps the search field, and shows no first use, while a cleared search loads", async () => {
+  const user = userEvent.setup();
+  let answer = () => {};
+  list.mockImplementation(async (query: { search?: string }) => {
+    if (query.search) return { items: [], nextCursor: null };
+    if (list.mock.calls.length > 1)
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+    return { items: [summary("1")], nextCursor: null };
+  });
+  render(
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={new QueryClient()}>
+        <TablesPage />
+      </QueryClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  await screen.findByText("1");
+  const field = screen.getByRole("searchbox");
+  await user.type(field, "zzz");
+  await screen.findByText("noMatches");
+  await user.clear(field);
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(3));
+
+  expect(screen.getByRole("searchbox")).toBe(field);
+  expect(screen.queryByText("empty")).toBeNull();
+  answer();
+  expect(await screen.findByText("1")).toBeVisible();
+});
+
+it("starts the list over when a later page has emptied", async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient();
+  let moved = false;
+  list.mockImplementation(async (query: { cursor?: string }) =>
+    query.cursor
+      ? { items: moved ? [] : [summary("2")], nextCursor: null }
+      : { items: [summary("1")], nextCursor: "c1" },
+  );
+  render(
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={client}>
+        <TablesPage />
+      </QueryClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  await user.click(await screen.findByRole("button", { name: "nextPage" }));
+  await screen.findByText("2");
+  moved = true;
+  await client.refetchQueries({ type: "active" });
+
+  expect(await screen.findByText("1")).toBeVisible();
+  expect(screen.queryByText("empty")).toBeNull();
+});
+
+it("keeps the rows when a later refresh fails", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={client}>
+        <TablesPage />
+      </QueryClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  await screen.findByText("1");
+  list.mockRejectedValue(new Error("offline"));
+  await client.refetchQueries();
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("list.loadError");
+  expect(screen.getByText("1")).toBeVisible();
+});

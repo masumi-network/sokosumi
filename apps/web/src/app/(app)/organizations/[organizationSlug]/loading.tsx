@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 export default function OrganizationLoadingPage() {
   return (
     <div className="min-h-full w-full">
-      <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+      <div className={cn(HOLDER_CLASS, "space-y-6")}>
         <DefaultLoading className="h-[300px] w-full border-none p-8" />
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreApiRequestError } from "@/lib/clients/core.request";
 import messages from "@/messages/en.json";
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   requireScope: vi.fn(),
   openScopeCreate: vi.fn(),
   setScopeCreateOpen: vi.fn(),
+  select: vi.fn(),
 }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/navigation", () => ({
@@ -48,16 +50,32 @@ vi.mock("@/lib/services/project.service", () => ({
     listProjects: mocks.listProjects,
   },
 }));
-vi.mock("./issues", () => ({ Issues: () => <p>Issue list</p> }));
+vi.mock("./issues", () => ({
+  Issues: ({ tabs }: { tabs: ReactNode }) => (
+    <div>
+      {tabs}
+      <p>Issue list</p>
+    </div>
+  ),
+}));
 
 vi.mock("@/app/components/project-scope/sidebar-project-scope-state", () => ({
   openProjectScope: (request: object) => mocks.requireScope(request),
   openScopeCreate: mocks.openScopeCreate,
   setScopeCreateOpen: mocks.setScopeCreateOpen,
 }));
-vi.mock("@/app/components/project-scope/use-scope-projects", () => ({
-  usePrefetchScopeProjects: () => () => undefined,
-  useHasAnyScopeProject: () => ({ isPending: false, hasProjects: true }),
+vi.mock("@/app/components/project-scope/use-scope-projects", async () => {
+  const { scopeProjectsState } = await import(
+    "@/app/components/project-scope/project-scope-fixtures"
+  );
+  return {
+    usePrefetchScopeProjects: () => () => undefined,
+    useHasAnyScopeProject: () => ({ isPending: false, hasProjects: true }),
+    useScopeProjects: () => scopeProjectsState(),
+  };
+});
+vi.mock("@/app/components/project-scope/use-project-scope", () => ({
+  useProjectScopeSwitch: () => ({ select: mocks.select }),
 }));
 
 import NewsletterIssuesPage, { generateMetadata } from "./page";
@@ -101,7 +119,7 @@ describe("newsletter issues page", () => {
     );
     expect(mocks.list).not.toHaveBeenCalled();
   });
-  it("selects Issues without a page header and keeps the project on every tab", async () => {
+  it("selects Issues and keeps the project on every tab", async () => {
     render(await NewsletterIssuesPage(PROPS));
     expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
     expect(screen.getByRole("link", { name: "Issues.title" })).toHaveAttribute(
@@ -142,18 +160,17 @@ describe("newsletter issues page", () => {
       </NextIntlClientProvider>,
     );
     expect(
-      screen.getByRole("heading", { level: 2, name: "pickProject" }),
+      screen.getByRole("heading", { level: 2, name: "Select a project" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("searchbox", { name: messages.App.PageSearch.find }),
+      screen.getByRole("searchbox", {
+        name: messages.App.ProjectScope.picker.search,
+      }),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("newsletter-backdrop")).toBeInTheDocument();
+    expect(screen.getByText("description")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Acme" }));
+    expect(mocks.select).toHaveBeenCalledExactlyOnceWith("p-1");
     expect(mocks.requireScope).not.toHaveBeenCalled();
-    const button = screen.getByRole("button", { name: "Select project" });
-    await user.click(button);
-    expect(mocks.requireScope).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ reason: "description", required: true }),
-    );
     expect(mocks.openScopeCreate).not.toHaveBeenCalled();
     expect(mocks.listProjects).not.toHaveBeenCalled();
     expect(mocks.list).not.toHaveBeenCalled();

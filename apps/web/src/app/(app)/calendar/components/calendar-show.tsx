@@ -53,7 +53,6 @@ export function CalendarShow({
       <PopoverTrigger asChild>
         <Button
           aria-label={t("show.title")}
-          className="max-md:size-11"
           data-testid="calendar-show"
           size="icon"
           variant="ghost"

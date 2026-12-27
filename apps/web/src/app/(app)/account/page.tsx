@@ -138,7 +138,7 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
     <div className="content-in min-h-full w-full">
       <h1 className="sr-only">{tAccountMeta("account")}</h1>
       <BillingPortalErrorToast generalMessage={tBilling("Errors.general")} />
-      <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+      <div className={cn(HOLDER_CLASS, "space-y-6")}>
         <AccountSettings
           accounts={accountsResult.isOk() ? accountsResult.value : []}
           xSignInEnabled={signInProviders.twitter}

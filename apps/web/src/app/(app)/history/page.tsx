@@ -109,36 +109,36 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
   };
 
   return (
-    <div className="content-in w-full">
-      <h1 className="sr-only">{t("Metadata.title")}</h1>
-      <div className="mx-auto flex w-full flex-col gap-6 pb-6">
-        <HistoryToolbar
-          activeOrganizationId={activeOrganizationId}
-          filters={filters}
-          projectOptions={projectOptions}
-          coworkerOptions={coworkerOptions}
-          resultsCountLabel={resultsCountLabel}
-          labels={{
-            search: {
-              placeholder: t("Search.placeholder"),
-              clear: t("Search.clear"),
-            },
-            filters: {
-              title: t("Filters.title"),
-              searchPlaceholder: t("Filters.searchPlaceholder"),
-              emptyResults: t("Filters.emptyResults"),
-              all: t("Filters.all"),
-              scopeLabel: t("Filters.scopeLabel"),
-              scopeOwned: t("Filters.scopeOwned"),
-              scopeWorkspace: t("Filters.scopeWorkspace"),
-              typeLabel: t("Filters.typeLabel"),
-              projectLabel: t("Filters.projectLabel"),
-              coworkerLabel: t("Filters.coworkerLabel"),
-              typeOptions: kindLabels,
-            },
-          }}
-        />
-
+    <div className="content-in w-full pb-6">
+      <HistoryToolbar
+        title={t("title")}
+        firstUse={historyPage.history.length === 0 && !emptyState.clearFilters}
+        activeOrganizationId={activeOrganizationId}
+        filters={filters}
+        projectOptions={projectOptions}
+        coworkerOptions={coworkerOptions}
+        resultsCountLabel={resultsCountLabel}
+        labels={{
+          search: {
+            placeholder: t("Search.placeholder"),
+            clear: t("Search.clear"),
+          },
+          filters: {
+            title: t("Filters.title"),
+            searchPlaceholder: t("Filters.searchPlaceholder"),
+            emptyResults: t("Filters.emptyResults"),
+            all: t("Filters.all"),
+            scopeLabel: t("Filters.scopeLabel"),
+            scopeOwned: t("Filters.scopeOwned"),
+            scopeWorkspace: t("Filters.scopeWorkspace"),
+            typeLabel: t("Filters.typeLabel"),
+            projectLabel: t("Filters.projectLabel"),
+            coworkerLabel: t("Filters.coworkerLabel"),
+            typeOptions: kindLabels,
+          },
+        }}
+      />
+      <div className="flex w-full flex-col gap-6">
         {filters.taskId ? (
           <div className="flex min-w-0 items-center gap-2 text-sm">
             <p className="text-muted-foreground min-w-0 truncate">

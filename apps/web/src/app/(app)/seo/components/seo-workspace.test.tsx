@@ -2986,7 +2986,8 @@ describe("SEO workspace integration", () => {
       };
       return found;
     };
-    // A typed name keeps its address line under it.
+    // A typed name keeps its address line: in the header, and under it on a
+    // phone. CSS shows one of the two.
     const typed = await pageLinks("Launch pages");
     expect(within(typed.title).queryByRole("link")).toBeNull();
     cleanup();
@@ -2994,7 +2995,7 @@ describe("SEO workspace integration", () => {
     expect(
       within(home.title).getByRole("link", { name: "example.com" }),
     ).toHaveAttribute("href", "https://example.com/");
-    expect(home.address).toBe(typed.address - 1);
+    expect(home.address).toBe(typed.address - 2);
   });
 
   it("keeps the page in view while another day loads, without a jump back to the first read", async () => {

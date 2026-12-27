@@ -173,6 +173,13 @@ beforeEach(() => {
   changeTaskScheduleStateMock.mockResolvedValue({ ok: true });
 });
 
+/** The list's rows, without the head. */
+function bodyRows() {
+  return within(screen.getByRole("table", { name: "Page.title" }))
+    .getAllByRole("row")
+    .slice(1);
+}
+
 describe("TaskSchedulesView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -195,7 +202,7 @@ describe("TaskSchedulesView", () => {
       target: { value: "payroll" },
     });
     await waitFor(() => {
-      const rows = screen.getAllByRole("listitem");
+      const rows = bodyRows();
       expect(rows).toHaveLength(2);
       expect(rows[0]).toHaveTextContent("Payroll");
       expect(rows[1]).toHaveTextContent("Weekly reminder");
@@ -219,7 +226,8 @@ describe("TaskSchedulesView", () => {
       }),
     ]);
 
-    const [weekly, paused] = screen.getAllByRole("listitem");
+    const [weekly, paused] = bodyRows();
+    if (!weekly || !paused) throw new Error("Missing schedule rows");
     const weeklyLink = within(weekly).getByRole("link", {
       name: /Weekly report/,
     });
@@ -228,7 +236,7 @@ describe("TaskSchedulesView", () => {
       "/schedules/01960001-0001-7001-8001-000000000001",
     );
     expect(weekly).toHaveTextContent("option.weeklyWithWeekdayTime");
-    expect(weekly).toHaveTextContent("nextRun(Mon, 9:00)");
+    expect(weekly).toHaveTextContent("Mon, 9:00");
     expect(weekly).toHaveTextContent("state.ACTIVE");
     expect(weekly).toHaveTextContent("Elena");
 
@@ -244,6 +252,7 @@ describe("TaskSchedulesView", () => {
       nextCursor: null,
     });
     renderView([schedule({})], { nextCursor: "next" });
+    expect(bodyRows()).toHaveLength(1);
     expect(screen.getByRole("radio", { name: "viewList" })).toHaveAttribute(
       "aria-checked",
       "true",
@@ -253,7 +262,7 @@ describe("TaskSchedulesView", () => {
     });
     await user.click(screen.getByRole("radio", { name: "viewGrid" }));
     expect(document.cookie).toContain("schedules_view_mode=grid");
-    expect(screen.getByRole("list")).toHaveAttribute("data-view", "grid");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getAllByTestId("schedule-row")).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "more" })).toHaveLength(2);
     expect(screen.getAllByTestId("schedule-row")[0]).toHaveTextContent(
@@ -261,7 +270,8 @@ describe("TaskSchedulesView", () => {
     );
     await user.click(screen.getByRole("radio", { name: "viewList" }));
     expect(document.cookie).toContain("schedules_view_mode=list");
-    expect(screen.getByRole("list")).toHaveAttribute("data-view", "list");
+    expect(bodyRows()).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "more" })).toHaveLength(2);
   });
 
   it("filters by state through the URL, keeping the other params", async () => {
@@ -295,14 +305,14 @@ describe("TaskSchedulesView", () => {
       { state: "PAUSED" },
     );
     expect(screen.getByRole("searchbox")).toHaveValue("weekly");
-    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(bodyRows()).toHaveLength(1);
   });
 
   it("names a stored member without adding them to the create picker", async () => {
     const user = userEvent.setup();
     renderView([schedule({ assigneeId: null, assigneeUserId: MEMBER.id })]);
 
-    expect(screen.getByRole("listitem")).toHaveTextContent("Maya");
+    expect(bodyRows()[0]).toHaveTextContent("Maya");
     await user.click(screen.getByRole("button", { name: "newSchedule" }));
 
     expect(scheduleDialogMock).toHaveBeenCalledWith(
@@ -313,7 +323,10 @@ describe("TaskSchedulesView", () => {
   it("clears the state filter", async () => {
     const user = userEvent.setup();
     searchParamsRef.current = new URLSearchParams("scheduleState=ENDED");
-    renderView([], { state: "ENDED" });
+    renderView([], {
+      state: "ENDED",
+      otherStateCounts: [{ state: "ACTIVE", count: 1 }],
+    });
 
     expect(screen.getByRole("tab", { name: "state.ENDED" })).toHaveAttribute(
       "aria-selected",
@@ -328,7 +341,11 @@ describe("TaskSchedulesView", () => {
     const user = userEvent.setup();
     renderView([]);
 
-    expect(screen.getByText("empty")).toBeInTheDocument();
+    expect(screen.getByText("empty.title")).toBeInTheDocument();
+    // Nothing to search, filter or lay out yet, and one button to start.
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "newSchedule" }));
 
     expect(
@@ -351,7 +368,7 @@ describe("TaskSchedulesView", () => {
     expect(
       screen.getByText("emptyFilteredOthers(stateCount.ACTIVE(17))"),
     ).toBeInTheDocument();
-    expect(screen.queryByText("empty")).not.toBeInTheDocument();
+    expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "showAll" }));
 
     expect(replaceMock).toHaveBeenCalledWith("/schedules");
@@ -444,7 +461,7 @@ describe("TaskSchedulesView", () => {
       ],
     });
 
-    expect(screen.getByText("empty")).toBeInTheDocument();
+    expect(screen.getByText("empty.title")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "showAll" }),
     ).not.toBeInTheDocument();
@@ -502,7 +519,7 @@ describe("TaskSchedulesView", () => {
       fireEvent.click(screen.getByRole("button", { name: "loadMore" }));
     });
     const link = await screen.findByRole("link", { name: "Older schedule" });
-    const row = link.closest("li");
+    const row = link.closest("tr");
     if (!row) throw new Error("Missing schedule row");
     await act(async () => {
       fireEvent.click(within(row).getByRole("button", { name: "pause" }));
@@ -523,7 +540,7 @@ describe("TaskSchedulesView", () => {
     });
     const refreshed = (
       await screen.findByRole("link", { name: "Older schedule" })
-    ).closest("li");
+    ).closest("tr");
     if (!refreshed) throw new Error("Missing refreshed row");
     expect(
       within(refreshed).getByRole("button", { name: "resume" }),

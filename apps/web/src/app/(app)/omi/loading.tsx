@@ -1,5 +1,6 @@
 import { getTranslations } from "next-intl/server";
 
+import { PageHeaderSkeleton } from "@/components/list-page-skeleton";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
@@ -11,14 +12,9 @@ export default async function OmiLoading() {
   const t = await getTranslations("Components.Ui");
 
   return (
-    <div
-      aria-busy="true"
-      aria-live="polite"
-      role="status"
-      className="flex w-full flex-col gap-4"
-    >
+    <div aria-busy="true" aria-live="polite" role="status" className="w-full">
       <span className="sr-only">{t("loading")}</span>
-      <Skeleton aria-hidden className="h-8 w-44 max-w-full" />
+      <PageHeaderSkeleton action />
       <div aria-hidden className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
         {Array.from({ length: 3 }, (_, index) => (
           <div key={index} className={cn(HOLDER_ITEM_CLASS, "space-y-2 p-4")}>

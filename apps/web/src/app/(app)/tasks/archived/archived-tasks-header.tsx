@@ -1,6 +1,9 @@
-import type { useTranslations } from "next-intl";
+"use client";
+
+import { useTranslations } from "next-intl";
 import { BackToTasksButton } from "@/app/tasks/components/back-to-tasks-button";
-import { TaskTitleHeading } from "@/app/tasks/components/task-title-heading";
+import { focusHeadingOnMount } from "@/app/tasks/components/task-title-heading";
+import { PageHeader } from "@/components/page-header";
 
 import { ArchivedSearchForm } from "./archived-search-form.client";
 
@@ -9,36 +12,35 @@ import { ArchivedSearchForm } from "./archived-search-form.client";
  * both draw it, so the list below starts at the same place in each.
  */
 export function ArchivedTasksHeader({
-  t,
   query,
+  searchable = true,
   searchInert = false,
 }: {
-  t: ReturnType<typeof useTranslations<"App.Tasks.Archived">>;
   query?: string;
+  /** False while nothing is archived: there is nothing to search. */
+  searchable?: boolean;
   /** The loading shell's search: what is typed there would be lost when the page lands. */
   searchInert?: boolean;
 }) {
+  const t = useTranslations("App.Tasks.Archived");
+
   return (
     <>
       <BackToTasksButton label={t("back")} />
-      <div className="flex flex-col gap-1">
-        {/* The loading shell's heading stays still: focus lands once, on the page. */}
-        {searchInert ? (
-          <h1 className="text-xl font-semibold">{t("title")}</h1>
-        ) : (
-          <TaskTitleHeading
-            focusKey="archived"
-            title={t("title")}
-            className="w-fit leading-normal tracking-normal"
-          />
-        )}
-        <p className="text-muted-foreground text-sm">{t("description")}</p>
-      </div>
-      <ArchivedSearchForm
-        query={query}
-        placeholder={t("searchPlaceholder")}
-        label={t("searchLabel")}
-        inert={searchInert}
+      <PageHeader
+        className="pb-0"
+        title={t("title")}
+        // The loading shell's heading stays still: focus lands once, on the page.
+        titleRef={searchInert ? undefined : focusHeadingOnMount}
+        search={
+          searchable ? (
+            <ArchivedSearchForm
+              query={query}
+              placeholder={t("searchLabel")}
+              inert={searchInert}
+            />
+          ) : undefined
+        }
       />
     </>
   );

@@ -256,11 +256,6 @@ vi.mock("./task-list-view", () => ({
     </div>
   ),
 }));
-vi.mock("./task-list-item", () => ({
-  TaskListItem: ({ compact }: { compact: boolean }) => (
-    <div data-testid="list-overlay" data-compact={compact} />
-  ),
-}));
 vi.mock("./task-card", () => ({
   TaskCard: ({ compact }: { compact: boolean }) => (
     <div data-testid="board-overlay" data-compact={compact} />
@@ -750,7 +745,7 @@ describe("TasksView without the task-board guide", () => {
   );
 });
 
-it("keeps board and list drag overlays in Compact", async () => {
+it("keeps the drag overlay, and the list a drag is left for, in Compact", async () => {
   const user = userEvent.setup();
   renderBoard([TASK], "compact");
   const onDragStart = dndContextPropsSpy.mock.calls.at(-1)?.[0]
@@ -771,7 +766,7 @@ it("keeps board and list drag overlays in Compact", async () => {
   );
   await user.click(screen.getByRole("button", { name: "Display" }));
   await user.click(screen.getByRole("radio", { name: "List" }));
-  expect(screen.getByTestId("list-overlay")).toHaveAttribute(
+  expect(screen.getByTestId("list-density")).toHaveAttribute(
     "data-compact",
     "true",
   );
@@ -1073,13 +1068,45 @@ describe("TasksView filtered empty state", () => {
     expect(focusedFilters).toBe(false);
   });
 
-  it("keeps the plain board when nothing is filtered", () => {
+  it("offers the first Task when nothing is filtered and none exists", async () => {
     render(emptyView(EMPTY_FILTERS));
 
-    expect(screen.getByTestId("board-density")).toBeInTheDocument();
+    expect(screen.getByText("List.empty.title")).toBeInTheDocument();
+    expect(screen.queryByTestId("board-density")).not.toBeInTheDocument();
     expect(
       screen.queryByText("Filters.noMatchesTitle"),
     ).not.toBeInTheDocument();
+
+    openNewTaskWizardMock.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "newTask" }));
+    expect(openNewTaskWizardMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the header controls in a project without Tasks", () => {
+    searchParamsRef.current = new URLSearchParams(`projectId=${PROJECT_ID}`);
+    render(emptyView({ ...EMPTY_FILTERS, projectId: PROJECT_ID }));
+
+    expect(screen.getByText("List.empty.title")).toBeInTheDocument();
+    expect(
+      screen.getByRole("searchbox", { name: "Search tasks" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the plain board when a column still counts Tasks past its page", () => {
+    render(
+      cloneElement(emptyView(EMPTY_FILTERS), {
+        columnHiddenCountById: {
+          backlog: 0,
+          todo: 0,
+          "in-progress": 0,
+          "input-required": 0,
+          done: 3,
+        },
+      }),
+    );
+
+    expect(screen.getByTestId("board-density")).toBeInTheDocument();
+    expect(screen.queryByText("List.empty.title")).not.toBeInTheDocument();
   });
 });
 

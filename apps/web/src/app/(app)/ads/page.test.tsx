@@ -8,7 +8,8 @@ import messages from "@/messages/en.json";
 const {
   adsServiceMock,
   connectionMock,
-  hasAnyScopeProjectMock,
+  hasProjectsMock,
+  selectMock,
   notFoundMock,
   projectServiceMock,
   requireScopeMock,
@@ -17,7 +18,8 @@ const {
 } = vi.hoisted(() => ({
   adsServiceMock: { listAccounts: vi.fn() },
   connectionMock: vi.fn(async () => undefined),
-  hasAnyScopeProjectMock: vi.fn(),
+  hasProjectsMock: { current: true },
+  selectMock: vi.fn(),
   notFoundMock: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
@@ -53,20 +55,29 @@ vi.mock("@/lib/services/project.service", () => ({
 }));
 
 // The selector itself lives in the header; this file only sees what the page
-// asks it for. The tabs read the URL through nuqs, and the backdrop reads
-// client translations. This file is about which state the page chooses.
+// asks it for. The tabs read the URL through nuqs. This file is about which
+// state the page chooses.
 vi.mock("@/app/components/project-scope/sidebar-project-scope-state", () => ({
   openProjectScope: requireScopeMock,
   openScopeCreate: openScopeCreateMock,
   setScopeCreateOpen: setScopeCreateOpenMock,
 }));
 
-vi.mock("@/app/components/project-scope/use-scope-projects", () => ({
-  useHasAnyScopeProject: hasAnyScopeProjectMock,
-}));
-
-vi.mock("./components/ads-no-project-backdrop", () => ({
-  AdsNoProjectBackdrop: () => <div data-testid="ads-backdrop" />,
+vi.mock("@/app/components/project-scope/use-scope-projects", async () => {
+  const { scopeProjectsState } = await import(
+    "@/app/components/project-scope/project-scope-fixtures"
+  );
+  return {
+    useHasAnyScopeProject: () => ({
+      isPending: false,
+      hasProjects: hasProjectsMock.current,
+    }),
+    useScopeProjects: () =>
+      scopeProjectsState(hasProjectsMock.current ? {} : { rows: [] }),
+  };
+});
+vi.mock("@/app/components/project-scope/use-project-scope", () => ({
+  useProjectScopeSwitch: () => ({ select: selectMock }),
 }));
 
 vi.mock("./components/ads-tabs", () => ({
@@ -74,17 +85,20 @@ vi.mock("./components/ads-tabs", () => ({
     accounts,
     campaigns,
     market,
+    newCampaign,
     projectId,
     toolbar,
   }: {
     accounts: { id: string }[];
     campaigns: React.ReactNode;
     market: React.ReactNode;
+    newCampaign: React.ReactNode;
     projectId: string;
     toolbar: React.ReactNode;
   }) => (
     <div data-testid="ads-tabs">
       {projectId}:{accounts.map(({ id }) => id).join(",")}
+      {newCampaign}
       {toolbar}
       {campaigns}
       {market}
@@ -93,6 +107,13 @@ vi.mock("./components/ads-tabs", () => ({
 }));
 
 vi.mock("./components/ads-campaigns-toolbar", () => ({
+  AdsNewCampaignButton: ({
+    account,
+    projectId,
+  }: {
+    account: { id: string };
+    projectId: string;
+  }) => <div data-testid="ads-new">{`${account.id}/${projectId}`}</div>,
   AdsCampaignsToolbar: ({
     account,
     range,
@@ -137,10 +158,7 @@ async function visit(searchParams: Record<string, string | undefined> = {}) {
 describe("AdsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    hasAnyScopeProjectMock.mockReturnValue({
-      isPending: false,
-      hasProjects: true,
-    });
+    hasProjectsMock.current = true;
     adsServiceMock.listAccounts.mockResolvedValue([]);
   });
 
@@ -151,16 +169,13 @@ describe("AdsPage", () => {
     expect(screen.getByTestId("ads-no-project")).toHaveTextContent(
       "App.Ads.pickBody",
     );
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "App.Ads.title",
+    );
+    await user.click(screen.getByRole("button", { name: "Acme" }));
+    expect(selectMock).toHaveBeenCalledExactlyOnceWith("p-1");
     expect(requireScopeMock).not.toHaveBeenCalled();
-    // Sample ads remain visible while the page's button opens the selector.
-    expect(screen.getByTestId("ads-no-project")).toContainElement(
-      screen.getByTestId("ads-backdrop"),
-    );
-    const button = screen.getByRole("button", { name: "Select project" });
-    await user.click(button);
-    expect(requireScopeMock).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ reason: "App.Ads.pickBody", required: true }),
-    );
     expect(openScopeCreateMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("ads-tabs")).not.toBeInTheDocument();
     expect(projectServiceMock.getProjectById).not.toHaveBeenCalled();
@@ -168,15 +183,14 @@ describe("AdsPage", () => {
 
   it("offers project creation in an empty workspace", async () => {
     const user = userEvent.setup();
-    hasAnyScopeProjectMock.mockReturnValue({
-      isPending: false,
-      hasProjects: false,
-    });
+    hasProjectsMock.current = false;
     await visit();
 
-    expect(screen.getByTestId("ads-backdrop")).toBeInTheDocument();
+    expect(
+      screen.getByText(messages.App.ProjectScope.picker.why.ads),
+    ).toBeInTheDocument();
     expect(requireScopeMock).not.toHaveBeenCalled();
-    const button = screen.getByRole("button", { name: "Create project" });
+    const button = screen.getByRole("button", { name: "New project" });
     await user.click(button);
 
     expect(requireScopeMock).toHaveBeenCalledExactlyOnceWith(
@@ -201,29 +215,21 @@ describe("AdsPage", () => {
     expect(screen.getByTestId("ads-no-project")).toHaveTextContent(
       "App.Ads.pickUnavailable",
     );
+    await user.click(screen.getByRole("button", { name: "Acme" }));
+    expect(selectMock).toHaveBeenCalledExactlyOnceWith("p-1");
     expect(requireScopeMock).not.toHaveBeenCalled();
-    expect(screen.getByTestId("ads-backdrop")).toBeInTheDocument();
-    const button = screen.getByRole("button", { name: "Select project" });
-    await user.click(button);
-    expect(requireScopeMock).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        reason: "App.Ads.pickUnavailable",
-        required: true,
-      }),
-    );
     expect(openScopeCreateMock).not.toHaveBeenCalled();
     expect(notFoundMock).not.toHaveBeenCalled();
   });
 
-  it("opens the scoped project's tabs under a hidden page heading", async () => {
+  it("opens the scoped project's tabs", async () => {
     projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
 
     await visit({ projectId: "project-1" });
 
     expect(projectServiceMock.getProjectById).toHaveBeenCalledWith("project-1");
-    const [heading] = screen.getAllByRole("heading", { level: 1 });
-    expect(heading).toHaveTextContent("App.Ads.title");
-    expect(heading).toHaveClass("sr-only");
+    // The tabs draw the page's one heading.
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
     expect(screen.queryByText("Launch plan")).not.toBeInTheDocument();
     expect(screen.getByTestId("ads-tabs")).toBeInTheDocument();
   });
@@ -257,6 +263,21 @@ describe("AdsPage", () => {
       expect(screen.getByTestId("ads-section")).toHaveTextContent(
         "account-1/30d",
       );
+      expect(screen.getByTestId("ads-new")).toHaveTextContent(
+        "account-1/project-1",
+      );
+    });
+
+    it("offers no new campaign on a project CMO runs", async () => {
+      projectServiceMock.getProjectById.mockResolvedValue({
+        ...PROJECT,
+        cmo: true,
+      });
+
+      await visit({ projectId: "project-1" });
+
+      expect(screen.getByTestId("ads-section")).toBeInTheDocument();
+      expect(screen.queryByTestId("ads-new")).not.toBeInTheDocument();
     });
 
     it("loads the account and range the URL names", async () => {

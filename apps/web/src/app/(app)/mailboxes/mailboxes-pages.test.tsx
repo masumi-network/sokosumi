@@ -892,7 +892,7 @@ describe("Mailbox pages", () => {
       ],
     });
     render(await MailboxesPage());
-    expect(screen.getByRole("link", { name: /Team/ })).toHaveTextContent("4");
+    expect(screen.getByRole("row", { name: /Team/ })).toHaveTextContent("4");
     expect(screen.getAllByText(/unreadMailThreads/)).toHaveLength(1);
   });
 
@@ -941,7 +941,7 @@ describe("Mailbox pages", () => {
         </MailboxUnreadProvider>
       </QueryClientProvider>,
     );
-    const row = screen.getByRole("link", { name: /Team/ });
+    const row = screen.getByRole("row", { name: /Team/ });
     expect(row).toHaveTextContent("1");
     await act(() => vi.advanceTimersByTimeAsync(60_010));
     if (shown) expect(row).toHaveTextContent(shown);

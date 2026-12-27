@@ -13,7 +13,7 @@ import { SeoAuditForm } from "./seo-audit-form";
 import { SeoOnboardingArt } from "./seo-onboarding-art";
 import type { useCreateSeoAudit } from "./use-create-seo-audit";
 
-export const SEO_ONBOARDING_TITLE_ID = "seo-onboarding-title";
+const SEO_ONBOARDING_TITLE_ID = "seo-onboarding-title";
 
 /** First run: one form to add a page, with the pricing line under it. */
 export function SeoAuditOnboarding({
@@ -34,9 +34,14 @@ export function SeoAuditOnboarding({
         )}
       >
         <div className="space-y-6 p-4 sm:p-8">
-          <p className="text-muted-foreground max-w-prose text-sm">
-            {t("onboarding.body")}
-          </p>
+          <div className="space-y-2">
+            <h2 id={SEO_ONBOARDING_TITLE_ID} className="text-lg font-semibold">
+              {t(projectId ? "onboarding.titleProject" : "onboarding.title")}
+            </h2>
+            <p className="text-muted-foreground max-w-prose text-sm">
+              {t("onboarding.body")}
+            </p>
+          </div>
           {/* The dialog's width: the button stays near the fields it submits. */}
           <div className="max-w-lg">
             <SeoAuditForm form={form} />

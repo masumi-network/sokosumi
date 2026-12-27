@@ -108,13 +108,13 @@ function generate(prompt = "a calm product shot") {
 }
 
 describe("what the composer says without being opened", () => {
-  it("uses the same side gutter as the chat composer", () => {
+  it("lines up with the page title", () => {
     render(<Harness initial={TARGET} onGenerate={vi.fn()} />);
     expect(
       screen
         .getByRole("textbox", { name: "promptPlaceholder" })
         .closest("form"),
-    ).toHaveClass("px-3", "md:px-5");
+    ).toHaveClass("px-4");
   });
 
   it("summarises the frame, resolution and format", () => {

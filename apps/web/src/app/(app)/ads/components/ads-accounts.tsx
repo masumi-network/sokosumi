@@ -7,10 +7,11 @@ import {
   ProjectAdProvider,
 } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS, META_ADS_OFFERED } from "@sokosumi/utils";
+import { Megaphone } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
 import { usePageListSearch } from "@/components/page-list-search";
 import {
   AlertDialog,
@@ -23,6 +24,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import {
   attachAdAccounts,
   discardAdConnection,
@@ -32,6 +34,7 @@ import {
 } from "@/lib/actions/ads/action";
 import type { ActionError } from "@/lib/actions/errors/action-error";
 import { useComposioConnection } from "@/lib/composio/use-composio-connection";
+import { cn } from "@/lib/utils";
 
 import { AdAccountPickerDialog } from "./ad-account-picker-dialog";
 
@@ -273,9 +276,9 @@ export function AdsAccounts({
       tabIndex={-1}
     >
       {accounts.length === 0 ? (
-        <EmptyState
-          // The empty tab sits on a panel like the rest of the page (DESIGN.md, Page surfaces).
-          className="bg-card-background rounded-xl p-8"
+        <PageEmpty
+          kind="first"
+          icon={Megaphone}
           action={connectControls}
           description={t(META_ADS_OFFERED ? "emptyBody" : "emptyBodyGoogle")}
           title={t("emptyTitle")}
@@ -283,11 +286,14 @@ export function AdsAccounts({
       ) : (
         <>
           {connectControls}
-          <ul aria-label={t("listLabel")} className="flex flex-col gap-4">
+          <ul
+            aria-label={t("listLabel")}
+            className={cn(LIST_BOX_CLASS, "divide-border divide-y")}
+          >
             {visibleAccounts.map((account) => (
               <li
                 key={account.id}
-                className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-4"
+                className="flex flex-col gap-2 px-3 py-2 md:flex-row md:items-center md:justify-between md:gap-4"
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{account.name}</p>

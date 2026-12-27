@@ -24,8 +24,8 @@ interface TasksViewToolbarActionsProps {
 }
 
 /**
- * The Tasks tab toolbar: the view switcher leads, and the Filters menu and
- * the view options menu take the right edge. Archived Tasks are another
+ * The Tasks page header: the view switcher is its tabs, and the view options
+ * menu is its ⋯ menu. Archived Tasks are another
  * way to see Tasks, so their link lives in the view options menu. New task
  * is the sidebar header's action; below md the create FAB covers creation.
  */

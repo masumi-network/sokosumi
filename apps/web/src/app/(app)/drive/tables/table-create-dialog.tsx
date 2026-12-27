@@ -12,7 +12,6 @@ import { Plus, Table, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, useRef, useState } from "react";
-import { DRIVE_HEADER_CONTROL_CLASS } from "@/app/drive/components/drive-view-layout";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -190,6 +189,7 @@ export function TableCreateDialog({
   workspaceId,
   sourceFile,
   attachment,
+  primary = false,
 }: {
   workspaceId: string | null;
   /**
@@ -200,6 +200,8 @@ export function TableCreateDialog({
   sourceFile?: { url: string; name: string; kind?: "csv" | "xlsx" };
   /** The trigger sits beside a chat attachment: quiet, and labelled on phones too. */
   attachment?: boolean;
+  /** The one step of a page with no table yet. */
+  primary?: boolean;
 }) {
   const t = useTranslations("App.Tables");
   const router = useRouter();
@@ -405,12 +407,10 @@ export function TableCreateDialog({
         ) : (
           /* The Files toolbar states the house rule for this row: 32px
         controls, and the view's own create action is the solid one. */
-          /* This trigger sits inside the drive header row's `@container`, so it
-        takes that row's shared height rather than open-coding one: a control
-        here taller than the tab strip lifts the row and moves the strip. */
           <Button
-            size="sm"
-            className={cn("gap-1.5", DRIVE_HEADER_CONTROL_CLASS)}
+            size={primary ? "default" : "sm"}
+            variant={primary ? "primary" : "default"}
+            className="gap-1.5"
           >
             <Plus aria-hidden className="size-4" />
             {t("newTable")}

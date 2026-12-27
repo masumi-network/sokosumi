@@ -1,32 +1,18 @@
 import { getTranslations } from "next-intl/server";
 
 import {
-  HOLDER_CLASS,
-  HOLDER_ITEM_CLASS,
-} from "@/components/ui/holder-surface";
-import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
+  ListTableSkeleton,
+  PageHeaderSkeleton,
+} from "@/components/list-page-skeleton";
 
 export default async function MailboxesLoading() {
-  const t = await getTranslations("Components.Ui");
+  const t = await getTranslations();
 
   return (
-    <div
-      aria-busy="true"
-      aria-live="polite"
-      role="status"
-      className="flex w-full flex-col gap-4"
-    >
-      <span className="sr-only">{t("loading")}</span>
-      <Skeleton aria-hidden className="h-8 w-44 max-w-full" />
-      <div aria-hidden className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
-        {Array.from({ length: 3 }, (_, index) => (
-          <div key={index} className={cn(HOLDER_ITEM_CLASS, "space-y-2 p-4")}>
-            <Skeleton className="h-4 w-48 max-w-full" />
-            <Skeleton className="h-3 w-3/4" />
-          </div>
-        ))}
-      </div>
+    <div aria-busy="true" aria-live="polite" role="status" className="w-full">
+      <span className="sr-only">{t("Components.Ui.loading")}</span>
+      <PageHeaderSkeleton title={t("App.Mailboxes.title")} />
+      <ListTableSkeleton rows={3} />
     </div>
   );
 }

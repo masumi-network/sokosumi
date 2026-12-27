@@ -2,19 +2,20 @@
 import type { DataRoom } from "@sokosumi/core-client";
 import { postDriveFolders } from "@sokosumi/core-client";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowUpRight,
-  ChevronRight,
-  FolderOpen,
-  LockKeyhole,
-  Plus,
-} from "lucide-react";
+import { ArrowUpRight, FolderOpen, LockKeyhole, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
+import { ListTableSkeleton } from "@/components/list-page-skeleton";
+import { type ListColumn, ListRow, ListTable } from "@/components/list-table";
+import {
+  usePageListSearch,
+  usePageSearchControl,
+} from "@/components/page-list-search";
+import { PageListSearchField } from "@/components/page-list-search-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,11 +25,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  HOLDER_CLASS,
-  HOLDER_ITEM_CLASS,
-  HOLDER_ITEM_HOVER_CLASS,
-} from "@/components/ui/holder-surface";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -39,9 +35,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
-import { cn } from "@/lib/utils";
 import {
   createDataRoom,
   dataRoomRefusal,
@@ -61,11 +55,14 @@ function roomName(room: DataRoom): string {
   return room.title ?? room.folderPath.split("/").at(-1) ?? room.folderPath;
 }
 
+type RoomColumn = "folder" | "storage" | "created";
+
 /** Every room of the workspace, newest first, and the way to open one more. */
 export function DataRoomsList({ organizationId }: { organizationId: string }) {
   const t = useTranslations("App.Company.dataRooms");
   const tError = useTranslations("App.Error");
   const tRoom = useTranslations("App.Drive.DataRoom");
+  const tSearch = useTranslations("App.PageSearch");
   const format = useFormatter();
   const store: FileStore = { scope: "org", organizationId };
   const [making, setMaking] = useState(false);
@@ -73,97 +70,140 @@ export function DataRoomsList({ organizationId }: { organizationId: string }) {
     ...splitDriveQueryKey(driveQueryKeys.dataRooms(store)),
     queryFn: ({ signal }) => fetchDataRooms(store, { signal }),
   });
-  const list = (rooms.data ?? []).toSorted((a, b) =>
-    b.createdAt.localeCompare(a.createdAt),
+  const { query, clear } = usePageSearchControl();
+  const list = usePageListSearch(
+    (rooms.data ?? []).toSorted((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    ),
+    (room) => ({ primary: [roomName(room)], secondary: [room.folderPath] }),
+  );
+  const isFirstUse = rooms.isSuccess && rooms.data.length === 0;
+  const columns: ListColumn<RoomColumn>[] = [
+    {
+      id: "folder",
+      label: t("folder"),
+      className: "hidden w-64 @3xl/list:table-cell",
+    },
+    {
+      id: "storage",
+      label: t("columns.storage"),
+      className: "hidden w-44 @xl/list:table-cell",
+    },
+    {
+      id: "created",
+      label: t("columns.created"),
+      className: "hidden w-32 @xl/list:table-cell",
+    },
+  ];
+  const storageLabel = (room: DataRoom) =>
+    room.storage === "private" ? t("private") : t("columns.moving");
+  const makeButton = (
+    <Button size="sm" onClick={() => setMaking(true)}>
+      <Plus aria-hidden className="size-4" />
+      {t("make")}
+    </Button>
   );
 
   return (
     <CompanyPage
       title={t("title")}
-      actions={
-        <Button size="sm" onClick={() => setMaking(true)}>
-          <Plus aria-hidden className="size-4" />
-          {t("make")}
-        </Button>
-      }
+      // The first empty page holds the button itself.
+      actions={isFirstUse ? null : makeButton}
+      search={rooms.data?.length ? <PageListSearchField /> : null}
     >
-      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
-        {rooms.isPending ? (
-          <>
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
-          </>
-        ) : rooms.isError ? (
-          <EmptyState
-            icon={LockKeyhole}
-            title={tError("title")}
-            description={tError("description")}
-            messageRole="alert"
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                loading={rooms.isFetching}
-                onClick={() => void rooms.refetch()}
-              >
-                {tError("tryAgain")}
-              </Button>
-            }
-          />
-        ) : list.length === 0 ? (
-          <EmptyState
-            icon={LockKeyhole}
-            title={t("emptyTitle")}
-            description={t("empty")}
-            action={
+      {rooms.isPending ? (
+        <ListTableSkeleton rows={3} />
+      ) : rooms.isError ? (
+        <PageEmpty
+          kind="error"
+          title={tError("title")}
+          description={tError("description")}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              loading={rooms.isFetching}
+              onClick={() => void rooms.refetch()}
+            >
+              {tError("tryAgain")}
+            </Button>
+          }
+        />
+      ) : isFirstUse ? (
+        <PageEmpty
+          kind="first"
+          icon={LockKeyhole}
+          title={t("emptyTitle")}
+          description={t("empty")}
+          action={
+            <>
+              {makeButton}
               <Button asChild variant="outline" size="sm">
                 <Link href="/drive?view=workspace">
                   {t("openFiles")}
                   <ArrowUpRight aria-hidden className="size-4" />
                 </Link>
               </Button>
-            }
-          />
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {list.map((room) => (
-              <li
-                key={room.id}
-                className={cn(
-                  HOLDER_ITEM_CLASS,
-                  HOLDER_ITEM_HOVER_CLASS,
-                  "flex min-h-14 items-center gap-2 pr-2",
-                )}
-              >
-                <Link
-                  href={`/company/data-rooms/${encodeURIComponent(room.id)}`}
-                  className="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pl-3 outline-none focus-visible:ring-2"
-                >
-                  <span className="bg-quinary text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
-                    <LockKeyhole aria-hidden className="size-4" />
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-sm font-medium">
-                      {roomName(room)}
+            </>
+          }
+        />
+      ) : list.length === 0 ? (
+        <PageEmpty
+          kind="none"
+          title={tSearch("noMatches")}
+          description={tSearch("noMatchesDescription", { query })}
+          action={
+            clear ? (
+              <Button variant="outline" onClick={clear}>
+                {tSearch("clear")}
+              </Button>
+            ) : null
+          }
+        />
+      ) : (
+        <ListTable
+          label={t("title")}
+          title={t("name")}
+          columns={columns}
+          actionsLabel={tRoom("openFolder")}
+        >
+          {list.map((room) => (
+            <ListRow
+              key={room.id}
+              columns={columns}
+              href={`/company/data-rooms/${encodeURIComponent(room.id)}`}
+              lead={
+                <LockKeyhole
+                  aria-hidden
+                  className="text-muted-foreground size-4"
+                />
+              }
+              title={roomName(room)}
+              // The columns a narrow list has no room for.
+              below={
+                <>
+                  <p className="text-muted-foreground truncate ps-7.5 @3xl/list:hidden">
+                    {room.folderPath}
+                    <span className="@xl/list:hidden">
+                      {" "}
+                      · {storageLabel(room)}
                     </span>
-                    <span className="text-muted-foreground truncate text-xs">
-                      {room.folderPath} ·{" "}
-                      {room.storage === "private"
-                        ? t("private")
-                        : tRoom(`storage.${room.storage}`)}
-                    </span>
-                  </span>
-                  <span className="text-muted-foreground hidden text-xs tabular-nums sm:inline">
-                    {format.dateTime(new Date(room.createdAt), {
-                      dateStyle: "medium",
-                    })}
-                  </span>
-                  <ChevronRight
-                    aria-hidden
-                    className="text-muted-foreground size-4 shrink-0"
-                  />
-                </Link>
+                  </p>
+                  {room.storage === "private" ? null : (
+                    <p className="text-muted-foreground pb-1 ps-7.5 text-pretty">
+                      {tRoom(`storage.${room.storage}`)}
+                    </p>
+                  )}
+                </>
+              }
+              cells={{
+                folder: <span className="truncate">{room.folderPath}</span>,
+                storage: <span className="truncate">{storageLabel(room)}</span>,
+                created: format.dateTime(new Date(room.createdAt), {
+                  dateStyle: "medium",
+                }),
+              }}
+              actions={
                 <Button
                   asChild
                   variant="ghost"
@@ -176,11 +216,11 @@ export function DataRoomsList({ organizationId }: { organizationId: string }) {
                     <FolderOpen aria-hidden className="size-4" />
                   </Link>
                 </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+              }
+            />
+          ))}
+        </ListTable>
+      )}
       {making ? (
         <MakeRoomDialog store={store} onClose={() => setMaking(false)} />
       ) : null}

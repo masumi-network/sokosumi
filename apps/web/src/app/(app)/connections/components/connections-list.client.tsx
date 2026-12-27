@@ -28,12 +28,14 @@ import {
   AgentTile,
 } from "@/components/agents/directory/agent-tile";
 import { AgentsSection } from "@/components/agents/directory/agents-page";
+import { AGENTS_PAGE_CLASS } from "@/components/agents/directory/agents-page-classes";
+import { PageEmpty } from "@/components/common/page-empty";
+import { PageHeader } from "@/components/page-header";
+import { PageSearchField } from "@/components/page-search-field";
 import { BotFace, botFaceSeed } from "@/components/soko-bot/bot-face";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { HOLDER_CLASS } from "@/components/ui/holder-surface";
-import { Input } from "@/components/ui/input";
 import {
   Sheet,
   SheetContent,
@@ -41,10 +43,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { useConnectionReturn } from "@/hooks/effects/use-connection-return";
 import {
   disconnectSokoBotIntegrationAction,
@@ -97,6 +97,8 @@ function readHidden(): CalendarPrefs {
 
 export function ConnectionsList({ initial }: { initial: Connections | null }) {
   const t = useTranslations("App.Connections.List");
+  const tError = useTranslations("App.Error");
+  const tSearch = useTranslations("App.PageSearch");
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -217,19 +219,26 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
 
   return (
     <>
-      <h1 className="sr-only">{t("title")}</h1>
-      <AgentsSection
-        id="connections-services-title"
-        title={t("serviceTitle")}
-        note={t("serviceNote")}
-        action={
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto">
+      <PageHeader
+        title={t("title")}
+        search={
+          data ? (
+            <PageSearchField
+              inHeader
+              value={query}
+              maxLength={100}
+              onValueChange={setQuery}
+              placeholder={t("search")}
+            />
+          ) : null
+        }
+        tabs={
+          data ? (
             <ToggleGroup
               type="single"
               aria-label={t("filter")}
               value={filter}
               onValueChange={(v) => v && setFilter(v as Filter)}
-              className="max-w-full min-w-0 justify-start overflow-x-auto"
             >
               {(["all", "connected", "available"] as const).map((f) => (
                 <ToggleGroupItem key={f} value={f} className="flex-none">
@@ -242,101 +251,118 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
                 </ToggleGroupItem>
               )}
             </ToggleGroup>
-            <Input
-              type="search"
-              value={query}
-              maxLength={100}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("searchPlaceholder")}
-              aria-label={t("search")}
-              className="md:w-40"
-            />
-          </div>
+          ) : null
         }
-      >
-        {!data && (
-          <p role="alert" className="text-destructive px-2 py-6 text-sm">
-            {t("loadError")}{" "}
-            <button
-              type="button"
-              className="underline"
-              onClick={() => void reload()}
-            >
-              {t("retry")}
-            </button>
-          </p>
-        )}
-        {data && !visible.length && (
-          <p className="text-muted-foreground px-2 py-6 text-center text-sm">
-            {t("empty")}
-          </p>
-        )}
-        {data &&
-          groups.map(([slug, group]) => {
-            const all = group.rows;
-            // A long group shows its connected cards and a few more until asked.
-            const rows =
-              filtering || expanded.has(slug)
-                ? all
-                : all.filter(
-                    (c, i) => c.status !== "not_connected" || i < GROUP_CAP,
-                  );
-            if (!rows.length) return null;
-            return (
-              <div key={slug} className="flex flex-col gap-2">
-                <h3 className="text-muted-foreground px-2 pt-1 text-xs font-medium">
-                  {(GROUP_SLUGS as readonly string[]).includes(slug)
-                    ? t(`groups.${slug as (typeof GROUP_SLUGS)[number]}`)
-                    : group.name}
-                </h3>
-                <ul className={AGENT_TILE_GRID_CLASS}>
-                  {rows.map((c) => (
-                    <li
-                      key={`${c.provider}-${c.connectionId ?? "none"}-${c.owner}-${c.ownerName ?? ""}`}
-                      id={`connection-${c.provider}`}
-                      className={cn(
-                        "rounded-lg",
-                        highlight === c.provider && "ring-ring ring-2",
-                      )}
-                    >
-                      <ConnectionTile
-                        c={c}
-                        busy={busy === c.provider}
-                        onOpen={() => openDetail(c)}
-                        onConnect={() => connect(c)}
-                      />
-                    </li>
-                  ))}
-                </ul>
-                {rows.length < all.length && (
+      />
+      <div className={AGENTS_PAGE_CLASS}>
+        <AgentsSection
+          id="connections-services-title"
+          title={t("serviceTitle")}
+          note={t("serviceNote")}
+        >
+          {!data && (
+            <PageEmpty
+              kind="error"
+              title={t("loadError")}
+              description={tError("description")}
+              action={
+                <Button variant="outline" onClick={() => void reload()}>
+                  {t("retry")}
+                </Button>
+              }
+            />
+          )}
+          {data && !visible.length && (
+            <PageEmpty
+              kind="none"
+              title={t("empty")}
+              description={
+                q
+                  ? tSearch("noMatchesDescription", { query: query.trim() })
+                  : t("serviceNote")
+              }
+              action={
+                filtering ? (
                   <Button
-                    variant="ghost"
-                    size="sm"
-                    className="self-start"
-                    onClick={() => setExpanded(new Set(expanded).add(slug))}
+                    variant="outline"
+                    onClick={() => {
+                      setQuery("");
+                      setFilter("all");
+                    }}
                   >
-                    {t("showMore", { count: all.length - rows.length })}
+                    {q ? tSearch("clear") : t("filters.all")}
                   </Button>
-                )}
-              </div>
-            );
-          })}
-      </AgentsSection>
+                ) : undefined
+              }
+            />
+          )}
+          {data &&
+            groups.map(([slug, group]) => {
+              const all = group.rows;
+              // A long group shows its connected cards and a few more until asked.
+              const rows =
+                filtering || expanded.has(slug)
+                  ? all
+                  : all.filter(
+                      (c, i) => c.status !== "not_connected" || i < GROUP_CAP,
+                    );
+              if (!rows.length) return null;
+              return (
+                <div key={slug} className="flex flex-col gap-2">
+                  <h3 className="text-muted-foreground pt-1 text-xs font-medium">
+                    {(GROUP_SLUGS as readonly string[]).includes(slug)
+                      ? t(`groups.${slug as (typeof GROUP_SLUGS)[number]}`)
+                      : group.name}
+                  </h3>
+                  <ul className={AGENT_TILE_GRID_CLASS}>
+                    {rows.map((c) => (
+                      <li
+                        key={`${c.provider}-${c.connectionId ?? "none"}-${c.owner}-${c.ownerName ?? ""}`}
+                        id={`connection-${c.provider}`}
+                        className={cn(
+                          "rounded-lg",
+                          highlight === c.provider && "ring-ring ring-2",
+                        )}
+                      >
+                        <ConnectionTile
+                          c={c}
+                          busy={busy === c.provider}
+                          onOpen={() => openDetail(c)}
+                          onConnect={() => connect(c)}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                  {rows.length < all.length && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="self-start"
+                      onClick={() => setExpanded(new Set(expanded).add(slug))}
+                    >
+                      {t("showMore", { count: all.length - rows.length })}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+        </AgentsSection>
 
-      <AgentsSection
-        id="connections-agent-title"
-        title={t("agentTitle")}
-        note={t("agentNote")}
-      >
-        <ul className={AGENT_TILE_GRID_CLASS}>
-          <li>
-            <McpCard />
-          </li>
-          <li>
-            <CliCard />
-          </li>
-        </ul>
-      </AgentsSection>
+        <AgentsSection
+          id="connections-agent-title"
+          title={t("agentTitle")}
+          note={t("agentNote")}
+        >
+          <ul className={AGENT_TILE_GRID_CLASS}>
+            <li>
+              <McpCard />
+            </li>
+            <li>
+              <CliCard />
+            </li>
+          </ul>
+        </AgentsSection>
+      </div>
 
       <Sheet
         open={!!open}
@@ -362,35 +388,6 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
         )}
       </Sheet>
     </>
-  );
-}
-
-export function ConnectionsListSkeleton() {
-  const tUi = useUiMessages();
-
-  return (
-    <section
-      data-testid="connections-loading"
-      aria-label={tUi("connections")}
-      aria-busy="true"
-      className="flex flex-col gap-4"
-    >
-      <div className="flex flex-col gap-1 px-1">
-        <Skeleton className="h-6 w-40" />
-        <Skeleton className="h-4 w-64" />
-      </div>
-      <div className={HOLDER_CLASS}>
-        <div className={AGENT_TILE_GRID_CLASS}>
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton
-              key={i}
-              data-testid="connections-loading-row"
-              className="h-32 w-full rounded-lg"
-            />
-          ))}
-        </div>
-      </div>
-    </section>
   );
 }
 

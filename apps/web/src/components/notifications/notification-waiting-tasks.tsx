@@ -13,6 +13,7 @@ import { getTaskStatusMarker } from "@/app/tasks/components/task-status-badge";
 import { taskHref } from "@/app/tasks/utils/task-href";
 import {
   usePageListSearch,
+  usePageSearchPagination,
   usePageSearchQuery,
 } from "@/components/page-list-search";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -392,7 +393,7 @@ export function NotificationWaitingTasks({
   const tCenter = useTranslations("Components.NotificationCenter");
   const formatTime = useNotificationTimeFormatter();
   const query = usePageSearchQuery();
-  const { data, isError, isFetching, refetch } = useNeedsYouTasks(
+  const { data, isError, isFetching, isLoading, refetch } = useNeedsYouTasks(
     Boolean(query),
   );
   const tasks = usePageListSearch(data?.tasks ?? [], (task) => ({
@@ -404,6 +405,7 @@ export function NotificationWaitingTasks({
       isWaitingStatus(task.status) ? t(`status.${task.status}`) : null,
     ],
   }));
+  usePageSearchPagination(null, isFetching, refetch, isError || isLoading);
   // The panel and the page can both be open, so the heading id is per frame.
   const headingId = useId();
 

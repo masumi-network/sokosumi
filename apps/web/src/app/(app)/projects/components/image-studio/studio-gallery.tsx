@@ -11,14 +11,16 @@ import {
   MoreHorizontal,
   Play,
   Quote,
+  SearchX,
   Shuffle,
 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
-import { useState, useTransition } from "react";
+import { useTransition } from "react";
+import { PageEmpty } from "@/components/common/page-empty";
 import {
   usePageListSearch,
-  usePageSearchQuery,
+  usePageSearchControl,
 } from "@/components/page-list-search";
 
 import { Button } from "@/components/ui/button";
@@ -68,6 +70,7 @@ export function StudioGallery({
   assets,
   cancelRequestedJobIds,
   catalog,
+  groupByProduct = true,
   labels,
   onCancelJob,
   onCompare,
@@ -89,6 +92,7 @@ export function StudioGallery({
   /** Jobs the provider has agreed to stop, which may still finish anyway. */
   cancelRequestedJobIds: string[];
   catalog: StudioCatalog;
+  groupByProduct?: boolean;
   labels: StudioLabels;
   /** Omitted, with the draw actions below, in a read-only studio. */
   onCancelJob?: (jobId: string) => void;
@@ -116,8 +120,7 @@ export function StudioGallery({
   const [scheduling, startScheduling] = useTransition();
   const format = useFormatter();
   const t = useTranslations("App.Studio");
-  const [groupByProduct, setGroupByProduct] = useState(true);
-  const hasProducts = assets.some((asset) => asset.product);
+  const tSearch = useTranslations("App.PageSearch");
 
   // Chat order: oldest at the top, newest (and anything in flight) at the
   // bottom. Grouping is one pass: a new group starts whenever the calendar day
@@ -142,7 +145,8 @@ export function StudioGallery({
       ...asset.myReasons,
     ],
   }));
-  const searching = Boolean(usePageSearchQuery());
+  const { query, clear } = usePageSearchControl();
+  const searching = Boolean(query);
   const visibleJobs = usePageListSearch(activeJobs, (job) => ({
     primary: [job.prompt, job.id],
     secondary: [job.model, job.status],
@@ -151,6 +155,9 @@ export function StudioGallery({
     primary: [request.prompt],
     secondary: [request.modelId],
   }));
+  const nothingMatches =
+    searching &&
+    visibleAssets.length + visibleJobs.length + visibleQueue.length === 0;
   for (const asset of visibleAssets) {
     const ms = epochMs(asset.createdAt);
     const date = ms === null ? null : new Date(ms);
@@ -194,20 +201,21 @@ export function StudioGallery({
       <h2 className="sr-only" id="studio-gallery-heading">
         {t("adGallery")}
       </h2>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        {sort ? <GallerySort /> : null}
-        {hasProducts && sort !== "best" ? (
-          <Button
-            aria-pressed={groupByProduct}
-            onClick={() => setGroupByProduct((current) => !current)}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {t("groupByProduct")}
-          </Button>
-        ) : null}
-      </div>
+      {nothingMatches ? (
+        <PageEmpty
+          kind="none"
+          icon={SearchX}
+          title={tSearch("noMatches")}
+          description={tSearch("noMatchesDescription", { query })}
+          action={
+            clear ? (
+              <Button onClick={clear} type="button" variant="outline">
+                {tSearch("clear")}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
       {[...groups].map(([key, group]) => (
         <div className="mt-6 first-of-type:mt-0" key={key}>
           {group.title ? (
@@ -607,6 +615,38 @@ function PendingTile({
       <p className="text-muted-foreground line-clamp-2 text-xs">{prompt}</p>
       {children}
     </div>
+  );
+}
+
+/** The gallery's order and grouping, in the page header. */
+export function StudioGalleryFilters({
+  groupByProduct,
+  hasProducts,
+  onGroupByProductChange,
+  sort,
+}: {
+  groupByProduct: boolean;
+  hasProducts: boolean;
+  onGroupByProductChange: (value: boolean) => void;
+  /** Omitted where the gallery has one fixed order. */
+  sort?: StudioSort;
+}) {
+  const t = useTranslations("App.Studio");
+  return (
+    <>
+      {hasProducts && sort !== "best" ? (
+        <Button
+          aria-pressed={groupByProduct}
+          onClick={() => onGroupByProductChange(!groupByProduct)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {t("groupByProduct")}
+        </Button>
+      ) : null}
+      {sort ? <GallerySort /> : null}
+    </>
   );
 }
 

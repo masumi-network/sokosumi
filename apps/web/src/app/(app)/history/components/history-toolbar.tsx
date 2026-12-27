@@ -7,7 +7,7 @@ import type {
   HistoryType,
   ProjectFilterOption,
 } from "@/app/history/utils/history-filters";
-import { PageSearchActions } from "@/components/page-search-actions";
+import { PageHeader } from "@/components/page-header";
 
 import { HistoryExportMenu } from "./history-export-menu";
 import { HistorySearch } from "./history-search";
@@ -17,6 +17,9 @@ import {
 } from "./history-view-filters";
 
 interface HistoryToolbarProps {
+  title: string;
+  /** No record in this scope and no filter set: there is nothing to search or export. */
+  firstUse?: boolean;
   activeOrganizationId: string | null;
   filters: HistoryFilters;
   projectOptions: ProjectFilterOption[];
@@ -43,7 +46,10 @@ interface HistoryToolbarProps {
   };
 }
 
+/** The page's header: export and search beside the title, filters below it. */
 export function HistoryToolbar({
+  title,
+  firstUse = false,
   activeOrganizationId,
   filters,
   projectOptions,
@@ -56,42 +62,54 @@ export function HistoryToolbar({
   const [searchResets, setSearchResets] = useState(0);
 
   return (
-    <div data-history-toolbar className="flex flex-col gap-3">
-      <div className="@container/page-toolbar flex flex-wrap items-center gap-2 sm:gap-3">
-        <p
-          className="text-muted-foreground shrink-0 text-sm md:hidden"
-          aria-live="polite"
-        >
-          {resultsCountLabel}
-        </p>
-        <PageSearchActions>
-          <HistorySearch
-            key={searchResets}
-            activeOrganizationId={activeOrganizationId}
-            projectOptions={projectOptions}
-            labels={labels.search}
-          />
-          <div
-            data-history-filters
-            className="flex shrink-0 items-center gap-2"
-          >
-            <HistoryExportMenu filters={filters} />
-            <HistoryViewFilters
+    <div data-history-toolbar>
+      <PageHeader
+        title={title}
+        actions={firstUse ? null : <HistoryExportMenu filters={filters} />}
+        search={
+          firstUse ? null : (
+            <HistorySearch
+              key={searchResets}
               activeOrganizationId={activeOrganizationId}
               projectOptions={projectOptions}
-              coworkerOptions={coworkerOptions}
-              labels={labels.filters}
+              labels={labels.search}
             />
-          </div>
-        </PageSearchActions>
-      </div>
-      <HistoryActiveFilters
-        onSearchReset={() => setSearchResets((count) => count + 1)}
-        activeOrganizationId={activeOrganizationId}
-        projectOptions={projectOptions}
-        coworkerOptions={coworkerOptions}
-        labels={labels.filters}
+          )
+        }
+        tabs={
+          firstUse ? null : (
+            <p
+              className="text-muted-foreground shrink-0 text-sm md:hidden"
+              aria-live="polite"
+            >
+              {resultsCountLabel}
+            </p>
+          )
+        }
+        filters={
+          // Your own list can be empty while the workspace's is not: the
+          // scope filter stays in an organization.
+          firstUse && !activeOrganizationId ? null : (
+            <div data-history-filters className="flex shrink-0 items-center">
+              <HistoryViewFilters
+                activeOrganizationId={activeOrganizationId}
+                projectOptions={projectOptions}
+                coworkerOptions={coworkerOptions}
+                labels={labels.filters}
+              />
+            </div>
+          )
+        }
       />
+      <div className="pb-4 empty:hidden">
+        <HistoryActiveFilters
+          onSearchReset={() => setSearchResets((count) => count + 1)}
+          activeOrganizationId={activeOrganizationId}
+          projectOptions={projectOptions}
+          coworkerOptions={coworkerOptions}
+          labels={labels.filters}
+        />
+      </div>
     </div>
   );
 }

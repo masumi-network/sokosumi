@@ -15,10 +15,11 @@ import {
   TASK_SCHEDULE_STATE_PARAM,
 } from "@/app/tasks/utils/task-schedules-filters";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
-import { PageSearchActions } from "@/components/page-search-actions";
+import { PageEmpty } from "@/components/common/page-empty";
+import { ListTable } from "@/components/list-table";
+import { PageHeader } from "@/components/page-header";
 import { PageSearchField } from "@/components/page-search-field";
 import { Button } from "@/components/ui/button";
-import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { ListGridViewSwitch } from "@/components/ui/list-grid-view-switch";
 import {
   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
@@ -39,7 +40,7 @@ import {
 import { cn } from "@/lib/utils";
 import { rankPageItems } from "@/lib/utils/page-search";
 import { TaskScheduleDialog } from "./task-schedule-dialog";
-import { TaskScheduleRow } from "./task-schedule-row";
+import { type TaskScheduleColumn, TaskScheduleRow } from "./task-schedule-row";
 
 const ALL_STATES = "all";
 
@@ -163,6 +164,41 @@ export function TaskSchedulesView({
   const isFilteredEmpty =
     loaded.length === 0 && selectedState !== null && otherStates.length > 0;
 
+  const isFirstUse = loaded.length === 0 && !searching && !isFilteredEmpty;
+
+  const newScheduleButton = (
+    <Button onClick={() => setIsCreateOpen(true)}>
+      <Plus aria-hidden />
+      {t("newSchedule")}
+    </Button>
+  );
+  const columns: TaskScheduleColumn[] = [
+    { id: "state", label: t("columns.state"), className: "w-28" },
+    {
+      id: "project",
+      label: t("columns.project"),
+      className: "hidden w-44 @4xl/list:table-cell",
+    },
+    {
+      id: "assignee",
+      label: t("columns.assignee"),
+      className: "hidden w-36 @3xl/list:table-cell",
+    },
+    {
+      id: "nextRun",
+      label: t("columns.nextRun"),
+      className: "hidden w-48 @xl/list:table-cell",
+    },
+  ];
+  const rowProps = {
+    assigneeDisplayOptions,
+    canCreatePrivate,
+    canDeleteUnowned,
+    coworkerOptions,
+    onChanged: handleScheduleChanged,
+    projectOptions,
+  };
+
   useLoadWhenVisible(boundaryRef, {
     armed:
       !searching &&
@@ -177,47 +213,52 @@ export function TaskSchedulesView({
 
   return (
     <Tabs
-      className="flex flex-col gap-4"
+      className="gap-0"
       onValueChange={handleStateChange}
       value={shownValue}
     >
-      <h1 className="sr-only">{t("Page.title")}</h1>
-      <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-3">
-        <TabsList
-          aria-label={t("stateFilter")}
-          className={cn(
-            SEGMENTED_TABS_LIST_CLASS_NAME,
-            "h-auto max-w-full w-fit flex-wrap",
-          )}
-        >
-          <TabsTrigger
-            className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
-            ref={allTabRef}
-            value={ALL_STATES}
-          >
-            {t("filterAll")}
-          </TabsTrigger>
-          {Object.values(TaskScheduleState).map((value) => (
-            <TabsTrigger
-              className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
-              key={value}
-              value={value}
+      <PageHeader
+        title={t("Page.title")}
+        // The first empty page holds the button itself.
+        actions={canCreate && !isFirstUse ? newScheduleButton : null}
+        search={
+          loaded.length > 0 || searching ? (
+            <PageSearchField
+              inHeader
+              placeholder={tSearch("schedules")}
+              value={query}
+              loading={isSearchLoading}
+              onValueChange={setQuery}
+            />
+          ) : null
+        }
+        tabs={
+          isFirstUse ? null : (
+            <TabsList
+              aria-label={t("stateFilter")}
+              className={SEGMENTED_TABS_LIST_CLASS_NAME}
             >
-              {t(`state.${value}`)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <PageSearchActions>
-          <PageSearchField
-            inHeader
-            placeholder={tSearch("schedules")}
-            value={query}
-            loading={isSearchLoading}
-            onValueChange={setQuery}
-          />
-
-          {/* Phone: search takes its row; view switch and create share the next. */}
-          <div className="flex w-full items-center justify-between gap-2 sm:w-auto">
+              <TabsTrigger
+                className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
+                ref={allTabRef}
+                value={ALL_STATES}
+              >
+                {t("filterAll")}
+              </TabsTrigger>
+              {Object.values(TaskScheduleState).map((value) => (
+                <TabsTrigger
+                  className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
+                  key={value}
+                  value={value}
+                >
+                  {t(`state.${value}`)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          )
+        }
+        views={
+          loaded.length > 0 ? (
             <ListGridViewSwitch
               value={viewMode}
               data-testid="schedules-view-mode-switch"
@@ -227,26 +268,14 @@ export function TaskSchedulesView({
               }}
               labels={{ list: t("viewList"), grid: t("viewGrid") }}
             />
-            {canCreate ? (
-              <Button
-                // 40px like the search field and view switch while the toolbar is stacked.
-                className="h-10 @2xl/page-toolbar:h-8"
-                onClick={() => setIsCreateOpen(true)}
-                size="sm"
-              >
-                <Plus className="size-4" aria-hidden />
-                {t("newSchedule")}
-              </Button>
-            ) : null}
-          </div>
-        </PageSearchActions>
-      </div>
+          ) : null
+        }
+      />
 
       {/* One panel, always the shown state's, so the list is its tab's panel. */}
       {/* The rows stay the old state's until the navigation lands, so dim them. */}
       <TabsContent
         className={cn(
-          HOLDER_CLASS,
           "flex flex-col gap-4 motion-safe:transition-opacity",
           isFiltering && "opacity-50",
         )}
@@ -254,74 +283,78 @@ export function TaskSchedulesView({
         aria-busy={isFiltering || undefined}
       >
         {searching && rows.length === 0 ? (
-          <p
-            className="text-muted-foreground p-4 text-center text-sm"
-            role="status"
-          >
-            {additionalNextCursor
-              ? hasFailed
-                ? null
-                : tSearch("searching")
-              : tSearch("noMatches")}
-          </p>
-        ) : isFilteredEmpty ? (
-          <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 flex flex-col items-center gap-2 px-4 py-16 text-center duration-200 ease-out">
-            <CalendarSync
-              className="text-muted-foreground size-6"
-              aria-hidden
-            />
-            <p className="text-sm font-medium">
-              {t(`emptyFiltered.${selectedState}`)}
-            </p>
-            <p className="text-muted-foreground max-w-sm text-sm text-pretty">
-              {t("emptyFilteredOthers", {
-                states: formatter.list(
-                  otherStates.map(({ state, count }) =>
-                    t(`stateCount.${state}`, { count }),
-                  ),
-                  { type: "conjunction" },
-                ),
-              })}
-            </p>
-            <Button
-              className="mt-2"
-              onClick={handleShowAll}
-              size="sm"
-              variant="outline"
+          additionalNextCursor ? (
+            <p
+              className="text-muted-foreground p-4 text-center text-sm"
+              role="status"
             >
-              {t("showAll")}
-            </Button>
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 flex flex-col items-center gap-2 px-4 py-16 text-center duration-200 ease-out">
-            <CalendarSync
-              className="text-muted-foreground size-6"
-              aria-hidden
-            />
-            <p className="text-muted-foreground max-w-sm text-sm text-pretty">
-              {t("empty")}
+              {hasFailed ? null : tSearch("searching")}
             </p>
-          </div>
-        ) : (
-          <ul
-            data-view={viewMode}
-            className={
-              viewMode === "grid"
-                ? "grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3"
-                : "flex flex-col gap-2"
+          ) : (
+            <PageEmpty
+              kind="none"
+              title={tSearch("noMatches")}
+              description={tSearch("noMatchesDescription", {
+                query: query.trim(),
+              })}
+              action={
+                <Button onClick={() => setQuery("")} variant="outline">
+                  {tSearch("clear")}
+                </Button>
+              }
+            />
+          )
+        ) : isFilteredEmpty ? (
+          <PageEmpty
+            kind="first"
+            icon={CalendarSync}
+            title={t(`emptyFiltered.${selectedState}`)}
+            description={t("emptyFilteredOthers", {
+              states: formatter.list(
+                otherStates.map(({ state, count }) =>
+                  t(`stateCount.${state}`, { count }),
+                ),
+                { type: "conjunction" },
+              ),
+            })}
+            action={
+              <Button onClick={handleShowAll} variant="outline">
+                {t("showAll")}
+              </Button>
             }
+          />
+        ) : rows.length === 0 ? (
+          <PageEmpty
+            kind="first"
+            icon={CalendarSync}
+            title={t("empty.title")}
+            description={t("empty.description")}
+            action={canCreate ? newScheduleButton : null}
+          />
+        ) : viewMode === "list" ? (
+          <ListTable
+            label={t("Page.title")}
+            title={t("columns.name")}
+            columns={columns}
+            actionsLabel={t("Actions.more")}
+            actionsClassName="w-14 @4xl/list:w-32"
           >
             {rows.map((schedule) => (
               <TaskScheduleRow
-                assigneeDisplayOptions={assigneeDisplayOptions}
-                canCreatePrivate={canCreatePrivate}
-                canDeleteUnowned={canDeleteUnowned}
-                coworkerOptions={coworkerOptions}
-                onChanged={handleScheduleChanged}
+                {...rowProps}
+                columns={columns}
                 key={schedule.id}
-                projectOptions={projectOptions}
                 schedule={schedule}
-                viewMode={viewMode}
+              />
+            ))}
+          </ListTable>
+        ) : (
+          <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+            {rows.map((schedule) => (
+              <TaskScheduleRow
+                {...rowProps}
+                key={schedule.id}
+                schedule={schedule}
               />
             ))}
           </ul>

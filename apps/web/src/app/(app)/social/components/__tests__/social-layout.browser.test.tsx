@@ -46,6 +46,7 @@ describe("Social tabs layout", () => {
                 }
                 attention={<p>Needs attention</p>}
                 calendar={<p>Calendar</p>}
+                title="Social posts"
                 workspaceId="workspace-1"
               />
             </div>
@@ -62,7 +63,9 @@ describe("Social tabs layout", () => {
       for (const tab of tabs) {
         const box = tab.getBoundingClientRect();
         expect(box.x).toBeGreaterThanOrEqual(0);
-        expect(box.right).toBeLessThanOrEqual(action.x);
+        // The tabs sit in the header's second row, under the action.
+        expect(box.right).toBeLessThanOrEqual(width);
+        expect(box.y).toBeGreaterThanOrEqual(action.bottom);
         expect(
           document
             .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)

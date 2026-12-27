@@ -157,10 +157,7 @@ export function CalendarCopyFreeTimes({
       <PopoverTrigger asChild>
         <Button
           aria-label={t("title")}
-          className={cn(
-            "data-[state=open]:bg-accent max-md:size-11",
-            className,
-          )}
+          className={cn("data-[state=open]:bg-accent", className)}
           data-testid="calendar-copy-free-times"
           size="icon"
           variant="ghost"

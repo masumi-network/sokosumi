@@ -3,11 +3,11 @@
 import type { PendingInvitation } from "@sokosumi/core-client";
 import { InvitationStatus, MemberRole } from "@sokosumi/core-client";
 import type { SortingState } from "@tanstack/react-table";
-import { ArrowUpDown, SearchIcon } from "lucide-react";
+import { ArrowUpDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import DataTable from "@/components/data-table/data-table";
-import { usePageSearchQuery } from "@/components/page-list-search";
+import { usePageListSearch } from "@/components/page-list-search";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -16,11 +16,9 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { useLayoutResizeObserver } from "@/hooks/effects/use-resize-observer";
 import { InvitationDisplayStatus } from "@/lib/constants/invitation-display-status";
 import type { OrganizationMembershipSelf } from "@/lib/types/core-dto";
-import { rankPageItems } from "@/lib/utils/page-search";
 import InvitationActionsModal from "./invitation-actions-modal";
 import { InvitationActionsModalContextProvider } from "./invitation-actions-modal-context";
 import MemberActionsModal from "./member-actions-modal";
@@ -49,12 +47,10 @@ export default function MembersTable({
   unusedSeats = 0,
 }: MembersTableProps) {
   const t = useTranslations("Components.MembersTable");
-  const query = usePageSearchQuery();
   const isOwnerOrAdmin =
     me.role === MemberRole.OWNER || me.role === MemberRole.ADMIN;
   // Invitations with a cancel on its way: off the table before Core answers.
   const [cancelling, setCancelling] = useState<readonly string[]>([]);
-  const [search, setSearch] = useState("");
   // Shared by the column headers and the phone's Sort menu, so a sort
   // survives a resize.
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -68,24 +64,15 @@ export default function MembersTable({
     { immediate: true },
   );
 
-  // The card's own field searches every page: names first, then emails.
-  const rows = rankPageItems(
+  // The page's search reads every page of the table: names first, then emails.
+  const rows = usePageListSearch(
     combineMembersAndPendingInvitations(
       members,
       pendingInvitations.filter(
         (invitation) => !cancelling.includes(invitation.id),
       ),
     ),
-    search,
     (row) => ({ primary: [row.name], secondary: [row.email] }),
-  );
-  // Keep translated roles, seats and dates available to the dashboard finder after name hits.
-  const named = new Set(
-    query
-      ? rankPageItems(rows, query, (row) => ({
-          primary: [row.name ?? row.email],
-        }))
-      : [],
   );
 
   const serverAssignedMemberIds = members
@@ -106,39 +93,18 @@ export default function MembersTable({
             )
           }
         >
-          <div ref={setToolbar} className="mb-4 flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
-              <SearchIcon
-                aria-hidden="true"
-                className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
-              />
-              <Input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder={t("search")}
-                aria-label={t("search")}
-                className="ps-9"
-              />
-            </div>
+          <div ref={setToolbar} className="flex justify-end">
             {compact ? (
               <MembersSortMenu sorting={sorting} onSortingChange={setSorting} />
             ) : null}
           </div>
-          <p role="status" className="sr-only">
-            {search.trim() ? t("searchResults", { count: rows.length }) : ""}
-          </p>
           <DataTable
             columns={getMembersTableColumnList(t, me, {
               showSeatManagement,
               includeActions: isOwnerOrAdmin,
               compact,
             })}
-            data={
-              named.size
-                ? [...named, ...rows.filter((row) => !named.has(row))]
-                : rows
-            }
+            data={[...rows]}
             sorting={sorting}
             onSortingChange={setSorting}
             hiddenColumns={compact ? COMPACT_HIDDEN_COLUMNS : undefined}
@@ -146,8 +112,7 @@ export default function MembersTable({
               "text-foreground active:bg-accent hover:bg-accent"
             }
             containerClassName="w-full"
-            // The organization finder also reads roles, seat labels and translated dates on later pages.
-            showPagination={!query && rows.length > 10}
+            showPagination={rows.length > 10}
             showRowsPerPage={false}
             initialPageSize={10}
           />

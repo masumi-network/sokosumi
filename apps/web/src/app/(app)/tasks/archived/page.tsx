@@ -24,8 +24,7 @@ interface ArchivedTasksPageProps {
 async function ArchivedTasksContent({ searchParams }: ArchivedTasksPageProps) {
   await connection();
   const query = readArchivedSearch((await searchParams).q);
-  const [t, format, { tasks, pagination }] = await Promise.all([
-    getTranslations("App.Tasks.Archived"),
+  const [format, { tasks, pagination }] = await Promise.all([
     getFormatter(),
     taskService.listTasks({
       archived: true,
@@ -37,7 +36,10 @@ async function ArchivedTasksContent({ searchParams }: ArchivedTasksPageProps) {
 
   return (
     <div className="flex w-full flex-col gap-4 pb-6">
-      <ArchivedTasksHeader t={t} query={query} />
+      <ArchivedTasksHeader
+        query={query}
+        searchable={query !== undefined || tasks.length > 0}
+      />
       <ArchivedTasksList
         query={query}
         total={pagination?.total ?? tasks.length}

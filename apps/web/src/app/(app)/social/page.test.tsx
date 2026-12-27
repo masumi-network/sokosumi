@@ -100,8 +100,13 @@ vi.mock("@/app/calendar/load-calendar-page", () => ({
 }));
 
 vi.mock("@/app/calendar/components/workspace-calendar", () => ({
-  WorkspaceCalendar: (props: { lockedProjectId?: string; preset?: string }) => (
+  WorkspaceCalendar: (props: {
+    lockedProjectId?: string;
+    pageQuery?: string;
+    preset?: string;
+  }) => (
     <div
+      data-page-query={props.pageQuery}
       data-testid="social-calendar"
       data-locked-project={props.lockedProjectId ?? ""}
       data-preset={props.preset}
@@ -125,6 +130,7 @@ vi.mock("@/app/projects/components/social-posts/project-social-posts", () => ({
     selectedPostId?: string;
     requestedPostId?: string;
     affectedPosts?: { id: string }[];
+    title?: string;
     managedConnections?: { id: string }[];
   }) => (
     <div
@@ -144,6 +150,7 @@ vi.mock("@/app/projects/components/social-posts/project-social-posts", () => ({
       data-selected={props.selectedPostId}
       data-selected-failed={props.selectedPostFailed ? "true" : "false"}
     >
+      {props.title ? <h1>{props.title}</h1> : null}
       {props.actions}
       {props.calendar}
       {props.accounts}
@@ -191,6 +198,7 @@ vi.mock("./components/social-all-projects-tabs", () => ({
     calendar: React.ReactNode;
     notice?: string;
     projectFailed?: boolean;
+    title: string;
     workspaceId: string;
   }) => (
     <div
@@ -198,6 +206,7 @@ vi.mock("./components/social-all-projects-tabs", () => ({
       data-attention-count={String(props.attentionCount ?? "")}
       data-workspace={props.workspaceId}
     >
+      <h1>{props.title}</h1>
       {props.actions}
       {props.attention}
       {props.calendar}
@@ -408,6 +417,12 @@ describe("SocialPage", () => {
         ),
       ).toBeInTheDocument();
       expect(notFoundMock).not.toHaveBeenCalled();
+      // The tabs draw the page header; the page adds no title of its own.
+      expect(
+        screen
+          .getAllByRole("heading", { level: 1 })
+          .map((heading) => heading.textContent),
+      ).toEqual(["App.Social.title"]);
       if (projectId) {
         expect(projectServiceMock.getProjectById).toHaveBeenCalledWith(
           projectId,
@@ -827,6 +842,10 @@ describe("SocialPage", () => {
       expect.objectContaining({ types: ["social"] }),
       expect.anything(),
     );
+    expect(screen.getByTestId("social-calendar")).toHaveAttribute(
+      "data-page-query",
+      "launch",
+    );
   });
 
   it("loads later attention and scheduled pages for complete account counts", async () => {
@@ -952,14 +971,15 @@ describe("SocialPage", () => {
    * Social, and an outline that starts at `h2` leaves a screen-reader reader
    * with nowhere to stand.
    */
-  it("keeps one page-level heading, hidden but present", async () => {
+  it("keeps exactly one page-level heading", async () => {
     projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
 
     await visit({ projectId: "project-1" });
 
-    const [heading] = screen.getAllByRole("heading", { level: 1 });
+    // `getByRole` throws on a second h1.
+    const heading = screen.getByRole("heading", { level: 1 });
     expect(heading).toHaveTextContent("App.Social.title");
-    expect(heading).toHaveClass("sr-only");
+    expect(heading).not.toHaveClass("sr-only");
   });
 
   it("names the page in the document title", async () => {

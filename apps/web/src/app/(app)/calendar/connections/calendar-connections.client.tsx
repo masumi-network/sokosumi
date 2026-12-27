@@ -16,6 +16,7 @@ import {
   saveCalendarPrefs,
 } from "@/app/calendar/calendar-prefs";
 import { ConfirmRemove } from "@/app/company/components/confirm-remove";
+import { PageHeader } from "@/components/page-header";
 import { SOKO_BOT_PROVIDER_LOGOS } from "@/components/soko-bot/provider-logos";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,12 +25,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useTimeout } from "@/hooks/effects/use-timeout";
 import { disconnectSokoBotIntegrationAction } from "@/lib/actions/soko-bot/action";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
+import { cn } from "@/lib/utils";
 
 const VISIBILITIES = ["PRIVATE", "BUSY", "SHARED"] as const;
 const PROVIDERS = ["googlecalendar", "outlook"] as const;
@@ -209,21 +212,21 @@ export function CalendarConnections({
   }
 
   return (
-    <div className="flex w-full flex-col gap-8 py-6">
-      <header>
+    <div className="flex w-full flex-col gap-8">
+      <div className="flex flex-col gap-1">
         {/* The sidebar has no row for this page: this link says where it sits. */}
         <Link
-          className="text-muted-foreground hover:text-foreground mb-2 inline-flex min-h-8 items-center gap-1.5 text-sm"
+          className="text-muted-foreground hover:text-foreground inline-flex min-h-8 w-fit items-center gap-1.5 text-sm"
           href="/calendar"
         >
           <ArrowLeft aria-hidden className="size-4" />
           {t("connections.back")}
         </Link>
-        <h1 className="text-lg font-semibold">{t("connections.title")}</h1>
-        <p className="text-muted-foreground mt-1 text-sm">
+        <PageHeader className="pb-0" title={t("connections.title")} />
+        <p className="text-muted-foreground text-sm">
           {t("connections.description")}
         </p>
-      </header>
+      </div>
 
       <section
         className="flex flex-col gap-3"
@@ -236,7 +239,7 @@ export function CalendarConnections({
         ) : null}
         {connections.map((connection) => (
           <article
-            className="bg-card border-border flex flex-col gap-4 rounded-2xl border p-4"
+            className="border-border flex flex-col gap-4 rounded-xl border p-4"
             data-testid="calendar-connection"
             key={connection.id}
           >
@@ -367,29 +370,31 @@ export function CalendarConnections({
 
       {PROVIDERS.some((provider) => !connected.has(provider)) ? (
         <section className="flex flex-col">
-          <h2 className="text-muted-foreground pb-1 text-xs font-medium">
+          <h2 className="text-muted-foreground pb-2 text-xs font-medium">
             {t("connections.connectTitle")}
           </h2>
-          {PROVIDERS.filter((provider) => !connected.has(provider)).map(
-            (provider) => (
-              <button
-                className="hover:bg-quinary flex min-h-14 items-center gap-3 rounded-xl px-2 text-start text-sm"
-                data-testid="calendar-connect"
-                disabled={busy === provider}
-                key={provider}
-                onClick={() => void connect(provider)}
-                type="button"
-              >
-                <ProviderLogo provider={provider} />
-                <span className="flex-1">
-                  {t(`connections.provider.${provider}`)}
-                </span>
-                <span className="text-muted-foreground text-xs">
-                  {t("connections.connectAction")}
-                </span>
-              </button>
-            ),
-          )}
+          <div className={cn(LIST_BOX_CLASS, "divide-border divide-y")}>
+            {PROVIDERS.filter((provider) => !connected.has(provider)).map(
+              (provider) => (
+                <button
+                  className="hover:bg-quinary focus-visible:outline-ring flex min-h-14 w-full items-center gap-3 px-4 text-start text-sm focus-visible:outline-2 focus-visible:-outline-offset-2"
+                  data-testid="calendar-connect"
+                  disabled={busy === provider}
+                  key={provider}
+                  onClick={() => void connect(provider)}
+                  type="button"
+                >
+                  <ProviderLogo provider={provider} />
+                  <span className="flex-1">
+                    {t(`connections.provider.${provider}`)}
+                  </span>
+                  <span className="text-muted-foreground text-xs">
+                    {t("connections.connectAction")}
+                  </span>
+                </button>
+              ),
+            )}
+          </div>
         </section>
       ) : null}
 

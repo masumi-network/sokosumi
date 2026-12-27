@@ -114,7 +114,7 @@ export function NewsletterSettingsForm({
     if (!newsletter) return null;
     return (
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
-        <div className={cn(HOLDER_CLASS, "min-w-0 space-y-3 p-3")}>
+        <div className={cn(HOLDER_CLASS, "min-w-0 space-y-3")}>
           <Card>
             <CardHeader>
               <CardTitle>{t("general")}</CardTitle>
@@ -156,7 +156,7 @@ export function NewsletterSettingsForm({
   return (
     <Form {...form}>
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
-        <div className={cn(HOLDER_CLASS, "min-w-0 space-y-3 p-3")}>
+        <div className={cn(HOLDER_CLASS, "min-w-0 space-y-3")}>
           <form
             id={SETTINGS_FORM_ID}
             noValidate

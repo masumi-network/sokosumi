@@ -7,14 +7,15 @@ import { ProjectScopeRequired } from "@/app/components/project-scope/project-sco
 import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
 import { CmoProjectBanner } from "@/components/cmo-project-banner";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
-import { SearchablePageContent } from "@/components/searchable-page-content";
 
 import { loadAdsPageScope } from "./ads-page-data";
 import { loadAdsSearchParams, selectAccount } from "./ads-query";
 import { AdsCampaignsSection } from "./components/ads-campaigns-section";
-import { AdsCampaignsToolbar } from "./components/ads-campaigns-toolbar";
+import {
+  AdsCampaignsToolbar,
+  AdsNewCampaignButton,
+} from "./components/ads-campaigns-toolbar";
 import { AdsMarketSection } from "./components/ads-market-section";
-import { AdsNoProjectBackdrop } from "./components/ads-no-project-backdrop";
 import {
   AdsCampaignRowsSkeleton,
   AdsRowsSkeleton,
@@ -37,8 +38,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * Ads, as a top-level destination behind the Social beta.
  *
  * Ad accounts belong to one project, so the page reads `?projectId=` like
- * Social and the studio do, and with no project it asks for one over a
- * backdrop of sample ads.
+ * Social and the studio do, and with no project it lists the ones to choose.
  */
 export default async function AdsPage({ searchParams }: AdsPageProps) {
   const query = await loadAdsSearchParams(searchParams);
@@ -48,21 +48,18 @@ export default async function AdsPage({ searchParams }: AdsPageProps) {
 
   if (!scope) {
     return (
-      <WorkspacePageShell title={t("title")}>
+      <WorkspacePageShell>
         {/* A lost project came from the cached read, so a client visit
             renders it again rather than keep it for the cache's stale time. */}
         {projectId ? <RefreshPrefetchedPage everyVisit /> : null}
-        <SearchablePageContent>
-          <ProjectScopeRequired
-            // Not `notFound()` for a lost id: it came from a switchable scope,
-            // so the repair is to pick another project.
-            body={projectId ? t("pickUnavailable") : t("pickBody")}
-            testId="ads-no-project"
-            title={t("pickTitle")}
-          >
-            <AdsNoProjectBackdrop />
-          </ProjectScopeRequired>
-        </SearchablePageContent>
+        <ProjectScopeRequired
+          // Not `notFound()` for a lost id: it came from a switchable scope,
+          // so the repair is to pick another project.
+          body={projectId ? t("pickUnavailable") : t("pickBody")}
+          page="ads"
+          pageTitle={t("title")}
+          testId="ads-no-project"
+        />
       </WorkspacePageShell>
     );
   }
@@ -90,9 +87,7 @@ export default async function AdsPage({ searchParams }: AdsPageProps) {
     <AdsCampaignsToolbar
       account={account}
       accounts={accounts}
-      projectId={project.id}
       range={query.range}
-      readOnly={project.cmo}
     />
   ) : null;
 
@@ -105,7 +100,7 @@ export default async function AdsPage({ searchParams }: AdsPageProps) {
     ) : null;
 
   return (
-    <WorkspacePageShell title={t("title")}>
+    <WorkspacePageShell>
       <RefreshPrefetchedPage />
       {project.cmo ? (
         <CmoProjectBanner className="mb-4" projectId={project.id} />
@@ -116,6 +111,11 @@ export default async function AdsPage({ searchParams }: AdsPageProps) {
         market={market}
         projectId={project.id}
         readOnly={project.cmo}
+        newCampaign={
+          account && !project.cmo ? (
+            <AdsNewCampaignButton account={account} projectId={project.id} />
+          ) : null
+        }
         toolbar={toolbar}
       />
     </WorkspacePageShell>

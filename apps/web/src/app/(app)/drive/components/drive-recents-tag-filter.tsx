@@ -4,7 +4,6 @@ import { Tag } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactElement } from "react";
 
-import { DRIVE_HEADER_CONTROL_CLASS } from "@/app/drive/components/drive-view-layout";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -56,7 +55,7 @@ export function DriveRecentsTagFilter({
         <Button
           type="button"
           variant="outline"
-          className={cn("gap-1.5", DRIVE_HEADER_CONTROL_CLASS, className)}
+          className={cn("gap-1.5", className)}
           data-testid="recents-tag-filter"
         >
           <Tag className="size-4" aria-hidden />

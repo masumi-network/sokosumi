@@ -216,7 +216,7 @@ describe("sidebar project scope store", () => {
       );
       renderHarness({ prompt: true });
       const button = await screen.findByTestId("project-scope-select-button");
-      await waitFor(() => expect(button).toHaveAccessibleName("create"));
+      await waitFor(() => expect(button).toHaveAccessibleName("picker.new"));
       await user.click(button);
       expect(modal().suggestedWebsite).toBe("https://www.example.org");
       expect(modal().suggestedName).toBe("example.org");
@@ -496,7 +496,7 @@ describe("sidebar project scope when a page asks for a project", () => {
       renderHarness({ prompt: true, onSelect });
 
       const button = await screen.findByTestId("project-scope-select-button");
-      await waitFor(() => expect(button).toHaveAccessibleName("create"));
+      await waitFor(() => expect(button).toHaveAccessibleName("picker.new"));
       await user.click(button);
 
       expect(modal().open).toBe(true);
@@ -524,7 +524,7 @@ describe("sidebar project scope when a page asks for a project", () => {
     const onSelect = vi.fn();
     const view = renderHarness({ prompt: true, onSelect });
     const button = await screen.findByTestId("project-scope-select-button");
-    await waitFor(() => expect(button).toHaveAccessibleName("create"));
+    await waitFor(() => expect(button).toHaveAccessibleName("picker.new"));
     await user.click(button);
 
     cancelCreate();

@@ -258,7 +258,7 @@ function CompaniesMenu({
             )}
           >
             <Building2 aria-hidden className="size-4 shrink-0" />
-            <span className="truncate">
+            <span className={cn("truncate", !organization && "max-sm:sr-only")}>
               {organization ?? t("views.companies")}
             </span>
             <ChevronDown aria-hidden className={CHEVRON} />

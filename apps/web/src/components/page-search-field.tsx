@@ -32,6 +32,7 @@ interface PageSearchFieldProps
   value: string;
   onValueChange: (value: string) => void;
   placeholder: string;
+  /** In a `PageHeader`: an icon that opens into the field. */
   inHeader?: boolean;
   clearLabel?: string;
   inputClassName?: string;
@@ -62,11 +63,9 @@ export function PageSearchField({
     <div
       className={cn(
         "@container/page-search relative w-full min-w-0",
-        // In a toolbar the field fills the row until the toolbar reaches its
-        // header size, so it starts on the content edge on a tablet.
-        inHeader
-          ? "min-w-[min(9rem,100%)] flex-1 basis-36 @2xl/page-toolbar:w-64 @2xl/page-toolbar:flex-none"
-          : "sm:max-w-sm",
+        // In a page header the field is an icon until it is used
+        // (page-surfaces.css).
+        inHeader ? "page-header-search" : "sm:max-w-sm",
         className,
       )}
     >
@@ -85,10 +84,11 @@ export function PageSearchField({
           value
             ? "pe-10 pointer-fine:@min-[14rem]/page-search:pe-24"
             : "pointer-fine:@min-[14rem]/page-search:pe-16",
-          inHeader && "@2xl/page-toolbar:h-8",
           inputClassName,
         )}
         placeholder={placeholder}
+        // The closed icon shows no text, so a pointer gets its name here.
+        title={inHeader && !value ? placeholder : undefined}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
         onKeyDown={(event) => {
@@ -103,6 +103,8 @@ export function PageSearchField({
           if (event.key === "Escape" && value) {
             event.preventDefault();
             clear();
+          } else if (event.key === "Escape" && inHeader) {
+            event.currentTarget.blur();
           }
         }}
         {...props}

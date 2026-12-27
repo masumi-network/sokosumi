@@ -37,29 +37,24 @@ import {
   smartFilterOf,
 } from "@/app/contacts/contacts-view";
 import { FundraisingLink } from "@/app/fundraising/components/fundraising-link";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
+import { ListTableSkeleton } from "@/components/list-page-skeleton";
 import { PageSearchField } from "@/components/page-search-field";
 import {
   SearchResultsLoadingBar,
   searchResultsClass,
 } from "@/components/search-results-loading";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { contactsService } from "@/lib/services/contacts.client";
 import type { ContactsSyncState } from "@/lib/soko-bot/connect-prompt";
 import { cn } from "@/lib/utils";
 import { AddContactDialog } from "./add-contact-dialog";
+import {
+  CompaniesBulkBar,
+  CompaniesFilters,
+  CompaniesSearch,
+} from "./companies-toolbar";
 import { CompaniesView } from "./companies-view";
 import { CompanyHeader } from "./company-header";
 import { ContactListDialog } from "./contact-list-dialog";
@@ -78,12 +73,14 @@ import {
   ContactsWorkspaceHeader,
   SIDE_ROOM_HEADING_ID,
 } from "./contacts-workspace-header";
+import { DeleteListDialog } from "./delete-list-dialog";
 import { DuplicatesDialog } from "./duplicates-dialog";
 import { ImportContactsDialog } from "./import-contacts-dialog";
 import { ImportLinkedInDialog } from "./import-linkedin-dialog";
 import { ListOverview } from "./list-overview";
 import { ListSuggestions } from "./list-suggestions";
 import { MergeContactsDialog } from "./merge-contacts-dialog";
+import { useCompaniesState } from "./use-companies-state";
 import { useContactArchive } from "./use-contact-archive";
 import {
   useContactUpdate,
@@ -129,6 +126,8 @@ export function ContactsWorkspace({
   sync: ContactsSyncState | null;
 }) {
   const t = useTranslations("App.Contacts");
+  const tCompanies = useTranslations("App.Contacts.companies");
+  const tp = useTranslations("App.PageSearch");
   const cache = useQueryClient();
   const update = useContactUpdate();
   const setImportance = useImportanceUpdate();
@@ -232,6 +231,7 @@ export function ContactsWorkspace({
   // Started here, not in the lazy map, so it runs beside the rows request.
   useContactMap(query, layout === "map");
   const showCompanies = layout === "companies";
+  const companies = useCompaniesState(showCompanies);
   const loaded = rows.data?.pages.flatMap((page) => page.contacts) ?? [];
   const searchPending = search !== debouncedSearch || rows.isPlaceholderData;
   // The field spins through any refetch; the results fade only while new rows are on the way.
@@ -426,338 +426,363 @@ export function ContactsWorkspace({
     }
   }
 
+  const resultsPending =
+    rows.isPending || (searchPending && contacts.length === 0);
   const workspaceEmpty =
-    !rows.isPending && total === 0 && view === "all" && !filtered;
+    !rows.isPending &&
+    !rows.error &&
+    // Rows of a search just cleared are still the empty answer to it.
+    !searchPending &&
+    total === 0 &&
+    view === "all" &&
+    !filtered;
+  // Rows and the map stand in the page's white box and scroll in it; every
+  // other state brings its own box.
+  const showsRows =
+    !resultsPending &&
+    !rows.error &&
+    !workspaceEmpty &&
+    (layout === "map" || contacts.length > 0);
 
   return (
-    <div className="-m-4 flex h-[calc(100dvh-4rem-var(--app-strip-height,0px))] min-w-0 flex-col">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-        <ContactsWorkspaceHeader
-          searchField={
-            showCompanies ? undefined : (
-              <PageSearchField
-                inHeader
-                aria-label={t("toolbar.search")}
-                placeholder={t("toolbar.searchPlaceholder")}
-                value={search}
-                maxLength={200}
-                loading={searchLoading}
-                onValueChange={(value) => void setSearch(value || null)}
-              />
-            )
-          }
-          archived={archived}
-          view={view}
-          layout={layout}
-          query={query}
-          changeView={changeView}
-          onLayout={(next) => {
-            void setLayout(next);
-            setSelected([]);
-          }}
-          onDialog={(kind) => setDialog({ kind })}
-        />
-        {showCompanies ? (
-          <div className="min-h-0 flex-1 overflow-auto px-3.5">
-            <CompaniesView
-              onOpenCompany={(name) => {
-                void setLayout(null);
-                changeOrganization(name);
-              }}
+    <div className="flex min-h-96 min-w-0 flex-1 basis-0 flex-col">
+      <ContactsWorkspaceHeader
+        count={
+          showCompanies
+            ? companies.companies.isPending
+              ? null
+              : tCompanies("count", { count: companies.total })
+            : rows.isPending || workspaceEmpty
+              ? null
+              : t("count", { count: total })
+        }
+        search={
+          showCompanies ? (
+            <CompaniesSearch state={companies} />
+          ) : (
+            <PageSearchField
+              inHeader
+              aria-label={t("toolbar.search")}
+              placeholder={t("toolbar.searchPlaceholder")}
+              value={search}
+              maxLength={200}
+              loading={searchLoading}
+              onValueChange={(value) => void setSearch(value || null)}
             />
-          </div>
-        ) : (
-          <>
-            <div className="flex min-w-0 flex-wrap items-center gap-2 px-3.5">
-              {selected.length ? (
-                <ContactsBulkBar
-                  count={selected.length}
-                  lists={lists.data ?? []}
-                  viewList={viewList?.kind === "manual" ? viewList : null}
-                  onSetStage={(next) =>
-                    void bulk(
-                      async () => {
-                        const result = await contactsService.setStage(
-                          selected,
-                          next,
-                        );
-                        // A stage filter or a smart list can drop the changed
-                        // rows from view; keeping them selected would act on
-                        // rows nobody sees.
-                        setSelected([]);
-                        return result;
-                      },
-                      ({ undo }) => [
-                        t("bulk.stageSet", {
-                          count: selected.length,
-                          stage: t(`stages.${next}`),
-                        }),
-                        undo.length ? undoToast(undo) : undefined,
-                      ],
-                    )
-                  }
-                  onAddToList={(list) =>
-                    void bulk(
-                      () =>
-                        contactsService.changeMembers(list.id, {
-                          add: selected,
-                        }),
-                      t("bulk.addedToList", {
-                        count: selected.length,
-                        list: list.name,
-                      }),
-                    )
-                  }
-                  onRemoveFromList={(list) =>
-                    void bulk(
-                      async () => {
-                        await contactsService.changeMembers(list.id, {
-                          remove: selected,
-                        });
-                        if (view === list.id) setSelected([]);
-                      },
-                      t("bulk.removedFromList", {
-                        count: selected.length,
-                        list: list.name,
-                      }),
-                    )
-                  }
-                  onCopyEmails={() => void handleCopyEmails()}
-                  onMerge={() =>
-                    setDialog({ kind: "merge", contacts: selectedContacts })
-                  }
-                  onClear={() => setSelected([])}
-                />
-              ) : (
-                <ContactsFilterBar
-                  filters={filters}
-                  onFilter={(key, value) => {
-                    void setFilter[key](value);
+          )
+        }
+        bulkBar={
+          showCompanies ? (
+            companies.selected.length ? (
+              <CompaniesBulkBar state={companies} />
+            ) : null
+          ) : selected.length ? (
+            <ContactsBulkBar
+              count={selected.length}
+              lists={lists.data ?? []}
+              viewList={viewList?.kind === "manual" ? viewList : null}
+              onSetStage={(next) =>
+                void bulk(
+                  async () => {
+                    const result = await contactsService.setStage(
+                      selected,
+                      next,
+                    );
+                    // A stage filter or a smart list can drop the changed
+                    // rows from view; keeping them selected would act on
+                    // rows nobody sees.
                     setSelected([]);
+                    return result;
+                  },
+                  ({ undo }) => [
+                    t("bulk.stageSet", {
+                      count: selected.length,
+                      stage: t(`stages.${next}`),
+                    }),
+                    undo.length ? undoToast(undo) : undefined,
+                  ],
+                )
+              }
+              onAddToList={(list) =>
+                void bulk(
+                  () =>
+                    contactsService.changeMembers(list.id, {
+                      add: selected,
+                    }),
+                  t("bulk.addedToList", {
+                    count: selected.length,
+                    list: list.name,
+                  }),
+                )
+              }
+              onRemoveFromList={(list) =>
+                void bulk(
+                  async () => {
+                    await contactsService.changeMembers(list.id, {
+                      remove: selected,
+                    });
+                    if (view === list.id) setSelected([]);
+                  },
+                  t("bulk.removedFromList", {
+                    count: selected.length,
+                    list: list.name,
+                  }),
+                )
+              }
+              onCopyEmails={() => void handleCopyEmails()}
+              onMerge={() =>
+                setDialog({ kind: "merge", contacts: selectedContacts })
+              }
+              onClear={() => setSelected([])}
+            />
+          ) : null
+        }
+        filters={
+          showCompanies ? (
+            <CompaniesFilters state={companies} />
+          ) : (
+            <>
+              {viewList?.name.trim().toLowerCase() === "investors" ? (
+                <FundraisingLink className="h-10 md:h-8" />
+              ) : null}
+              {quietCount > 0 && !quiet && !archived ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-10 md:h-8"
+                  onClick={() => {
+                    // The button leaves with the view; land on its heading,
+                    // as the archive does.
+                    flushSync(() => changeView("quiet"));
+                    document.getElementById(SIDE_ROOM_HEADING_ID)?.focus();
                   }}
-                  teammates={teammates}
-                  menus={
-                    <ContactsViewMenus
-                      view={view}
-                      onViewChange={changeView}
-                      lists={lists.data ?? []}
-                      onNewList={() => setDialog({ kind: "list" })}
-                      onEditList={(list) => setDialog({ kind: "list", list })}
-                      onDeleteList={(list) =>
-                        setDialog({ kind: "deleteList", list })
-                      }
-                      organization={company}
-                      organizations={organizations.data ?? []}
-                      onCompanySearch={setCompanySearch}
-                      companySearchLoading={
-                        companySearch.trim() !== debouncedCompanySearch ||
-                        organizations.isPlaceholderData ||
-                        (organizations.isPending &&
-                          debouncedCompanySearch !== "")
-                      }
-                      onOrganizationChange={changeOrganization}
-                    />
-                  }
-                />
+                >
+                  <Clock aria-hidden className="size-4" />
+                  {t("quiet.open", { count: quietCount })}
+                </Button>
+              ) : null}
+              {duplicateGroups.length ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-10 md:h-8"
+                  onClick={() => setDialog({ kind: "duplicates" })}
+                >
+                  <GitMerge aria-hidden className="size-4" />
+                  {t(duplicatesCapped ? "duplicatesMore" : "duplicates", {
+                    count: duplicateGroups.length,
+                  })}
+                </Button>
+              ) : null}
+              <ContactsFilterBar
+                filters={filters}
+                onFilter={(key, value) => {
+                  void setFilter[key](value);
+                  setSelected([]);
+                }}
+                teammates={teammates}
+                menus={
+                  <ContactsViewMenus
+                    view={view}
+                    onViewChange={changeView}
+                    lists={lists.data ?? []}
+                    onNewList={() => setDialog({ kind: "list" })}
+                    onEditList={(list) => setDialog({ kind: "list", list })}
+                    onDeleteList={(list) =>
+                      setDialog({ kind: "deleteList", list })
+                    }
+                    organization={company}
+                    organizations={organizations.data ?? []}
+                    onCompanySearch={setCompanySearch}
+                    companySearchLoading={
+                      companySearch.trim() !== debouncedCompanySearch ||
+                      organizations.isPlaceholderData ||
+                      (organizations.isPending && debouncedCompanySearch !== "")
+                    }
+                    onOrganizationChange={changeOrganization}
+                  />
+                }
+              />
+            </>
+          )
+        }
+        first={workspaceEmpty && !showCompanies}
+        archived={archived}
+        view={view}
+        layout={layout}
+        query={query}
+        changeView={changeView}
+        onLayout={(next) => {
+          void setLayout(next);
+          setSelected([]);
+          companies.setSelected([]);
+        }}
+        onDialog={(kind) => setDialog({ kind })}
+      />
+      {showCompanies ? (
+        <CompaniesView
+          state={companies}
+          onOpenCompany={(name) => {
+            void setLayout(null);
+            changeOrganization(name);
+          }}
+        />
+      ) : (
+        <div className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col gap-3">
+          {quiet ? (
+            <p className="text-muted-foreground text-sm">{t("quiet.hint")}</p>
+          ) : null}
+          {viewList?.description ? (
+            <p className="text-muted-foreground truncate text-sm">
+              {viewList.description}
+            </p>
+          ) : null}
+          {viewList && layout !== "map" ? (
+            <ListOverview
+              query={query}
+              onShowMap={() => {
+                void setLayout("map");
+                setSelected([]);
+              }}
+              onCompany={changeOrganization}
+            />
+          ) : null}
+          {viewList?.kind === "manual" ? (
+            <ListSuggestions key={viewList.id} list={viewList} />
+          ) : null}
+          {company ? (
+            <CompanyHeader
+              key={company}
+              name={company}
+              onOpenContact={(id) => void setOpenId(id)}
+            />
+          ) : null}
+          <div className="relative flex min-h-0 min-w-0 flex-col">
+            <SearchResultsLoadingBar loading={searchPending} />
+            <div
+              className={cn(
+                "flex min-h-0 min-w-0 flex-col overflow-auto",
+                showsRows && "border-border rounded-xl border",
+                searchResultsClass(searchPending),
               )}
-              <span className="ms-auto flex shrink-0 items-center gap-2">
-                {viewList?.name.trim().toLowerCase() === "investors" ? (
-                  <FundraisingLink className="h-10 md:h-8" />
-                ) : null}
-                {quietCount > 0 && !quiet && !archived ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-10 md:h-8"
-                    onClick={() => {
-                      // The button leaves with the view; land on its heading,
-                      // as the archive does.
-                      flushSync(() => changeView("quiet"));
-                      document.getElementById(SIDE_ROOM_HEADING_ID)?.focus();
-                    }}
-                  >
-                    <Clock aria-hidden className="size-4" />
-                    {t("quiet.open", { count: quietCount })}
-                  </Button>
-                ) : null}
-                {duplicateGroups.length ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-10 md:h-8"
-                    onClick={() => setDialog({ kind: "duplicates" })}
-                  >
-                    <GitMerge aria-hidden className="size-4" />
-                    {t(duplicatesCapped ? "duplicatesMore" : "duplicates", {
-                      count: duplicateGroups.length,
-                    })}
-                  </Button>
-                ) : null}
-                <span className="text-muted-foreground text-sm tabular-nums">
-                  {rows.isPending ? null : t("count", { count: total })}
-                </span>
-              </span>
-            </div>
-            {quiet ? (
-              <p className="text-muted-foreground -mt-1 px-3.5 text-sm">
-                {t("quiet.hint")}
-              </p>
-            ) : null}
-            {viewList?.description ? (
-              <p className="text-muted-foreground -mt-1 truncate px-3.5 text-sm">
-                {viewList.description}
-              </p>
-            ) : null}
-            {viewList && layout !== "map" ? (
-              <div className="px-3.5">
-                <ListOverview
+            >
+              {resultsPending ? (
+                <div role="status">
+                  <span className="sr-only">{t("loading")}</span>
+                  <ListTableSkeleton />
+                </div>
+              ) : rows.error ? (
+                <PageEmpty
+                  kind="error"
+                  title={t("errors.loadTitle")}
+                  description={
+                    coreErrorOf(rows.error).message ?? t("errors.load")
+                  }
+                  action={
+                    <Button
+                      variant="outline"
+                      onClick={() => void rows.refetch()}
+                    >
+                      {t("retry")}
+                    </Button>
+                  }
+                />
+              ) : workspaceEmpty ? (
+                <ContactsEmptyState
+                  sync={sync}
+                  onAdd={() => setDialog({ kind: "add" })}
+                  onImport={() => setDialog({ kind: "import" })}
+                />
+              ) : layout === "map" ? (
+                <ContactsMap
                   query={query}
-                  onShowMap={() => {
-                    void setLayout("map");
-                    setSelected([]);
-                  }}
-                  onCompany={changeOrganization}
+                  filtered={filtered}
+                  onClearFilters={clearFilters}
+                  onOpen={open}
                 />
-              </div>
-            ) : null}
-            {viewList?.kind === "manual" ? (
-              <div className="px-3.5">
-                <ListSuggestions key={viewList.id} list={viewList} />
-              </div>
-            ) : null}
-            {company ? (
-              <div className="px-3.5">
-                <CompanyHeader
-                  key={company}
-                  name={company}
-                  onOpenContact={(id) => void setOpenId(id)}
-                />
-              </div>
-            ) : null}
-            <div className="border-border relative flex min-h-0 min-w-0 flex-1 flex-col border-t">
-              <SearchResultsLoadingBar loading={searchPending} />
-              <div
-                className={cn(
-                  "flex min-h-0 min-w-0 flex-1 flex-col overflow-auto",
-                  searchResultsClass(searchPending),
-                )}
-              >
-                {rows.isPending || (searchPending && contacts.length === 0) ? (
-                  <div className="grid gap-2 p-4" role="status">
-                    <span className="sr-only">{t("loading")}</span>
-                    {Array.from({ length: 8 }, (_, index) => (
-                      <Skeleton key={index} className="h-8 w-full" />
-                    ))}
-                  </div>
-                ) : rows.error ? (
-                  <EmptyState
-                    title={t("errors.loadTitle")}
-                    description={
-                      coreErrorOf(rows.error).message ?? t("errors.load")
-                    }
-                    action={
-                      <Button
-                        variant="outline"
-                        onClick={() => void rows.refetch()}
-                      >
-                        {t("retry")}
-                      </Button>
-                    }
-                  />
-                ) : workspaceEmpty ? (
-                  <ContactsEmptyState
-                    sync={sync}
-                    onAdd={() => setDialog({ kind: "add" })}
-                    onImport={() => setDialog({ kind: "import" })}
-                  />
-                ) : layout === "map" ? (
-                  <ContactsMap
-                    query={query}
-                    filtered={filtered}
-                    onClearFilters={clearFilters}
-                    onOpen={open}
-                  />
-                ) : contacts.length === 0 ? (
-                  <EmptyState
-                    icon={Users}
-                    title={t("noMatchesTitle")}
-                    description={
-                      filtered
+              ) : contacts.length === 0 ? (
+                <PageEmpty
+                  kind="none"
+                  icon={filtered ? undefined : Users}
+                  title={search.trim() ? tp("noMatches") : t("noMatchesTitle")}
+                  description={
+                    search.trim()
+                      ? tp("noMatchesDescription", { query: search.trim() })
+                      : filtered
                         ? t("noMatches")
                         : t(`emptyViews.${viewKey(view)}`)
-                    }
-                    action={
-                      filtered ? (
-                        <Button variant="outline" onClick={clearFilters}>
-                          {t("clearFilters")}
-                        </Button>
-                      ) : undefined
-                    }
-                  />
-                ) : quiet ? (
-                  <ContactsList
-                    contacts={contacts}
-                    onOpen={open}
-                    onFollowUp={(contact) => void followUpNextWeek(contact)}
-                    hasMore={!!hasNextPage}
-                    loadingMore={isFetchingNextPage}
-                    onLoadMore={loadMore}
-                    footer={t("showing", { shown: contacts.length, total })}
-                  />
-                ) : archived ? (
-                  // Archived people are read-only: no editable grid, no bulk
-                  // actions, one Restore per row.
-                  <ContactsList
-                    contacts={contacts}
-                    onOpen={open}
-                    onRestore={(contact) => void restore(contact, () => {})}
-                    hasMore={!!hasNextPage}
-                    loadingMore={isFetchingNextPage}
-                    onLoadMore={loadMore}
-                    footer={t("showing", { shown: contacts.length, total })}
-                  />
-                ) : (
-                  <>
-                    <div className="md:hidden">
-                      <ContactsList
-                        contacts={contacts}
-                        onOpen={open}
-                        hasMore={!!hasNextPage}
-                        loadingMore={isFetchingNextPage}
-                        onLoadMore={loadMore}
-                        footer={t("showing", { shown: contacts.length, total })}
-                      />
-                    </div>
-                    <div className="hidden md:block">
-                      <ContactsGrid
-                        contacts={contacts}
-                        selected={selected}
-                        onSelectedChange={(next) =>
-                          setSelected((current) =>
-                            replaceVisibleSelection(current, selected, next),
-                          )
-                        }
-                        sort={sort}
-                        direction={direction ?? defaultDirection(sort)}
-                        onSort={handleSort}
-                        onOpen={open}
-                        onOrganization={changeOrganization}
-                        onUpdate={update}
-                        onImportance={setImportance}
-                        hasMore={!!hasNextPage}
-                        loadingMore={isFetchingNextPage}
-                        onLoadMore={loadMore}
-                        footer={t("showing", { shown: contacts.length, total })}
-                        search={search}
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
+                  }
+                  action={
+                    filtered ? (
+                      <Button variant="outline" onClick={clearFilters}>
+                        {t("clearFilters")}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ) : quiet ? (
+                <ContactsList
+                  contacts={contacts}
+                  onOpen={open}
+                  onFollowUp={(contact) => void followUpNextWeek(contact)}
+                  hasMore={!!hasNextPage}
+                  loadingMore={isFetchingNextPage}
+                  onLoadMore={loadMore}
+                  footer={t("showing", { shown: contacts.length, total })}
+                />
+              ) : archived ? (
+                // Archived people are read-only: no editable grid, no bulk
+                // actions, one Restore per row.
+                <ContactsList
+                  contacts={contacts}
+                  onOpen={open}
+                  onRestore={(contact) => void restore(contact, () => {})}
+                  hasMore={!!hasNextPage}
+                  loadingMore={isFetchingNextPage}
+                  onLoadMore={loadMore}
+                  footer={t("showing", { shown: contacts.length, total })}
+                />
+              ) : (
+                <>
+                  <div className="md:hidden">
+                    <ContactsList
+                      contacts={contacts}
+                      onOpen={open}
+                      hasMore={!!hasNextPage}
+                      loadingMore={isFetchingNextPage}
+                      onLoadMore={loadMore}
+                      footer={t("showing", { shown: contacts.length, total })}
+                    />
+                  </div>
+                  <div className="hidden md:block">
+                    <ContactsGrid
+                      contacts={contacts}
+                      selected={selected}
+                      onSelectedChange={(next) =>
+                        setSelected((current) =>
+                          replaceVisibleSelection(current, selected, next),
+                        )
+                      }
+                      sort={sort}
+                      direction={direction ?? defaultDirection(sort)}
+                      onSort={handleSort}
+                      onOpen={open}
+                      onOrganization={changeOrganization}
+                      onUpdate={update}
+                      onImportance={setImportance}
+                      hasMore={!!hasNextPage}
+                      loadingMore={isFetchingNextPage}
+                      onLoadMore={loadMore}
+                      footer={t("showing", { shown: contacts.length, total })}
+                      search={search}
+                    />
+                  </div>
+                </>
+              )}
             </div>
-          </>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
 
       {openId ? (
         <ContactPanel
@@ -836,35 +861,11 @@ export function ContactsWorkspace({
           }}
         />
       ) : null}
-      <AlertDialog
-        open={dialog?.kind === "deleteList"}
-        onOpenChange={(isOpen) => !isOpen && setDialog(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("deleteList.title", {
-                name: dialog?.kind === "deleteList" ? dialog.list.name : "",
-              })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("deleteList.description")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("deleteList.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              className={buttonVariants({ variant: "destructive" })}
-              onClick={(event) => {
-                event.preventDefault();
-                if (dialog?.kind === "deleteList") void deleteList(dialog.list);
-              }}
-            >
-              {t("deleteList.confirm")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <DeleteListDialog
+        list={dialog?.kind === "deleteList" ? dialog.list : null}
+        onClose={() => setDialog(null)}
+        onDelete={(list) => void deleteList(list)}
+      />
     </div>
   );
 }

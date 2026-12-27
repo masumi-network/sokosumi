@@ -2,10 +2,13 @@ import type {
   MailboxDraftSummary,
   MailboxThreadSummary,
 } from "@sokosumi/core-client";
+import { Mail } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
+import { PageEmpty } from "@/components/common/page-empty";
+import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,7 +75,7 @@ export async function ThreadList({
   // Request time first: Core reads carry a fresh request id.
   await connection();
   const showsDrafts = view === "drafts" && !search;
-  const [list, found, draftList, t, format] = await Promise.all([
+  const [list, found, draftList, t, tSearch, format] = await Promise.all([
     mailboxService.list(),
     search
       ? mailboxService.search(id, search, cursor)
@@ -81,6 +84,7 @@ export async function ThreadList({
         : mailboxService.threads(id, view, cursor),
     showsDrafts ? mailboxService.drafts(id) : null,
     getTranslations("App.Mailboxes"),
+    getTranslations("App.PageSearch"),
     getFormatter(),
   ]);
   const refused = found === "refused";
@@ -107,81 +111,107 @@ export async function ThreadList({
   // A search covers the whole Mailbox, so no tab is the current one.
   const isShown = (option: ListView) => !search && option === view;
   const empty = refused
-    ? "searchRefused"
-    : page.nextCursor
-      ? "viewShort"
-      : search
-        ? "searchEmpty"
-        : EMPTY_LABEL[view];
+    ? {
+        kind: "none" as const,
+        title: tSearch("noMatches"),
+        description: t("searchRefused"),
+      }
+    : search
+      ? {
+          kind: "none" as const,
+          title: t("searchEmpty"),
+          description: page.nextCursor
+            ? t("viewShort")
+            : tSearch("noMatchesDescription", { query: search }),
+        }
+      : {
+          kind: "first" as const,
+          icon: Mail,
+          title: t(EMPTY_LABEL[view]),
+          description: page.nextCursor
+            ? t("viewShort")
+            : t(`emptyHint.${view}`),
+        };
 
   return (
     <>
       {/* From md the sidebar lists every Mailbox, with its address. */}
       <div className="flex min-w-0 flex-col gap-1">
-        <Link
-          href="/mailboxes"
-          className="text-muted-foreground w-fit text-sm hover:underline md:hidden"
-        >
-          {t("backToMailboxes")}
-        </Link>
-        <div className="flex items-start justify-between gap-2">
-          <h1
-            title={mailbox.address}
-            className="min-w-0 text-2xl font-light tracking-tight [overflow-wrap:anywhere]"
-          >
-            <bdi>{names.name}</bdi>
-          </h1>
-          {/* A Core deployed before this page sends none. */}
-          {mailbox.access && mailbox.newMailAlerts !== undefined ? (
-            <NewMailAlerts mailboxId={id} enabled={mailbox.newMailAlerts} />
+        <div className="text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-4 text-sm md:hidden">
+          <Link href="/mailboxes" className="hover:underline">
+            {t("backToMailboxes")}
+          </Link>
+          {names.detail ? (
+            <bdi className="min-w-0 [overflow-wrap:anywhere]">
+              {names.detail}
+            </bdi>
           ) : null}
         </div>
-        {names.detail ? (
-          <p className="text-muted-foreground text-sm [overflow-wrap:anywhere] md:hidden">
-            <bdi>{names.detail}</bdi>
-          </p>
-        ) : null}
-      </div>
-      {/* Also while paused: a page kept open would hide it for too long. */}
-      {mailbox.canCompose && !page.inboxDeleted ? (
-        <Button asChild variant="primary" className="shrink-0 self-start">
-          <Link href={`/mailboxes/${id}/new`}>{t("newEmail")}</Link>
-        </Button>
-      ) : null}
-      {page.inboxDeleted ? null : (
-        <nav
-          aria-label={t("views")}
-          className="flex shrink-0 items-center gap-1"
-        >
-          <ViewTabs shown={search ? null : view}>
-            {views.map((option) => (
-              <Link
-                key={option}
-                href={listHref(id, listQuery(option))}
-                aria-current={isShown(option) ? "page" : undefined}
-                data-state={isShown(option) ? "active" : "inactive"}
-                className={cn(
-                  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-                  "focus-visible:ring-ring flex-1 px-1 text-center whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-inset",
-                )}
+        <PageHeader
+          className="pb-0"
+          title={
+            <bdi title={names.detail ? mailbox.address : names.name}>
+              {names.name}
+            </bdi>
+          }
+          actions={
+            /* Also while paused: a page kept open would hide it for too long. */
+            mailbox.canCompose && !page.inboxDeleted ? (
+              <Button asChild size="sm">
+                <Link href={`/mailboxes/${id}/new`}>{t("newEmail")}</Link>
+              </Button>
+            ) : null
+          }
+          search={
+            page.inboxDeleted ? null : (
+              <MailboxSearchForm
+                mailboxId={id}
+                search={search}
+                label={t("search")}
+              />
+            )
+          }
+          menu={
+            /* A Core deployed before this page sends none. */
+            mailbox.access && mailbox.newMailAlerts !== undefined ? (
+              <NewMailAlerts mailboxId={id} enabled={mailbox.newMailAlerts} />
+            ) : null
+          }
+          tabs={
+            page.inboxDeleted ? null : (
+              <nav
+                aria-label={t("views")}
+                className="flex min-w-0 items-center gap-1"
               >
-                {t(VIEW_LABEL[option])}
-              </Link>
-            ))}
-          </ViewTabs>
-          <MailboxFolders
-            label={t("folders")}
-            folders={MAILBOX_FOLDERS.map((folder) => ({
-              label: t(VIEW_LABEL[folder]),
-              href: listHref(id, listQuery(folder)),
-              isShown: isShown(folder),
-            }))}
-          />
-        </nav>
-      )}
-      {page.inboxDeleted ? null : (
-        <MailboxSearchForm mailboxId={id} search={search} label={t("search")} />
-      )}
+                <ViewTabs shown={search ? null : view}>
+                  {views.map((option) => (
+                    <Link
+                      key={option}
+                      href={listHref(id, listQuery(option))}
+                      aria-current={isShown(option) ? "page" : undefined}
+                      data-state={isShown(option) ? "active" : "inactive"}
+                      className={cn(
+                        SEGMENTED_TAB_TRIGGER_CLASS_NAME,
+                        "focus-visible:ring-ring flex h-full flex-1 items-center justify-center px-2 py-0 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                      )}
+                    >
+                      {t(VIEW_LABEL[option])}
+                    </Link>
+                  ))}
+                </ViewTabs>
+                <MailboxFolders
+                  label={t("folders")}
+                  folders={MAILBOX_FOLDERS.map((folder) => ({
+                    label: t(VIEW_LABEL[folder]),
+                    href: listHref(id, listQuery(folder)),
+                    isShown: isShown(folder),
+                  }))}
+                />
+              </nav>
+            )
+          }
+        />
+      </div>
       {mailbox.composePause && !page.inboxDeleted ? (
         <ComposePause pause={mailbox.composePause} />
       ) : null}
@@ -203,9 +233,7 @@ export async function ThreadList({
           ) : null}
         </>
       ) : page.threads.length === 0 ? (
-        <p role="status" className="text-muted-foreground text-sm">
-          {t(empty)}
-        </p>
+        <PageEmpty {...empty} />
       ) : (
         <ThreadRows
           mailboxId={id}

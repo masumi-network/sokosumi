@@ -1987,7 +1987,8 @@
         "label": "Credits for {task}",
         "unknownTask": "this Task",
         "clear": "Show all transactions"
-      }
+      },
+      "title": "History"
     },
     "Chat": {
       "title": "Chat",
@@ -2136,7 +2137,8 @@
       "Page": {
         "title": "Task manager",
         "description": "Create tasks for agents to execute and manage your work efficiently in a collaborative view.",
-        "searchPlaceholder": "Search tasks"
+        "searchPlaceholder": "Search tasks",
+        "heading": "Tasks"
       },
       "Export": {
         "button": "Export as CSV…",
@@ -2170,7 +2172,8 @@
         "link": "Archived",
         "description": "Tasks you archived in this workspace, latest first. Restore one to put it back on the board.",
         "back": "Back to tasks",
-        "empty": "No archived tasks. Tasks you archive show up here, so you can bring them back.",
+        "emptyTitle": "No archived tasks",
+        "emptyDescription": "Tasks you archive show up here, so you can bring them back.",
         "draftNote": "Tasks that were waiting to run come back as drafts, so nothing starts until you start it again.",
         "restore": "Restore",
         "restoreNamed": "Restore {name}",
@@ -2178,7 +2181,6 @@
         "open": "Open",
         "restoreError": "Couldn't restore this task. Try again.",
         "searchLabel": "Search archived tasks",
-        "searchPlaceholder": "Search by name",
         "noMatches": "No archived tasks match “{query}”.",
         "searchResults": "{count, plural, =0 {No archived tasks match “{query}”.} one {# archived task matches “{query}”.} other {# archived tasks match “{query}”.}}",
         "searchResultsLimited": "Showing the latest {shown, number} of {total, number} archived tasks that match “{query}”.",
@@ -2252,7 +2254,16 @@
         "showSubtasks": "Show open sub-tasks"
       },
       "List": {
-        "placeholder": "No tasks"
+        "placeholder": "No tasks",
+        "columns": {
+          "name": "Name",
+          "people": "People",
+          "due": "Due"
+        },
+        "empty": {
+          "title": "No tasks yet",
+          "description": "Give a coworker or an agent something to do. Its progress and results show here."
+        }
       },
       "Filters": {
         "title": "Filters",
@@ -2876,7 +2887,6 @@
           "ENDED": "Ended"
         },
         "newSchedule": "New schedule",
-        "empty": "No schedules here yet. A schedule creates a new task every time it runs.",
         "zoneTime": "{zone} time",
         "localTime": "{datetime} your time",
         "nextRunWithLocal": "Next run {datetime} ({local} your time)",
@@ -3030,6 +3040,17 @@
         "Page": {
           "title": "Schedules",
           "description": "Every schedule in your workspace. Each run creates a new task."
+        },
+        "columns": {
+          "name": "Name",
+          "state": "Status",
+          "project": "Project",
+          "assignee": "Assignee",
+          "nextRun": "Next run"
+        },
+        "empty": {
+          "title": "No schedules here yet",
+          "description": "A schedule creates a new task every time it runs."
         }
       },
       "Priority": {
@@ -3170,7 +3191,8 @@
             "open": "Show open projects",
             "hidden": "Show hidden projects",
             "closed": "Show closed projects"
-          }
+          },
+          "noMatchesDescription": "Try another word or clear the filter."
         },
         "lastActivity": "Last activity",
         "created": "Created",
@@ -3219,7 +3241,12 @@
           "failedBadge": "Close failed",
           "remaining": "{count, plural, =0 {Finishing up, then moves to Closed} one {# scheduled run left, then moves to Closed} other {# scheduled runs left, then moves to Closed}}",
           "failed": "Open the project to retry the close."
-        }
+        },
+        "columns": {
+          "name": "Name"
+        },
+        "taskCount": "{count, plural, one {# task} other {# tasks}}",
+        "jobCount": "{count, plural, one {# job} other {# jobs}}"
       },
       "column": {
         "needsYou": {
@@ -3966,7 +3993,11 @@
           "cancelled": "The quoted post was cancelled",
           "waiting": "Waiting for the quoted post"
         },
-        "plannedFor": "Planned for {date}"
+        "plannedFor": "Planned for {date}",
+        "filterEmpty": {
+          "description": "No post here is on this platform.",
+          "clear": "Show all platforms"
+        }
       },
       "Detail": {
         "back": "Back to projects",
@@ -4148,7 +4179,8 @@
           "title": "Tables",
           "empty": "No tables on this project yet. Open a table and choose Project… in its menu.",
           "open": "Open tables"
-        }
+        },
+        "viewAll": "View all"
       },
       "Newsletter": {
         "title": "Newsletter",
@@ -4333,7 +4365,8 @@
               "skippedNoEmail": "Skipped without email",
               "pendingConfirmation": "Waiting for confirmation"
             }
-          }
+          },
+          "noMatchesHint": "Try another search or status."
         },
         "Calendar": {
           "title": "Calendar",
@@ -4609,7 +4642,11 @@
             "design": "Design",
             "designUnsaved": "Unsaved design changes",
             "saveDesignFirst": "Save or discard the design changes before sending."
-          }
+          },
+          "when": "Date",
+          "actions": "Actions",
+          "emptyPageTitle": "No issues on this page",
+          "emptyPageDescription": "Go back to the first page to see your issues."
         },
         "publicArchive": "Public archive",
         "SignupForm": {
@@ -6410,7 +6447,8 @@
         "review": "Review",
         "open": "Open",
         "actionFor": "{action}: post in {project}",
-        "more": "Showing the latest {count}. Choose a project to see all of its posts."
+        "more": "Showing the latest {count}. Choose a project to see all of its posts.",
+        "emptyHint": "Failed, missed and unapproved posts show here."
       }
     },
     "Error": {
@@ -12299,14 +12337,9 @@
       "folderUploaded": "{count, plural, one {Uploaded # file to {folder}} other {Uploaded # files to {folder}}}",
       "folderUploadSkipped": "{count, plural, one {# file was not uploaded. Files skips unsupported types, files over 100 MB, names already in the folder and anything past 500 files.} other {# files were not uploaded. Files skips unsupported types, files over 100 MB, names already in the folder and anything past 500 files.}}",
       "folderUploadNothing": "This folder has no files that can be uploaded.",
-      "emptyTitle": "No files yet",
-      "emptyDescription": "Upload your first file to get started",
       "searchPlaceholder": "Search files...",
       "tasksSearchPlaceholder": "Search tasks...",
-      "tasksNoMatchTitle": "No task files found",
-      "tasksNoMatchDescription": "Try a different search query",
       "noMatchTitle": "No files found",
-      "noMatchDescription": "Try a different search query",
       "pickerEmptyMessage": "No files in this folder",
       "downloadAction": "Download",
       "renameAction": "Rename",
@@ -12868,7 +12901,10 @@
         "lookupFailed": "Couldn't check for a transcript of this recording.",
         "retry": "Try again",
         "pendingHint": "This takes up to a minute. You can keep listening; the text appears here."
-      }
+      },
+      "title": "Files",
+      "loadErrorDescription": "Check your connection and try again.",
+      "recentsNoTagMatchDescription": "No recent file has the tags you picked."
     },
     "SokoBot": {
       "Metadata": {
@@ -14163,11 +14199,13 @@
         "pastedTitle": "Pasted table",
         "pasteEmpty": "The clipboard has nothing to make a table from.",
         "pasteBlocked": "Allow clipboard access to paste a table.",
-        "showArchived": "Show archived tables",
         "colName": "Name",
         "colColumns": "Columns",
         "colUpdated": "Updated",
-        "empty": "No tables yet. Paste from a spreadsheet or import a file."
+        "loadError": "Tables did not load",
+        "archivedEmpty": "No archived tables",
+        "archivedEmptyDescription": "Tables you archive move here.",
+        "emptyDescription": "Paste from a spreadsheet or import a file."
       },
       "project": {
         "menu": "Project…",
@@ -14201,7 +14239,23 @@
       "create": "Create project",
       "closed": "Closed",
       "current": "(current)",
-      "searching": "Searching projects..."
+      "searching": "Searching projects...",
+      "picker": {
+        "title": "Select a project",
+        "new": "New project",
+        "search": "Search projects",
+        "none": "No projects yet",
+        "errorTitle": "The projects did not load",
+        "errorBody": "Check your connection and try again.",
+        "why": {
+          "default": "This page works inside a project. Create one to start.",
+          "ads": "Create a project to connect its ad accounts and run campaigns.",
+          "competitors": "Create a project to watch its competitors every week.",
+          "newsletter": "Create a project to write its newsletter and grow its list.",
+          "social": "Create a project to connect its accounts and plan posts.",
+          "tiktok": "Create a project to make videos in its own style."
+        }
+      }
     },
     "Contacts": {
       "workspaceSwitch": {
@@ -14807,7 +14861,6 @@
         "emptyTitle": "No companies",
         "empty": "Companies show up here once your contacts have an organization or a work email.",
         "emptyList": "This list is empty. Select companies in All companies and add them here.",
-        "noMatches": "No company matches your search.",
         "selectAll": "Select all companies",
         "select": "Select {name}",
         "selected": "{count} selected",
@@ -15147,7 +15200,8 @@
           "completeness": "{filled} of {total} facts a room needs",
           "missing": "Missing: {facts}",
           "sectionEmpty": "Nothing here yet."
-        }
+        },
+        "title": "Company profile"
       },
       "team": {
         "addPerson": "Add someone without an account",
@@ -15307,7 +15361,7 @@
       "ownerOnlyTitle": "For the owner and admins",
       "ownerOnly": "Your organization's owner and admins keep this page. Your own row and holidays are under Team and Holidays.",
       "overview": {
-        "title": "Overview",
+        "title": "Company overview",
         "team": "Team",
         "people": "{count, plural, one {# person} other {# people}}",
         "nobodyAway": "Nobody away today",
@@ -15372,7 +15426,12 @@
         "newFolder": "New folder in Files",
         "existingFolder": "A folder that is already there",
         "name": "Room name",
-        "newFolderHint": "Makes the folder “{folder}/…” in Files, named after the room, and turns it into the room."
+        "newFolderHint": "Makes the folder “{folder}/…” in Files, named after the room, and turns it into the room.",
+        "columns": {
+          "storage": "Storage",
+          "created": "Created",
+          "moving": "Moving files"
+        }
       }
     },
     "Seo": {
@@ -17134,7 +17193,8 @@
           "body": "Start with one public page and add related pages later. Your agent tracks rankings, finds page issues and drafts fixes. You approve each one."
         },
         "emptyCursorTitle": "No audits on this page",
-        "emptyCursorBody": "This page of results is empty or no longer available. Return to the start of the list."
+        "emptyCursorBody": "This page of results is empty or no longer available. Return to the start of the list.",
+        "archivedEmptyHelp": "Audits you archive are kept here, and you can restore them."
       },
       "chat": {
         "title": "Ask the SEO agent",
@@ -18737,7 +18797,8 @@
       "issues": "Search issues",
       "posts": "Search posts",
       "controlShortcut": "Ctrl+F",
-      "loadedResults": "{count, plural, =0 {No matches in loaded items} one {# match in loaded items} other {# matches in loaded items}}"
+      "loadedResults": "{count, plural, =0 {No matches in loaded items} one {# match in loaded items} other {# matches in loaded items}}",
+      "noMatchesDescription": "Nothing here matches “{query}”."
     },
     "TeamStandup": {
       "title": "Daily agent stand-up",
@@ -19184,6 +19245,22 @@
           "keep": "Keep it",
           "confirm": "Discard"
         }
+      },
+      "list": {
+        "mailbox": "Mailbox",
+        "access": "Access",
+        "empty": "No mailboxes yet",
+        "emptyDescription": "Mailboxes you can open show up here."
+      },
+      "emptyHint": {
+        "open": "New emails show up here.",
+        "mine": "Threads assigned to you show up here.",
+        "done": "Threads marked as done move here.",
+        "sent": "Emails you send wait here for an answer.",
+        "drafts": "Emails you have not sent yet are kept here.",
+        "archive": "Archived threads move here.",
+        "spam": "Threads reported as spam move here.",
+        "trash": "Threads stay here for 30 days, then they are deleted."
       }
     }
   },

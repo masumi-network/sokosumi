@@ -21,6 +21,11 @@ import { type ReactNode, useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
 import {
+  DriveAllFilesEmpty,
+  HeaderSlot,
+  LabelsUnavailable,
+} from "@/app/drive/components/drive-all-files-parts";
+import {
   type CombinePdfFile,
   DriveCombinePdfDialog,
 } from "@/app/drive/components/drive-combine-pdf-dialog";
@@ -37,6 +42,8 @@ import {
 import { DriveFolderReadme } from "@/app/drive/components/drive-folder-readme";
 import { DriveListSkeleton } from "@/app/drive/components/drive-list-skeleton";
 import type { DriveShareItem } from "@/app/drive/components/drive-share-dialog";
+import { useDriveCatalog } from "@/app/drive/components/use-drive-catalog";
+import { PageEmpty } from "@/components/common/page-empty";
 import { PageSearchField } from "@/components/page-search-field";
 import {
   SearchResultsLoadingBar,
@@ -55,6 +62,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import { isDocumentFile } from "@/lib/documents/is-document";
 import type { FilesViewMode } from "@/lib/ui-preferences/files-view-mode";
 import { cn } from "@/lib/utils";
@@ -68,7 +76,6 @@ import {
   type FileSearchFilterState,
   type FileStore,
   fetchFileCollections,
-  fetchFileSearchPage,
   fetchWorkspaceFolders,
   fetchWorkspaceLabels,
   updateFileCollection,
@@ -80,10 +87,7 @@ import {
   invalidateDrive,
   splitDriveQueryKey,
 } from "@/queries/drive";
-import {
-  useScopedInfiniteQuery,
-  useScopedQuery,
-} from "@/queries/scoped-queries";
+import { useScopedQuery } from "@/queries/scoped-queries";
 import { foldLoadedFilePages } from "./drive-all-files-panel.utils";
 
 import { DriveCollectionChip } from "./drive-collection-chip";
@@ -181,6 +185,12 @@ export interface DriveAllFilesPanelProps {
    * owns them because it owns the picker, the dialog and the target folder.
    */
   emptyActions?: ReactNode;
+  /**
+   * Where the page header takes this list's search and filters. They belong to
+   * the query state here, so they are rendered from here. Left out, they stand
+   * above the list.
+   */
+  headerSlots?: { search: HTMLElement | null; filters: HTMLElement | null };
 }
 
 export function DriveAllFilesPanel({
@@ -196,8 +206,10 @@ export function DriveAllFilesPanel({
   onShareFile,
   onMoveFiles,
   emptyActions,
+  headerSlots,
 }: DriveAllFilesPanelProps) {
   const t = useTranslations("App.Drive.Files");
+  const tDrive = useTranslations("App.Drive");
   const queryClient = useQueryClient();
 
   // "See all files" in global search navigates to `/drive?view=all&q=…`.
@@ -314,25 +326,7 @@ export function DriveAllFilesPanel({
     sortOrder: request.sortOrder,
   };
 
-  const searchQuery = useScopedInfiniteQuery({
-    ...splitDriveQueryKey(driveQueryKeys.catalog(store, catalogParams)),
-    queryFn: ({ pageParam, signal }) =>
-      fetchFileSearchPage({
-        store,
-        query: catalogParams.query,
-        filters: catalogParams.filters,
-        directOnly: catalogParams.directOnly,
-        sortBy: catalogParams.sortBy,
-        sortOrder: catalogParams.sortOrder,
-        cursor: pageParam,
-        signal,
-      }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage) =>
-      lastPage.search.hasMore
-        ? (lastPage.search.nextCursor ?? undefined)
-        : undefined,
-  });
+  const searchQuery = useDriveCatalog(store, catalogParams);
 
   const foldersQuery = useScopedQuery({
     ...splitDriveQueryKey(driveQueryKeys.folders(store)),
@@ -675,6 +669,26 @@ export function DriveAllFilesPanel({
       : null;
 
   const browsing = request.browsing;
+  const noFolders = childFolders(folders, filters.folder).length === 0;
+  const nothingFiled =
+    browsing &&
+    !filters.folder &&
+    // Folders still loading or failed are not a workspace without any.
+    foldersQuery.isSuccess &&
+    noFolders &&
+    items.length === 0 &&
+    !isLoadingList &&
+    !isEmptyError;
+  // Browsing leaves out what Tasks made. A search finds those files, so only
+  // a read of the whole workspace can say there is nothing to search yet.
+  const wholeWorkspace = useDriveCatalog(
+    store,
+    { ...catalogParams, directOnly: false },
+    nothingFiled,
+  );
+  /** Nothing at all in the workspace: nothing to search or filter yet. */
+  const firstUse =
+    nothingFiled && wholeWorkspace.data?.pages[0]?.items.length === 0;
   const selectionCount = activeSelectedIds.length;
 
   return (
@@ -685,139 +699,137 @@ export function DriveAllFilesPanel({
         onClose={() => setOpenFile(null)}
       />
 
-      <form
-        role="search"
-        className="flex flex-wrap items-center justify-between gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          debouncedSearch.cancel();
-          setAppliedQuery(query);
-        }}
-      >
-        <PageSearchField
-          className="min-w-0 flex-1 @3xl:max-w-xs"
-          inputClassName="h-8"
-          enterKeyHint="search"
-          value={query}
-          loading={searchLoading}
-          placeholder={t("searchPlaceholder")}
-          aria-label={t("searchLabel")}
-          clearLabel={t("searchClear")}
-          maxLength={1000}
-          data-testid="drive-all-files-search"
-          // The browser's own clear control is inconsistent and hidden in
-          // some engines; ours is always the same and always there.
-          onValueChange={(next) => {
-            setQuery(next);
-            if (!next) {
-              debouncedSearch.cancel();
-              setAppliedQuery("");
-            } else {
-              debouncedSearch(next);
-            }
-          }}
-        />
-
-        {/**
-         * The types, one tap each — sitting inline with search and Filter so
-         * the workspace toolbar stays one calm row instead of stacking strips.
-         */}
-        <div
-          className={cn(
-            "flex flex-wrap items-center gap-0.5",
-            isMobile && "hidden",
-          )}
-          role="group"
-          aria-label={t("filterType")}
-          data-testid="drive-all-files-types"
-        >
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className={cn(
-              "h-8 rounded-md px-2.5 text-xs",
-              filters.typeFamilies.length === 0
-                ? "bg-quinary text-foreground font-medium"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-            aria-pressed={filters.typeFamilies.length === 0}
-            onClick={() => applyFilters({ ...filters, typeFamilies: [] })}
-          >
-            {t("typeAll")}
-          </Button>
-          {TYPE_CHIPS.map((family) => {
-            const pressed = filters.typeFamilies.includes(family);
-            return (
+      {firstUse ? null : (
+        <>
+          <HeaderSlot slot={headerSlots?.search}>
+            <form
+              role="search"
+              className={headerSlots ? "contents" : undefined}
+              onSubmit={(event) => {
+                event.preventDefault();
+                debouncedSearch.cancel();
+                setAppliedQuery(query);
+              }}
+            >
+              <PageSearchField
+                inHeader={headerSlots !== undefined}
+                enterKeyHint="search"
+                value={query}
+                loading={searchLoading}
+                placeholder={t("searchPlaceholder")}
+                aria-label={t("searchLabel")}
+                clearLabel={t("searchClear")}
+                maxLength={1000}
+                data-testid="drive-all-files-search"
+                // The browser's own clear control is inconsistent and hidden in
+                // some engines; ours is always the same and always there.
+                onValueChange={(next) => {
+                  setQuery(next);
+                  if (!next) {
+                    debouncedSearch.cancel();
+                    setAppliedQuery("");
+                  } else {
+                    debouncedSearch(next);
+                  }
+                }}
+              />
+            </form>
+          </HeaderSlot>
+          <HeaderSlot slot={headerSlots?.filters}>
+            {/**
+             * The types, one tap each — sitting inline with Filter so the
+             * workspace toolbar stays one calm row instead of stacking strips.
+             */}
+            <div
+              className={cn(
+                "flex flex-wrap items-center gap-0.5",
+                isMobile && "hidden",
+              )}
+              role="group"
+              aria-label={t("filterType")}
+              data-testid="drive-all-files-types"
+            >
               <Button
-                key={family}
                 type="button"
                 size="sm"
                 variant="ghost"
                 className={cn(
                   "h-8 rounded-md px-2.5 text-xs",
-                  pressed
+                  filters.typeFamilies.length === 0
                     ? "bg-quinary text-foreground font-medium"
                     : "text-muted-foreground hover:text-foreground",
                 )}
-                aria-pressed={pressed}
-                onClick={() =>
-                  applyFilters({
-                    ...filters,
-                    typeFamilies: pressed
-                      ? filters.typeFamilies.filter((entry) => entry !== family)
-                      : [...filters.typeFamilies, family],
-                  })
-                }
+                aria-pressed={filters.typeFamilies.length === 0}
+                onClick={() => applyFilters({ ...filters, typeFamilies: [] })}
               >
-                {t(`type.${family}`)}
+                {t("typeAll")}
               </Button>
-            );
-          })}
-        </div>
+              {TYPE_CHIPS.map((family) => {
+                const pressed = filters.typeFamilies.includes(family);
+                return (
+                  <Button
+                    key={family}
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className={cn(
+                      "h-8 rounded-md px-2.5 text-xs",
+                      pressed
+                        ? "bg-quinary text-foreground font-medium"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                    aria-pressed={pressed}
+                    onClick={() =>
+                      applyFilters({
+                        ...filters,
+                        typeFamilies: pressed
+                          ? filters.typeFamilies.filter(
+                              (entry) => entry !== family,
+                            )
+                          : [...filters.typeFamilies, family],
+                      })
+                    }
+                  >
+                    {t(`type.${family}`)}
+                  </Button>
+                );
+              })}
+            </div>
 
-        <div className="flex items-center gap-2">
-          {isMobile ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11 gap-2"
-              onClick={() => setFilterSheetOpen(true)}
-            >
-              <SlidersHorizontal className="size-4" />
-              {activeFilterCount > 0
-                ? t("filterButtonWithCount", { count: activeFilterCount })
-                : t("filterButton")}
-            </Button>
-          ) : null}
+            <div className="flex items-center gap-2">
+              {isMobile ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="gap-2"
+                  onClick={() => setFilterSheetOpen(true)}
+                >
+                  <SlidersHorizontal className="size-4" />
+                  {activeFilterCount > 0
+                    ? t("filterButtonWithCount", { count: activeFilterCount })
+                    : t("filterButton")}
+                </Button>
+              ) : null}
 
-          <DriveFileFilters
-            filters={filters}
-            labels={labels}
-            onApply={applyFilters}
-            onSaveCollection={(applied) => void saveCollection(applied)}
-            hasQuery={appliedQuery.trim().length > 0}
-            saveDisabled={collectionBusy}
-            sheetOpen={filterSheetOpen}
-            onSheetOpenChange={setFilterSheetOpen}
-            hideDesktopTrigger={isMobile}
-          />
-        </div>
+              <DriveFileFilters
+                filters={filters}
+                labels={labels}
+                onApply={applyFilters}
+                onSaveCollection={(applied) => void saveCollection(applied)}
+                hasQuery={appliedQuery.trim().length > 0}
+                saveDisabled={collectionBusy}
+                sheetOpen={filterSheetOpen}
+                onSheetOpenChange={setFilterSheetOpen}
+                hideDesktopTrigger={isMobile}
+              />
+            </div>
+          </HeaderSlot>
+        </>
+      )}
 
-        {labelsQuery.isError ? (
-          // Named for what actually failed, with a retry that retries it.
-          <span className="text-muted-foreground flex basis-full items-center gap-2 text-xs">
-            {t("labelsUnavailable")}
-            <button
-              type="button"
-              className="underline underline-offset-2"
-              onClick={() => void labelsQuery.refetch()}
-            >
-              {t("retry")}
-            </button>
-          </span>
-        ) : null}
-      </form>
+      {labelsQuery.isError ? (
+        <LabelsUnavailable onRetry={() => void labelsQuery.refetch()} />
+      ) : null}
 
       {browsing ? (
         <DriveFolderNav
@@ -1121,56 +1133,40 @@ export function DriveAllFilesPanel({
         </AlertDialogContent>
       </AlertDialog>
 
-      {isLoadingList ? (
+      {isLoadingList ||
+      (browsing && items.length === 0 && foldersQuery.isPending) ? (
         <DriveListSkeleton viewMode={viewMode} />
       ) : isEmptyError ? (
-        <div
-          className="bg-card-background rounded-lg p-6 text-center text-sm"
-          role="alert"
-        >
-          <p>{t("searchError")}</p>
-          <Button
-            className="mt-3"
-            variant="outline"
-            onClick={() => void searchQuery.refetch()}
-          >
-            {t("retry")}
-          </Button>
-        </div>
-      ) : items.length === 0 &&
-        browsing &&
-        childFolders(folders, filters.folder).length >
-          0 ? null : items.length === 0 ? (
-        <div className="bg-card-background motion-safe:animate-in motion-safe:fade-in-0 duration-200 rounded-lg p-10 text-center">
-          <p className="text-sm font-medium">
-            {appliedQuery || activeFilterCount > 0
-              ? t("noMatchesTitle")
-              : filters.folder
-                ? t("folderEmptyTitle")
-                : t("emptyTitle")}
-          </p>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {appliedQuery || activeFilterCount > 0
-              ? t("noMatchesDescription")
-              : t("emptyDescription")}
-          </p>
-          {activeFilterCount > 0 ? (
+        <PageEmpty
+          kind="error"
+          title={t("searchError")}
+          description={tDrive("loadErrorDescription")}
+          action={
             <Button
-              className="mt-3"
               variant="outline"
-              onClick={() => applyFilters({ ...EMPTY_FILE_FILTERS })}
+              onClick={() => void searchQuery.refetch()}
             >
-              {t("filterClear")}
+              {t("retry")}
             </Button>
-          ) : appliedQuery || !emptyActions ? null : (
-            <div
-              className="mt-4 flex flex-wrap justify-center gap-2"
-              data-testid="drive-empty-actions"
-            >
-              {emptyActions}
-            </div>
-          )}
-        </div>
+          }
+        />
+      ) : items.length === 0 ? (
+        browsing && !noFolders ? null : (
+          <DriveAllFilesEmpty
+            browsing={browsing}
+            firstUse={firstUse}
+            inFolder={Boolean(filters.folder)}
+            query={appliedQuery.trim()}
+            filtered={activeFilterCount > 0}
+            onClearFilters={() => applyFilters({ ...EMPTY_FILE_FILTERS })}
+            onClearSearch={() => {
+              debouncedSearch.cancel();
+              setQuery("");
+              setAppliedQuery("");
+            }}
+            actions={emptyActions}
+          />
+        )
       ) : (
         <>
           {/**
@@ -1183,17 +1179,14 @@ export function DriveAllFilesPanel({
            * means anything.
            */}
           <div
-            className={cn(
-              "bg-card-background relative overflow-hidden rounded-xl",
-              viewMode === "grid" ? "p-3" : "p-1.5",
-            )}
+            className={cn("relative", viewMode === "list" && LIST_BOX_CLASS)}
           >
             <SearchResultsLoadingBar loading={searchLoading} />
             <ul
               className={cn(
                 viewMode === "grid"
                   ? "grid grid-cols-1 gap-3 @xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4"
-                  : "divide-border bg-background divide-y overflow-hidden rounded-lg border border-border",
+                  : "divide-border divide-y",
                 searchResultsClass(searchLoading),
               )}
             >

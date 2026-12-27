@@ -2,8 +2,11 @@ import type { ProjectListItem as ProjectListItemType } from "@sokosumi/core-clie
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ProjectListItem } from "@/app/projects/components/project-list-item";
-import { PROJECTS_CARD_LAYOUT_CLASS } from "@/app/projects/constants";
+import {
+  type ProjectListColumn,
+  ProjectListItem,
+} from "@/app/projects/components/project-list-item";
+import { ListTable } from "@/components/list-table";
 
 const { pinMock, unpinMock, hideMock, showMock, refreshMock } = vi.hoisted(
   () => ({
@@ -48,10 +51,6 @@ vi.mock("@/components/time-ago", () => ({
 }));
 
 const labels = {
-  counts: {
-    tasks: "Tasks",
-    jobs: "Jobs",
-  },
   lastActivity: "Last activity",
   pinned: "Pinned",
   created: "Created",
@@ -109,9 +108,30 @@ const project = {
   cmo: false,
 } as ProjectListItemType;
 
+const columns: ProjectListColumn[] = [
+  { id: "tasks", label: "Tasks" },
+  { id: "activity", label: "Last activity" },
+];
+
+/** One row in the table the Projects page draws it in. */
+function ListedProject(
+  props: Omit<React.ComponentProps<typeof ProjectListItem>, "columns">,
+) {
+  return (
+    <ListTable
+      label="Projects"
+      title="Name"
+      columns={columns}
+      actionsLabel="More actions"
+    >
+      <ProjectListItem {...props} columns={columns} />
+    </ListTable>
+  );
+}
+
 describe("ProjectListItem", () => {
   it("links the title row to the project detail page", () => {
-    render(<ProjectListItem project={project} labels={labels} />);
+    render(<ListedProject project={project} labels={labels} />);
 
     expect(screen.getByRole("link", { name: /Autumn Launch/ })).toHaveAttribute(
       "href",
@@ -121,7 +141,7 @@ describe("ProjectListItem", () => {
 
   it("offers Pin, Hide and Close from a menu beside the link, but not Edit", async () => {
     const user = userEvent.setup();
-    render(<ProjectListItem project={project} labels={labels} />);
+    render(<ListedProject project={project} labels={labels} />);
 
     const menu = screen.getByRole("button", { name: "More actions" });
     expect(screen.getByRole("link").contains(menu)).toBe(false);
@@ -132,46 +152,19 @@ describe("ProjectListItem", () => {
     ).toEqual(["Pin", "Hide", "Close"]);
   });
 
-  it("stacks the name, the briefing and a footer down the card", () => {
-    render(<ProjectListItem project={project} labels={labels} />);
+  it("opens the project from anywhere on the row, with its focus ring", () => {
+    render(<ListedProject project={project} labels={labels} />);
 
-    const link = screen.getByRole("link", { name: /Autumn Launch/ });
-    expect(link).toHaveClass("flex-col", "flex-1");
-    // Two lines of briefing, not one: a card has the height a row did not.
-    expect(screen.getByText("Goals")).toHaveClass("line-clamp-2");
-    // The card is a --background card inside the --card-background list
-    // card; its hover fills with --accent, as task rows do. Pinned exactly: the
-    // class list is split, so a longer class that holds this name fails it.
-    //
-    // The fill lives on the card, not the link: the menu button sits outside
-    // the link, so a link-scoped fill would leave its corner unlit while the
-    // pointer is over it.
-    const row = link.closest("article");
-    expect(row?.className.split(/\s+/)).toContain("hover:bg-accent");
-    // The card is bordered, as task rows are. The link rounds too, so the
-    // forced-colors outline that `outline-hidden` keeps follows the card's
-    // corners; the menu button sits outside the link.
-    expect(row?.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(["bg-background", "border", "rounded-lg"]),
+    const link = screen.getByRole("link", { name: "Autumn Launch" });
+    // The link's own box covers the row it is positioned in.
+    expect(link).toHaveClass(
+      "after:absolute",
+      "after:inset-0",
+      "focus-visible:after:ring-2",
     );
-    expect(link.className.split(/\s+/)).toContain("rounded-lg");
-    expect(link.className.split(/\s+/)).not.toContain("border");
-    // Keyboard focus rings the whole card. A ring on the link alone would
-    // stop at the menu button and draw a line through the card.
-    expect(link.className.split(/\s+/)).toContain("outline-hidden");
-    expect(row?.className.split(/\s+/)).toEqual(
-      expect.arrayContaining([
-        "has-[>a:focus-visible]:ring-2",
-        "has-[>a:focus-visible]:ring-ring",
-        "has-[>a:focus-visible]:outline-2",
-        "has-[>a:focus-visible]:outline-transparent",
-      ]),
-    );
-
-    const article = link.closest("article");
-    for (const token of PROJECTS_CARD_LAYOUT_CLASS.split(/\s+/)) {
-      expect(article?.className).toContain(token);
-    }
+    const row = link.closest("tr");
+    expect(row).toHaveClass("relative", "hover:bg-accent");
+    expect(row).toHaveTextContent("Goals");
   });
 
   it("strips markdown from briefing subtitle to plain text", () => {
@@ -181,7 +174,7 @@ describe("ProjectListItem", () => {
         "Campaign briefing — Begin Wallet **Working title:** Your crypto journey begins here **Status:** Draft",
     };
 
-    render(<ProjectListItem project={projectWithMarkdown} labels={labels} />);
+    render(<ListedProject project={projectWithMarkdown} labels={labels} />);
 
     const briefingElement = screen.getByText(
       /Campaign briefing — Begin Wallet/,
@@ -202,41 +195,36 @@ describe("ProjectListItem", () => {
       briefing: null,
     };
 
-    render(
-      <ProjectListItem project={projectWithoutBriefing} labels={labels} />,
-    );
+    render(<ListedProject project={projectWithoutBriefing} labels={labels} />);
 
     expect(screen.queryByText("—")).not.toBeInTheDocument();
   });
 
-  it("hides the jobs pill when the project has no jobs", () => {
-    render(
-      <ProjectListItem project={{ ...project, jobCount: 0 }} labels={labels} />,
-    );
+  it("counts tasks and jobs", () => {
+    render(<ListedProject project={project} labels={labels} />);
 
-    expect(screen.queryByLabelText(/^Jobs/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/^Tasks/)).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /Autumn/ })).toHaveTextContent(
+      'taskCount {"count":2} · jobCount {"count":1}',
+    );
   });
 
-  it("hides the tasks pill when the project has no tasks", () => {
+  it("leaves the jobs out when the project has none", () => {
     render(
-      <ProjectListItem
-        project={{ ...project, taskCount: 0 }}
-        labels={labels}
-      />,
+      <ListedProject project={{ ...project, jobCount: 0 }} labels={labels} />,
     );
 
-    expect(screen.queryByLabelText(/^Tasks/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/^Jobs/)).toBeInTheDocument();
+    const row = screen.getByRole("row", { name: /Autumn/ });
+    expect(row).toHaveTextContent('taskCount {"count":2}');
+    expect(row).not.toHaveTextContent("jobCount");
   });
 
   it("stamps the row with its last activity", () => {
-    render(<ProjectListItem project={project} labels={labels} />);
+    render(<ListedProject project={project} labels={labels} />);
 
     const stamp = screen.getByTestId("time-ago");
     expect(stamp).toHaveTextContent("ago:2026-08-20T09:30:00.000Z");
     expect(stamp).toHaveAttribute("data-title-prefix", "Last activity");
-    expect(screen.queryByText("Created")).not.toBeInTheDocument();
+    expect(stamp.parentElement).not.toHaveTextContent("Created");
   });
 
   it("stamps creation instead when the project has no activity yet", () => {
@@ -245,19 +233,19 @@ describe("ProjectListItem", () => {
       lastActivityAt: project.createdAt,
     };
 
-    render(<ProjectListItem project={untouched} labels={labels} />);
+    render(<ListedProject project={untouched} labels={labels} />);
 
     const stamp = screen.getByTestId("time-ago");
     expect(stamp).toHaveTextContent("ago:2026-08-16T10:00:00.000Z");
     expect(stamp).toHaveAttribute("data-title-prefix", "Created");
-    expect(screen.getByText("Created")).toBeInTheDocument();
+    expect(stamp.parentElement).toHaveTextContent(/^Created ago:/);
   });
 });
 
 describe("ProjectListItem Pin", () => {
-  it("marks a Pinned card beside its name, inside the link", () => {
+  it("marks a Pinned project beside its name", () => {
     render(
-      <ProjectListItem
+      <ListedProject
         project={{
           ...project,
           starredAt: new Date("2026-09-01T10:00:00.000Z"),
@@ -269,11 +257,10 @@ describe("ProjectListItem Pin", () => {
     const mark = screen.getByTestId("project-pinned-mark");
     expect(mark).toHaveTextContent("Pinned");
     expect(mark.previousElementSibling).toHaveTextContent("Autumn Launch");
-    expect(mark.closest("a")).not.toBeNull();
   });
 
   it("shows no mark on a card the reader has not Pinned", () => {
-    render(<ProjectListItem project={project} labels={labels} />);
+    render(<ListedProject project={project} labels={labels} />);
 
     expect(screen.queryByTestId("project-pinned-mark")).not.toBeInTheDocument();
   });
@@ -297,7 +284,7 @@ describe("ProjectListItem Pin", () => {
   it("takes the Pin mark off before the Unpin answer and puts it back when the write fails", async () => {
     const user = userEvent.setup();
     const fail = holdOpen(unpinMock);
-    render(<ProjectListItem project={pinnedProject} labels={labels} />);
+    render(<ListedProject project={pinnedProject} labels={labels} />);
 
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Unpin" }));
@@ -316,7 +303,7 @@ describe("ProjectListItem Pin", () => {
   it("marks a card Pinned before the Pin answer", async () => {
     const user = userEvent.setup();
     const fail = holdOpen(pinMock);
-    render(<ProjectListItem project={project} labels={labels} />);
+    render(<ListedProject project={project} labels={labels} />);
 
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Pin" }));
@@ -328,49 +315,47 @@ describe("ProjectListItem Pin", () => {
   it("takes a hidden card off the list before the answer and puts it back when the write fails", async () => {
     const user = userEvent.setup();
     const fail = holdOpen(hideMock);
-    render(<ProjectListItem project={project} labels={labels} />);
+    render(<ListedProject project={project} labels={labels} />);
 
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: /hide/i }));
 
     await vi.waitFor(() =>
-      expect(screen.queryByRole("article")).not.toBeInTheDocument(),
+      expect(screen.queryByRole("link")).not.toBeInTheDocument(),
     );
 
     await act(async () => fail());
-    expect(screen.getByRole("article")).toBeInTheDocument();
+    expect(screen.getByRole("link")).toBeInTheDocument();
   });
 
-  it("puts the menu over the card's corner, outside the link", () => {
-    render(<ProjectListItem project={project} labels={labels} />);
+  it("keeps the menu outside the link and above its cover", () => {
+    render(<ListedProject project={project} labels={labels} />);
 
     const menu = screen.getByRole("button", { name: "More actions" });
     // A button nested in an anchor is invalid HTML, and the click would
     // navigate to the project instead.
     expect(menu.closest("a")).toBeNull();
-    expect(menu).toHaveClass(
-      "absolute",
-      "top-2",
-      "end-2",
-      "pointer-fine:opacity-0",
-      "pointer-fine:group-hover/card:opacity-100",
+    // The link covers the whole row: without this the click would open it.
+    expect(menu.closest("td")?.firstElementChild).toHaveClass(
+      "relative",
+      "z-10",
     );
   });
 });
 
 describe("ProjectListItem for a CMO Project", () => {
-  it("marks the card with a CMO badge, inside the link", () => {
+  it("marks the project with a CMO badge in its first cell", () => {
     render(
-      <ProjectListItem project={{ ...project, cmo: true }} labels={labels} />,
+      <ListedProject project={{ ...project, cmo: true }} labels={labels} />,
     );
 
     const badge = screen.getByTestId("project-cmo-badge");
     expect(badge).toHaveTextContent("CMO");
-    expect(screen.getByRole("link").contains(badge)).toBe(true);
+    expect(screen.getByRole("link").closest("td")).toContainElement(badge);
   });
 
   it("shows no badge on an ordinary Project", () => {
-    render(<ProjectListItem project={project} labels={labels} />);
+    render(<ListedProject project={project} labels={labels} />);
 
     expect(screen.queryByTestId("project-cmo-badge")).toBeNull();
   });
@@ -378,7 +363,7 @@ describe("ProjectListItem for a CMO Project", () => {
   it("keeps Pin and Hide in its menu but not Close", async () => {
     const user = userEvent.setup();
     render(
-      <ProjectListItem project={{ ...project, cmo: true }} labels={labels} />,
+      <ListedProject project={{ ...project, cmo: true }} labels={labels} />,
     );
 
     await user.click(screen.getByRole("button", { name: "More actions" }));
@@ -392,7 +377,7 @@ describe("ProjectListItem for a CMO Project", () => {
 describe("ProjectListItem in the Hidden view", () => {
   it("offers Show instead of Hide, and no Pin", async () => {
     const user = userEvent.setup();
-    render(<ProjectListItem project={project} labels={labels} hidden />);
+    render(<ListedProject project={project} labels={labels} hidden />);
 
     await user.click(screen.getByRole("button", { name: "More actions" }));
 
@@ -409,19 +394,19 @@ describe("ProjectListItem in the Hidden view", () => {
         answer = resolve;
       }),
     );
-    render(<ProjectListItem project={project} labels={labels} hidden />);
+    render(<ListedProject project={project} labels={labels} hidden />);
 
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Show" }));
 
     await vi.waitFor(() =>
-      expect(screen.queryByRole("article")).not.toBeInTheDocument(),
+      expect(screen.queryByRole("link")).not.toBeInTheDocument(),
     );
     await act(async () => answer({}));
   });
 
   it("still opens the project", () => {
-    render(<ProjectListItem project={project} labels={labels} hidden />);
+    render(<ListedProject project={project} labels={labels} hidden />);
 
     expect(screen.getByRole("link", { name: /Autumn Launch/ })).toHaveAttribute(
       "href",
@@ -438,13 +423,13 @@ describe("ProjectListItem in the Closed view", () => {
   };
 
   it("shows no Pin mark, even when a Pin outlived the close", () => {
-    render(<ProjectListItem project={closed} labels={labels} />);
+    render(<ListedProject project={closed} labels={labels} />);
 
     expect(screen.queryByTestId("project-pinned-mark")).not.toBeInTheDocument();
   });
 
   it("has no menu: a Closed project lists here whether or not it is Hidden", () => {
-    render(<ProjectListItem project={closed} labels={labels} />);
+    render(<ListedProject project={closed} labels={labels} />);
 
     expect(
       screen.queryByRole("button", { name: "More actions" }),
@@ -452,7 +437,7 @@ describe("ProjectListItem in the Closed view", () => {
   });
 
   it("shows a Closed badge and the close date in place of last activity", () => {
-    render(<ProjectListItem project={closed} labels={labels} />);
+    render(<ListedProject project={closed} labels={labels} />);
 
     expect(screen.getByText("Closed")).toHaveAttribute("data-slot", "badge");
     const stamp = screen.getByTestId("time-ago");
@@ -461,7 +446,7 @@ describe("ProjectListItem in the Closed view", () => {
   });
 
   it("still opens the project", () => {
-    render(<ProjectListItem project={closed} labels={labels} />);
+    render(<ListedProject project={closed} labels={labels} />);
 
     expect(screen.getByRole("link", { name: /Autumn Launch/ })).toHaveAttribute(
       "href",
@@ -477,7 +462,7 @@ describe("ProjectListItem in the Closed view", () => {
     ["close-failed", new Date("2026-08-01T08:00:00.000Z")],
   ])("keeps a %s project Open, with its Pin and activity", (_, closingAt) => {
     render(
-      <ProjectListItem
+      <ListedProject
         project={{
           ...project,
           starredAt: new Date("2026-09-01T10:00:00.000Z"),
@@ -507,7 +492,7 @@ describe("ProjectListItem for a closing project", () => {
 
   it("shows a Closing badge and the scheduled runs still owed, in place of the briefing", () => {
     render(
-      <ProjectListItem
+      <ListedProject
         project={{
           ...closing,
           closeStatus: { state: "CLOSING", owedOccurrenceCount: 2 },
@@ -516,14 +501,19 @@ describe("ProjectListItem for a closing project", () => {
       />,
     );
 
-    expect(screen.getByText("badge")).toHaveAttribute("data-slot", "badge");
-    expect(screen.getByText('remaining {"count":2}')).toBeInTheDocument();
+    expect(screen.getByText("closing.badge")).toHaveAttribute(
+      "data-slot",
+      "badge",
+    );
+    expect(
+      screen.getByText('closing.remaining {"count":2}'),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Sell 200 loaves")).not.toBeInTheDocument();
   });
 
   it("says a failed close needs the project opened, not that it is closing", () => {
     render(
-      <ProjectListItem
+      <ListedProject
         project={{
           ...closing,
           closeStatus: { state: "CLOSE_FAILED", owedOccurrenceCount: 1 },
@@ -532,25 +522,25 @@ describe("ProjectListItem for a closing project", () => {
       />,
     );
 
-    expect(screen.getByText("failedBadge")).toBeInTheDocument();
-    expect(screen.getByText("failed")).toBeInTheDocument();
-    expect(screen.queryByText("badge")).not.toBeInTheDocument();
+    expect(screen.getByText("closing.failedBadge")).toBeInTheDocument();
+    expect(screen.getByText("closing.failed")).toBeInTheDocument();
+    expect(screen.queryByText("closing.badge")).not.toBeInTheDocument();
   });
 
   it("shows the badge alone when the close status could not be read", () => {
     render(
-      <ProjectListItem
+      <ListedProject
         project={{ ...closing, closeStatus: null }}
         labels={labels}
       />,
     );
 
-    expect(screen.getByText("badge")).toBeInTheDocument();
-    expect(screen.queryByText(/^remaining/)).not.toBeInTheDocument();
+    expect(screen.getByText("closing.badge")).toBeInTheDocument();
+    expect(screen.queryByText(/^closing\.remaining/)).not.toBeInTheDocument();
   });
 
   it("shows no closing line on an ordinary Open project", () => {
-    render(<ProjectListItem project={project} labels={labels} />);
+    render(<ListedProject project={project} labels={labels} />);
 
     expect(screen.queryByTestId("project-closing")).not.toBeInTheDocument();
   });

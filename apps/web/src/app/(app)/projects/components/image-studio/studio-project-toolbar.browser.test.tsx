@@ -49,6 +49,7 @@ describe("Content Studio project toolbar", () => {
     [390, "en"],
     [390, "de"],
     [767, "de"],
+    [1279, "de"],
   ] as const)(
     "keeps every action named and on one row at %ipx (%s)",
     async (width, locale) => {
@@ -62,7 +63,7 @@ describe("Content Studio project toolbar", () => {
     },
   );
 
-  it.each([768, 1024, 1440])(
+  it.each([1280, 1440])(
     "shows every label on one row at %ipx",
     async (width) => {
       const buttons = await showToolbar(width);

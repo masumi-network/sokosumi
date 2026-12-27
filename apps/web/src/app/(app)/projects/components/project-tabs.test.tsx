@@ -88,23 +88,27 @@ describe("ProjectTabs", () => {
     );
   });
 
-  it("does not clip the active tab's underline", () => {
-    // The row carries the rule and the active tab overlaps it by a pixel, so
-    // the tab is taller than the row. Making the row a horizontal scroller
-    // also made it an `overflow-y: auto` box, which clipped exactly that
-    // pixel and offered a vertical scrollbar for three words.
+  it("is the segmented switch every page has, and scrolls in its own row", () => {
     pathname.current = "/projects/p1/studio";
     const { container } = render(
       <ProjectTabs ariaLabel="Project sections" tabs={TABS} />,
     );
 
     const nav = container.querySelector("nav");
-    expect(nav?.className).toContain("border-b");
-    expect(nav?.className).not.toContain("overflow-");
-    expect(container.querySelector("ul")?.className).toContain("flex-wrap");
-    expect(
-      screen.getByRole("link", { name: "Image studio" }).className,
-    ).toContain("-mb-px");
+    expect(nav).toHaveClass("max-w-full", "overflow-x-auto");
+    expect(nav).not.toHaveClass("border-b");
+    const list = container.querySelector("ul");
+    // Wrapped tabs would make the page header two rows high.
+    expect(list).toHaveClass("h-10", "w-max", "md:h-8");
+    expect(list).not.toHaveClass("flex-wrap");
+    expect(screen.getByRole("link", { name: "Image studio" })).toHaveAttribute(
+      "data-state",
+      "active",
+    );
+    expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "data-state",
+      "inactive",
+    );
   });
 
   it("renders real links, so a tab can be opened in a new window", () => {

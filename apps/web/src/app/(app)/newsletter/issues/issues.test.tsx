@@ -73,6 +73,7 @@ function renderIssues(
         hasMemory
       >
         <Issues
+          title="Newsletter"
           projectId={NEWSLETTER_PROJECT_ID}
           issues={issues}
           pagination={pagination}
@@ -103,6 +104,19 @@ describe("newsletter issues list", () => {
       ).toBeInTheDocument();
     },
   );
+  it("names an emptied later page, and does not call it a search without hits", () => {
+    renderIssues(
+      [],
+      { ...PAGINATION, total: 25, cursor: "c1" },
+      "en",
+      "?cursor=c1",
+    );
+    expect(screen.getByText(COPY.emptyPageTitle)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: COPY.firstPage }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(en.App.PageSearch.noMatches)).toBeNull();
+  });
   it("shows all translated statuses, delivery dates, editor links, and deletion only for drafts", () => {
     renderIssues(
       Object.values(NewsletterIssueStatus).map((status, index) => ({
@@ -125,8 +139,11 @@ describe("newsletter issues list", () => {
       "href",
       `/newsletter/issues/0?projectId=${NEWSLETTER_PROJECT_ID}`,
     );
-    expect(screen.getByText(/Scheduled for Nov 1, 2026/)).toBeInTheDocument();
-    expect(screen.getByText(/Sent Oct 22, 2026/)).toBeInTheDocument();
+    // The date has its own column; a narrow list repeats it below the title.
+    expect(
+      screen.getAllByText(/Scheduled for Nov 1, 2026/).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Sent Oct 22, 2026/).length).toBeGreaterThan(0);
     for (const [status, action] of Object.entries(COPY.nextActions)) {
       if (status !== "APPROVED")
         expect(screen.getByRole("link", { name: action })).toBeInTheDocument();
@@ -345,14 +362,18 @@ describe("newsletter issues list", () => {
     expect(params.has("cursor")).toBe(false);
   });
 
-  it("switches an empty list to search-mode UI immediately while typing", () => {
-    vi.useFakeTimers();
+  it("offers no search while the project has no issues", () => {
     renderIssues([], { ...PAGINATION, total: 0 });
     expect(screen.getByText(COPY.emptyTitle)).toBeInTheDocument();
     expect(screen.getByText(COPY.emptyDescription)).toBeInTheDocument();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
 
+  it("switches to search-mode UI immediately while typing", () => {
+    vi.useFakeTimers();
+    renderIssues();
     fireEvent.change(screen.getByRole("searchbox"), {
-      target: { value: "launch" },
+      target: { value: "no such subject" },
     });
     expect(mocks.url).not.toHaveBeenCalled();
     expect(screen.queryByText(COPY.emptyTitle)).not.toBeInTheDocument();
@@ -421,13 +442,21 @@ describe("newsletter issues list", () => {
   it("drops pending URL writes after project changes and when Activity hides the list", async () => {
     vi.useFakeTimers();
     const tree = (projectId: string, mode: "visible" | "hidden") => (
-      <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      <NextIntlClientProvider
+        locale="en"
+        messages={en}
+        timeZone="UTC"
+        formats={{
+          dateTime: { dateTime: { dateStyle: "medium", timeStyle: "short" } },
+        }}
+      >
         <NuqsTestingAdapter onUrlUpdate={mocks.url} hasMemory>
           <Activity mode={mode}>
             <Issues
+              title="Newsletter"
               projectId={projectId}
-              issues={[]}
-              pagination={{ ...PAGINATION, total: 0 }}
+              issues={[NEWSLETTER_ISSUE]}
+              pagination={PAGINATION}
               activeSubscribers={0}
             />
           </Activity>

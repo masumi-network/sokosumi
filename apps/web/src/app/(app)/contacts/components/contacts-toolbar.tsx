@@ -184,10 +184,10 @@ export function ContactsFilterBar({
             className={cn(CONTROL, "gap-1.5 font-normal")}
           >
             <ListFilter aria-hidden className="size-4" />
-            {t("toolbar.filter")}
+            <span className="max-sm:sr-only">{t("toolbar.filter")}</span>
             <ChevronDown
               aria-hidden
-              className="text-muted-foreground size-3.5"
+              className="text-muted-foreground size-3.5 max-sm:hidden"
             />
           </Button>
         </DropdownMenuTrigger>

@@ -1,4 +1,5 @@
 import { PROJECTS_WORKSPACE_SHELL_CLASS } from "@/app/projects/constants";
+import { PageHeader } from "@/components/page-header";
 import { cn } from "@/lib/utils";
 
 /**
@@ -10,11 +11,9 @@ import { cn } from "@/lib/utils";
  * top-level page that happens to be scoped to a project, the way Tasks and
  * Calendar are.
  *
- * It no longer has an identity row either. A mark, the product name and the
- * project name repeated what the sidebar row and the project selector
- * already say, and they said it in the one band of the page the
- * composer wanted: the studio is a thing you type into, so it opens on the box
- * you type into.
+ * Its head is the one every sidebar page has: the product name, then the
+ * project's tools and search at the right end. The project name stays out of
+ * it, because the project selector above already says it.
  */
 export function StudioPageShell({
   children,
@@ -22,16 +21,13 @@ export function StudioPageShell({
 }: {
   children: React.ReactNode;
   /**
-   * The page's name, for the heading outline only.
+   * The page's name, for a page without the studio in it.
    *
-   * The same string the route's metadata puts in the document title, and it is
-   * `sr-only` on purpose: the visible headline row is gone, but a page whose
-   * outline starts at `h2` is a page a screen-reader reader cannot place, and
-   * everything below here — Templates, Images — is a section *of* something.
-   * Hiding it visually is what lets the page open on the composer and still
-   * have one `h1`.
+   * The same string the route's metadata puts in the document title.
+   * `ImageStudio` draws this header itself, because the tools in it share its
+   * state, so a page that renders it leaves the title out and keeps one `h1`.
    */
-  title: string;
+  title?: string;
 }) {
   return (
     // No card: like the task board, the page is the lighter surface and the
@@ -42,7 +38,7 @@ export function StudioPageShell({
         "flex min-h-0 min-w-0 flex-1 flex-col",
       )}
     >
-      <h1 className="sr-only">{title}</h1>
+      {title ? <PageHeader title={title} /> : null}
       {children}
     </div>
   );

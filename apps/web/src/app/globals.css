@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "./native-checkbox.css";
 @import "./scroll-edge.css";
+@import "./page-surfaces.css";
 
 /* After the imports: CSS drops an @import that follows any other rule. */
 @plugin "@tailwindcss/typography";
