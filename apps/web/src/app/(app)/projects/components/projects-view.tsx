@@ -359,7 +359,7 @@ export function ProjectsView({
           {isFirstUse ? null : column}
         </div>
       </div>
-      <ProjectsMobileCreateFabSlot />
+      {isFirstUse ? null : <ProjectsMobileCreateFabSlot />}
       <CreateProjectModal />
     </CreateProjectModalProvider>
   );

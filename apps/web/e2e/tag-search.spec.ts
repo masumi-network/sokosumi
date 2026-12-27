@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-
+import { openFirstTask } from "./first-task.ts";
 import {
   collectPageErrors,
   expectNoSidewaysScroll,
@@ -78,21 +78,11 @@ test("a new user finds a tag and its Tasks in search", async ({
 
   await page.goto("/tasks");
   await rejectNonEssentialCookies(page);
-  await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No tasks yet" }),
+  ).toBeVisible();
 
-  // Phone: the floating Create task button. Tablet: open the sidebar first.
-  if (size === "phone") {
-    await page.getByRole("button", { name: "Create task" }).click();
-  } else {
-    const newTaskButton = page.getByRole("button", { name: "New task" });
-    const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-    await expect(newTaskButton.or(showSidebar)).toBeVisible();
-    if (!(await newTaskButton.isVisible())) {
-      await showSidebar.click();
-      await expect(newTaskButton).toBeVisible();
-    }
-    await newTaskButton.click();
-  }
+  await openFirstTask(page, size);
   const newTask = page.getByRole("dialog", { name: "New task" });
   await newTask.getByRole("combobox", { name: /^Assignee:/ }).click();
   await page.keyboard.type("E2E Tester");

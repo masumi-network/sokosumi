@@ -143,7 +143,7 @@ test("create a project, reject an empty DESIGN.md, upload and edit DESIGN.md, hi
   // Hidden, the project leaves Open; a filter in Open points to Hidden and
   // opens it with the filter kept.
   await openDocument(page, "/projects");
-  const card = page.getByRole("article").filter({ hasText: PROJECT });
+  const card = page.getByRole("row").filter({ hasText: PROJECT });
   const moreActions = card.getByRole("button", { name: "More actions" });
   await expect(moreActions).toBeVisible();
   // Wait for hydration: Radix drops the first Enter if pressed before the menu attaches.
@@ -181,7 +181,11 @@ test("create a project, reject an empty DESIGN.md, upload and edit DESIGN.md, hi
     .getByRole("button", { name: "Close project" })
     .click();
   await card.getByText("Closing", { exact: true }).waitFor();
-  await card.getByText("Finishing up, then moves to Closed").waitFor();
+  // A narrow list moves the note under the title.
+  await card
+    .getByText("Finishing up, then moves to Closed")
+    .filter({ visible: true })
+    .waitFor();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,

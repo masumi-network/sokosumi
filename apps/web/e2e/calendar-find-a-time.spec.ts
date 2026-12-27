@@ -5,6 +5,7 @@ import {
   expectNoSidewaysScroll,
   test,
   touchBelowDesktop,
+  withoutAblyAuthErrors,
 } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
@@ -55,5 +56,5 @@ test("New event suggests times when everyone is free", async ({
   );
 
   await expectNoSidewaysScroll(page);
-  expect(errors).toEqual([]);
+  expect(withoutAblyAuthErrors(errors)).toEqual([]);
 });

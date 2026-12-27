@@ -75,7 +75,9 @@ test("a user opens a Schedule and starts a Task with a Coworker from search", as
 
   // Search from another page, by one word of the name.
   await page.goto("/tasks");
-  await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No tasks yet" }),
+  ).toBeVisible();
   const search = await openSearch(page, size, "competitor");
   const schedule = search
     .getByRole("group", { name: "Schedules" })

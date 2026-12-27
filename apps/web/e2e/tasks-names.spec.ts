@@ -27,14 +27,11 @@ test("the status picker finds Done, and initials read EN on three surfaces", asy
   await page.goto("/tasks");
   await rejectNonEssentialCookies(page);
 
-  // Create a Task for yourself. A tablet keeps New task in the closed sidebar.
-  const newTask = page
+  // Create a Task for yourself.
+  await page
+    .getByRole("main")
     .getByRole("button", { name: "New task" })
-    .filter({ visible: true });
-  const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-  await newTask.or(showSidebar).first().waitFor();
-  if (!(await newTask.isVisible())) await showSidebar.click();
-  await newTask.click();
+    .click();
   const dialog = page.getByRole("dialog", { name: "New task" });
   await dialog.getByRole("textbox", { name: "Task name" }).fill(TASK);
   await dialog.getByRole("combobox", { name: /^Assignee:/ }).click();

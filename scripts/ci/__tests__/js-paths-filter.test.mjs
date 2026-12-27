@@ -47,6 +47,7 @@ const SAMPLES = {
   "packages-database": "packages/database/prisma/schema.prisma",
   "cmo-plugin": "apps/core/src/lib/cmo-mcp/tools.ts",
   e2e: "apps/web/e2e/smoke.spec.ts",
+  "page-chrome": "apps/web/src/components/page-header.tsx",
   "local-env": "scripts/local-env/bootstrap.mjs",
   "agent-db": "scripts/agent-db/provision.mjs",
   "design-md": "apps/web/DESIGN.md",
@@ -80,5 +81,24 @@ describe("CI path filters", () => {
       const file = input.includes(".") ? input : `${input}/global-setup.ts`;
       assert.ok(matches(filters.e2e, file), file);
     }
+  });
+
+  it("narrows Web journeys only when page-chrome is explicitly false", () => {
+    const workflow = readFileSync(
+      path.join(repoRoot, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    const reads = [
+      ...workflow.matchAll(
+        /^ *([\w-]+): .*outputs\.page-chrome ([!=]= '\w+')/gm,
+      ),
+    ].map(([, field, comparison]) => `${field} ${comparison}`);
+
+    assert.deepEqual(reads, [
+      "if != 'false'",
+      "changed-only == 'false'",
+      "shards != 'false'",
+      "timeout-minutes != 'false'",
+    ]);
   });
 });

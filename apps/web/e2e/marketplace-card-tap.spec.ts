@@ -48,7 +48,7 @@ test("a card tap survives the search query write", async ({
 }) => {
   const { agent, errors, release } = await tapHeldCard(page);
   const search = page.getByRole("searchbox", {
-    name: "Search the Agent Marketplace",
+    name: "Search agents",
   });
   await search.fill(agent.name);
   await expect(page).toHaveURL(

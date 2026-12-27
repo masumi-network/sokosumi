@@ -48,18 +48,22 @@ test("a user opens an agent's profile from the gallery", async ({
   await page.waitForURL(/\/agents(\?|#|$)/);
 
   const search = page.getByRole("searchbox", {
-    name: "Search the Agent Marketplace",
+    name: "Search agents",
   });
   const card = page.getByRole("link", { name: agent.name });
   await expect(card).toBeVisible();
   // A miss says so on screen and to screen readers, and lists nothing.
   await search.fill("zebra accounting robot");
-  await expect(page.getByText("No agents match your search.")).toBeVisible();
+  await expect(
+    page
+      .locator("#agents-marketplace")
+      .getByText("No agents match your search."),
+  ).toBeVisible();
   await expect(card).toHaveCount(0);
   const status = page.getByRole("status");
-  await expect(status.filter({ hasText: /^No agents match$/ })).toBeAttached();
+  await expect(status.filter({ hasText: /^No matches$/ })).toBeAttached();
   await search.fill(agent.name);
-  await expect(status.filter({ hasText: /^1 agent matches$/ })).toBeAttached();
+  await expect(status.filter({ hasText: /^1 match$/ })).toBeAttached();
   // The URL names the search, and on a phone the section in view.
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("query") === agent.name,

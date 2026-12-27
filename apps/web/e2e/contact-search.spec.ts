@@ -73,7 +73,7 @@ test("a user finds a contact in search and opens it", async ({
   await rejectNonEssentialCookies(page);
   await expect(page.getByRole("button", { name: "Add someone" })).toBeVisible();
   await page
-    .getByRole("button", { name: "Add contact" })
+    .getByRole("button", { name: /^Add (someone|contact)$/ })
     .filter({ visible: true })
     .click();
 
@@ -86,7 +86,9 @@ test("a user finds a contact in search and opens it", async ({
 
   // Search from another page, by part of the company name.
   await page.goto("/tasks");
-  await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No tasks yet" }),
+  ).toBeVisible();
   const search = await openSearch(page, size, "quokka");
   const people = search.getByRole("group", { name: "People" });
   // Anchored: the row's quick actions also carry the name.

@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-
+import { openFirstTask } from "./first-task.ts";
 import { collectPageErrors, test, touchBelowDesktop } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
@@ -24,19 +24,7 @@ test("Tab reaches the details, Create and Edit put focus to work", async ({
   await page.goto("/tasks");
   await rejectNonEssentialCookies(page);
 
-  // Phone: the floating Create task button. Tablet: open the sidebar first.
-  if (size === "phone") {
-    await page.getByRole("button", { name: "Create task" }).click();
-  } else {
-    const newTaskButton = page.getByRole("button", { name: "New task" });
-    const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-    await expect(newTaskButton.or(showSidebar)).toBeVisible();
-    if (!(await newTaskButton.isVisible())) {
-      await showSidebar.click();
-      await expect(newTaskButton).toBeVisible();
-    }
-    await newTaskButton.click();
-  }
+  await openFirstTask(page, size);
   const dialog = page.getByRole("dialog", { name: "New task" });
   await expect(
     dialog.getByRole("textbox", { name: "Task name" }),

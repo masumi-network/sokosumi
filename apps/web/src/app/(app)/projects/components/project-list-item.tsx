@@ -56,6 +56,14 @@ export function ProjectListItem({
   const closedAt = project.closedAt;
   const isClosing = project.closingAt != null && !closedAt;
   const closeFailed = project.closeStatus?.state === "CLOSE_FAILED";
+  const closingNote =
+    isClosing && project.closeStatus
+      ? closeFailed
+        ? t("closing.failed")
+        : t("closing.remaining", {
+            count: project.closeStatus.owedOccurrenceCount,
+          })
+      : null;
   // A Closed project shows no Pin: the Closed view never sorts by one. A Hidden
   // project has none, since hiding unpinned it.
   const savedIsPinned = !closedAt && project.starredAt != null;
@@ -116,17 +124,13 @@ export function ProjectListItem({
           ) : null}
         </>
       }
-      // A close in progress matters more than the briefing it replaces.
-      sub={
-        isClosing
-          ? project.closeStatus
-            ? closeFailed
-              ? t("closing.failed")
-              : t("closing.remaining", {
-                  count: project.closeStatus.owedOccurrenceCount,
-                })
-            : null
-          : briefing
+      // A close in progress matters more than the briefing it replaces, and
+      // shows at every width; `sub` needs a wide list.
+      sub={isClosing ? null : briefing}
+      below={
+        closingNote ? (
+          <p className="text-muted-foreground truncate ps-7.5">{closingNote}</p>
+        ) : null
       }
       cells={{
         tasks: (

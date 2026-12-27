@@ -151,7 +151,8 @@ function TaskListRow({
         <div className="ps-7.5 empty:hidden not-empty:pb-1.5">
           <TaskResultMatch
             excerpt={task.resultMatch}
-            className="line-clamp-1"
+            // Three lines on a narrow list, so the matched words stay in view.
+            className="line-clamp-3 @3xl/list:line-clamp-1"
           />
           <TaskOpenSubtasks task={task} />
         </div>

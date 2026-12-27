@@ -57,7 +57,7 @@ test("a hidden only project leaves Open pointing to Hidden", async ({
   }
 
   await page.goto("/projects");
-  const card = page.getByRole("article").filter({ hasText: PROJECT });
+  const card = page.getByRole("row").filter({ hasText: PROJECT });
   await card.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Hide" }).click();
   await expect(card).toBeHidden();

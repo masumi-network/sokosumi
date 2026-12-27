@@ -426,8 +426,6 @@ export function ContactsWorkspace({
     }
   }
 
-  const resultsPending =
-    rows.isPending || (searchPending && contacts.length === 0);
   const workspaceEmpty =
     !rows.isPending &&
     !rows.error &&
@@ -436,6 +434,11 @@ export function ContactsWorkspace({
     total === 0 &&
     view === "all" &&
     !filtered;
+  // A restore leaves the cached list empty until it has refetched.
+  const restoring =
+    workspaceEmpty && rows.isFetching && !rows.isFetchedAfterMount;
+  const resultsPending =
+    restoring || rows.isPending || (searchPending && contacts.length === 0);
   // Rows and the map stand in the page's white box and scroll in it; every
   // other state brings its own box.
   const showsRows =
@@ -606,7 +609,9 @@ export function ContactsWorkspace({
             </>
           )
         }
-        first={workspaceEmpty && !showCompanies}
+        // The header keeps its views while restoring, or "Back to contacts"
+        // loses focus.
+        first={workspaceEmpty && !showCompanies && !restoring}
         archived={archived}
         view={view}
         layout={layout}

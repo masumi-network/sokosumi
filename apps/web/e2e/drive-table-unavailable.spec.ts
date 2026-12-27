@@ -35,12 +35,19 @@ async function workspaceTrigger(page: Page) {
     .first();
 }
 
-/** On a phone or tablet the switcher's sheet covers the page. */
+/**
+ * On a phone the switcher's sheet covers the page, and on a tablet the sidebar
+ * opened for it lies over the content.
+ */
 async function closeSidebarSheet(page: Page) {
   const sheet = page.getByRole("dialog", { name: "Sidebar" });
   if (await sheet.isVisible()) {
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
+  }
+  const hide = page.getByRole("button", { name: "Hide sidebar" });
+  if (page.viewportSize()!.width < 1024 && (await hide.isVisible())) {
+    await hide.click();
   }
 }
 

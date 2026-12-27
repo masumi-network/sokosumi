@@ -27,13 +27,8 @@ test("approves two waiting posts at once", async ({
 
   await page.goto("/social?tab=drafts");
   await rejectNonEssentialCookies(page);
-  const selectProject = main.getByRole("button", { name: "Select project" });
-  await expect(selectProject).toBeVisible();
-  await selectProject.click();
-  await page
-    .getByRole("combobox", { name: "Find a project..." })
-    .fill(projectName);
-  await page.keyboard.press("Enter");
+  // Without a project the page lists them: open the seeded one.
+  await main.getByRole("button", { name: projectName }).click();
   const approveSelected = main.getByRole("button", {
     name: "Approve selected",
   });

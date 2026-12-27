@@ -78,6 +78,11 @@ cmo-plugin:
 e2e:
   - "{apps/web/e2e/**,apps/web/playwright.config.ts,.github/workflows/web-e2e-journeys.yml,.github/workflows/web-e2e.yml,.github/js-paths-filter.yml}"
 
+# The header, search, list and empty state nearly every page shares. No spec
+# imports them, so `--only-changed` cannot pick journeys: a change runs them all.
+page-chrome:
+  - "{apps/web/src/components/page-*,apps/web/src/components/list-*,apps/web/src/components/common/page-empty.tsx,apps/web/src/app/page-surfaces.css}"
+
 local-env:
   - "{scripts/local-env/**,apps/web/.env.example,apps/core/.env.example,package.json,vitest.config.ts}"
 

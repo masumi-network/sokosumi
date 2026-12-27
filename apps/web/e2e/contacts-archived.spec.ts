@@ -28,7 +28,7 @@ test("a user archives a contact and restores it", async ({
   // toolbar is live by then.
   await expect(page.getByRole("button", { name: "Add someone" })).toBeVisible();
   await page
-    .getByRole("button", { name: "Add contact" })
+    .getByRole("button", { name: /^Add (someone|contact)$/ })
     .filter({ visible: true })
     .click();
   const add = page.getByRole("dialog", { name: "Add contact" });
@@ -41,6 +41,12 @@ test("a user archives a contact and restores it", async ({
   await expect(page.getByText(`${NAME} archived`)).toBeVisible();
 
   await expect(page.getByRole("radio", { name: /Archived/ })).toHaveCount(0);
+  // The subscription toast covers the header's menu until it is closed.
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "Start a subscription to continue" })
+    .getByRole("button", { name: "Close toast" })
+    .click();
   await page.getByRole("button", { name: "More actions" }).click();
   // Keyboard entry: the menu item by Enter, then focus on the heading.
   await page

@@ -37,7 +37,7 @@ Install engines once with `pnpm --filter web exec playwright install chromium we
 
 ## Playwright Test journeys
 
-Run `E2E_BASE_URL=http://localhost:3000 pnpm --filter web exec playwright test --grep @smoke` against production builds of Web and Core, built and started with their package scripts as the [nightly](../../.github/workflows/web-e2e.yml) does (`turbo run build --filter=web --filter=@sokosumi/core`, then `pnpm --filter @sokosumi/core start` and `pnpm --filter web start`). On Next dev the overlay intercepts clicks and extra hydration errors fail journeys. Build Image Studio separately before `next start`, or Eve fails to load. The advisory nightly runs the suite in shards, one worker each; every shard builds Web and Core and has its own Postgres, Redis and Blob directory. A test that passes only on retry is listed as flaky in the job summary, and its shard uploads the report and traces. Pull requests that touch `apps/web/e2e/`, the Playwright config or the journey workflows also run `Web journeys (changed)` (advisory) on the same stack ([shared workflow](../../.github/workflows/web-e2e-journeys.yml)). `scripts/ci/select-changed-journeys.mjs` runs the specs Playwright's `--only-changed` lists, up to five. When that list is empty (config, `global-setup.ts` or workflows only) it runs `fixtures.spec.ts` and `smoke.spec.ts`. When it is longer, it runs the changed spec files if there are one to five, the same two defaults if there are none, and nothing above five (the nightly covers them). A change that only deletes runs nothing.
+Run `E2E_BASE_URL=http://localhost:3000 pnpm --filter web exec playwright test --grep @smoke` against production builds of Web and Core, built and started with their package scripts as the [nightly](../../.github/workflows/web-e2e.yml) does (`turbo run build --filter=web --filter=@sokosumi/core`, then `pnpm --filter @sokosumi/core start` and `pnpm --filter web start`). On Next dev the overlay intercepts clicks and extra hydration errors fail journeys. Build Image Studio separately before `next start`, or Eve fails to load. The advisory nightly runs the suite in shards, one worker each; every shard builds Web and Core and has its own Postgres, Redis and Blob directory. A test that passes only on retry is listed as flaky in the job summary, and its shard uploads the report and traces. Pull requests that touch `apps/web/e2e/`, the Playwright config or the journey workflows also run `Web journeys (changed)` (advisory) on the same stack ([shared workflow](../../.github/workflows/web-e2e-journeys.yml)). `scripts/ci/select-changed-journeys.mjs` runs the specs Playwright's `--only-changed` lists, up to five. When that list is empty (config, `global-setup.ts` or workflows only) it runs `fixtures.spec.ts` and `smoke.spec.ts`. When it is longer, it runs the changed spec files if there are one to five, the same two defaults if there are none, and nothing above five (the nightly covers them). A change that only deletes runs nothing. A change to shared page chrome (the `page-chrome` filter in `.github/js-paths-filter.yml`) runs the whole suite in four shards, because no spec imports it.
 
 For signed-in journeys import `test` from `./fixtures.ts` and request `signedInPage`. Point `CORE_APP_BASE_URL` at the same hostname as Web and `DATABASE_URL` at a disposable local `soko_e2e` database. Before starting the stack, check that `apps/web/.env` and `apps/core/.env` name no remote database: `pnpm env:bootstrap` can copy one from the main checkout. Keep credentials and session state in memory, and real email signup in onboarding.
 
@@ -67,6 +67,15 @@ For signed-in journeys import `test` from `./fixtures.ts` and request `signedInP
 - A journey that reloads may also need `withoutAblyAuthErrors`.
 - A journey that goes offline drops only the `ERR_INTERNET_DISCONNECTED` / `Failed to fetch` entries recorded while offline.
 
+### Page header and first-use pages
+
+Nearly every page shares `PageHeader` and `PageEmpty` (`DESIGN.md`, Page header). When a locator misses, check these first:
+
+- A workspace with nothing in a page shows only the first-use panel: no board, search, filters or header create button. The create button is in `main` ("No tasks yet" with **New task**, **Add someone** on Contacts), and it can share its name with a sidebar button, so scope it to `main`. Create a record before you search.
+- The `h1` names the page. A period, a section or a card title is an `h2` or lower.
+- Header search is one field drawn as an icon, named by its placeholder. It searches every list on the page.
+- Tab order runs through the first header row, then tabs and filters.
+
 ### Waits and hydration
 
 - On tablet, wait for **Search** or **Show sidebar** before branching on the sidebar.
@@ -91,7 +100,7 @@ For signed-in journeys import `test` from `./fixtures.ts` and request `signedInP
 
 ### Product findings and `test.fail()`
 
-- A product bug gets its own `test.fail()` test with the cause in its message, so the rest of the journey still passes and the fix turns it red. `rg "test.fail\(" apps/web/e2e` lists the open ones, such as the board scrolling vertically at 768px and archived Task rows shifting 2px on load.
+- A product bug gets its own `test.fail()` test with the cause in its message, so the rest of the journey still passes and the fix turns it red. `rg "test.fail\(" apps/web/e2e` lists the open ones, such as one in `home-loading.spec.ts`.
 - An overlay that intercepts a click (the subscription toast over **New project**) is a product finding: name it in the PR. Pressing `Enter` instead hides the overlap users hit.
 
 ## Legacy Vitest journeys
