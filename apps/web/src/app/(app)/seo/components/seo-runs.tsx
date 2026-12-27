@@ -357,9 +357,7 @@ export function SeoRuns({
             stops={stops}
             countDays={countDays}
             actionChangeOf={(day) =>
-              seoRunActionChange(
-                seoRunDiffOf(model.data, checkOf(day) ?? undefined),
-              )
+              seoRunActionChange(model.data, checkOf(day) ?? undefined)
             }
             partialDays={partialDays}
             batches={batches}

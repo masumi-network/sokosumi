@@ -17506,7 +17506,7 @@
           "compareToggle": "Compare plan with {date}",
           "compareShort": "Compare",
           "compareActive": "Comparing with {date}",
-          "compareSummary": "{added} new · {carried} carried over · {resolved} resolved since {date}",
+          "compareSummary": "{added} new · {carried} carried over · {resolved} no longer listed since {date}",
           "stepStatusNew": "New",
           "stepStatusCarried": "Carried over",
           "openCategory": "Open {lever} in actions",

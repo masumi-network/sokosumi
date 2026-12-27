@@ -1714,6 +1714,19 @@ describe("SEO audit first run", () => {
     // One notice above the tabs; no second line about schedules under the chat.
     expect(screen.getByText(copy.dispatchPaused)).toBeVisible();
     expect(screen.queryByTestId("seo-automation")).toBeNull();
+    await userEvent.setup().click(screen.getByTestId("seo-agent-traffic"));
+    await waitFor(() => {
+      expect(
+        vi.mocked(fetch).mock.calls.some(([url]) => {
+          const params = new URL(String(url), "https://web.test").searchParams;
+          return (
+            params.get("pageId") === workspace.scope.pageIds[0] &&
+            params.get("from") === "2026-01-01" &&
+            params.get("to") === "2026-01-02"
+          );
+        }),
+      ).toBe(true);
+    });
   });
 
   it("offers the first check in a filtered view, which has no setup card", async () => {

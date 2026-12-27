@@ -82,11 +82,20 @@ export function SeoSiteHealthTab({
     if (view && choice !== urlValue(view))
       void setChoice(urlValue(view), { history: "replace" });
     requestAnimationFrame(() => {
-      node.scrollIntoView({
+      if (!node.isConnected) return;
+      const panel =
+        jumpTarget === "indexing"
+          ? node.querySelector("[data-seo-console-actions]")?.closest("details")
+          : null;
+      if (panel) {
+        panel.open = true;
+        panel.querySelector("summary")?.focus({ preventScroll: true });
+      }
+      (panel ?? node).scrollIntoView({
         behavior: matchesMediaQuery(REDUCED_MOTION_MEDIA_QUERY)
           ? "auto"
           : "smooth",
-        block: "start",
+        block: panel ? "center" : "start",
       });
     });
   }

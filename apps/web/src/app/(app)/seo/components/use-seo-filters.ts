@@ -64,13 +64,19 @@ export const SEO_FILTER_RESETS = {
  */
 export function useSeoFilters(onLeaveActions: () => void) {
   const [
-    { trafficView: _trafficView, advancedView: _advancedView, ...urlFilters },
+    {
+      trafficScope: _trafficScope,
+      trafficView: _trafficView,
+      advancedView: _advancedView,
+      ...urlFilters
+    },
     setUrlFilters,
   ] = useQueryStates(
     {
       // Deliberate jumps can reset a subview in the same history entry as its tab.
       advancedView: parseAsString,
       trafficView: parseAsString,
+      trafficScope: parseAsString,
       tab: parseAsSeoTab.withDefault("agent"),
       pageId: parseAsString,
       scopeId: parseAsString,

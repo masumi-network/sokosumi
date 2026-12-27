@@ -62,7 +62,7 @@ export function SeoRunsLine({
   stops: SeoRunDay[];
   countDays: Set<string>;
   /** The change in the count since the stop before, as words; null when it is none or not comparable. */
-  /** New and solved recommendations against the check before; null where none or not comparable. */
+  /** New recommendations and previous actions verified by this run. */
   actionChangeOf: (
     day: string,
   ) => { newCount: number; solvedCount: number } | null;

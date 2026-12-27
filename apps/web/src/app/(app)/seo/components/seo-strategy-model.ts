@@ -194,7 +194,25 @@ export function seoStrategyTargetNotes(
 /** A shared backlink description explains the set. Each link must still name its own destination. */
 export function seoStrategyTargetLabels(
   targets: readonly { url: string; title?: string | null }[],
+  prospects = false,
 ) {
+  if (prospects) {
+    // Prospect titles describe the competitors, not the site that the link opens.
+    // Keep consecutive sites together without repeating that explanation on every link.
+    const labels = targets.map(({ url }) => {
+      if (!URL.canParse(url)) return url;
+      const parsed = new URL(url);
+      return parsed.pathname === "/" && !parsed.search && !parsed.hash
+        ? parsed.host
+        : url;
+    });
+    const reasons = targets.map(({ title }, i) =>
+      title && title !== labels[i] && title !== targets[i - 1]?.title
+        ? title
+        : null,
+    );
+    return { shared: null, labels, reasons };
+  }
   const title = targets[0]?.title;
   const shared =
     targets.length > 1 &&

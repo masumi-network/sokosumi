@@ -254,9 +254,13 @@ export function seoQueueForCategory(
     crawlItems:
       category === "site" || category === "foundations" ? queue.crawlItems : [],
     researchItems:
-      category === "site" || category === "measurement"
+      category === "site"
         ? queue.researchItems
-        : [],
+        : queue.researchItems.filter((item) =>
+            item.kind === "search_console_actions"
+              ? category === "foundations"
+              : category === "measurement",
+          ),
   };
 }
 

@@ -17506,7 +17506,7 @@
           "compareToggle": "Comparar plan con {date}",
           "compareShort": "Comparar",
           "compareActive": "Comparando con {date}",
-          "compareSummary": "{added} nuevas · {carried} pendientes · {resolved} resueltas desde {date}",
+          "compareSummary": "{added} nuevas · {carried} pendientes · {resolved} ya no figuran desde {date}",
           "stepStatusNew": "Nueva",
           "stepStatusCarried": "Pendiente",
           "openCategory": "Abrir {lever} en acciones",

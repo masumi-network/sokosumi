@@ -125,7 +125,14 @@ export function SeoAgentFigures({
       model.setKeywordSearch("");
       void model.setFilters(
         next.tab === "traffic"
-          ? { ...next, trafficView: null }
+          ? {
+              ...next,
+              trafficView: null,
+              trafficScope: null,
+              channel: null,
+              searchType: null,
+              ...traffic?.period,
+            }
           : { ...next, rankings: null },
       );
     };
