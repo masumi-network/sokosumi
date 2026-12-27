@@ -38,9 +38,12 @@ export function DetailPart({
 /** When, where and on which device the check read the finding, and the way to its full result. */
 function EvidenceSource({
   finding,
+  devices,
   model,
 }: {
   finding: SeoOverviewFinding;
+  /** The devices of every finding this line speaks for. */
+  devices: SeoOverviewFinding["devices"];
   model: SeoWorkspaceModel;
 }) {
   const t = useTranslations("App.Seo");
@@ -62,12 +65,7 @@ function EvidenceSource({
             }),
           }),
         ],
-        [
-          "device",
-          finding.devices.length === 1
-            ? t(`analysis.${finding.devices[0]}`)
-            : null,
-        ],
+        ["device", devices.length === 1 ? t(`analysis.${devices[0]}`) : null],
         [
           "market",
           observation?.countryCode
@@ -125,7 +123,11 @@ export function SeoActionEvidence({
           findings={findings}
           showPage={pages > 1}
         />
-        <EvidenceSource finding={first} model={model} />
+        <EvidenceSource
+          finding={first}
+          devices={[...new Set(findings.flatMap((finding) => finding.devices))]}
+          model={model}
+        />
       </DetailPart>
     );
   }
@@ -139,7 +141,7 @@ export function SeoActionEvidence({
         </p>
         <SeoFindingEvidence finding={first} />
       </div>
-      <EvidenceSource finding={first} model={model} />
+      <EvidenceSource finding={first} devices={first.devices} model={model} />
       <SeoFindingBody
         model={model}
         finding={first}

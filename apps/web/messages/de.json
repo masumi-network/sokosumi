@@ -17013,7 +17013,9 @@
         "sitemapRemove": "Datei entfernen",
         "importSitemapHint": "Die Datei bleibt auf deinem Gerät. Du siehst die Seiten-URLs daraus, bevor du startest.",
         "priceUnavailable": "Das ist zu viel für einen Durchlauf. Entferne einige Keywords, Seiten oder Wettbewerber, um den Preis zu sehen.",
-        "priceNeedsKeywords": "Füge mindestens ein Keyword hinzu, um den Preis zu sehen."
+        "priceNeedsKeywords": "Füge mindestens ein Keyword hinzu, um den Preis zu sehen.",
+        "priceNeedsDevices": "Wähle mindestens ein Gerät aus, um den Preis zu sehen.",
+        "cappedCost": "Für höchstens {count, plural, one {# Datenabfrage} other {# Datenabfragen}}."
       },
       "statistics": {
         "title": "Google-Verbindungen",

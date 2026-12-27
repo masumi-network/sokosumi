@@ -17013,7 +17013,9 @@
         "sitemapRemove": "Quitar archivo",
         "importSitemapHint": "El archivo permanece en tu dispositivo. Verás sus URL de páginas antes de empezar.",
         "priceUnavailable": "Es demasiado para una sola ejecución. Quita algunas palabras clave, páginas o competidores para ver el precio.",
-        "priceNeedsKeywords": "Añade al menos una palabra clave para ver el precio."
+        "priceNeedsKeywords": "Añade al menos una palabra clave para ver el precio.",
+        "priceNeedsDevices": "Selecciona al menos un dispositivo para ver el precio.",
+        "cappedCost": "Para un máximo de {count, plural, one {# consulta de datos} other {# consultas de datos}}."
       },
       "statistics": {
         "title": "Conexiones de Google",

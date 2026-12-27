@@ -17013,7 +17013,9 @@
         "sitemapRemove": "Remove file",
         "importSitemapHint": "The file stays on your device. You see the page URLs from it before you start.",
         "priceUnavailable": "This is too much for one run. Remove some keywords, pages or competitors to see the price.",
-        "priceNeedsKeywords": "Add at least one keyword to see the price."
+        "priceNeedsKeywords": "Add at least one keyword to see the price.",
+        "priceNeedsDevices": "Select at least one device to see the price.",
+        "cappedCost": "For up to {count, plural, one {# data request} other {# data requests}}."
       },
       "statistics": {
         "title": "Google connections",

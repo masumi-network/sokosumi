@@ -1,4 +1,9 @@
-import { isPublicSeoSitemapPage } from "@sokosumi/utils";
+import {
+  isPublicSeoSitemapPage,
+  isSeoUtilityOrFilePath,
+  isValidHttpUrl,
+  publicExplorationUrl,
+} from "@sokosumi/utils";
 import { SaxesParser } from "saxes";
 import { SEO_MAX_PAGES } from "./seo-form-model";
 
@@ -6,17 +11,35 @@ const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const MAX_XML_URL_CHARS = 2048;
 export const MAX_SITEMAP_IMPORT_BYTES = 512 * 1024;
 
-/** The rules Core applies to a sitemap link, so a wrong one is explained at its field. */
+/** The host itself, or its one "www." form. A site on http may name https. */
+function onSameSite(url: URL, site: URL) {
+  return (
+    (url.hostname === site.hostname ||
+      url.hostname === "www." + site.hostname ||
+      site.hostname === "www." + url.hostname) &&
+    url.port === site.port &&
+    (url.protocol === site.protocol || url.protocol === "https:")
+  );
+}
+
+/** The rules Core applies to a sitemap link (auditSitemapInput), so a wrong one is explained at its field. */
 export function isSitemapLink(value: string, seed: string) {
   const link = URL.parse(value);
   const site = URL.parse(seed);
-  if (!link || !site) return false;
-  const host = (url: URL) => url.hostname.replace(/^www\./, "");
+  if (!link || !site || !isValidHttpUrl(value) || !publicExplorationUrl(value))
+    return false;
   return (
-    host(link) === host(site) &&
-    link.port === site.port &&
-    (link.protocol === site.protocol || link.protocol === "https:") &&
-    /\.xml$/i.test(link.pathname)
+    onSameSite(link, site) &&
+    // An empty "?" or "#" leaves no trace in the parsed address.
+    !/[?#]/.test(value) &&
+    !/%25|%2f|%5c/i.test(link.pathname) &&
+    !/\.(?:local|localhost|internal|lan|home|arpa|invalid|onion)$/i.test(
+      link.hostname,
+    ) &&
+    /\.xml$/i.test(link.pathname) &&
+    !isSeoUtilityOrFilePath(
+      decodeURIComponent(link.pathname.replace(/\.xml$/i, "")),
+    )
   );
 }
 
@@ -66,15 +89,7 @@ export function importedSitemapHints(xml: string, seed: string) {
       const text = location.trim();
       if (text.length < MAX_XML_URL_CHARS && isPublicSeoSitemapPage(text)) {
         const url = new URL(text);
-        if (
-          (url.hostname === primary.hostname ||
-            url.hostname === "www." + primary.hostname ||
-            primary.hostname === "www." + url.hostname) &&
-          url.port === primary.port &&
-          (url.protocol === primary.protocol || url.protocol === "https:") &&
-          !/[?#]/.test(text)
-        )
-          hints.add(url.href);
+        if (onSameSite(url, primary) && !/[?#]/.test(text)) hints.add(url.href);
       }
     }
     depth--;

@@ -60,10 +60,15 @@ function ActivityWidget(props: Parameters<typeof useActivityStatus>[0]) {
           const percent =
             update?.state === "running" ? update.percent : undefined;
           const name = t(work.kind);
-          // Two jobs of one kind differ only by when they started.
-          const started = t("startedAt", {
-            time: format.dateTime(new Date(work.started), "time"),
-          });
+          // Two jobs of one kind differ by their site and by when they started.
+          const started = [
+            update?.site,
+            t("startedAt", {
+              time: format.dateTime(new Date(work.started), "time"),
+            }),
+          ]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <div key={id} className="flex items-center gap-1 px-2">
               <Link
@@ -75,9 +80,9 @@ function ActivityWidget(props: Parameters<typeof useActivityStatus>[0]) {
                   className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
                   aria-hidden
                 />
-                <span className="flex flex-col">
+                <span className="flex min-w-0 flex-col">
                   <span className="font-medium">{name}</span>
-                  <span className="text-muted-foreground text-xs tabular-nums">
+                  <span className="text-muted-foreground text-xs wrap-anywhere tabular-nums">
                     {started}
                   </span>
                 </span>

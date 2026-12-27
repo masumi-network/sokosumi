@@ -197,6 +197,41 @@ describe("activity widget", () => {
     fireEvent.click(screen.getByRole("button", { name: "less" }));
     expect(screen.getAllByRole("link")).toHaveLength(1);
   });
+  it("tells two audits of one request apart by their site", async () => {
+    mock.path = "/tasks";
+    mock.search = "";
+    mock.read.mockImplementation(async (path: string) => {
+      const first = path.includes(auditId);
+      return Response.json({
+        pages: [
+          { id: "a", url: "https://www.first.example/" },
+          { id: "b", url: "https://second.example/shop" },
+        ],
+        analyses: [
+          {
+            taskId: first ? taskId : jobId,
+            status: "running",
+            pageIds: ["a", "b"],
+            primaryPageId: first ? "a" : "b",
+          },
+        ],
+      });
+    });
+    await act(async () => {
+      render(frame());
+    });
+    await act(async () => {
+      start();
+      fireEvent.click(screen.getByText("Start second"));
+    });
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: /^more/ }));
+    const names = screen
+      .getAllByRole("link")
+      .map((link) => link.textContent ?? "");
+    expect(names[0]).toContain("second.example · ");
+    expect(names[1]).toContain("first.example · ");
+  });
   it("expires without declaring a failed or successful audit", async () => {
     const page = render(frame());
     start();

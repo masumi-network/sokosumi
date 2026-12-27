@@ -1283,6 +1283,12 @@ describe("SEO custom check", () => {
     );
     // One keyword on two devices: two requests.
     expect(within(dialog).getByText("Up to 15 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("For up to 2 data requests."),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText(/^Uses (?:organization|personal) credits$/),
+    ).toBeVisible();
     await user.click(moduleBox(dialog, "Backlink overview"));
     expect(
       within(dialog).getByLabelText("Competitor URLs, one per line"),

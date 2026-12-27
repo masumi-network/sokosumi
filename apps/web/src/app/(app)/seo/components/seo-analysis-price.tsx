@@ -42,6 +42,7 @@ export function SeoAnalysisPrice({
   pages,
   extras,
   fallbackPrice,
+  requests,
   organizationCredits,
 }: {
   /** The runs of a schedule, null inside it for one without an end; undefined for a check that runs once. */
@@ -53,6 +54,8 @@ export function SeoAnalysisPrice({
   extras: readonly SeoMarket[];
   /** The price of a free or capped check, as text. */
   fallbackPrice: string | null;
+  /** The data requests a capped price pays for, 0 for every other check. */
+  requests: number;
   organizationCredits: boolean;
 }) {
   const t = useTranslations("App.Seo");
@@ -80,6 +83,15 @@ export function SeoAnalysisPrice({
       ? t("analysis.additionalChecksFree", { count: freeChecks })
       : null,
   ].filter(Boolean);
+  const payer = (
+    <p>
+      {t(
+        organizationCredits
+          ? "analysis.workspaceCredits"
+          : "analysis.personalCredits",
+      )}
+    </p>
+  );
   return (
     <div className="text-muted-foreground space-y-0.5 text-xs">
       <div aria-live="polite" className="space-y-0.5 tabular-nums">
@@ -112,14 +124,13 @@ export function SeoAnalysisPrice({
               pages={pages}
               extras={extras}
             />
-            <p>
-              {t(
-                organizationCredits
-                  ? "analysis.workspaceCredits"
-                  : "analysis.personalCredits",
-              )}
-            </p>
+            {payer}
           </div>
+        </>
+      ) : requests ? (
+        <>
+          <p>{t("analysis.cappedCost", { count: requests })}</p>
+          {payer}
         </>
       ) : null}
     </div>

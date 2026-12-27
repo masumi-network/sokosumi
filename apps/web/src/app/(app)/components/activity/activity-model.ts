@@ -2,6 +2,7 @@ import type {
   ProjectImageStudioState,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
+import { seoAuditSiteHost } from "@sokosumi/utils";
 import { z } from "zod";
 import {
   type SeoOwner,
@@ -33,9 +34,11 @@ export const activityList = z
   .max(12);
 
 export type Activity = z.infer<typeof activityList>[number];
-export type Update =
+/** The site is what tells two audits of one start apart. It is read with the state and never stored. */
+export type Update = { site?: string } & (
   | { state: "queued" | "running" | "waiting"; percent?: number }
-  | { state: "complete" | "failed" | "remove" };
+  | { state: "complete" | "failed" | "remove" }
+);
 
 export const expires = (activity: Activity) =>
   Date.now() - activity.started >= 3 * 60 * 60 * 1000;
@@ -71,6 +74,17 @@ export function seoUpdate(
   data: ProjectSeoWorkspace,
   id: string,
 ): Update | undefined {
+  const update = seoState(data, id);
+  const check = data.analyses?.find((row) => row.taskId === id);
+  const active = data.activeCheck?.taskId === id ? data.activeCheck : null;
+  const pageId =
+    check?.primaryPageId ?? check?.pageIds?.[0] ?? active?.pageIds?.[0];
+  const page = data.pages?.find((row) => row.id === pageId);
+  const site = page && seoAuditSiteHost(page.url);
+  return update && site ? { ...update, site } : update;
+}
+
+function seoState(data: ProjectSeoWorkspace, id: string): Update | undefined {
   const active = data.activeCheck;
   if (active?.taskId === id) {
     if (active.needsAttention || active.status === "failed")

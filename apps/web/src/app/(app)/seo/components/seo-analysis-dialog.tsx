@@ -42,6 +42,7 @@ import { SeoBriefControl, SeoBriefDetails } from "./seo-brief-summary";
 import { SeoFocusPages } from "./seo-focus-pages";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import {
+  formLines,
   SEO_ANALYSIS_MODULES,
   SEO_DEVICES,
   SEO_MAX_MONITOR_RUNS,
@@ -182,7 +183,9 @@ export function SeoAnalysisDialog({
         ? null
         : t(
             limits.kind === "requests" && limits.count === 0
-              ? "analysis.priceNeedsKeywords"
+              ? formLines(market.keywords).length
+                ? "analysis.priceNeedsDevices"
+                : "analysis.priceNeedsKeywords"
               : "analysis.priceUnavailable",
           );
   const priceOf = (focusPlan: typeof form.focusPlan) =>
@@ -632,6 +635,7 @@ export function SeoAnalysisDialog({
               pages={form.workspace.pages}
               extras={extras.selected}
               fallbackPrice={fixedPrice}
+              requests={maxCredits && "count" in limits ? limits.count : 0}
               organizationCredits={model.organizationCredits}
             />
           </div>
@@ -720,6 +724,7 @@ export function SeoAnalysisDialog({
             model={model}
             source={connecting}
             backLabel={t("analysis.backToAudit")}
+            onAnalyticsProperty={form.analytics.choose}
             onClose={() => {
               setConnecting(null);
               returnFocus.restore();
