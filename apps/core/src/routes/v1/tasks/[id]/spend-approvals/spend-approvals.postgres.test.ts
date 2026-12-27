@@ -18,12 +18,19 @@ import {
 } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { revokeCoworkerGrant } from "@/helpers/coworker-grants";
 import { parkTaskSpendApprovalCommitted } from "@/helpers/coworker-spend-approval-park";
+import { sweepMasumiDisputesAndReminders } from "@/helpers/coworker-spend-notices";
 import { errorHandler } from "@/helpers/error-handler";
+import { dispatchTaskNotification } from "@/helpers/task-notifications";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { expectCoreLog } from "@/test/core-log";
 import { backendPid, untilBlockedBy } from "@/test/lock-wait";
 import { drainWaitUntil } from "@/test/wait-until";
+import { createTaskScheduleTestApp } from "@/test-fixtures/task-schedule-app";
+import mountGetTask from "../get";
 import mount from "./routes";
 
 vi.mock("@/helpers/task-notifications");
@@ -309,38 +316,151 @@ describe.skipIf(!enabled)("Coworker spend decisions", () => {
       expect(await stored(taskId)).toEqual({ ...PENDING, events: 1 });
     });
 
-    it("keeps the request when the Task stays held past the lock timeout", async () => {
-      const taskId = await taskWith(TaskStatus.RUNNING);
-      let parked: ReturnType<typeof park> | undefined;
-      await prisma.$transaction(
+    /**
+     * Parks while another transaction holds the Task, and returns once the
+     * request is saved and the Task's status waits behind that transaction,
+     * which runs `beforeRelease` last.
+     */
+    async function parkedWhileHeld(
+      taskId: string,
+      beforeRelease: (tx: Prisma.TransactionClient) => Promise<unknown> = () =>
+        Promise.resolve(),
+    ) {
+      return await prisma.$transaction(
         async (tx) => {
           await tx.task.update({
             where: { id: taskId },
             data: { description: "held" },
           });
-          parked = park(taskId, "held");
-          const waiting = await untilBlockedBy(await backendPid(tx));
-          // The event's history trigger needs the Task's row too, so reaching
-          // it means the savepoint took back only the failed status update.
-          await vi.waitFor(
-            async () => {
-              // Not `tx`: a transaction sees one snapshot of this view.
-              const [row] = await prisma.$queryRaw<
-                Array<{ query: string }>
-              >`SELECT "query" FROM pg_stat_activity WHERE "pid" = ${waiting}`;
-              expect(row?.query).toMatch(/^INSERT INTO .*"taskEvent"/);
-            },
-            { timeout: 4_000 },
-          );
+          const parked = await park(taskId, "held");
+          expect(await stored(taskId)).toEqual({
+            ...PENDING,
+            task: TaskStatus.RUNNING,
+          });
+          await untilBlockedBy(await backendPid(tx));
+          await beforeRelease(tx);
+          return parked;
         },
         { timeout: 20_000 },
       );
-      expect(await parked).toMatchObject({ alreadyPending: false });
+    }
+
+    it("parks a held Task once it is released", async () => {
+      const taskId = await taskWith(TaskStatus.RUNNING);
+      expect(await parkedWhileHeld(taskId)).toMatchObject({
+        alreadyPending: false,
+      });
+      expect(await drainWaitUntil()).toEqual([]);
+      expect(await stored(taskId)).toEqual({ ...PENDING, events: 1 });
+      expect(dispatchTaskNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ id: taskId }),
+        expect.any(String),
+        TaskStatus.APPROVAL_REQUIRED,
+        null,
+      );
+    });
+
+    it.each([
+      TaskSpendApprovalStatus.APPROVED,
+      TaskSpendApprovalStatus.CANCELED,
+    ])(
+      "leaves a held Task alone when its request is %s meanwhile",
+      async (status) => {
+        const taskId = await taskWith(TaskStatus.RUNNING);
+        await parkedWhileHeld(taskId, (tx) =>
+          tx.taskSpendApproval.updateMany({
+            where: { taskId },
+            data: { status },
+          }),
+        );
+        expect(await drainWaitUntil()).toEqual([]);
+        expect(await stored(taskId)).toMatchObject({
+          task: TaskStatus.RUNNING,
+          approvals: [{ status }],
+          events: 0,
+        });
+      },
+    );
+
+    it("leaves a held Task alone when it finishes meanwhile", async () => {
+      const taskId = await taskWith(TaskStatus.RUNNING);
+      await parkedWhileHeld(taskId, (tx) =>
+        tx.task.update({
+          where: { id: taskId },
+          data: { status: TaskStatus.COMPLETED },
+        }),
+      );
       expect(await drainWaitUntil()).toEqual([]);
       expect(await stored(taskId)).toMatchObject({
-        approvals: PENDING.approvals,
-        events: 1,
+        task: TaskStatus.COMPLETED,
+        events: 0,
       });
+    });
+
+    it("reports a held Task it could not park", async () => {
+      const taskId = await taskWith(TaskStatus.RUNNING);
+      const errors = expectCoreLog(
+        "error",
+        "A Task was not parked for its spend request",
+      );
+      await parkedWhileHeld(taskId, async (tx) => {
+        const holder = await backendPid(tx);
+        await prisma.$queryRaw`
+          SELECT pg_terminate_backend("pid") FROM pg_stat_activity
+          WHERE ${holder}::int = ANY(pg_blocking_pids("pid"))`;
+      });
+      expect(await drainWaitUntil()).toEqual([]);
+      expect(errors).toHaveLength(1);
+      expect(await stored(taskId)).toEqual({
+        ...PENDING,
+        task: TaskStatus.RUNNING,
+      });
+    });
+  });
+
+  describe("releasing a parked Task", () => {
+    const released = (status: TaskSpendApprovalStatus) => ({
+      task: TaskStatus.READY,
+      approvals: [{ status, approvedById: null }],
+      events: 0,
+    });
+
+    it("releases it when the sweep expires its request", async () => {
+      const late = await requested(new Date(Date.now() - 1_000));
+      const open = await requested();
+      await sweepMasumiDisputesAndReminders(createNetworkScope("mainnet"));
+      expect(await stored(late.taskId)).toEqual(
+        released(TaskSpendApprovalStatus.EXPIRED),
+      );
+      expect(await stored(open.taskId)).toEqual(PENDING);
+    });
+
+    it("releases it when a read finds its request expired", async () => {
+      const { taskId } = await requested(new Date(Date.now() - 1_000));
+      const response = await createTaskScheduleTestApp(
+        mountGetTask,
+        { actor: "user", userId: ownerId, organizationId: null, role: "user" },
+        { workspaceId, userId: ownerId, organizationId: null },
+      ).request(`http://localhost/${taskId}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: { status: TaskStatus.READY },
+      });
+      expect(await stored(taskId)).toEqual(
+        released(TaskSpendApprovalStatus.EXPIRED),
+      );
+    });
+
+    it("releases it when the Coworker's grant is revoked", async () => {
+      const { taskId } = await requested();
+      await revokeCoworkerGrant({
+        coworkerId,
+        workspaceId,
+        actorUserId: ownerId,
+      });
+      expect(await stored(taskId)).toEqual(
+        released(TaskSpendApprovalStatus.CANCELED),
+      );
     });
   });
 });

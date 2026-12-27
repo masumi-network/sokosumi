@@ -20,6 +20,7 @@ import { resolveTaskRefToId } from "@/helpers/task-ref";
 import { loadTaskAncestors } from "@/helpers/task-subtasks";
 import { buildHumanTaskVisibilityWhere } from "@/helpers/task-visibility";
 import prisma from "@/lib/db/prisma";
+import { recordCoreError } from "@/lib/evlog";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import {
   isCoworkerAuthContext,
@@ -174,6 +175,18 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       prisma.taskSpendApproval
     ) {
       const now = new Date();
+      const reportReleaseFailure = (cause: unknown) => {
+        recordCoreError(
+          { operation: "task_spend_approval_expiry", taskId: task.id },
+          {
+            message: "An expired spend request was not released on read",
+            why: "Expiring the request or returning its Task to Ready failed",
+            fix: "Check whether the Task waits for approval without an open spend request.",
+            cause,
+          },
+        );
+        return { count: 0 };
+      };
       const expired = await prisma.taskSpendApproval
         .updateMany({
           where: {
@@ -183,7 +196,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           },
           data: { status: TaskSpendApprovalStatus.EXPIRED },
         })
-        .catch(() => ({ count: 0 }));
+        .catch(reportReleaseFailure);
       // Only release tasks whose spend approval just expired here; never clear
       // normal non-spend APPROVAL_REQUIRED gates that have no spend approval.
       if (expired.count > 0) {
@@ -192,7 +205,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             where: {
               id: task.id,
               status: TaskStatus.APPROVAL_REQUIRED,
-              taskSpendApprovals: {
+              spendApprovals: {
                 none: {
                   status: TaskSpendApprovalStatus.PENDING,
                   expiresAt: { gt: now },
@@ -201,7 +214,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             },
             data: { status: TaskStatus.READY },
           })
-          .catch(() => ({ count: 0 }));
+          .catch(reportReleaseFailure);
         if (released.count > 0) {
           task.status = TaskStatus.READY;
         }
