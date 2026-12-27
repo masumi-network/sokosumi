@@ -656,12 +656,17 @@ export async function chargeSokoBotCredits(input: {
   key: string;
   credits: number;
   withinDailyLimit?: boolean;
+  /** Marks what was paid for, in the debit's transaction; a throw undoes both. */
+  onCharged?: (
+    tx: Prisma.TransactionClient,
+    chargedCents: bigint,
+  ) => Promise<unknown>;
 }): Promise<SokoBotUsageChargeResult> {
   const scope = createNetworkScope("mainnet");
   const expectedCents = convertCreditsToCents(input.credits);
   return serializableTransaction(async (tx) => {
     const payer = await sokoBotPayer(scope, input.sokoBotId, tx);
-    return chargeSokoBotUsage(
+    const charge = await chargeSokoBotUsage(
       scope,
       {
         sokoBotId: input.sokoBotId,
@@ -673,6 +678,9 @@ export async function chargeSokoBotCredits(input: {
       },
       tx,
     );
+    if (charge.chargedCents > 0n)
+      await input.onCharged?.(tx, charge.chargedCents);
+    return charge;
   }, "Credits changed while charging this check; try again.");
 }
 

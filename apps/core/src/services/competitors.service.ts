@@ -53,9 +53,10 @@ export function listTrackedCompetitors(
 
 /**
  * Holds the Project's competitor list while a write checks and changes it,
- * so two writes never take the list past the cap or share a name.
+ * so two writes never take the list past the cap or share a name, and two
+ * runs never both start a check.
  */
-async function lockCompetitors(
+export async function lockCompetitors(
   tx: Prisma.TransactionClient,
   projectId: string,
 ): Promise<void> {

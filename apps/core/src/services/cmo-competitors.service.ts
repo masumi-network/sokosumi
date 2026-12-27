@@ -256,6 +256,8 @@ export async function runCusoCompetitorCheck(
         key: `cmo-competitor-check:${id}`,
         credits,
         withinDailyLimit: true,
+        onCharged: (tx, chargedCents) =>
+          tx.competitorCheck.update({ where: { id }, data: { chargedCents } }),
       });
       if (!competitorCheckUnfunded(charge) && charge.cusoProjectId)
         await notifyCusoLowCreditsAfterCharge(

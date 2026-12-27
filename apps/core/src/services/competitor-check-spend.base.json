@@ -11,6 +11,41 @@
             "values": []
           },
           {
+            "sql": "SELECT 1 FROM \"public\".\"project\" WHERE id = $1::uuid FOR NO KEY UPDATE",
+            "values": ["<funded person's Project>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"finishedAt\" FROM \"public\".\"competitor_check\" WHERE \"public\".\"competitor_check\".\"projectId\" = $1 ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3",
+            "values": ["<funded person's Project>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\" FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"projectId\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NOT NULL) ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3",
+            "values": ["<funded person's Project>", "1", "0"]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"competitor_check\" (\"id\",\"createdAt\",\"projectId\",\"day\",\"competitorCount\",\"signalCount\",\"costUsd\",\"chargedCents\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING \"public\".\"competitor_check\".\"id\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<funded person's Project>",
+              "2026-11-16",
+              "0",
+              "0",
+              "0",
+              "0"
+            ]
+          },
+          {
+            "sql": "COMMIT",
+            "values": []
+          }
+        ],
+        [
+          {
+            "sql": "BEGIN",
+            "values": []
+          },
+          {
             "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
             "values": []
           },
@@ -72,10 +107,7 @@
         ]
       ],
       "outsideTransactions": {
-        "INSERT INTO \"public\".\"competitor_check\" (\"id\",\"createdAt\",\"projectId\",\"day\",\"competitorCount\",\"signalCount\",\"costUsd\",\"chargedCents\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING \"public\".\"competitor_check\".\"id\"": 1,
         "INSERT INTO \"public\".\"competitor_page_snapshot\" (\"id\",\"competitorId\",\"kind\",\"url\",\"text\",\"fetchedAt\") VALUES ($1,$2,CAST($3::text AS \"public\".\"CompetitorPageKind\"),$4,$5,$6) ON CONFLICT (\"competitorId\",\"kind\") DO UPDATE SET \"url\" = $7, \"text\" = $8, \"fetchedAt\" = $9 WHERE ((\"public\".\"competitor_page_snapshot\".\"competitorId\" = $10 AND \"public\".\"competitor_page_snapshot\".\"kind\" = CAST($11::text AS \"public\".\"CompetitorPageKind\")) AND 1=1) RETURNING \"public\".\"competitor_page_snapshot\".\"id\", \"public\".\"competitor_page_snapshot\".\"competitorId\", \"public\".\"competitor_page_snapshot\".\"kind\"::text, \"public\".\"competitor_page_snapshot\".\"url\", \"public\".\"competitor_page_snapshot\".\"text\", \"public\".\"competitor_page_snapshot\".\"fetchedAt\"": 2,
-        "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\" FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"projectId\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NOT NULL) ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3": 1,
-        "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"finishedAt\" FROM \"public\".\"competitor_check\" WHERE \"public\".\"competitor_check\".\"projectId\" = $1 ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3": 1,
         "SELECT \"public\".\"competitor_page_snapshot\".\"id\", \"public\".\"competitor_page_snapshot\".\"url\", \"public\".\"competitor_page_snapshot\".\"text\", \"public\".\"competitor_page_snapshot\".\"competitorId\", \"public\".\"competitor_page_snapshot\".\"kind\"::text FROM \"public\".\"competitor_page_snapshot\" WHERE ((\"public\".\"competitor_page_snapshot\".\"competitorId\" = $1 AND \"public\".\"competitor_page_snapshot\".\"kind\" = CAST($2::text AS \"public\".\"CompetitorPageKind\")) OR (\"public\".\"competitor_page_snapshot\".\"competitorId\" = $3 AND \"public\".\"competitor_page_snapshot\".\"kind\" = CAST($4::text AS \"public\".\"CompetitorPageKind\"))) OFFSET $5": 1,
         "SELECT \"public\".\"eval_lane\".\"lane\", \"public\".\"eval_lane\".\"workspaceId\", \"public\".\"eval_lane\".\"organizationId\", \"public\".\"eval_lane\".\"cusoProjectId\" FROM \"public\".\"eval_lane\" WHERE 1=1 OFFSET $1": 1,
         "SELECT \"public\".\"project\".\"id\", \"public\".\"project\".\"competitorChecksSince\", \"public\".\"project\".\"workspaceId\" FROM \"public\".\"project\" WHERE (\"public\".\"project\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
@@ -178,6 +210,41 @@
     "newsSearches": 2,
     "statements": {
       "transactions": [
+        [
+          {
+            "sql": "BEGIN",
+            "values": []
+          },
+          {
+            "sql": "SELECT 1 FROM \"public\".\"project\" WHERE id = $1::uuid FOR NO KEY UPDATE",
+            "values": ["<funded Organization's Project>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"finishedAt\" FROM \"public\".\"competitor_check\" WHERE \"public\".\"competitor_check\".\"projectId\" = $1 ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3",
+            "values": ["<funded Organization's Project>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\" FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"projectId\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NOT NULL) ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3",
+            "values": ["<funded Organization's Project>", "1", "0"]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"competitor_check\" (\"id\",\"createdAt\",\"projectId\",\"day\",\"competitorCount\",\"signalCount\",\"costUsd\",\"chargedCents\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING \"public\".\"competitor_check\".\"id\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<funded Organization's Project>",
+              "2026-11-16",
+              "0",
+              "0",
+              "0",
+              "0"
+            ]
+          },
+          {
+            "sql": "COMMIT",
+            "values": []
+          }
+        ],
         [
           {
             "sql": "BEGIN",
@@ -325,10 +392,7 @@
         ]
       ],
       "outsideTransactions": {
-        "INSERT INTO \"public\".\"competitor_check\" (\"id\",\"createdAt\",\"projectId\",\"day\",\"competitorCount\",\"signalCount\",\"costUsd\",\"chargedCents\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING \"public\".\"competitor_check\".\"id\"": 1,
         "INSERT INTO \"public\".\"competitor_page_snapshot\" (\"id\",\"competitorId\",\"kind\",\"url\",\"text\",\"fetchedAt\") VALUES ($1,$2,CAST($3::text AS \"public\".\"CompetitorPageKind\"),$4,$5,$6) ON CONFLICT (\"competitorId\",\"kind\") DO UPDATE SET \"url\" = $7, \"text\" = $8, \"fetchedAt\" = $9 WHERE ((\"public\".\"competitor_page_snapshot\".\"competitorId\" = $10 AND \"public\".\"competitor_page_snapshot\".\"kind\" = CAST($11::text AS \"public\".\"CompetitorPageKind\")) AND 1=1) RETURNING \"public\".\"competitor_page_snapshot\".\"id\", \"public\".\"competitor_page_snapshot\".\"competitorId\", \"public\".\"competitor_page_snapshot\".\"kind\"::text, \"public\".\"competitor_page_snapshot\".\"url\", \"public\".\"competitor_page_snapshot\".\"text\", \"public\".\"competitor_page_snapshot\".\"fetchedAt\"": 2,
-        "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\" FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"projectId\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NOT NULL) ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3": 1,
-        "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"finishedAt\" FROM \"public\".\"competitor_check\" WHERE \"public\".\"competitor_check\".\"projectId\" = $1 ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3": 1,
         "SELECT \"public\".\"competitor_page_snapshot\".\"id\", \"public\".\"competitor_page_snapshot\".\"url\", \"public\".\"competitor_page_snapshot\".\"text\", \"public\".\"competitor_page_snapshot\".\"competitorId\", \"public\".\"competitor_page_snapshot\".\"kind\"::text FROM \"public\".\"competitor_page_snapshot\" WHERE ((\"public\".\"competitor_page_snapshot\".\"competitorId\" = $1 AND \"public\".\"competitor_page_snapshot\".\"kind\" = CAST($2::text AS \"public\".\"CompetitorPageKind\")) OR (\"public\".\"competitor_page_snapshot\".\"competitorId\" = $3 AND \"public\".\"competitor_page_snapshot\".\"kind\" = CAST($4::text AS \"public\".\"CompetitorPageKind\"))) OFFSET $5": 1,
         "SELECT \"public\".\"project\".\"id\", \"public\".\"project\".\"competitorChecksSince\", \"public\".\"project\".\"workspaceId\" FROM \"public\".\"project\" WHERE (\"public\".\"project\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
         "SELECT \"public\".\"project_social_connection\".\"id\", \"public\".\"project_social_connection\".\"externalHandle\", \"public\".\"project_social_connection\".\"performanceHeadFetchedAt\", \"public\".\"project_social_connection\".\"composioConnectedAccountId\", \"public\".\"project_social_connection\".\"connectorUserId\", \"public\".\"project_social_connection\".\"externalAccountId\" FROM \"public\".\"project_social_connection\" WHERE (\"public\".\"project_social_connection\".\"projectId\" = $1 AND \"public\".\"project_social_connection\".\"provider\" = $2 AND \"public\".\"project_social_connection\".\"status\" = $3) ORDER BY \"public\".\"project_social_connection\".\"connectedAt\" DESC LIMIT $4 OFFSET $5": 1,
@@ -454,6 +518,41 @@
             "values": []
           },
           {
+            "sql": "SELECT 1 FROM \"public\".\"project\" WHERE id = $1::uuid FOR NO KEY UPDATE",
+            "values": ["<short Organization's Project>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"finishedAt\" FROM \"public\".\"competitor_check\" WHERE \"public\".\"competitor_check\".\"projectId\" = $1 ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3",
+            "values": ["<short Organization's Project>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\" FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"projectId\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NOT NULL) ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3",
+            "values": ["<short Organization's Project>", "1", "0"]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"competitor_check\" (\"id\",\"createdAt\",\"projectId\",\"day\",\"competitorCount\",\"signalCount\",\"costUsd\",\"chargedCents\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING \"public\".\"competitor_check\".\"id\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<short Organization's Project>",
+              "2026-11-16",
+              "0",
+              "0",
+              "0",
+              "0"
+            ]
+          },
+          {
+            "sql": "COMMIT",
+            "values": []
+          }
+        ],
+        [
+          {
+            "sql": "BEGIN",
+            "values": []
+          },
+          {
             "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
             "values": []
           },
@@ -519,10 +618,7 @@
         ]
       ],
       "outsideTransactions": {
-        "DELETE FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"id\" = $1 AND 1=1) RETURNING \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"projectId\", \"public\".\"competitor_check\".\"day\", \"public\".\"competitor_check\".\"finishedAt\", \"public\".\"competitor_check\".\"competitorCount\", \"public\".\"competitor_check\".\"signalCount\", \"public\".\"competitor_check\".\"sources\", \"public\".\"competitor_check\".\"costUsd\", \"public\".\"competitor_check\".\"chargedCents\", \"public\".\"competitor_check\".\"transactionId\"": 1,
-        "INSERT INTO \"public\".\"competitor_check\" (\"id\",\"createdAt\",\"projectId\",\"day\",\"competitorCount\",\"signalCount\",\"costUsd\",\"chargedCents\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING \"public\".\"competitor_check\".\"id\"": 1,
-        "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\" FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"projectId\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NOT NULL) ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3": 1,
-        "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"finishedAt\" FROM \"public\".\"competitor_check\" WHERE \"public\".\"competitor_check\".\"projectId\" = $1 ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3": 1,
+        "DELETE FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"id\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NULL AND \"public\".\"competitor_check\".\"transactionId\" IS NULL AND \"public\".\"competitor_check\".\"chargedCents\" = $2)": 1,
         "SELECT \"public\".\"project\".\"id\", \"public\".\"project\".\"competitorChecksSince\", \"public\".\"project\".\"workspaceId\" FROM \"public\".\"project\" WHERE (\"public\".\"project\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
         "SELECT \"public\".\"tracked_competitor\".\"id\", \"public\".\"tracked_competitor\".\"memberEditedAt\", \"public\".\"tracked_competitor\".\"createdAt\", \"public\".\"tracked_competitor\".\"projectId\", \"public\".\"tracked_competitor\".\"name\", \"public\".\"tracked_competitor\".\"websiteUrl\", \"public\".\"tracked_competitor\".\"pricingUrl\", \"public\".\"tracked_competitor\".\"instagramHandle\", \"public\".\"tracked_competitor\".\"facebookHandle\", \"public\".\"tracked_competitor\".\"source\"::text FROM \"public\".\"tracked_competitor\" WHERE (\"public\".\"tracked_competitor\".\"projectId\" = $1 AND \"public\".\"tracked_competitor\".\"removedAt\" IS NULL) ORDER BY \"public\".\"tracked_competitor\".\"createdAt\" ASC, \"public\".\"tracked_competitor\".\"id\" ASC OFFSET $2": 1
       }
@@ -562,6 +658,41 @@
     "newsSearches": 0,
     "statements": {
       "transactions": [
+        [
+          {
+            "sql": "BEGIN",
+            "values": []
+          },
+          {
+            "sql": "SELECT 1 FROM \"public\".\"project\" WHERE id = $1::uuid FOR NO KEY UPDATE",
+            "values": ["<drained Organization's Project>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"finishedAt\" FROM \"public\".\"competitor_check\" WHERE \"public\".\"competitor_check\".\"projectId\" = $1 ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3",
+            "values": ["<drained Organization's Project>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\" FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"projectId\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NOT NULL) ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3",
+            "values": ["<drained Organization's Project>", "1", "0"]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"competitor_check\" (\"id\",\"createdAt\",\"projectId\",\"day\",\"competitorCount\",\"signalCount\",\"costUsd\",\"chargedCents\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING \"public\".\"competitor_check\".\"id\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<drained Organization's Project>",
+              "2026-11-16",
+              "0",
+              "0",
+              "0",
+              "0"
+            ]
+          },
+          {
+            "sql": "COMMIT",
+            "values": []
+          }
+        ],
         [
           {
             "sql": "BEGIN",
@@ -634,9 +765,6 @@
         ]
       ],
       "outsideTransactions": {
-        "INSERT INTO \"public\".\"competitor_check\" (\"id\",\"createdAt\",\"projectId\",\"day\",\"competitorCount\",\"signalCount\",\"costUsd\",\"chargedCents\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING \"public\".\"competitor_check\".\"id\"": 1,
-        "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\" FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"projectId\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NOT NULL) ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3": 1,
-        "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"finishedAt\" FROM \"public\".\"competitor_check\" WHERE \"public\".\"competitor_check\".\"projectId\" = $1 ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3": 1,
         "SELECT \"public\".\"project\".\"id\", \"public\".\"project\".\"competitorChecksSince\", \"public\".\"project\".\"workspaceId\" FROM \"public\".\"project\" WHERE (\"public\".\"project\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
         "SELECT \"public\".\"tracked_competitor\".\"id\", \"public\".\"tracked_competitor\".\"memberEditedAt\", \"public\".\"tracked_competitor\".\"createdAt\", \"public\".\"tracked_competitor\".\"projectId\", \"public\".\"tracked_competitor\".\"name\", \"public\".\"tracked_competitor\".\"websiteUrl\", \"public\".\"tracked_competitor\".\"pricingUrl\", \"public\".\"tracked_competitor\".\"instagramHandle\", \"public\".\"tracked_competitor\".\"facebookHandle\", \"public\".\"tracked_competitor\".\"source\"::text FROM \"public\".\"tracked_competitor\" WHERE (\"public\".\"tracked_competitor\".\"projectId\" = $1 AND \"public\".\"tracked_competitor\".\"removedAt\" IS NULL) ORDER BY \"public\".\"tracked_competitor\".\"createdAt\" ASC, \"public\".\"tracked_competitor\".\"id\" ASC OFFSET $2": 1
       }
@@ -691,6 +819,28 @@
             "values": []
           },
           {
+            "sql": "SELECT 1 FROM \"public\".\"project\" WHERE id = $1::uuid FOR NO KEY UPDATE",
+            "values": ["<interrupted person's Project>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"finishedAt\" FROM \"public\".\"competitor_check\" WHERE \"public\".\"competitor_check\".\"projectId\" = $1 ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3",
+            "values": ["<interrupted person's Project>", "1", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\" FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"projectId\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NOT NULL) ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3",
+            "values": ["<interrupted person's Project>", "1", "0"]
+          },
+          {
+            "sql": "COMMIT",
+            "values": []
+          }
+        ],
+        [
+          {
+            "sql": "BEGIN",
+            "values": []
+          },
+          {
             "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
             "values": []
           },
@@ -714,8 +864,6 @@
       ],
       "outsideTransactions": {
         "INSERT INTO \"public\".\"competitor_page_snapshot\" (\"id\",\"competitorId\",\"kind\",\"url\",\"text\",\"fetchedAt\") VALUES ($1,$2,CAST($3::text AS \"public\".\"CompetitorPageKind\"),$4,$5,$6) ON CONFLICT (\"competitorId\",\"kind\") DO UPDATE SET \"url\" = $7, \"text\" = $8, \"fetchedAt\" = $9 WHERE ((\"public\".\"competitor_page_snapshot\".\"competitorId\" = $10 AND \"public\".\"competitor_page_snapshot\".\"kind\" = CAST($11::text AS \"public\".\"CompetitorPageKind\")) AND 1=1) RETURNING \"public\".\"competitor_page_snapshot\".\"id\", \"public\".\"competitor_page_snapshot\".\"competitorId\", \"public\".\"competitor_page_snapshot\".\"kind\"::text, \"public\".\"competitor_page_snapshot\".\"url\", \"public\".\"competitor_page_snapshot\".\"text\", \"public\".\"competitor_page_snapshot\".\"fetchedAt\"": 2,
-        "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\" FROM \"public\".\"competitor_check\" WHERE (\"public\".\"competitor_check\".\"projectId\" = $1 AND \"public\".\"competitor_check\".\"finishedAt\" IS NOT NULL) ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3": 1,
-        "SELECT \"public\".\"competitor_check\".\"id\", \"public\".\"competitor_check\".\"createdAt\", \"public\".\"competitor_check\".\"finishedAt\" FROM \"public\".\"competitor_check\" WHERE \"public\".\"competitor_check\".\"projectId\" = $1 ORDER BY \"public\".\"competitor_check\".\"createdAt\" DESC LIMIT $2 OFFSET $3": 1,
         "SELECT \"public\".\"competitor_page_snapshot\".\"id\", \"public\".\"competitor_page_snapshot\".\"url\", \"public\".\"competitor_page_snapshot\".\"text\", \"public\".\"competitor_page_snapshot\".\"competitorId\", \"public\".\"competitor_page_snapshot\".\"kind\"::text FROM \"public\".\"competitor_page_snapshot\" WHERE ((\"public\".\"competitor_page_snapshot\".\"competitorId\" = $1 AND \"public\".\"competitor_page_snapshot\".\"kind\" = CAST($2::text AS \"public\".\"CompetitorPageKind\")) OR (\"public\".\"competitor_page_snapshot\".\"competitorId\" = $3 AND \"public\".\"competitor_page_snapshot\".\"kind\" = CAST($4::text AS \"public\".\"CompetitorPageKind\"))) OFFSET $5": 1,
         "SELECT \"public\".\"project\".\"id\", \"public\".\"project\".\"competitorChecksSince\", \"public\".\"project\".\"workspaceId\" FROM \"public\".\"project\" WHERE (\"public\".\"project\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
         "SELECT \"public\".\"project_social_connection\".\"id\", \"public\".\"project_social_connection\".\"externalHandle\", \"public\".\"project_social_connection\".\"performanceHeadFetchedAt\", \"public\".\"project_social_connection\".\"composioConnectedAccountId\", \"public\".\"project_social_connection\".\"connectorUserId\", \"public\".\"project_social_connection\".\"externalAccountId\" FROM \"public\".\"project_social_connection\" WHERE (\"public\".\"project_social_connection\".\"projectId\" = $1 AND \"public\".\"project_social_connection\".\"provider\" = $2 AND \"public\".\"project_social_connection\".\"status\" = $3) ORDER BY \"public\".\"project_social_connection\".\"connectedAt\" DESC LIMIT $4 OFFSET $5": 1,

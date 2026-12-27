@@ -5,6 +5,8 @@ const readers = vi.hoisted(() => ({
   readCompetitorPage: vi.fn(),
   searchExa: vi.fn(),
   startCmoTurn: vi.fn(),
+  /** Runs once, inside a bot's charge, after its daily limit was read. */
+  afterLimitRead: null as (() => Promise<void>) | null,
 }));
 vi.mock("@/config/env", async (original) => {
   const actual = await original<typeof import("@/config/env")>();
@@ -23,6 +25,22 @@ vi.mock("@/lib/competitors/page-read", async (original) => ({
   discoverCompetitorFromHomepage: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/soko-bot/exa", () => ({ searchExa: readers.searchExa }));
+vi.mock("@/lib/soko-bot/daily-credit-cap", async (original) => {
+  const actual =
+    await original<typeof import("@/lib/soko-bot/daily-credit-cap")>();
+  return {
+    ...actual,
+    dailyCreditCapRefusal: async (
+      ...args: Parameters<typeof actual.dailyCreditCapRefusal>
+    ) => {
+      const refusal = await actual.dailyCreditCapRefusal(...args);
+      const run = readers.afterLimitRead;
+      readers.afterLimitRead = null;
+      await run?.();
+      return refusal;
+    },
+  };
+});
 vi.mock("@/lib/competitors/model", () => ({ askCompetitorModel: vi.fn() }));
 vi.mock("@/helpers/cuso-low-credit-notification", () => ({
   notifyCusoLowCreditsAfterCharge: vi.fn(),
@@ -34,11 +52,15 @@ vi.mock("@/services/cmo-cuso.service", async (original) => ({
 }));
 
 import { creditBucketRepository } from "@sokosumi/database/repositories";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import { COMPETITOR_CHECK_CREDITS } from "@/lib/competitors/price";
 import prisma from "@/lib/db/prisma";
 import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
-import { FIRST_WATCH_DELAY_MS } from "@/services/cmo-competitors.service";
+import {
+  FIRST_WATCH_DELAY_MS,
+  runCusoCompetitorCheck,
+} from "@/services/cmo-competitors.service";
 import { runProjectCompetitorCheck } from "@/services/competitor-check.service";
 import { syncCompetitorChecks } from "@/services/competitor-check-sync.service";
 import {
@@ -46,6 +68,7 @@ import {
   competitorChecksOnFor,
   setCompetitorChecks,
 } from "@/services/competitors.service";
+import { backendPid, untilAllWaitOn } from "@/test/lock-wait";
 import {
   deleteSeededCusos,
   type SeededProject,
@@ -95,6 +118,7 @@ function checks(project: SeededProject) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  readers.afterLimitRead = null;
   readers.readCompetitorPage.mockImplementation(async (url: string) => ({
     url,
     html: "<html></html>",
@@ -277,6 +301,189 @@ describe.skipIf(!enabled)("a Project's own weekly check (PostgreSQL)", () => {
     expect(await runProjectCompetitorCheck(project.projectId, MONDAY)).toBe(
       "paused",
     );
+  });
+});
+
+describe.skipIf(!enabled)("two runs of one check (PostgreSQL)", () => {
+  const PRICE = BigInt(COMPETITOR_CHECK_CREDITS);
+  const HOUR = 3_600_000;
+  /** Two hours after it started, a check that never finished is run again. */
+  const RETRY = new Date(MONDAY.getTime() + 2 * HOUR);
+
+  async function trackedProject(): Promise<SeededProject> {
+    const project = await seedProject(100n);
+    await tracking(project, "Calendly");
+    await setCompetitorChecks(project.projectId, true);
+    return project;
+  }
+
+  /** A check that died before its charge. */
+  function diedUncharged(project: SeededProject) {
+    return prisma.competitorCheck.create({
+      data: {
+        projectId: project.projectId,
+        day: MONDAY.toISOString().slice(0, 10),
+        createdAt: MONDAY,
+      },
+    });
+  }
+
+  async function withBot(
+    project: SeededProject,
+    dailyCreditCap: number | null,
+    run: (botId: string) => Promise<void>,
+  ): Promise<void> {
+    const { id } = await prisma.sokoBot.create({
+      data: {
+        workspaceId: project.workspaceId,
+        projectId: project.projectId,
+        createdByUserId: project.userId,
+        dailyCreditCap,
+      },
+    });
+    try {
+      await run(id);
+    } finally {
+      await mainnetDb.sokoBotUsage.deleteMany({ where: { sokoBotId: id } });
+      await prisma.sokoBot.delete({ where: { id } });
+    }
+  }
+
+  function limit(sokoBotId: string, dailyCreditCap: number | null) {
+    return prisma.sokoBot.update({
+      where: { id: sokoBotId },
+      data: { dailyCreditCap },
+    });
+  }
+
+  it("starts and charges one check when two runs meet at midnight UTC", async () => {
+    const project = await trackedProject();
+    let runs: Promise<string[]> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        // Stops both runs at their first statement that needs the Project row.
+        await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${project.projectId}::uuid FOR UPDATE`;
+        runs = Promise.all(
+          ["2026-11-16T23:59:59Z", "2026-11-17T00:00:01Z"].map((now) =>
+            runProjectCompetitorCheck(project.projectId, new Date(now)),
+          ),
+        );
+        runs.catch(() => undefined);
+        await untilAllWaitOn(
+          await backendPid(tx),
+          /NO KEY UPDATE|INSERT INTO .*competitor_check/,
+          2,
+        );
+      },
+      { timeout: 15_000 },
+    );
+
+    expect((await runs)?.sort()).toEqual(["checked", "not_due"]);
+    expect(await checks(project)).toHaveLength(1);
+    expect(await poolCredits(project)).toBe(100n - PRICE);
+  });
+
+  it("keeps a check another run paid for while a bot's retry was refused", async () => {
+    const project = await trackedProject();
+    const died = await diedUncharged(project);
+    await withBot(project, COMPETITOR_CHECK_CREDITS - 1, async (botId) => {
+      readers.afterLimitRead = async () => {
+        expect(await runProjectCompetitorCheck(project.projectId, RETRY)).toBe(
+          "checked",
+        );
+      };
+      expect(
+        await runProjectCompetitorCheck(project.projectId, RETRY, botId),
+      ).toBe("unfunded");
+    });
+
+    expect(await runProjectCompetitorCheck(project.projectId, RETRY)).toBe(
+      "not_due",
+    );
+    expect(await checks(project)).toMatchObject([{ id: died.id }]);
+    expect(await poolCredits(project)).toBe(100n - PRICE);
+  });
+
+  it("charges nothing for a check a refused retry removed first", async () => {
+    const project = await trackedProject();
+    await diedUncharged(project);
+    await withBot(project, null, async (payingBot) => {
+      await withBot(project, COMPETITOR_CHECK_CREDITS - 1, async (refused) => {
+        readers.afterLimitRead = async () => {
+          expect(
+            await runProjectCompetitorCheck(project.projectId, RETRY, refused),
+          ).toBe("unfunded");
+        };
+        expect(
+          await runProjectCompetitorCheck(project.projectId, RETRY, payingBot),
+        ).toBe("unfunded");
+      });
+    });
+
+    expect(await checks(project)).toEqual([]);
+    expect(await poolCredits(project)).toBe(100n);
+  });
+
+  it("keeps a Cuso's check another run paid for while his retry was refused", async () => {
+    const cuso = await seedCuso(100n);
+    await tracking(cuso, "Calendly");
+    const died = await diedUncharged(cuso);
+    await limit(cuso.sokoBotId, COMPETITOR_CHECK_CREDITS - 1);
+    readers.afterLimitRead = async () => {
+      await limit(cuso.sokoBotId, null);
+      // Paid, and not finished yet when the refused retry cleans up.
+      readers.readCompetitorPage.mockImplementationOnce(async () => {
+        paid();
+        await cleanedUp;
+        return null;
+      });
+      paying = runCusoCompetitorCheck(cuso, RETRY);
+      paying.catch(() => undefined);
+      await isPaid;
+    };
+    let paying: Promise<string> | undefined;
+    let paid = () => {};
+    const isPaid = new Promise<void>((resolve) => {
+      paid = resolve;
+    });
+    let release = () => {};
+    const cleanedUp = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      expect(await runCusoCompetitorCheck(cuso, RETRY)).toBe("unfunded");
+    } finally {
+      release();
+    }
+
+    expect(await paying).toBe("checked");
+    expect(await runCusoCompetitorCheck(cuso, RETRY)).toBe("not_due");
+    expect(await checks(cuso)).toMatchObject([{ id: died.id }]);
+    expect(
+      await mainnetDb.sokoBotUsage.count({
+        where: { sokoBotId: cuso.sokoBotId },
+      }),
+    ).toBe(1);
+  });
+
+  it("charges a Cuso nothing for a check his refused retry removed first", async () => {
+    const cuso = await seedCuso(100n);
+    await tracking(cuso, "Calendly");
+    await diedUncharged(cuso);
+    readers.afterLimitRead = async () => {
+      await limit(cuso.sokoBotId, COMPETITOR_CHECK_CREDITS - 1);
+      expect(await runCusoCompetitorCheck(cuso, RETRY)).toBe("unfunded");
+      await limit(cuso.sokoBotId, null);
+    };
+    // The debit and its mark on the check roll back together.
+    await expect(runCusoCompetitorCheck(cuso, RETRY)).rejects.toThrow();
+
+    expect(await checks(cuso)).toEqual([]);
+    expect(
+      await mainnetDb.sokoBotUsage.count({
+        where: { sokoBotId: cuso.sokoBotId },
+      }),
+    ).toBe(0);
   });
 });
 
