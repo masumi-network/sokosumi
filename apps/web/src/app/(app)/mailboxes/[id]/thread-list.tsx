@@ -4,7 +4,7 @@ import type {
 } from "@sokosumi/core-client";
 import { Mail } from "lucide-react";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { PageEmpty } from "@/components/common/page-empty";
@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { mailboxNames } from "@/lib/utils/mailbox-names";
 import { mailDateLabel } from "../mail-date-label";
 import { ComposePause } from "./compose-pause";
+import { ListErrorBoundary } from "./list-error";
 import {
   type ListView,
   listHref,
@@ -75,14 +76,21 @@ export async function ThreadList({
   // Request time first: Core reads carry a fresh request id.
   await connection();
   const showsDrafts = view === "drafts" && !search;
+  // Thrown again below the header, so a failed read keeps the tabs and search.
+  let failure: { error: unknown } | undefined;
+  const failed = (error: unknown) => {
+    unstable_rethrow(error);
+    failure = { error };
+    return null;
+  };
   const [list, found, draftList, t, tSearch, format] = await Promise.all([
     mailboxService.list(),
     search
-      ? mailboxService.search(id, search, cursor)
+      ? mailboxService.search(id, search, cursor).catch(failed)
       : view === "drafts"
         ? null
-        : mailboxService.threads(id, view, cursor),
-    showsDrafts ? mailboxService.drafts(id) : null,
+        : mailboxService.threads(id, view, cursor).catch(failed),
+    showsDrafts ? mailboxService.drafts(id).catch(failed) : null,
     getTranslations("App.Mailboxes"),
     getTranslations("App.PageSearch"),
     getFormatter(),
@@ -90,7 +98,7 @@ export async function ThreadList({
   const refused = found === "refused";
   const page = draftList
     ? { threads: [], nextCursor: null, inboxDeleted: draftList.inboxDeleted }
-    : refused
+    : refused || failure
       ? { threads: [], nextCursor: null }
       : found;
   const mailbox = list?.mailboxes.find((candidate) => candidate.id === id);
@@ -215,7 +223,12 @@ export async function ThreadList({
       {mailbox.composePause && !page.inboxDeleted ? (
         <ComposePause pause={mailbox.composePause} />
       ) : null}
-      {page.inboxDeleted ? (
+      {failure ? (
+        // Keyed: another tab or search is another read, on the same path.
+        <ListErrorBoundary key={listQuery(view, cursor, search)}>
+          <Rethrow error={failure.error} />
+        </ListErrorBoundary>
+      ) : page.inboxDeleted ? (
         <Alert role="status">
           <AlertTitle>{t("inboxDeleted")}</AlertTitle>
           <AlertDescription>{t("inboxDeletedHint")}</AlertDescription>
@@ -264,6 +277,10 @@ export async function ThreadList({
       </nav>
     </>
   );
+}
+
+function Rethrow({ error }: { error: unknown }): never {
+  throw error;
 }
 
 const ROW_CLASS = cn(

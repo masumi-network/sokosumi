@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 import { Toaster } from "@/components/ui/sonner";
@@ -14,6 +15,8 @@ import { APP_PREPROD_STRIP_STYLE } from "./app-shell-safe-area";
 
 export function NotificationToaster() {
   const t = useTranslations("Components.NotificationCenter");
+  // A thread's Done and menu sit top right, where a toast that stays would be.
+  const atBottom = /^\/mailboxes\/[^/]+\/threads\//.test(usePathname() ?? "");
   const isPreprod = useCoreNetwork() === PREPROD;
   const baseTopOffset = APP_HEADER_HEIGHT_PX + TOAST_GAP_BELOW_HEADER_PX;
   const topOffset = isPreprod
@@ -26,9 +29,17 @@ export function NotificationToaster() {
       // The root toaster keeps Sonner's "Notifications" label; two landmarks
       // with one name read as the same region twice.
       containerAriaLabel={t("toastRegion")}
-      position="top-right"
-      offset={{ top: topOffset, right: 16 }}
-      mobileOffset={{ top: topOffset, right: 16 }}
+      position={atBottom ? "bottom-right" : "top-right"}
+      offset={
+        atBottom
+          ? { bottom: "var(--toast-bottom-offset, 24px)", right: 16 }
+          : { top: topOffset, right: 16 }
+      }
+      mobileOffset={
+        atBottom
+          ? { bottom: "var(--toast-bottom-offset, 16px)", right: 16 }
+          : { top: topOffset, right: 16 }
+      }
       visibleToasts={5}
       style={
         {
