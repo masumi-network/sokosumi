@@ -8,7 +8,7 @@ import { SeoRankDetailRow } from "./seo-rank-detail";
 
 afterEach(cleanup);
 
-it("reports the rank, market and local observation day in English while keeping the query and navigation in their own languages", () => {
+it("localizes the rank, source, and observation day while preserving the original query", () => {
   render(
     <NextIntlClientProvider
       locale="de"
@@ -35,11 +35,14 @@ it("reports the rank, market and local observation day in English while keeping 
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );
+  expect(screen.getByText(german.App.Seo.overview.rank.sources)).toBeVisible();
   expect(screen.getByText("鞄 修理")).toBeVisible();
-  expect(screen.getByText("Search Console average position 8.5")).toBeVisible();
   expect(
-    screen.getByText("Google · Japan · Japanese", { exact: false }),
-  ).toHaveTextContent("Nov 2, 2026");
+    screen.getByText("Durchschnittliche Position in der Search Console: 8,5"),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Google · Japan · Japanisch", { exact: false }),
+  ).toHaveTextContent("02.11.2026");
   expect(
     screen.getByRole("button", {
       name: german.App.Seo.overview.rank.showRankings,

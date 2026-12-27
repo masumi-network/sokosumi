@@ -1,7 +1,7 @@
 "use client";
 
 import { Play, Radar, RefreshCw } from "lucide-react";
-import { useNow, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useNow, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,10 +10,6 @@ import {
 } from "@/components/ui/holder-surface";
 import { useSeoAgentLeadFocusRecovery } from "@/hooks/effects/use-seo-agent-lead-focus-recovery";
 import { useSeoAgentVerdictFocus } from "@/hooks/effects/use-seo-agent-verdict-focus";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoAgentFigures } from "./seo-agent-figures";
 import { SeoAgentGraphics } from "./seo-agent-graphics";
@@ -101,8 +97,8 @@ function SeoAgentPanel({
   const showConnections =
     !model.setup && model.data.availableActions.canSyncMetrics;
   const analyticsLine = useSeoAnalyticsLine(model, showConnections);
-  const report = useSeoResultTranslations("App.Seo");
-  const reportFormat = useSeoResultFormatter();
+  const locale = useLocale();
+  const format = useFormatter();
   // "No issues" holds only for the newest check, and only if it measured something.
   const lastCheckMeasured = (brief.lastCheck?.checked ?? 0) > 0;
   // The written plan and the verdict card both show one: the plan takes the place of the card. A first read of
@@ -247,9 +243,9 @@ function SeoAgentPanel({
   // The headline counts the rows of the list under it: an issue count beside more rows would not add up.
   const headline = seoActionHeadline(steps, actionSeverity);
   const headlineSplit = headline.parts.length
-    ? `: ${reportFormat.list(
+    ? `: ${format.list(
         headline.parts.map((part) =>
-          report("summary.severityCount", {
+          t("summary.severityCount", {
             count: part.count,
             severity: part.severity,
           }),
@@ -258,9 +254,9 @@ function SeoAgentPanel({
     : "";
   // The headline carries the severities, so the Agent tab needs no issues tile.
   const severitySplit = numbers.issues?.parts.length
-    ? `: ${reportFormat.list(
+    ? `: ${format.list(
         numbers.issues.parts.map((part) =>
-          report("summary.severityCount", {
+          t("summary.severityCount", {
             count: part.count,
             severity: part.severity,
           }),
@@ -269,17 +265,17 @@ function SeoAgentPanel({
     : "";
   // With no fix row, the issues the check found lead: no row under the headline fixes them.
   const headlineLead = headline.fixes
-    ? `${report("agent.verdict.actions", { count: headline.fixes })}${headlineSplit}`
+    ? `${t("agent.verdict.actions", { count: headline.fixes })}${headlineSplit}`
     : brief.issues
-      ? `${report("agent.verdict.issuesFound", { count: brief.issues })}${severitySplit}`
+      ? `${t("agent.verdict.issuesFound", { count: brief.issues })}${severitySplit}`
       : null;
   const headlineText = headline.suggestions
     ? headlineLead
-      ? report("agent.verdict.andSuggestions", {
+      ? t("agent.verdict.andSuggestions", {
           lead: headlineLead,
           count: headline.suggestions,
         })
-      : report("agent.verdict.waiting", { count: headline.suggestions })
+      : t("agent.verdict.waiting", { count: headline.suggestions })
     : headlineLead;
   const evidence = seoWorklistEvidence(
     model.data,
@@ -288,7 +284,7 @@ function SeoAgentPanel({
       Boolean(model.filters.pageId || model.filters.scopeId),
     ),
     actions,
-    report,
+    t,
     model.reviewDismissals,
   ).filter((item) => !item.strategy && !item.place);
   const stepItem = (step: SeoAgentStep, index: number) =>
@@ -306,7 +302,7 @@ function SeoAgentPanel({
       />
     ) : step.kind === "strategy" ? (
       <SeoActionsLinkRow key="strategy" model={model}>
-        {report("agent.steps.strategy", {
+        {t("agent.steps.strategy", {
           count: step.count,
           places: step.places ? "yes" : "no",
         })}
@@ -321,7 +317,7 @@ function SeoAgentPanel({
       />
     );
   const trafficLine = traffic
-    ? report("agent.traffic", {
+    ? t("agent.traffic", {
         impressions: traffic.impressions,
         clicks: traffic.clicks,
         // Every Search Console read is filtered to the Audit's pages.
@@ -378,7 +374,7 @@ function SeoAgentPanel({
   const card = !setup && !message && (
     <div className={cn(HOLDER_ITEM_CLASS, "content-rise space-y-2 p-4")}>
       <h3
-        lang="en"
+        lang={locale}
         ref={verdict}
         tabIndex={-1}
         className="focus-visible:outline-ring rounded-sm text-lg font-semibold text-balance focus-visible:outline-2"
@@ -389,37 +385,36 @@ function SeoAgentPanel({
         {headlineText
           ? headlineText
           : brief.fixes
-            ? report("agent.verdict.fixes", { count: brief.fixes })
+            ? t("agent.verdict.fixes", { count: brief.fixes })
             : brief.opportunities
-              ? report("agent.verdict.waiting", {
+              ? t("agent.verdict.waiting", {
                   count: brief.opportunities,
                 })
               : brief.earlierIssues
-                ? report("overview.earlierFindings", {
+                ? t("overview.earlierFindings", {
                     count: brief.earlierIssues,
                   })
                 : brief.checkClear && lastCheckMeasured
                   ? rarelyShown
-                    ? report("agent.verdict.clearRarelyShown", {
+                    ? t("agent.verdict.clearRarelyShown", {
                         pages: brief.lastCheck?.pages ?? 1,
                       })
-                    : report("agent.verdict.clear")
+                    : t("agent.verdict.clear")
                   : brief.lastCheck
-                    ? report("actions.checksIncomplete")
+                    ? t("actions.checksIncomplete")
                     : brief.ruleCheckOutsideSelection
-                      ? report("agent.verdict.noPageCheckInView")
+                      ? t("agent.verdict.noPageCheckInView")
                       : // No call to run a check where no check can run: lead with what is known.
                         canRequestAnalysis
-                        ? report("agent.verdict.noCheck")
+                        ? t("agent.verdict.noCheck")
                         : trafficLead
                           ? trafficLine
-                          : report("agent.verdict.noCheckOff")}
+                          : t("agent.verdict.noCheckOff")}
       </h3>
       {/* The runs row over the tabs names the day of the check in view. */}
       {brief.lastCheck && !runsShown ? (
-        <p lang="en" className="text-muted-foreground text-sm">
-          {report("agent.lastCheckOn")}{" "}
-          <SeoDate report day value={brief.lastCheck.at} />
+        <p lang={locale} className="text-muted-foreground text-sm">
+          {t("agent.lastCheckOn")} <SeoDate day value={brief.lastCheck.at} />
         </p>
       ) : null}
       {runDiffFold(brief.lastCheck?.id)}
@@ -450,7 +445,7 @@ function SeoAgentPanel({
         // it in one list. The first step leads, with its button.
         <ul
           role="list"
-          aria-label={report("agent.nextTitle")}
+          aria-label={t("agent.nextTitle")}
           className={cn(
             SEO_ROW_LIST_CLASS,
             "-mx-4 -mb-4 rounded-none rounded-b-lg border-0 border-t bg-transparent [&>li:first-child]:rounded-t-none [&>li:first-child>button]:rounded-t-none",
@@ -623,14 +618,14 @@ function SeoAgentPanel({
               <div className="sm:ps-12 sm:pe-12 lg:pe-20">
                 <div className={HOLDER_ITEM_CLASS}>
                   <h3
-                    lang="en"
+                    lang={locale}
                     className="border-border text-muted-foreground border-b px-4 py-2 text-xs font-medium"
                   >
-                    {report("agent.nextTitle")}
+                    {t("agent.nextTitle")}
                   </h3>
                   <ul
                     role="list"
-                    aria-label={report("agent.nextTitle")}
+                    aria-label={t("agent.nextTitle")}
                     className="divide-border divide-y [&>li]:rounded-none [&>li]:border-0 [&>li]:bg-transparent [&>li]:px-4 [&>li]:py-3 [&>li]:shadow-none [&>li>button]:rounded-none [&>li>button]:border-0 [&>li:last-child]:rounded-b-lg [&>li:last-child>button]:rounded-b-lg [&>li:focus-within]:relative [&>li:focus-within]:z-10"
                   >
                     {steps.map((step, index) => stepItem(step, index))}
@@ -640,7 +635,7 @@ function SeoAgentPanel({
             ) : (
               <ul
                 role="list"
-                aria-label={report("agent.nextTitle")}
+                aria-label={t("agent.nextTitle")}
                 className="space-y-1.5 sm:ps-12 sm:pe-12 lg:pe-20"
               >
                 {steps.map((step) => {
@@ -672,13 +667,13 @@ function SeoAgentPanel({
             <div className="space-y-2">
               {/* The verdict names the issues its steps fix. A written plan has no verdict, so the list has its title. */}
               {headlineText ? null : (
-                <h3 lang="en" className="px-2 text-sm font-semibold">
-                  {report("agent.nextTitle")}
+                <h3 lang={locale} className="px-2 text-sm font-semibold">
+                  {t("agent.nextTitle")}
                 </h3>
               )}
               <ul
                 role="list"
-                aria-label={report("agent.nextTitle")}
+                aria-label={t("agent.nextTitle")}
                 className={SEO_ROW_LIST_CLASS}
               >
                 {steps.map((step, index) => stepItem(step, index))}
@@ -694,10 +689,10 @@ function SeoAgentPanel({
           // The Analytics line, a sync that runs or failed, each still ask for something: "nothing is waiting"
           // would be wrong. Only a hidden line with no cause to name asks for nothing.
           <p
-            lang="en"
+            lang={locale}
             className="text-muted-foreground max-w-prose px-2 text-sm"
           >
-            {report("agent.nothingNext")}
+            {t("agent.nothingNext")}
           </p>
         )}
         {!setup && !message && evidence.length > 0 && (

@@ -79,9 +79,11 @@ const SEO_MONITOR_ENDS = [
 export function SeoAnalysisDialog({
   model,
   monitor = false,
+  onCloseAutoFocus,
 }: {
   model: SeoWorkspaceModel;
   monitor?: boolean;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const t = useTranslations("App.Seo");
   const form = useSeoAnalysisForm(model, monitor);
@@ -161,7 +163,11 @@ export function SeoAnalysisDialog({
   const limits: SeoAnalysisLimits = form.usesPaidData
     ? { kind: "requests", count: form.providerCallsFor(market.keywords) }
     : { kind: "free" };
-  const maxCredits = full ? null : seoAnalysisMaxCredits(limits);
+  const missingInput =
+    picksDevices &&
+    (!form.devices.length || !formLines(market.keywords).length);
+  const maxCredits =
+    full || missingInput ? null : seoAnalysisMaxCredits(limits);
   const extras = useRankingExtras(
     markets,
     market,
@@ -182,7 +188,7 @@ export function SeoAnalysisDialog({
       : full
         ? null
         : t(
-            limits.kind === "requests" && limits.count === 0
+            missingInput
               ? formLines(market.keywords).length
                 ? "analysis.priceNeedsDevices"
                 : "analysis.priceNeedsKeywords"
@@ -273,6 +279,7 @@ export function SeoAnalysisDialog({
         // stayed under the screen's edge.
         className={SEO_SCROLL_DIALOG_CLASS}
         onFocus={revealFocused}
+        onCloseAutoFocus={onCloseAutoFocus}
         // The dialog itself, not "Change options": a ring on the fold outshone the submit. Tab goes on from here.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -309,6 +316,8 @@ export function SeoAnalysisDialog({
           id={formId}
           className={cn(
             SEO_SCROLL_DIALOG_BODY_CLASS,
+            // The multi-line price and schedule total must share one scroll with the fields on short phones.
+            "[@media(max-height:40em)]:shrink-0 [@media(max-height:40em)]:overflow-visible",
             oneOffFull ? "space-y-4" : "space-y-6",
           )}
           onInvalidCapture={(event) => {
@@ -334,6 +343,7 @@ export function SeoAnalysisDialog({
             <SeoField id="seo-analysis-check" label={t("monitor.check")}>
               <SeoSelect
                 id="seo-analysis-check"
+                triggerClassName="data-[size=default]:h-auto min-h-10 whitespace-normal text-start *:data-[slot=select-value]:line-clamp-none"
                 value={form.kind}
                 onValueChange={(value) =>
                   form.setKind(
@@ -397,6 +407,7 @@ export function SeoAnalysisDialog({
                 allPageCount={form.allPageCount}
                 // Its fields are right below.
                 market={null}
+                pageUrl={monitor ? auditedPage?.url : undefined}
                 devices={picksDevices ? form.devices : []}
                 keywords={form.wantsKeywords && !full ? market.keywords : null}
               />
@@ -461,6 +472,7 @@ export function SeoAnalysisDialog({
           {/* Closed fields stay in the form, so the check starts with their values. The form opens on one check and
               does not change it, so its kind is sent unchanged too. */}
           <input type="hidden" name="kind" value={form.kind} />
+          {form.kind === "rankings" ? keywordsField : null}
           {hasOptions ? (
             <div className="space-y-4">
               <Button
@@ -485,7 +497,6 @@ export function SeoAnalysisDialog({
                 hidden={!form.optionsOpen}
                 className="space-y-4"
               >
-                {focused && form.wantsKeywords ? keywordsField : null}
                 {focused ? competitorsField : null}
                 {picksDevices ? devicesField : null}
               </div>
@@ -658,6 +669,7 @@ export function SeoAnalysisDialog({
               loading={model.pending || form.selectingProperty}
               disabled={
                 blocked ||
+                missingInput ||
                 market.detecting ||
                 !form.analytics.settled ||
                 form.staleGoal ||

@@ -2,6 +2,7 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ArrowRight, Globe2 } from "lucide-react";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,10 +15,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoAgentButton } from "./seo-agent-button";
 import { CountryRankings } from "./seo-country-rankings";
@@ -48,8 +45,9 @@ export function SeoMarkets({
   pageId?: string | null;
   onAsk?: (prompt: string) => void;
 }) {
-  const t = useSeoResultTranslations("App.Seo.markets");
-  const format = useSeoResultFormatter();
+  const locale = useLocale();
+  const t = useTranslations("App.Seo.markets");
+  const format = useFormatter();
   const [showAllCountries, setShowAllCountries] = useState(false);
   const market = seoMarketEvidence(data, pageId);
   const {
@@ -106,7 +104,7 @@ export function SeoMarkets({
         {rows.map((row) => (
           <TableRow key={`${row.country}-${row.language}`}>
             <TableCell data-label={t("market")}>
-              <strong>{marketName(row.country, row.language)}</strong>
+              <strong>{marketName(row.country, row.language, locale)}</strong>
               {row.start && <> · {t("baseline")}</>}
               {row.regionVersion && (
                 <small className="text-muted-foreground block">
@@ -145,7 +143,7 @@ export function SeoMarkets({
   );
 
   const primaryCountry = primaryCountryCode
-    ? countryName(primaryCountryCode)
+    ? countryName(primaryCountryCode, locale)
     : null;
   const summaryBadge = candidates.length
     ? t("summaryCandidates", { count: candidates.length })
@@ -158,12 +156,14 @@ export function SeoMarkets({
         ? t("summaryCountries", { count: foreign.length })
         : null;
   const candidateLabels = format.list(
-    candidates.map((row) => marketName(row.country, row.language)),
+    candidates.map((row) => marketName(row.country, row.language, locale)),
   );
   const visibleForeign = showAllCountries
     ? foreign
     : foreign.slice(0, COUNTRIES_SHOWN);
-  const topForeignCountry = foreign[0] ? countryName(foreign[0].key) : null;
+  const topForeignCountry = foreign[0]
+    ? countryName(foreign[0].key, locale)
+    : null;
   const primaryBarPct =
     primaryShare !== null ? Math.max(0, Math.min(100, primaryShare * 100)) : 0;
   const intlBarPct =
@@ -193,7 +193,6 @@ export function SeoMarkets({
       }
     >
       <div
-        lang="en"
         data-testid="seo-markets-card"
         className={cn(HOLDER_ITEM_CLASS, "min-w-0 space-y-5 p-4 text-sm")}
       >
@@ -282,7 +281,7 @@ export function SeoMarkets({
           </div>
         ) : note ? (
           <p className="text-muted-foreground text-sm">
-            {t(`note.${note}`)} · <SeoDate day report value={site.observedAt} />
+            {t(`note.${note}`)} · <SeoDate day value={site.observedAt} />
           </p>
         ) : !site?.rankingMarkets?.length ? (
           <p className="text-muted-foreground text-sm">{t("missing")}</p>
@@ -294,7 +293,6 @@ export function SeoMarkets({
               <h4 className="text-sm font-medium">{t("observed")}</h4>
               <p className="text-muted-foreground text-xs">
                 <SeoPeriod
-                  report
                   from={new Date(evidence.from).toISOString().slice(0, 10)}
                   to={new Date(evidence.to).toISOString().slice(0, 10)}
                 />{" "}
@@ -337,7 +335,7 @@ export function SeoMarkets({
                           data-label={t("countryColumn")}
                           className="font-medium"
                         >
-                          {countryName(row.key)}
+                          {countryName(row.key, locale)}
                         </TableCell>
                         <TableCell
                           data-label={t("impressionsColumn")}
@@ -408,7 +406,7 @@ export function SeoMarkets({
           <div className="space-y-1.5 border-t pt-3">
             <p className="text-muted-foreground text-xs">
               {t("pageBasis")} ·{" "}
-              <SeoDate report day value={page?.observedAt ?? null} />
+              <SeoDate day value={page?.observedAt ?? null} />
               {pageUrl ? (
                 <>
                   {" · "}
@@ -423,7 +421,7 @@ export function SeoMarkets({
               {versions.map((v) => (
                 <li key={[v.language, v.country, v.url].join("|")}>
                   <span className="text-foreground font-medium">
-                    {marketName(v.country, v.language)}
+                    {marketName(v.country, v.language, locale)}
                   </span>{" "}
                   · <span className="break-all">{v.url}</span>
                 </li>
@@ -439,8 +437,7 @@ export function SeoMarkets({
             </SeoFoldSummary>
             <div className="space-y-3 pt-2">
               <p className="text-muted-foreground">
-                {t("basis")} ·{" "}
-                <SeoDate day report value={site?.observedAt ?? null} />
+                {t("basis")} · <SeoDate day value={site?.observedAt ?? null} />
               </p>
               {others.length > 0
                 ? comparisonTable(others, t("other", { count: others.length }))
@@ -459,7 +456,7 @@ export function SeoMarkets({
                       : format.number(host.etv, {
                           maximumFractionDigits: 1,
                         })}{" "}
-                    · <SeoDate report day value={host.fetchedAt} />
+                    · <SeoDate day value={host.fetchedAt} />
                   </li>
                 ))}
               </ul>
@@ -480,16 +477,16 @@ export function SeoMarketOpportunityCard({
 }: {
   model: SeoWorkspaceModel;
 }) {
-  const t = useSeoResultTranslations("App.Seo.markets");
-  const format = useSeoResultFormatter();
+  const locale = useLocale();
+  const t = useTranslations("App.Seo.markets");
+  const format = useFormatter();
   const { candidates } = seoMarketEvidence(model.data, model.filters.pageId);
   if (!candidates.length) return null;
   const markets = format.list(
-    candidates.map((row) => marketName(row.country, row.language)),
+    candidates.map((row) => marketName(row.country, row.language, locale)),
   );
   return (
     <div
-      lang="en"
       data-testid="seo-market-opportunity-card"
       className={cn(
         HOLDER_ITEM_CLASS,

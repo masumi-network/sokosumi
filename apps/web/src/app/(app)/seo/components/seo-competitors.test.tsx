@@ -283,7 +283,7 @@ describe("SEO competitor baselines", () => {
     renderWorkspace(workspace);
     expect(
       screen.getByText(
-        "Rank and backlink numbers need paid search data, which is off in this workspace.",
+        "Rankings and backlinks require search data that costs credits, which is off in this workspace.",
       ),
     ).toBeVisible();
   });

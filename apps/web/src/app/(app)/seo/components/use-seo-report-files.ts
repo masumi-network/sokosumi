@@ -2,13 +2,9 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { canImportSeoTask } from "@/app/seo/seo-import-model";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { useSession } from "@/lib/auth/auth.client";
 import { CoreApiRequestError } from "@/lib/clients/core.request";
 import {
@@ -47,8 +43,8 @@ export function useSeoReportFiles(
   loadFiles: boolean,
 ) {
   const t = useTranslations("App.Seo.reportFiles");
-  const report = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const report = useTranslations("App.Seo");
+  const format = useFormatter();
   const latest = versions.find((version) => !version.canRecover) ?? versions[0];
   const [picked, setPicked] = useState(latest.taskId);
   const version = versions.find(({ taskId }) => taskId === picked) ?? latest;

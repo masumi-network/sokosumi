@@ -575,7 +575,7 @@ it("shows the private organic metric, periods and sample sizes in English withou
   );
   expect(
     screen.getByText(
-      /Your private GA4 data shows average engagement seconds per organic session changed from 40 to 25.*90 sessions.*100 sessions/,
+      /Google Analytics shows average engagement seconds per organic session changed from 40 to 25.*90 sessions.*100 sessions/,
     ),
   ).toBeVisible();
   const t = createTranslator({
@@ -777,7 +777,7 @@ it("names each row's fix group by what it holds, so a fix without a rated issue 
     dialog.getByText(messages.App.Seo.severityHint.critical),
   ).toBeVisible();
   expect(dialog.queryByText(/cannot appear in search results/)).toBeNull();
-  expect(dialog.getByText(/not measured/)).toBeVisible();
+  expect(dialog.getByText(/does not measure lost traffic/)).toBeVisible();
 });
 
 it("renders Create task with the crisp outline button surface rather than flat grey secondary", async () => {

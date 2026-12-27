@@ -117,6 +117,7 @@ export function SeoAnalysisPrice({
           <p>{t("analysis.costPlus")}</p>
           <div className="flex flex-wrap items-center gap-x-4">
             <CostBreakdown
+              price={price}
               perRun={perRun}
               minimum={minimum}
               runs={schedule?.runs ?? null}
@@ -138,6 +139,7 @@ export function SeoAnalysisPrice({
 }
 
 function CostBreakdown({
+  price,
   perRun,
   minimum,
   runs,
@@ -145,6 +147,7 @@ function CostBreakdown({
   pages,
   extras,
 }: {
+  price: string | null;
   perRun: number;
   minimum: number;
   runs: number | null;
@@ -193,7 +196,7 @@ function CostBreakdown({
         className="w-80 max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain space-y-2.5 p-3.5 text-left text-xs"
       >
         <p className="text-foreground font-semibold">
-          {t("costBreakdown.title")}
+          {t("costBreakdown.title")} · {price}
         </p>
         <ul className="space-y-1.5">
           {auditPages.length ? (
@@ -255,7 +258,7 @@ function CostRow({
   children: React.ReactNode;
 }) {
   return (
-    <li className="flex items-baseline justify-between gap-2">
+    <li className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
       <span className="text-muted-foreground min-w-0 wrap-anywhere">
         {children}
       </span>

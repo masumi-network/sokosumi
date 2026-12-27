@@ -2,7 +2,6 @@
 
 import { useTranslations } from "next-intl";
 import { TableCell } from "@/components/ui/table";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
   type SeoKeywordGroup,
@@ -22,15 +21,14 @@ export function SeoDifficultyCell({
   className,
 }: Pick<SeoKeywordGroup, "difficulty"> & { className?: string }) {
   const ui = useTranslations("App.Seo");
-  const t = useSeoResultTranslations("App.Seo");
+
   const band = seoDifficultyBand(difficulty);
   return (
     <TableCell
-      lang="en"
       // No difficulty is a blank, not "Not available" on most rows; a phone row, which has no column head,
       // leaves the cell out.
       className={cn(
-        "whitespace-nowrap",
+        "max-sm:whitespace-normal max-sm:wrap-anywhere sm:whitespace-nowrap",
         SEO_DIFFICULTY_COLUMN_CLASS,
         !band && "max-sm:hidden",
         className,
@@ -52,10 +50,10 @@ export function SeoDifficultyCell({
             )}
           >
             <span className="max-sm:hidden">
-              {t(`keywords.difficulty.${band}`)}
+              {ui(`keywords.difficulty.${band}`)}
             </span>
             <span className="sm:hidden">
-              {t(`keywords.difficulty.phrase.${band}`)}
+              {ui(`keywords.difficulty.phrase.${band}`)}
             </span>
           </p>
         </SeoTooltip>

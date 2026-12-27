@@ -94,7 +94,7 @@ describe("SEO keyword map", () => {
     { locale: "de", chrome: german },
     { locale: "es", chrome: spanish },
   ])(
-    "keeps result sentences in English and the keyword verbatim with $locale controls",
+    "shows units and difficulty in $locale and preserves the original keyword",
     async ({ locale, chrome }) => {
       const user = userEvent.setup();
       const keyword = "寿司教室 東京";
@@ -134,10 +134,14 @@ describe("SEO keyword map", () => {
       const card = screen.getByTestId("seo-keyword-card");
       expect(card).toHaveTextContent(keyword);
       expect(within(card).getByText(keyword)).toHaveAttribute("lang", "ja");
-      expect(card).toHaveTextContent("1,234 searches/mo · Difficulty 12/100");
+      const facts =
+        locale === "de"
+          ? "1.234 Suchen/Monat · Schwierigkeit 12/100"
+          : "1234 búsquedas/mes · Dificultad 12/100";
+      expect(card).toHaveTextContent(facts);
       await user.keyboard("{Enter}");
       const panel = await screen.findByTestId("seo-keyword-popover");
-      expect(panel).toHaveTextContent("1,234 searches/mo · Difficulty 12/100");
+      expect(panel).toHaveTextContent(facts);
       expect(
         within(panel).getByRole("button", {
           name: chrome.App.Seo.keywords.map.ask,
@@ -649,6 +653,10 @@ describe("SEO keyword map", () => {
     expect(within(popover).getByText("Your keyword")).toHaveFocus();
     await user.tab();
     expect(
+      within(popover).getByRole("button", { name: "Close" }),
+    ).toHaveFocus();
+    await user.tab();
+    expect(
       within(popover).getByRole("button", { name: "Create task" }),
     ).toHaveFocus();
     await user.tab();
@@ -981,7 +989,7 @@ it("filters the ideas that need an assessment, folded at ten, and shows all agai
   expect(screen.getByRole("button", { name: "assessed a" })).toBeVisible();
 });
 
-it("labels a difficult topic, and an idea that passes needs no label", () => {
+it("labels an empty shortlist, and an idea that passes needs no label", () => {
   const assessed = keywordGroups([
     row({ keyword: "battery a", source: "opportunity", conversion: "low" }),
     row({ keyword: "battery b", source: "opportunity", conversion: "medium" }),
@@ -993,12 +1001,12 @@ it("labels a difficult topic, and an idea that passes needs no label", () => {
       </NextIntlClientProvider>
     </NuqsTestingAdapter>,
   );
-  const badge = screen.getByText("Difficult topic", {
+  const badge = screen.getByText("No recommendations", {
     selector: "[data-slot=badge]",
   });
   // The badge and the reason read as two words apart, not one run of text.
   expect(badge.parentElement).toHaveTextContent(
-    /^Difficult topic No assessed idea has a high chance to convert\./,
+    /^No recommendations No assessed idea has a high chance to convert\./,
   );
 });
 
@@ -1025,7 +1033,7 @@ it("marks the recommended keyword itself and keeps group counts out of table row
     .getByRole("button", { name: "long battery life" })
     .closest("tr")!;
   expect(within(keyword).getByText("Recommended")).toBeVisible();
-  expect(screen.queryByText("Difficult topic")).toBeNull();
+  expect(screen.queryByText("No recommendations")).toBeNull();
   expect(screen.getAllByRole("row")).toHaveLength(2);
 });
 
@@ -1066,7 +1074,7 @@ it("says in the popover whether an idea is recommended, and how ideas qualify", 
   await user.click(within(open).getByText("How recommendations work"));
   expect(
     within(open).getByText(
-      "Reaching position 3 would bring at least 5 more clicks a month.",
+      "The audit estimates at least 5 extra clicks a month at position 3.",
     ),
   ).toBeVisible();
   expect(

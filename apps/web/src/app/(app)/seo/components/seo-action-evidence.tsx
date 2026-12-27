@@ -4,7 +4,6 @@ import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import type { SeoFixCheck } from "./seo-action-check-model";
 import { SeoDismissalReason } from "./seo-dismissal-reason";
@@ -27,9 +26,7 @@ export function DetailPart({
 }) {
   return (
     <section className="space-y-1.5">
-      <h3 lang="en" className="font-semibold">
-        {title}
-      </h3>
+      <h3 className="font-semibold">{title}</h3>
       {children}
     </section>
   );
@@ -106,7 +103,6 @@ export function SeoActionEvidence({
   className?: string;
 }) {
   const t = useTranslations("App.Seo");
-  const report = useSeoResultTranslations("App.Seo");
   const [first] = findings;
   if (!first) return null;
   if (findings.length > 1) {
@@ -114,7 +110,7 @@ export function SeoActionEvidence({
       findings.map((finding) => finding.relatedPageUrl ?? finding.pageUrl),
     ).size;
     return (
-      <DetailPart title={report("actions.checkFound")}>
+      <DetailPart title={t("actions.checkFound")}>
         <p className="text-muted-foreground">
           {t("actions.finding.scope", { findings: findings.length, pages })}
         </p>
@@ -132,7 +128,7 @@ export function SeoActionEvidence({
     );
   }
   return (
-    <DetailPart title={report("actions.checkFound")}>
+    <DetailPart title={t("actions.checkFound")}>
       <div
         className={cn("space-y-1 rounded-md border-s-4 px-4 py-3", className)}
       >
@@ -166,7 +162,6 @@ export function SeoActionVerify({
   canRequest: boolean;
 }) {
   const t = useTranslations("App.Seo");
-  const report = useSeoResultTranslations("App.Seo");
   if (action.dismissed || action.decision || action.status === "verified")
     return null;
   const note = target.ok
@@ -181,7 +176,7 @@ export function SeoActionVerify({
           ? "audit"
           : "source";
   return note ? (
-    <DetailPart title={report("actions.nextCheck")}>
+    <DetailPart title={t("actions.nextCheck")}>
       <p>{t(`actions.verify.${note}`)}</p>
     </DetailPart>
   ) : null;

@@ -5,7 +5,6 @@ import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDismissalReason } from "./seo-dismissal-reason";
 import {
@@ -93,7 +92,7 @@ export function SeoWorklistRow({
   model: SeoWorkspaceModel;
   onOpen: () => void;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const tooltips = useTranslations("App.Seo.tooltips");
   const effortKey = effortTooltipKey(action.effort);
   const statusKey = statusTooltipKey(action.status);
@@ -133,21 +132,24 @@ export function SeoWorklistRow({
         />
         {/* One shape for every row of the list: the title, then one quiet line with the page and the labels. */}
         <span className="min-w-0 flex-1 space-y-0.5 self-center">
-          <span id={titleId} className="block text-sm font-medium break-words">
+          <span
+            id={titleId}
+            lang="en"
+            className="block text-sm font-medium break-words"
+          >
             {action.title}
           </span>
           {/* The page, the severity or the plan's rating, the state and the effort describe the title. A dot
               between two labels never ends or starts a line. */}
           <span
             id={labelsId}
-            lang="en"
             className={cn(
               SEO_LABEL_LINE_CLASS,
               "text-muted-foreground gap-y-1 text-xs",
             )}
           >
             {[
-              <span key="page" className="break-words">
+              <span key="page" className="wrap-anywhere">
                 {page}
               </span>,
               // Dismissed is not verified: the words stand apart from the state a check confirms.
@@ -198,7 +200,7 @@ export function SeoWorklistRow({
               !dismissed &&
                 (action.status === "recommended" && action.effort !== "unknown"
                   ? tip(
-                      `${t("actions.effort")}: ${t(`priority.${action.effort}`)}`,
+                      `${t("actions.effort")}: ${t(`actions.effortLevel.${action.effort}`)}`,
                       effortKey ? tooltips(effortKey) : undefined,
                     )
                   : tip(
@@ -208,7 +210,10 @@ export function SeoWorklistRow({
             ]
               .filter(Boolean)
               .map((label, at) => (
-                <span key={at} className={SEO_LABEL_ITEM_CLASS}>
+                <span
+                  key={at}
+                  className={cn(SEO_LABEL_ITEM_CLASS, "min-w-0 wrap-anywhere")}
+                >
                   {at > 0 ? <SeoLabelDot /> : null}
                   {label}
                 </span>
@@ -218,7 +223,6 @@ export function SeoWorklistRow({
           {dismissed && action.dismissedReason ? (
             <span
               id={reasonId}
-              lang="en"
               className="text-muted-foreground line-clamp-2 block text-xs break-words"
             >
               {t("actions.dismissed.reasonPrefix")} {action.dismissedReason}
@@ -241,7 +245,7 @@ export function EvidenceRow({
   model: SeoWorkspaceModel;
   startOpen: boolean;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const [dismissing, setDismissing] = useState(false);
   const place = action.place;
   const { review } = action;
@@ -270,7 +274,7 @@ export function EvidenceRow({
       </li>
     );
   return (
-    <li lang="en">
+    <li>
       <details>
         {/* The same shape as every other row: the title, then its label on a quiet line under it. */}
         <SeoFoldSummary className="min-h-12 gap-3 px-3 py-2.5 text-sm [&>svg]:self-center">
@@ -282,7 +286,7 @@ export function EvidenceRow({
             )}
           />
           <span className="min-w-0 flex-1 space-y-0.5 self-center">
-            <span className="block font-medium break-words">
+            <span lang="en" className="block font-medium break-words">
               {action.title}
             </span>
             <span className="text-muted-foreground block text-xs">
@@ -330,7 +334,7 @@ export function DismissedEvidenceRow({
   action: SeoEvidenceAction;
   model: SeoWorkspaceModel;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const tooltips = useTranslations("App.Seo.tooltips");
   const [restoring, setRestoring] = useState(false);
   const { review } = action;
@@ -362,7 +366,6 @@ export function DismissedEvidenceRow({
           )}
         </span>
         <span
-          lang="en"
           className={cn(
             SEO_LABEL_LINE_CLASS,
             "text-muted-foreground gap-y-1 text-xs max-sm:mt-1",
@@ -378,7 +381,10 @@ export function DismissedEvidenceRow({
             </SeoTooltip>,
             t(SEO_ACTION_FILTER_LABEL[action.bucket]),
           ].map((label, at) => (
-            <span key={at} className={SEO_LABEL_ITEM_CLASS}>
+            <span
+              key={at}
+              className={cn(SEO_LABEL_ITEM_CLASS, "min-w-0 wrap-anywhere")}
+            >
               {at > 0 ? <SeoLabelDot /> : null}
               {label}
             </span>

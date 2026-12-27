@@ -22,6 +22,7 @@ export type SeoAnalysisLimits =
 export function SeoAnalysisSummary({
   pages,
   scopeName,
+  pageUrl: selectedUrl,
   allPageCount,
   market,
   devices,
@@ -29,6 +30,7 @@ export function SeoAnalysisSummary({
   className,
 }: {
   pages: number;
+  pageUrl?: string;
   /** The name of a saved page group; null for all pages or a picked page, which the count says alone. */
   scopeName: string | null;
   /** Size of the All pages selection before the request limit, null for a chosen page or group. */
@@ -43,15 +45,18 @@ export function SeoAnalysisSummary({
 }) {
   const t = useTranslations("App.Seo");
   const locale = useLocale();
+  const pageUrl = pages === 1 ? selectedUrl : undefined;
   const words = keywords === null ? [] : formLines(keywords);
   const parts = [
-    allPageCount !== null
-      ? allPageCount > pages
-        ? t("planMessage.scope.pagesOf", { pages, sitePages: allPageCount })
-        : t("allPagesCount", { count: pages })
-      : [t("pages.count", { count: pages }), scopeName]
-          .filter(Boolean)
-          .join("\u00a0·\u00a0"),
+    pageUrl
+      ? t("pages.count", { count: pages })
+      : allPageCount !== null
+        ? allPageCount > pages
+          ? t("planMessage.scope.pagesOf", { pages, sitePages: allPageCount })
+          : t("allPagesCount", { count: pages })
+        : [t("pages.count", { count: pages }), scopeName]
+            .filter(Boolean)
+            .join("\u00a0·\u00a0"),
     market
       ? seoMarketName(locale, market.countryCode, market.languageCode)
       : null,
@@ -75,6 +80,7 @@ export function SeoAnalysisSummary({
           <span>{part}</span>
         </span>
       ))}
+      {pageUrl ? <bdi className="block wrap-anywhere">{pageUrl}</bdi> : null}
     </p>
   );
 }

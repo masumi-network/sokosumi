@@ -33,6 +33,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
 import useIsClient from "@/hooks/use-is-client";
 import { cn } from "@/lib/utils";
 import { SeoAiAssistants } from "./seo-ai-assistants";
@@ -182,6 +183,14 @@ function SeoTrafficContent({
   // A link to a sub tab whose section has no data now opens the Overview.
   const chosen = viewChoice === "breakdown" ? "markets" : viewChoice;
   const view = chosen && views.includes(chosen) ? chosen : "overview";
+  useScrollChildIntoViewX(
+    viewList,
+    () =>
+      viewList.current?.querySelector<HTMLElement>(
+        '[role="tab"][data-state="active"]',
+      ),
+    view,
+  );
   const labels: Record<SeoTrafficView, string> = {
     overview: t("traffic.views.overview"),
     queries: t("traffic.views.queries"),
@@ -330,7 +339,9 @@ function SeoTrafficContent({
         </>
       ) : hasSaved ? (
         <>
-          <SeoMeasurements model={model} />
+          {hasSavedMetrics || !showSavedBanner ? (
+            <SeoMeasurements model={model} />
+          ) : null}
           {summary}
         </>
       ) : waitingForConnection ? (
@@ -344,8 +355,11 @@ function SeoTrafficContent({
   const toolbar = (
     <div className="ms-auto flex flex-wrap items-center gap-2 empty:hidden">
       {seoSearchTypeShown(model) ? (
-        <div className="flex items-center">
-          <Label htmlFor="seo-search-type" className="sr-only">
+        <div className="flex flex-wrap items-center gap-2">
+          <Label
+            htmlFor="seo-search-type"
+            className="text-muted-foreground text-xs"
+          >
             {t("traffic.searchType")}
           </Label>
           <Select

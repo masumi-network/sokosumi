@@ -10,7 +10,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import {
   type SeoAuditGapFix,
   seoHelpContext,
@@ -39,7 +38,6 @@ const FIX_ICONS = {
  */
 export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo.improve");
-  const result = useSeoResultTranslations("App.Seo.improve");
   const tSeo = useTranslations("App.Seo");
   const { coverage, gaps, running } = seoHelpContext(
     model.data,
@@ -97,7 +95,7 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
                   >
                     {/* The text keeps a readable width: on a phone the fix wraps below it. */}
                     <p className="min-w-0 basis-48 flex-1">
-                      {result(`gaps.${gap.message}`, {
+                      {t(`gaps.${gap.message}`, {
                         count: gap.count ?? 0,
                         limit: gap.count ?? 0,
                       })}

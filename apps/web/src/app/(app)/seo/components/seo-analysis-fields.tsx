@@ -21,7 +21,7 @@ export function useSeoAnalysisFields(
   marketHelp?: string,
 ) {
   const t = useTranslations("App.Seo");
-  // The keyword list of a check that reads one: a focused check keeps it under its fold, the custom check shows it.
+  // Keyword checks show the required input before the optional device choices.
   const keywordsField = (
     <SeoField
       id="seo-analysis-keywords"

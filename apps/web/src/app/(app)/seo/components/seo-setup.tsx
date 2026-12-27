@@ -233,7 +233,7 @@ export function SeoSetupCard({
                   size="sm"
                   className={cn(
                     SEO_GHOST_EDGE_CLASS,
-                    "group -my-1 text-base font-medium",
+                    "group -my-1 h-auto min-h-10 max-w-full text-start text-base font-medium whitespace-normal wrap-anywhere",
                   )}
                 >
                   {t("setup.pageCount", { count: pages.length })}
@@ -289,7 +289,7 @@ export function SeoSetupCard({
             }
           >
             {setup.connection === "waiting" ? null : (
-              <div className="@container flex min-w-0 flex-col gap-3">
+              <div className="@container flex min-w-0 flex-col gap-3 max-sm:-ms-12">
                 <div
                   className="flex min-w-0 flex-col items-start gap-1"
                   hidden={checking === "connections.checking"}
@@ -413,7 +413,7 @@ export function SeoSetupCard({
                   aria-describedby={
                     pausedReason ? SEO_DISPATCH_PAUSED_ID : undefined
                   }
-                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  className="h-auto min-h-8 max-w-full py-1.5 whitespace-normal wrap-anywhere aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   onClick={() => {
                     if (run.ready) model.openAnalysis(run.kind);
                   }}

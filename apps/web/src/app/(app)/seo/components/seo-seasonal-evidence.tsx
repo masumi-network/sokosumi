@@ -1,5 +1,5 @@
+import { useFormatter, useTranslations } from "next-intl";
 import { seoResultFormat } from "@/i18n/seo-result-messages";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import {
   activeSeasonalIdea,
   type SeasonalIdea,
@@ -9,12 +9,18 @@ import {
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /** A `YYYY-MM` period as its month and year, in the result locale. */
-export const seoSeasonalMonth = (period: string) =>
-  seoResultFormat.dateTime(new Date(period + "-01T12:00:00Z"), {
+const monthLabel = (
+  period: string,
+  format: Pick<typeof seoResultFormat, "dateTime">,
+) =>
+  format.dateTime(new Date(period + "-01T12:00:00Z"), {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
   });
+
+export const seoSeasonalMonth = (period: string) =>
+  monthLabel(period, seoResultFormat);
 
 /** Why the audit calls a keyword seasonal: last year's rise, Google Trends, or the demand check still due. */
 export function SeoSeasonalEvidence({
@@ -24,7 +30,8 @@ export function SeoSeasonalEvidence({
   idea: SeasonalIdea;
   timing: ReturnType<typeof seasonalIdeaTiming>;
 }) {
-  const t = useSeoResultTranslations("App.Seo.keywords.seasonal");
+  const format = useFormatter();
+  const t = useTranslations("App.Seo.keywords.seasonal");
   const signal = timing.signal;
   const status = idea.comparison?.status;
   const hasComparison =
@@ -36,7 +43,9 @@ export function SeoSeasonalEvidence({
       {signal && (
         <p className="text-muted-foreground text-xs">
           {t(signal.key, {
-            month: seoResultFormat.list(signal.months.map(seoSeasonalMonth)),
+            month: format.list(
+              signal.months.map((period) => monthLabel(period, format)),
+            ),
             count: signal.count,
             rise: signal.rise ?? 0,
           })}
@@ -45,7 +54,7 @@ export function SeoSeasonalEvidence({
       {signal?.trends.map((row) => (
         <p key={row.historicalPeriod} className="text-muted-foreground text-xs">
           {t(row.peak ? "trendsAgree" : "trendsDiffer", {
-            month: seoSeasonalMonth(row.historicalPeriod),
+            month: monthLabel(row.historicalPeriod, format),
           })}
         </p>
       ))}
@@ -69,14 +78,15 @@ export function SeoKeywordSeasonalReason({
   keyword: string;
   model: SeoWorkspaceModel;
 }) {
-  const result = useSeoResultTranslations("App.Seo");
-  const t = useSeoResultTranslations("App.Seo.keywords.seasonal");
+  const result = useTranslations("App.Seo");
+  const format = useFormatter();
+  const t = useTranslations("App.Seo.keywords.seasonal");
   const now = useSeasonalClock(Boolean(model.data.seasonalIdeas?.length));
   const match = activeSeasonalIdea(model.data.seasonalIdeas, keyword, now);
   if (!match) return null;
   const { idea, timing, isNow } = match;
   return (
-    <div lang="en" className="space-y-1">
+    <div className="space-y-1">
       <p className="text-muted-foreground text-xs">
         {result("keywords.shortlist.why.seasonal")}
       </p>
@@ -84,7 +94,7 @@ export function SeoKeywordSeasonalReason({
         <p className="font-medium">
           {t("datedEvent", {
             event: idea.event.name,
-            date: seoResultFormat.dateTime(new Date(idea.event.date), {
+            date: format.dateTime(new Date(idea.event.date), {
               dateStyle: "medium",
               timeZone: "UTC",
             }),
@@ -95,8 +105,10 @@ export function SeoKeywordSeasonalReason({
       {timing.upcoming.length > 0 && (
         <p className="font-medium">
           {t(isNow ? "prepareNow" : "prepareFor", {
-            start: seoSeasonalMonth(timing.prepareFrom),
-            months: seoResultFormat.list(timing.upcoming.map(seoSeasonalMonth)),
+            start: monthLabel(timing.prepareFrom, format),
+            months: format.list(
+              timing.upcoming.map((period) => monthLabel(period, format)),
+            ),
           })}
         </p>
       )}

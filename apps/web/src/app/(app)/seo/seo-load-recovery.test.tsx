@@ -270,7 +270,7 @@ describe("SEO load recovery", () => {
       );
       // The link opens this Audit here, so the text does not send the reader to another workspace.
       expect(
-        screen.getByText(/This audit or selection is not available/),
+        screen.getByText(/This audit or selection is unavailable/),
       ).toBeVisible();
       expect(boundary.getWorkspace).toHaveBeenCalledOnce();
       expect(boundary.listAudits).not.toHaveBeenCalled();

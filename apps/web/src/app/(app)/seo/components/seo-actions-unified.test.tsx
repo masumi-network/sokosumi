@@ -752,7 +752,7 @@ describe("SeoActionsUnified", () => {
     // One short meta line in the order of every row: the sample pages, severity, the page count, the source last.
     expect(
       within(siteList).getByText(
-        "/walkthrough · High impact · 1 page · Site crawl",
+        "/walkthrough · High severity · 1 page · Site crawl",
       ),
     ).toBeInTheDocument();
 

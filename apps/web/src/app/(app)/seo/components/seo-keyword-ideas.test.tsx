@@ -88,7 +88,7 @@ function withArticleIdeas() {
 const RESTORE = "Restore recommended order";
 const NO_ESTIMATES =
   "No idea with a high chance to convert and low competition has a click estimate yet.";
-const SEARCHES = /Searches a month/;
+const SEARCHES = /Est. searches a month/;
 const GAIN = /Est\. gain at #10/;
 
 const model = {
@@ -169,7 +169,7 @@ describe("SEO keyword idea sorting", () => {
     expect(screen.getByText(NO_ESTIMATES)).toBeVisible();
     expect(screen.queryByText(/room to gain/)).toBeNull();
     // The audit has a recommended idea: the topic is not difficult, and the article ideas stay out of the way.
-    expect(screen.queryByText("Difficult topic")).toBeNull();
+    expect(screen.queryByText("No recommendations")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Show the article ideas" }),
     ).toBeNull();
@@ -221,9 +221,12 @@ describe("SEO keyword idea sorting", () => {
         </NextIntlClientProvider>
       </NuqsTestingAdapter>,
     );
-    // Result text stays English; the control follows the app language.
-    expect(screen.getByText("Difficult topic")).toBeVisible();
-    expect(screen.getByText(NO_ESTIMATES)).toBeVisible();
+    expect(
+      screen.getByText(deMessages.App.Seo.keywords.shortlist.missingEstimate),
+    ).toBeVisible();
+    expect(
+      screen.getByText(deMessages.App.Seo.keywords.shortlist.noEstimates),
+    ).toBeVisible();
     await user.click(
       screen.getByRole("button", { name: "Artikelideen anzeigen" }),
     );

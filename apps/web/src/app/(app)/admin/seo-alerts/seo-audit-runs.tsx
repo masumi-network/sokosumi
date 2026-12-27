@@ -61,7 +61,10 @@ function StateSwitch({
   format: Format;
 }) {
   return (
-    <nav aria-label={t("stateFilter")} className={SEGMENTED_CONTROL_CLASS_NAME}>
+    <nav
+      aria-label={t("stateFilter")}
+      className={cn(SEGMENTED_CONTROL_CLASS_NAME, "max-w-full flex-wrap")}
+    >
       {ALERT_STATES.map((state) => {
         const active = query.state === state;
         return (
@@ -158,7 +161,7 @@ export function SeoAuditRuns({
       </p>
       {alerts.items.length ? (
         <Table
-          containerClassName="scroll-edge-x focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+          containerClassName="@container scroll-edge-x focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
           containerProps={{
             role: "region",
             "aria-label": t("auditTab"),

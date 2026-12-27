@@ -1,7 +1,4 @@
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   SEO_VITAL_LIMITS,
   SEO_VITALS,
@@ -35,8 +32,9 @@ export function SeoSpeedTrend({
   /** The SEO bot's direction of each vital; absent in a report from before it. */
   directions?: Partial<Record<SeoVital, SeoTrendDirection>>;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const locale = useLocale();
+  const t = useTranslations("App.Seo");
+  const format = useFormatter();
   const gap = seoHistoryGap(history);
   // The title names the weeks that the gap text speaks of.
   if (gap)
@@ -127,7 +125,7 @@ export function SeoSpeedTrend({
                       ? t("siteSpeed.trendWeekNone", { date: day(point.week) })
                       : t("siteSpeed.trendWeek", {
                           date: day(point.week),
-                          value: seoSpeedValue(metric, point.value),
+                          value: seoSpeedValue(metric, point.value, locale),
                         })}
                   </li>
                 ))}
@@ -144,13 +142,17 @@ export function SeoSpeedTrend({
                 </span>{" "}
                 {t("siteSpeed.trendText", {
                   metric: name,
-                  first: seoSpeedValue(metric, trend.first.value),
+                  first: seoSpeedValue(metric, trend.first.value, locale),
                   firstDate: day(trend.first.week),
-                  last: seoSpeedValue(metric, trend.last.value),
+                  last: seoSpeedValue(metric, trend.last.value, locale),
                   lastDate: day(trend.last.week),
                 })}{" "}
                 {t("siteSpeed.trendLimit", {
-                  good: seoSpeedValue(metric, SEO_VITAL_LIMITS[metric].good),
+                  good: seoSpeedValue(
+                    metric,
+                    SEO_VITAL_LIMITS[metric].good,
+                    locale,
+                  ),
                 })}
               </figcaption>
             </figure>

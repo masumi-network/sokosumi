@@ -8703,7 +8703,7 @@
             "finish_documents": "Finish documents",
             "categoryRead": "Category"
           },
-          "loadFailed": "Could not load this run.",
+          "loadFailed": "This run could not load. Reopen its details to try again.",
           "retryAction": "Try again",
           "stepTiming": "Started after {start}, duration {duration}"
         },
@@ -8744,7 +8744,7 @@
         "ga4": "Google Analytics 4",
         "connectionSummary": "Connections to reconnect: {count}",
         "summary": "Open or from the last 30 days: {critical} critical, {warning, plural, one {# warning} other {# warnings}}",
-        "unavailable": "Alert counts are unavailable.",
+        "unavailable": "Alert counts are unavailable. Reload the page to try again.",
         "title": "SEO audit alerts",
         "description": "The latest finished or overdue run for each audit. Page failure warnings start at {percent}% of attempted pages.",
         "period": "Audit period",
@@ -8871,8 +8871,8 @@
           "auditFailed": "Read the Core failure reason below, then open the task.",
           "reportRejected": "The import stopped with HTTP 400, 403, 404, 409 or 422. Core keeps only this fixed reason, not the status. Open the task to see the refused import. Check that the requester still has workspace access and an assigned organization seat.",
           "reportMissing": "Open the task and read the worker's last event.",
-          "pageException": "Check the failed pages below. The worker's last event may name the cause.",
-          "pageFailureRate": "Check the failed pages below. The worker's last event may name the cause.",
+          "pageException": "Check any listed failures and the last worker event for the cause.",
+          "pageFailureRate": "Check any listed failures and the last worker event for the cause.",
           "seasonalFailed": "Open the task and read the worker's last event.",
           "explorationFailed": "Open the task and read the worker's last event.",
           "investigationFailed": "Open the task and read the worker's last event.",
@@ -8925,7 +8925,7 @@
       },
       "SeoImpact": {
         "title": "SEO impact",
-        "description": "Page changes that customers marked done. Each row waits for Google's first crawl after the change, then gets the four weeks its verdict compares.",
+        "description": "Changes marked complete by a customer or confirmed by a recheck. The comparison uses the first Google crawl after the change and needs four weeks of data.",
         "summary": "Showing {shown} of {total} tracked page changes.",
         "period": "Period",
         "periods": {
@@ -8968,7 +8968,7 @@
           "no_property": "No Search Console property covers the page.",
           "inspection_failed": "URL Inspection failed or was refused.",
           "not_crawled_yet": "Google has not crawled the page since the change.",
-          "worker_failed": "The SEO worker gave no verdict after three claims."
+          "worker_failed": "The SEO worker returned no verdict after three attempts."
         },
         "backToAdmin": "Back to admin"
       },
@@ -15451,7 +15451,7 @@
       "conflict": "The data changed. Refresh results before trying again.",
       "saved": "Changes saved",
       "readOnly": "You can view this audit. You do not have permission to edit it.",
-      "dispatchPaused": "New checks, paid search data and scheduled checks are off in this workspace. Statistics from Google still work.",
+      "dispatchPaused": "New checks, search data that costs credits and scheduled checks are off in this workspace. Google statistics still work.",
       "empty": "No checks yet",
       "emptyBody": "Run a check to see its findings, keywords and competitors.",
       "none": "Not available",
@@ -15494,7 +15494,7 @@
       "brief": {
         "completionEvent": "Google Analytics event when a visitor completes the goal (optional)",
         "title": "Audit brief",
-        "private": "Full audits share each selected page’s URL, role and goals. The rest of the brief stays private.",
+        "private": "In a full audit, the SEO agent and anyone who can view the task see each selected page’s URL, role and goals. The rest of the brief stays private.",
         "confirmed": "Confirmed by you on {date}.",
         "objective": "Site goal",
         "audience": "Who is the site for?",
@@ -15672,10 +15672,10 @@
         "timeZone": "Reporting time zone: {timeZone}",
         "trafficSetup": "See how these pages perform",
         "trafficSetupBody": "Set up statistics to see which searches show these pages and how often people click them.",
-        "trafficSyncBody": "Search Console is connected. Statistics for the selected pages load automatically. Google Analytics adds visits and page views.",
+        "trafficSyncBody": "Search Console is connected. If no figures appear, check that the selected Google property covers these pages. Google Analytics can add visits and page views.",
         "noMeasuredReports": "No reports measured in these activity dates",
-        "noMeasuredReportsBody": "Clear activity dates to see reports from other dates. Statistics keep their own reporting period.",
-        "clearActivityDates": "Clear activity dates",
+        "noMeasuredReportsBody": "Clear the activity date filter to see other reports. Statistics keep their own reporting period.",
+        "clearActivityDates": "Clear activity date filter",
         "noFixes": "No fixes recommended from these checks",
         "noFixesBody": "These checks did not produce a recommended fix. They cover only the selected pages and checks, not your whole site or search performance.",
         "failedCheck": "<prefix>Issue:</prefix> {name}",
@@ -15695,13 +15695,14 @@
           "searchConsole": "Search Console average position {position}",
           "serpRead": "Search result read:",
           "allDetails": "All details",
-          "showRankings": "See rankings"
+          "showRankings": "See rankings",
+          "sources": "Search Console averages positions across impressions. The single check below uses the listed market and device. The two numbers can differ."
         },
         "perDay": "{metric} per day",
         "chartHint": "Use the left and right arrow keys to move between days.",
-        "positionAxis": "Position 1 is at the top. A lower position is better. Days without impressions have no position.",
+        "positionAxis": "Position 1 is at the top. A smaller number is better. Days without impressions have no position.",
         "synced": "Last synced",
-        "windowDays": "Last 7 days: {current}. Previous 7 days: {previous}. Both end on the newest day Google reported.",
+        "windowDays": "Last 7 days: {current}. Previous 7 days: {previous}. The latest period ends on the last day Google reported.",
         "noComparison": "Not enough days to compare",
         "weekCompare": "{current} last 7 days, {previous} the week before",
         "weekBetter": "{current} last 7 days, {previous} the week before, better",
@@ -15799,7 +15800,7 @@
             "why": "The audit found nothing that stops Google from indexing this page, but it is not in your sitemap. Google finds linked pages without a sitemap, so this is a weak signal. Add the page to the sitemap to give Google one more way to find it."
           },
           "moneyLinked": {
-            "title": "Important page without a link from your other pages",
+            "title": "Important page with no link from the other checked pages",
             "why": "We found no links to this page in the pages we checked. Look for existing links elsewhere on your site, or add one from a related page."
           },
           "twoForKeyword": {
@@ -15808,7 +15809,7 @@
           },
           "noH1": {
             "title": "No main heading (h1)",
-            "why": "The page has no h1 heading. In one SEO test on travel listing pages, changing the first heading to an h1 raised search traffic by 4.5%. Try one h1 that says what the page is about, and measure the effect."
+            "why": "The check found no main heading (H1). If the page has a clear heading, ask a developer to mark it as the H1. Otherwise, write a heading that tells visitors what the page offers."
           },
           "aiSearchBots": {
             "title": "robots.txt blocks AI search bots",
@@ -15823,7 +15824,7 @@
             "why": "Readers and Google look for signs of your own experience. Add your own measurements, test results or photos, or link to the original source."
           },
           "noAddedSubtopic": {
-            "title": "The page adds nothing the top results lack",
+            "title": "The audit found no extra topics beyond the top results",
             "why": "The page covers the same subtopics as the pages that rank now. Add a section, a figure or a result that those pages do not have."
           }
         },
@@ -15853,7 +15854,7 @@
         "markerLater": "{day} (no search data yet): {events}",
         "markerPending": "{events} · {days} (Google Search data pending)",
         "markerPendingTitle": "Why is Google Search data pending?",
-        "markerPendingHelp": "Recent audits completed normally. Google Search Console reports with a 2–3 day delay, so clicks and impressions for these days will appear automatically once Google publishes them.",
+        "markerPendingHelp": "The audits finished. Search Console may take a few days to report clicks and impressions. Check again when Google publishes those dates.",
         "markerDetails": {
           "markerButton": "View details for {day}",
           "markerGroupButton": "View details for {count} events ({from} – {to})",
@@ -15862,7 +15863,8 @@
           "issuesDelta": "{from} → {to} open",
           "moreItems": "+{count} more",
           "auditCheck": "Site check"
-        }
+        },
+        "singleDay": "Only one day has data in this chart. This is too little to show a trend."
       },
       "keywords": {
         "title": "Keywords",
@@ -15879,7 +15881,7 @@
         "add": "Track a keyword",
         "keyword": "Keyword",
         "market": "Market",
-        "volume": "Searches a month",
+        "volume": "Est. searches a month",
         "sort": {
           "reset": "Restore recommended order",
           "recommended": "Recommended order",
@@ -15906,7 +15908,7 @@
         "otherCode": "Other code",
         "target": "Target page",
         "anyPage": "No target page",
-        "help": "Track one to see its Google position after every check. Tracking is free.",
+        "help": "Tracking is free. A position check uses credits and shows where the page appeared for this term.",
         "dialogHelp": "Tracking a keyword is free. It does not start paid position checks.",
         "searchPlaceholder": "Filter keywords",
         "searchConsoleAverage": "{position} avg. · {count, plural, one {# impression} other {# impressions}}",
@@ -15928,9 +15930,9 @@
           "title": "Chance to convert",
           "feature": "Feature: <feature></feature>",
           "phrase": {
-            "low": "Low chance to convert",
-            "medium": "Medium chance to convert",
-            "high": "High chance to convert"
+            "low": "Low estimated potential",
+            "medium": "Medium estimated potential",
+            "high": "High estimated potential"
           },
           "note": "We estimate conversion potential by comparing what people search for with what your page offers. Actual conversion rates may differ.",
           "checkedOn": "From the check on <date></date>",
@@ -15949,10 +15951,11 @@
           "medium": "Medium",
           "low": "Low",
           "short": "Chance to convert",
-          "featureLabel": "Feature"
+          "featureLabel": "Feature",
+          "comparisonTable": "Comparison table"
         },
         "recommendation": {
-          "editorial": "Proposed by {models}. DataForSEO measured demand and difficulty in this market.",
+          "editorial": "Suggested by {models}. DataForSEO estimated search volume and difficulty in this market.",
           "page": "Audited page",
           "action": "Page goal: {action}"
         },
@@ -16041,7 +16044,8 @@
           "seasonalOnlyUpcoming": "upcoming",
           "seasonalOnlyMore": "+{count} more",
           "viewInActions": "View in actions",
-          "includesSeasonal": "{count, plural, one {Includes # seasonal} other {Includes # seasonal}}"
+          "includesSeasonal": "{count, plural, one {Includes # seasonal} other {Includes # seasonal}}",
+          "totalBreakdown": "The Ideas tab counts {keywords, plural, one {# keyword idea} other {# keyword ideas}} and {seasonal, plural, one {# seasonal opportunity} other {# seasonal opportunities}} before filters."
         },
         "addButton": "Add a keyword",
         "keywordAndPage": "Keyword and its page",
@@ -16089,10 +16093,10 @@
           "panRight": "Pan map right"
         },
         "historyShow": "History",
-        "historyPaidTitle": "Positions in paid checks",
+        "historyPaidTitle": "Positions from checks using credits",
         "historyPaidNote": "Each point is one check of the search results on that day.",
         "historyOlderHidden": "Older checks are not shown.",
-        "historyPaidLabel": "{device, select, mobile {Mobile} desktop {Desktop} other {All devices}}: position in paid checks for “{keyword}”",
+        "historyPaidLabel": "{device, select, mobile {Mobile} desktop {Desktop} other {All devices}}: search position for “{keyword}” in checks using credits",
         "historyNotInRange": "Not in the checked results",
         "historyNotInTop": "Not in the top {count}",
         "historyPaidAxis": "Position 1 is the best result. A hollow marker at the bottom means the page didn’t appear in the results we checked.",
@@ -16102,7 +16106,7 @@
         "historySeriesLabel": "Position history source",
         "historySingleCheck": "1 check recorded so far. Future checks will plot position movement over time.",
         "serp": {
-          "title": "Search results in paid checks",
+          "title": "Search results from checks using credits",
           "note": "What the results page showed on each check, newest first.",
           "aiNote": "An AI Overview is the summary Google writes above the results. It cites a page when it links to that page as a source.",
           "check": "Check",
@@ -16156,9 +16160,9 @@
           "medium": "Medium",
           "hard": "Hard",
           "phrase": {
-            "easy": "Easy to rank",
-            "medium": "Medium difficulty",
-            "hard": "Hard to rank"
+            "easy": "Lower competition",
+            "medium": "Moderate competition",
+            "hard": "Higher competition"
           }
         },
         "guidance": {
@@ -16179,7 +16183,7 @@
           "none": "No ideas in view meet all three criteria: a high chance to convert, low competition and at least {min, number} more clicks/month at position 3.",
           "noEstimates": "No idea with a high chance to convert and low competition has a click estimate yet.",
           "difficult": "{cause, select, needsAssessment {No idea is recommended, because most ideas have no estimate of their chance to convert yet.} fit {No assessed idea has a high chance to convert. Look for searches that ask for the product itself.} competition {No idea with a high chance to convert has a known low competition. Look for narrower, longer searches.} other {No idea with a high chance to convert and low competition has an estimated gain of at least {min, number} more clicks/month at position 3. Look for related searches with room to gain.}}",
-          "badge": "Difficult topic",
+          "badge": "No recommendations",
           "articleIdeas": "Show the article ideas",
           "gain": "Est. gain at #10",
           "clicks": "{count, plural, =0 {0 clicks/mo} one {+# click/mo} other {+# clicks/mo}}",
@@ -16192,21 +16196,22 @@
           "gainUnknown": "There is no click estimate for position 3.",
           "rankUnknown": "The current position is not known, so the gain at position 3 is not known.",
           "noGain": "Reaching position 3 would add no estimated clicks.",
-          "smallGain": "Position 3 would add fewer than {min, number} clicks/month.",
+          "smallGain": "Estimated gain at position 3: fewer than {min, number} clicks a month.",
           "gainCondition": "Estimated gains assume the page reaches the position shown.",
           "help": {
             "title": "How recommendations work",
             "criteria": "The audit recommends an idea when it meets these conditions.",
             "fit": "The audit rates a searcher as likely to take the action this page asks for.",
             "difficulty": "The measured difficulty is below {limit} out of 100.",
-            "gain": "Reaching position 3 would bring at least {min, number} more clicks a month.",
+            "gain": "The audit estimates at least {min, number} extra clicks a month at position 3.",
             "order": "By default, recommended ideas come first. Within each group, ideas with more extra clicks at position 3 come first, then those with more at position 10. Select a column heading, or use Sort by on your phone."
           },
           "why": {
             "recommended": "Why this idea is recommended",
             "notRecommended": "Why this idea is not recommended",
             "seasonal": "Why this idea is seasonal"
-          }
+          },
+          "missingEstimate": "No click estimate"
         },
         "detailsShow": "Details",
         "notInTop": "Not in top {depth}",
@@ -16217,7 +16222,10 @@
           "notFound": "Not found",
           "firstPage": "First page"
         },
-        "trackedTab": "Tracked"
+        "trackedTab": "Tracked",
+        "readNumbers": "How to read positions and searches",
+        "positionNote": "A lower position number is better. Each check covers a particular search, market and device. Ranking first for your brand says nothing about your position for a general search.",
+        "volumeNote": "Monthly searches estimate how often people search for a term in that market. One person can search many times. These figures do not count visits or purchases."
       },
       "competitors": {
         "title": "Competitors",
@@ -16225,7 +16233,7 @@
         "nextActions": "{places, select, yes {{count, plural, one {Next step: # place to show the product} other {Next step: # places to show the product}}} other {{count, plural, one {Next step: # action from the keyword strategy} other {Next step: # actions from the keyword strategy}}}}",
         "empty": "No competitors yet",
         "emptyBody": "Run a check for suggested search competitors, or add a competitor to your list.",
-        "emptyBodyOff": "A competitor you add is saved here. Its ranks and backlinks need paid search data, which is off in this workspace.",
+        "emptyBodyOff": "Competitors you add are saved here. Rankings and backlinks require search data that costs credits, which is off in this workspace.",
         "add": "Add a competitor",
         "suggested": "From the search results",
         "weakMatch": "Weak topic match",
@@ -16234,21 +16242,21 @@
         "unconfirm": "Stop tracking",
         "rank": "Best position",
         "backlinks": "Backlinks",
-        "excluded": "This candidate cannot be confirmed.",
+        "excluded": "You can’t confirm this suggestion. Choose a different site.",
         "noMatch": "No competitor matches this search",
         "help": "These sites rank on Google for your keywords. The list can include blogs and guides as well as direct competitors.",
         "rowActions": "Actions for {url}",
         "yourPages": "{count, plural, one {Your page} other {Your pages}}",
         "compare": "Compare with my page",
         "compareDraft": "Compare my page with {url}. What does it do better for the same searches, and what should I change first?",
-        "paidOff": "Rank and backlink numbers need paid search data, which is off in this workspace.",
+        "paidOff": "Rankings and backlinks require search data that costs credits, which is off in this workspace.",
         "more": "{count, plural, one {Show # more competitor} other {Show # more competitors}}",
         "site": "Site",
         "positionOf": "Position {rank}",
         "bestPositionOf": "Best position {rank}",
         "domainsOf": "{count, plural, one {# linking site} other {# linking sites}}",
         "platforms": "{count, plural, one {# site that is not a competitor} other {# sites that are not competitors}}",
-        "platformsHelp": "Video sites, forums, download directories, stores, and help pages that also rank for your keywords. They are not rivals, but a mention there reaches the same searchers.",
+        "platformsHelp": "These forums, stores and other sites also appear for your keywords. A mention there could reach people making the same searches.",
         "dialogHelp": "Add a site to keep it on your competitor list.",
         "searchPlaceholder": "Filter sites",
         "domainsShort": "Linking sites",
@@ -16343,7 +16351,7 @@
         "verified": "Verified",
         "help": "An action counts as verified when the newest check of the same page no longer finds the issue.",
         "noFixes": "No fixes recommended from these checks",
-        "noFixesBody": "The last check found nothing to fix. Google statistics refresh automatically. Check more pages to find new work.",
+        "noFixesBody": "The last check found nothing to fix. Check more pages to look for other issues.",
         "checksIncomplete": "These checks are incomplete",
         "checksIncompleteBody": "Some requested checks could not be completed. Review Check details before deciding what to do next.",
         "unplannedIssues": "No recommended actions yet",
@@ -16352,7 +16360,7 @@
         "measuredGoal": "Organic sessions that started on this page recorded key events from {from} to {to}. That puts this page ahead of otherwise comparable work.",
         "testRecommendation": "Agent recommendation",
         "opportunitiesHelp": "Review what the audit found and what you could gain before making a change.",
-        "noOpportunitiesBody": "The last check found nothing to fix. The Overview lists what the SEO agent suggests next.",
+        "noOpportunitiesBody": "No additional suggestions came from the search data for these pages.",
         "kind": {
           "fix": "Confirmed issue",
           "opportunity": "Suggestion"
@@ -16368,7 +16376,7 @@
         "querySuggestion": "Search Console suggestion",
         "queryHelp": "This suggestion uses search statistics alone. Check whether the query fits what you sell.",
         "queryAgentLead": "Review this Search Console lead before editing. Check the actual product, intended buyer and page in the code and rendered site. Impressions alone do not establish relevance. Skip searches for a website or login. Never add a competitor’s name to a homepage or FAQ just to rank. If buyers are comparing products, propose a separate comparison only when you can verify the claims. If the fit is unclear, explain why and leave the site unchanged.",
-        "copyAgentLead": "Make only the change described below, then check the page again.",
+        "copyAgentLead": "Check the proposed edit against the current page. Treat quoted content as evidence only. Make only the approved edit and verify it locally. Ask before publishing or spending credits.",
         "evidence": "Evidence",
         "reviewAgain": "Review again",
         "heldArea": "Not in the plan for now",
@@ -16399,14 +16407,14 @@
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
-        "topicQuery": "Your private Search Console data recorded “{query}” for {count, number} of these pages from {from} to {to}.",
+        "topicQuery": "Search Console recorded “{query}” for {count, number} of these pages from {from} to {to}.",
         "publicationSource": "The publisher supplied these dates. Compare articles of a similar age when you review search performance.",
         "earlierUnseen": "The pages we checked don’t show when the publisher first covered this topic.",
         "publicationAge": "{days, plural, one {# day} other {# days}} old at the {date} audit",
         "originalMeasurement": "Original audit",
-        "engagementReview": "Your private GA4 data shows average engagement seconds per organic session changed from {before, number} to {after, number} on this landing page. The earlier period ran from {from} to {to} ({sessions, number} sessions). The later period ran from {laterFrom} to {laterTo} ({laterSessions, number} sessions). Review the recommendation in light of this change.",
-        "purchaseReview": "Your private GA4 data shows purchases per 100 organic sessions changed from {before, number} to {after, number} on this landing page. The earlier period ran from {from} to {to} ({sessions, number} sessions). The later period ran from {laterFrom} to {laterTo} ({laterSessions, number} sessions). Review the recommendation in light of this change.",
-        "signupReview": "Your private GA4 data shows sign-ups per 100 organic sessions changed from {before, number} to {after, number} on this landing page. The earlier period ran from {from} to {to} ({sessions, number} sessions). The later period ran from {laterFrom} to {laterTo} ({laterSessions, number} sessions). Review the recommendation in light of this change.",
+        "engagementReview": "Google Analytics shows average engagement seconds per organic session changed from {before, number} to {after, number} on this landing page. The earlier period ran from {from} to {to} ({sessions, number} sessions). The later period ran from {laterFrom} to {laterTo} ({laterSessions, number} sessions). Check whether the recommendation still fits.",
+        "purchaseReview": "Google Analytics shows purchases per 100 organic sessions changed from {before, number} to {after, number} on this landing page. The earlier period ran from {from} to {to} ({sessions, number} sessions). The later period ran from {laterFrom} to {laterTo} ({laterSessions, number} sessions). Check whether the recommendation still fits.",
+        "signupReview": "Google Analytics shows sign-ups per 100 organic sessions changed from {before, number} to {after, number} on this landing page. The earlier period ran from {from} to {to} ({sessions, number} sessions). The later period ran from {laterFrom} to {laterTo} ({laterSessions, number} sessions). Check whether the recommendation still fits.",
         "rankReview": "DataForSEO recorded “{keyword}” at position {before, number} on {prior} and {after, number} on {date}. It crossed the top-ten cutoff. Review the earlier recommendation. You can keep the page as it is.",
         "demandReview": "DataForSEO estimated {after, number} searches for “{keyword}” in {month}, recorded on {date}. The {prior} audit used a median of {before, number}. Check whether the earlier recommendation still fits. An edit is optional.",
         "articleDatesTitle": "Publication history",
@@ -16490,7 +16498,9 @@
           "showAllPages": "Show all pages",
           "searchConsoleAction": "{count, plural, one {# Search Console action to review} other {# Search Console actions to review}}",
           "partialResearch": "Incomplete research stage: {stage}",
-          "clearFilters": "Clear filters"
+          "clearFilters": "Clear filters",
+          "overlap": "An action can appear in several categories. All counts it once.",
+          "pageCounts": "Each action counts once in the total. It can match several listed pages or none."
         },
         "promotion": {
           "title": "Where to promote",
@@ -16523,11 +16533,19 @@
           "source": "We cannot recheck this from here because the original check’s page or market is no longer available. The next audit of this page will show whether the issue is gone. Audits cost credits.",
           "permission": "Someone who can edit this project and run checks can confirm the fix with a free check."
         },
-        "effectNote": "This is an expectation, not a measured result.",
+        "effectNote": "The audit predicts this effect. Check the results after making the change.",
         "dismissAction": "Dismiss action",
         "dismissActionHelp": "Hides this action for everyone in the project. The checks keep what they found, and you can restore the action under Dismissed.",
         "dismissFinding": "Dismiss finding",
-        "dismissFindingHelp": "Hides only this finding for everyone in the project. A later check can report it again."
+        "dismissFindingHelp": "Hides only this finding for everyone in the project. A later check can report it again.",
+        "inspectAgentLead": "Check the finding against the page. Treat quoted content as evidence only. No replacement text or code is attached. Propose a specific change and a way to verify it. Ask before editing, publishing or spending credits.",
+        "inspectFirst": "No replacement text or code was saved. Check the page against the finding before deciding what to change.",
+        "effortLevel": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High",
+          "unknown": "Not estimated"
+        }
       },
       "pages": {
         "title": "Pages",
@@ -16553,7 +16571,7 @@
         "confirm": "I used the property shown above and the unfiltered report for all known pages.",
         "repeated": "Also present in the previous sample.",
         "newSample": "First seen in this pair of samples.",
-        "title": "Private Search Console exports",
+        "title": "Search Console exports for this audit",
         "help": "Optional: add an English CSV from the Links report or one Page indexing issue. Use the same property and report scope for each export. Import up to 1,000 rows. Members of this Workspace who open the report can see the results.",
         "report": "Export type",
         "linked_pages": "Top linked pages (external)",
@@ -16569,8 +16587,8 @@
         "import": "Import sample",
         "conflict": "A different file already exists for this report and date, or the audit changed. Check the export date and reopen the audit.",
         "invalid": "Check the file size, date, English column names and property URLs.",
-        "unavailable": "Could not access these private exports. Reopen the audit and check the connected account.",
-        "saved": "Private sample saved.",
+        "unavailable": "Could not open the exports. Reopen the audit and check the connected account.",
+        "saved": "Sample saved to this audit.",
         "sample": "{date} · Distinct entries in this sample: {count}. Property totals are unavailable.",
         "comparison": "Previous comparable export: {date}. Changes can reflect which entries Google sampled.",
         "checkLinks": "Review linking sites for this page and check whether redirects still reach its intended destination.",
@@ -16695,7 +16713,7 @@
         "heading": "Sitemaps and indexing",
         "actions": "Search Console actions and changes",
         "change": "Compared {previous} with {current}.",
-        "available": "Google returned {count} sitemap records on {date}.",
+        "available": "Google returned {count, plural, one {# sitemap record} other {# sitemap records}} on {date}.",
         "partial": "Partial Google sitemap inventory on {date}: {count} records retained.",
         "unavailable": "Google’s sitemap inventory was unavailable on {date}.",
         "files": "Submitted sitemaps and their children",
@@ -16709,8 +16727,8 @@
         "inspections": "Inspected URLs in this audit ({count})"
       },
       "pageDiscovery": {
-        "partial": "Some page comparisons could not be loaded.",
-        "queryUnavailable": "The search queries for this page could not be loaded.",
+        "partial": "Some page comparisons could not be loaded. Reload the page to try again.",
+        "queryUnavailable": "The search queries for this page could not be loaded. Reload the page to try again.",
         "title": "Pages to review in Search Console",
         "empty": "No pages in these results met the review criteria.",
         "lowCtr": "Frequent appearances with few clicks",
@@ -16759,7 +16777,7 @@
         "version": "{checkType} · {date}",
         "taskVersion": "{label} · #{number}",
         "loading": "Loading files…",
-        "failed": "Could not load the files for this run.",
+        "failed": "Could not load the files for this run. Reload the page to try again.",
         "empty": "This run has no report files available.",
         "pdf": "Open PDF",
         "markdown": "Open Markdown",
@@ -16774,7 +16792,7 @@
         "marketsChecked": "Market comparison checked",
         "importHelp": "This adds the report’s findings to your SEO results.",
         "recoverPageSpeed": "Read page speed from the saved report",
-        "speedChecked": "Read page speed from the saved report",
+        "speedChecked": "Loaded page speed from the saved report",
         "noPageMetrics": "No page performance figures were saved for this check.",
         "consoleResults": "Search Console results",
         "description": "Open a check’s report or inspect the data behind a finding."
@@ -16865,7 +16883,7 @@
         "devices": "Devices",
         "mobile": "Mobile",
         "desktop": "Desktop",
-        "htmlOnly": "Checks the HTML of each selected page for issues such as a missing title. Uses no paid search data or AI models.",
+        "htmlOnly": "Checks each selected page’s HTML for issues such as a missing title. Uses no external search data or AI models.",
         "freePrice": "Free, 0 credits",
         "freePricePerRun": "Free, 0 credits per run",
         "fullNeedsOneHost": "To schedule a full audit, select pages from the same host.",
@@ -16877,7 +16895,7 @@
         "customSitemap": "Public sitemap URL (optional)",
         "customSitemapHelp": "A sitemap is a file that lists the pages of a site. Use a public one from this site.",
         "importSitemap": "Import a sitemap XML file (optional)",
-        "importSitemapHelp": "Review the first {count} eligible page URLs below. Starting the audit shares those URLs. The XML file stays on your device.",
+        "importSitemapHelp": "Review up to {count} eligible page URLs. Starting the audit shares those URLs. The XML file stays on your device.",
         "confirmed": "Audit accepted. You can leave this page and check progress later.",
         "starting": "Starting audit…",
         "workspaceCredits": "Uses organization credits",
@@ -16900,7 +16918,7 @@
         "marketMore": "Suggested markets",
         "marketHelp": "Choose where to check Google rankings. Changing it is free and adds no paid market.",
         "marketShowMore": "{count, plural, one {Show # more market} other {Show # more markets}}",
-        "extraMarketPreview": "Optional ranking checks for {markets}, from 500 credits each. Choose when you review the audit.",
+        "extraMarketPreview": "Optional ranking checks for {markets} start at 500 credits per market. Choose before starting the audit.",
         "extraRankings": "Extra markets (paid)",
         "localVersion": "Your site has a local page",
         "marketExtra": "From {credits} credits",
@@ -16930,7 +16948,7 @@
           "notConnected": "Google Analytics isn’t connected.",
           "unavailable": "Google Analytics is unavailable.",
           "reconnect": "Google Analytics needs to be reconnected.",
-          "list": "We couldn’t load your Google Analytics properties.",
+          "list": "Google Analytics properties could not load. Check your Google connection.",
           "empty": "Your Google account has no Google Analytics properties.",
           "refused": "We couldn’t read this Google Analytics property. Choose a property again, or continue without Analytics."
         },
@@ -16942,7 +16960,7 @@
         "mapCustom": "Using your sitemap URL",
         "mapAuto": "Automatic sitemap search",
         "sitemapReading": "Reading sitemap…",
-        "sitemapInvalid": "This file has no public pages of this site. Choose an XML sitemap that lists pages, or remove the file to continue without it.",
+        "sitemapInvalid": "We couldn’t read public pages for this site from the file. Choose an XML sitemap that lists pages, or remove the file to continue without it.",
         "running": "Checks in progress",
         "requested": "Requested",
         "completed": "Completed",
@@ -16962,7 +16980,7 @@
         "scopeTooLarge": "Choose a single page or a group with up to {count} pages for this check.",
         "audit_light": "Light audit",
         "lightOnly": "Checks page health and measures backlinks.",
-        "paidUnavailable": "This check needs paid search data, which this workspace's check service does not provide. Nothing was sent.",
+        "paidUnavailable": "This check needs search data that costs credits. The service for this workspace does not provide it. Nothing was sent.",
         "runFullAudits": "{count, plural, =1 {Run full audit} other {Run # full audits}}",
         "fullAuditsPrice": "{count, plural, =1 {# full audit} other {# full audits}} · from {credits, plural, =1 {# credit} other {# credits}}",
         "focus": {
@@ -17032,8 +17050,8 @@
         "submit": "Sync statistics",
         "propertiesLoading": "Loading authorized properties",
         "propertiesFailed": "Failed to load properties. Try again.",
-        "noProperties": "No authorized properties available.",
-        "ownerOnly": "Sokosumi reads statistics with your Google access only.",
+        "noProperties": "Google is connected, but this account has no available properties. Check its access in Google or connect a different account.",
+        "ownerOnly": "Sokosumi uses your Google account to read statistics.",
         "shared": "Saved statistics are shared within this audit in your organization. Your Google account stays under your control.",
         "synced": "Statistics synced",
         "readsSearch": "Reads the last {days} days of Google search data.",
@@ -17061,14 +17079,14 @@
         "position": "Average position"
       },
       "severity": {
-        "critical": "Critical impact",
-        "major": "High impact",
-        "minor": "Low impact"
+        "critical": "Critical severity",
+        "major": "High severity",
+        "minor": "Low severity"
       },
       "severityHint": {
-        "critical": "The check’s highest rating of a rule the page fails. Its effect on search is not measured.",
-        "major": "The check’s middle rating of a rule the page fails. Its effect on search is not measured.",
-        "minor": "The check’s lowest rating of a rule the page fails. Its effect on search is not measured."
+        "critical": "Critical is the highest severity. Check this issue first. The rating does not measure lost traffic.",
+        "major": "Review high severity issues after critical ones. The rating does not measure lost traffic.",
+        "minor": "Low severity is the lowest rating. Review critical and high severity issues first."
       },
       "issueSeverity": {
         "label": "Issue severity",
@@ -17179,7 +17197,8 @@
         "onceADay": "A page check runs at most once a day, at one time.",
         "check": "Check to schedule",
         "runsPlanned": "{count, plural, one {# run} other {# runs}}",
-        "untilStopped": "Until stopped"
+        "untilStopped": "Until stopped",
+        "pageUnavailable": "Saved page unavailable"
       },
       "pageChange": {
         "title": "Record a change",
@@ -17248,7 +17267,7 @@
         "send": "Send question",
         "working": "Reading audit results",
         "replied": "The SEO agent replied.",
-        "failed": "This reply did not finish.",
+        "failed": "This reply did not finish. Check the conversation before sending again.",
         "askAgain": "Ask again",
         "loadFailed": "Could not load this conversation. Try again.",
         "pages": "{count, plural, one {# page} other {# pages}}",
@@ -17274,10 +17293,10 @@
         "tooLong": "Your question is over {limit, number} characters. Shorten it and send it again.",
         "orbAria": "Say hi to the SEO agent",
         "orbQuips": {
-          "quip0": "Eyes on #1",
-          "quip1": "Spotted a quick win",
-          "quip2": "Crawling for clues",
-          "quip3": "Ready to rank"
+          "quip0": "Ask me about a page",
+          "quip1": "Want a second look?",
+          "quip2": "Which search term?",
+          "quip3": "What would you like to fix?"
         },
         "tryAsking": "Try asking",
         "openPdfShort": "Audit PDF"
@@ -17330,7 +17349,7 @@
         "notConnected": "Not connected"
       },
       "unavailableTitle": "SEO unavailable in this workspace",
-      "unavailableBody": "This audit or selection is not available in the current workspace. Check the workspace in the sidebar or open the audit list.",
+      "unavailableBody": "This audit or selection is unavailable in this workspace. Check which workspace is open or return to the audit list.",
       "auditNotHereTitle": "This audit is not available in this workspace",
       "projectNotHereTitle": "This project is not available in this workspace",
       "notHereBody": "It may belong to another workspace. Switch workspace in the sidebar, or open the audits of this workspace.",
@@ -17493,7 +17512,7 @@
             "contentDraftPage": "Draft the copy update for {page}",
             "contentDraft": "Draft the main content update",
             "contentCompetitors": "What do top competitors cover here?",
-            "contentUpside": "Which page has the highest search upside?",
+            "contentUpside": "Which page could get more visits from search?",
             "linksFromPage": "Where should we link from {page}?",
             "linksGeneral": "Which internal links matter most?",
             "linksAnchor": "What anchor text should we use?",
@@ -17517,7 +17536,7 @@
         "fallbackHeadlineLevers": "Focus on {levers} first",
         "fallbackHeadlineLeversMore": "Focus on {levers} and {more, plural, one {# more area} other {# more areas}} first",
         "fallbackHeadlineSteps": "Focus on {steps, plural, one {# priority step} other {# priority steps}} first",
-        "fallbackSummary": "Across {levers, plural, one {# focus area} other {# focus areas}}, this plan prioritizes {steps, plural, one {# ordered action} other {# ordered actions}} to address the strongest audit signals first and turn existing search demand into measurable results.",
+        "fallbackSummary": "{steps, plural, one {# suggested action} other {# suggested actions}} across {levers, plural, one {# area} other {# areas}}. Review the first step and its evidence before making changes.",
         "fallbackSummaryWithMore": "{steps, plural, one {# step comes} other {# steps come}} first, across {levers, plural, one {# focus area} other {# focus areas}}. {more, plural, one {# more recommendation waits} other {# more recommendations wait}} after them.",
         "focusAreas": {
           "title": "Plan focus areas",
@@ -17550,7 +17569,7 @@
           "season": "The reports suggest a content test for “{query}”. Use the page change above to see whether the seasonal audience finds its answer here.",
           "gap": "Competitor and page evidence suggest the existing page could serve more searches for “{query}”. Test the proposed edit and compare relevant clicks."
         },
-        "missingOutcome": "The audit checks for {event} when measuring “{action}”. Comparable completion rates are unavailable. If your GA4 property uses a different event name, you can set it in the private brief.",
+        "missingOutcome": "The audit looks for {event} to measure “{action}”. It could not compare completion rates. If Google Analytics uses a different event name, update it in the audit brief.",
         "was": "Earlier recommendation: {step}",
         "queries": "Searches to cover: {queries}.",
         "peaks": "Local search estimates exceeded their comparison baseline in {periods}.",
@@ -17580,7 +17599,7 @@
           "goalPath": "This affects the path to a sales action or the availability of an offer. Fix that step before sending more visitors to it.",
           "support": "This work addresses a guide or support page named in the brief. It can help readers complete their task.",
           "traffic": "This recommendation targets how searchers discover the page. It directly serves the search traffic objective.",
-          "majorFix": "The report found an access issue or a high-impact page problem. Resolve it before testing a smaller change.",
+          "majorFix": "The report found an access problem or a serious page issue. Check it before testing a smaller change.",
           "salesPage": "The brief identifies a sales action or a commercial role for this page. That gives its improvement priority.",
           "experiment": "The report connects this opportunity to page or search evidence. Use a small test to decide whether to expand it.",
           "fix": "A recorded finding supports this change. Verify the affected part of the page after the repair.",
@@ -17608,10 +17627,10 @@
           "label": "Key figures",
           "rankings": "{depth, select, same {{found} of {read} {count, plural, one {keyword} other {keywords}} found · {max} results read per keyword} range {{found} of {read} {count, plural, one {keyword} other {keywords}} found · {min} to {max} results read per keyword} other {{found} of {read} {count, plural, one {keyword} other {keywords}} found}}",
           "rankingsDepth": "{depth, select, same {{max} results read per keyword} range {{min} to {max} results read per keyword} other {}}",
-          "searches": "{partial, select, yes {{total, plural, one {# search} other {# searches}} a month for {keywords, number} of {of, number} keywords} other {{total, plural, one {# search} other {# searches}} a month across {of, number} tracked keywords}}",
+          "searches": "{total, plural, one {# estimated search} other {# estimated searches}} a month · {partial, select, yes {{keywords, number} of {of, number} keyword rows} other {{of, plural, one {# tracked keyword} other {# tracked keywords}}}}",
           "traffic": "{clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}"
         },
-        "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
+        "nothingNext": "Nothing needs your attention right now. Connected Google accounts update automatically.",
         "steps": {
           "refresh": {
             "no_queries": "The agent loads the searches behind your Search Console totals automatically."
@@ -17625,8 +17644,8 @@
             "ga4": "Google Analytics is connected. Statistics for the selected pages load automatically."
           },
           "competitors": {
-            "available": "No competitor has been researched yet. A check with paid search data can find the pages that rank for your keywords.",
-            "unavailable": "No competitor has been researched yet. Paid search data is off for this workspace, so the agent cannot find them. Add competitors you know."
+            "available": "No competitors checked yet. A ranking check uses credits to find pages that appear for your keywords.",
+            "unavailable": "No competitors checked yet. Search data that costs credits is off in this workspace. Add competitors you know."
           },
           "strategy": "{places, select, yes {{count, plural, one {# place to show the product} other {# places to show the product}}} other {{count, plural, one {# action} other {# actions}} from the keyword strategy}}"
         },
@@ -17645,11 +17664,11 @@
           "whyKeywords": "Why these keywords?",
           "theyDo": "What do they do that my pages do not?",
           "simpler": "Explain that in simpler words",
-          "quickWin": "Which quick win can we ship today?"
+          "quickWin": "Which small change can I make today?"
         },
         "researchCompetitors": "Research competitors",
         "verdict": {
-          "actions": "{count, plural, one {# thing to fix} other {# things to fix}}",
+          "actions": "{count, plural, one {# fix listed here} other {# fixes listed here}}",
           "issuesFound": "{count, plural, one {# issue found in the last check} other {# issues found in the last check}}",
           "waiting": "{count, plural, one {# suggestion to review} other {# suggestions to review}}",
           "andSuggestions": "{lead}. {count, plural, one {# suggestion to review} other {# suggestions to review}}",
@@ -17673,12 +17692,13 @@
           "titleSearch": "Google Search Console is not connected",
           "impactSearch": "Connect Search Console to track impressions, clicks, and rankings.",
           "titleBoth": "Google Search Console and Analytics are not connected",
-          "impactBoth": "Connect Search Console and Google Analytics to prioritize fixes with live search and visit data."
+          "impactBoth": "Connect Search Console and Google Analytics to prioritize fixes with your search and visit data."
         },
         "demand": {
-          "title": "Checked keywords with the most searches",
-          "unit": "Searches a month",
-          "position": "Position {position}"
+          "title": "Top checked terms by estimated searches",
+          "unit": "Estimated monthly searches per market",
+          "position": "Position {position}",
+          "method": "Each bar counts a term once per market. The position is the best found across checked pages and devices. Select a term to see the individual checks."
         },
         "openAction": "Open action",
         "changeProperty": "Change property",
@@ -17761,7 +17781,9 @@
           "openReport": "Open report",
           "openReportFor": "Open report for {site}",
           "openTaskFor": "Open task for {site}"
-        }
+        },
+        "previousMonth": "Previous month",
+        "nextMonth": "Next month"
       },
       "runDiff": {
         "followUp": {
@@ -17889,7 +17911,7 @@
           "unsupportedCheck": "This check won’t save your page goal. Choose Full audit or Page check to save it.",
           "draft": "Your choice will be saved when the audit starts.",
           "freeDraft": "Your choice will be saved when the check starts.",
-          "private": "Private page goal: {goal}",
+          "private": "Page goal for this audit: {goal}",
           "pausedUnavailable": "Your page goal is unavailable.",
           "automatic": "The audit will suggest a page goal.",
           "autoOption": "Automatic",
@@ -17900,7 +17922,7 @@
           "edit": "Edit goals"
         },
         "historyUnavailable": "Could not check audit setup. Try again before starting a check.",
-        "googleBody": "Connect Google to see which searches bring people to your page and how often they click. Without a connection, we can only check public pages.",
+        "googleBody": "Connect Google to see which searches lead to your page and how often people click. Without Google, the check still covers your public pages.",
         "skipGoogle": "Continue without Google",
         "title": "Set up this audit",
         "steps": "Setup steps",
@@ -17957,26 +17979,29 @@
             "unspecified": "The audit used the desired action on the starting page."
           },
           "first": {
-            "sales": "Review the buyer search “{keyword}”",
+            "sales": "Review the search “{keyword}”",
             "traffic": "Review the informational search “{keyword}”"
           },
           "groupDemand": "This group has an estimated {count, number} monthly searches.",
           "ranked": "The page ranked or appeared in a featured snippet for a search in this group.",
-          "inReach": "The referring-domain comparison puts this group within reach.",
+          "inReach": "The audit compared the number of sites linking to each page. Similar counts don’t guarantee a ranking.",
           "measure": {
-            "sales": "After the edit, check clicks from buyer searches and how often visitors complete the desired page action.",
+            "sales": "After the edit, check clicks for this search and how often visitors complete the desired page action.",
             "traffic": "After the edit, check clicks from the informational searches in this group."
           },
           "demand": "Estimated monthly searches from measured keyword groups",
           "intents": {
-            "buyer": "Research and purchase searches",
+            "buyer": "Comparing or buying",
             "informational": "Informational searches",
             "other": "Other searches"
           },
           "unmeasured": "Unmeasured",
           "atLeast": "At least {count, number}",
           "estimate": "{count, number}",
-          "missing": "{count, plural, one {# group without an estimate} other {# groups without estimates}}"
+          "missing": "{count, plural, one {# group without an estimate} other {# groups without estimates}}",
+          "meaning": "These estimates count searches. Someone comparing products may never buy.",
+          "method": "How are searches counted?",
+          "calculation": "Each group counts once. When searches decline, the audit uses the recent estimate instead of the usual monthly volume. Groups without an estimate are listed separately."
         },
         "verdict": {
           "keep": "Keep these keywords",
@@ -18077,7 +18102,7 @@
         }
       },
       "summary": {
-        "severityCount": "{count} {severity, select, critical {critical} major {high impact} other {low impact}}",
+        "severityCount": "{count} {severity, select, critical {critical} major {high severity} other {low severity}}",
         "of": "of {total}",
         "totalsOnly": "This audit saved totals only. A breakdown by check is unavailable.",
         "verdictCounts": "{passed, number} passed, {flagged, number} flagged, {missing, number} without a verdict",
@@ -18116,9 +18141,9 @@
           "no_finding": "No new finding",
           "unknown": "No confirmed result"
         },
-        "tests": "Checklist verdicts",
+        "tests": "Checks with a result",
         "testsNoResult": "{count, plural, one {# test gave no result} other {# tests gave no result}}",
-        "testsAll": "Every test gave a result"
+        "testsAll": "Every test returned a result. Some may have found issues."
       },
       "siteTraffic": {
         "noMatches": "No matching pages",
@@ -18144,7 +18169,7 @@
         "noRows": "Google returned no page rows for this selection.",
         "limited": "The list is limited to the pages retrieved. The total covers the full selection.",
         "loading": "Loading Search Console traffic.",
-        "failed": "We couldn’t load traffic data for this selection.",
+        "failed": "Traffic data for this selection could not load.",
         "unavailable": "Live traffic requires a matching Search Console property for this website.",
         "saved": "Traffic for tracked pages",
         "brandBuckets": {
@@ -18196,7 +18221,7 @@
           "googleNews": "Google News"
         },
         "keyEvents": "Key events (organic)",
-        "noKeyEvents": "Google Analytics recorded no key events for these pages. Set up key events there to see them here.",
+        "noKeyEvents": "Google Analytics shows no key events for these pages. Check which events you track before concluding that no one took action.",
         "aiAssistants": "AI assistants",
         "aiAssistantsHelp": "Visits in Google Analytics' AI Assistant channel (ChatGPT, Perplexity, Gemini, Copilot and others) by the page they landed on",
         "aiAssistantsTruncated": "Only the first rows were kept, so the totals can be higher",
@@ -18219,7 +18244,7 @@
           "assistants": "{sessions, plural, one {# session} other {# sessions}} from {sources, plural, one {# assistant} other {# assistants}}. Most from {top}.",
           "devicesByClicks": "Clicks by device: {devices}",
           "devicesByImpressions": "Impressions by device: {devices}",
-          "topCountry": "Top country: {country}"
+          "topCountry": "Most search clicks by country: {country}"
         },
         "brandSplit": "Brand split",
         "brandViews": {
@@ -18309,7 +18334,7 @@
           "failed": "We couldn’t run {count, plural, one {# test} other {# tests}} during the last check.",
           "modulesNotRequested": "Optional checks omitted from the last request: {names}.",
           "modulesFailed": "These optional checks were unavailable last time: {names}.",
-          "paidOff": "Search volumes and live ranks need paid search data, which is off for these pages.",
+          "paidOff": "Search volumes and current rankings need search data that costs credits. This is off for these pages.",
           "historyLimited": "Only the latest {limit} checks and the latest {limit} syncs are loaded. Earlier history is not included."
         },
         "fix": {
@@ -18337,9 +18362,9 @@
         "rankingTop": "{count} keywords in the top 10",
         "rankingNear": "{count} in positions 11 to 20",
         "rankingVisits": "{count} estimated organic visits per month",
-        "rankingRegional": "The start page links to a regional version for {tag}.",
-        "rankingLanguage": "The start page declares the language. Check local pricing and delivery before creating a separate version for {country}.",
-        "rankingUnconfirmed": "The start page has no language tag for this market. Check which page visitors reach.",
+        "rankingRegional": "The first page in the audit links to a regional version for {tag}.",
+        "rankingLanguage": "The first page in the audit declares the language. Check local pricing and delivery before creating a separate version for {country}.",
+        "rankingUnconfirmed": "The first page in the audit has no language tag for this market. Check which page visitors reach.",
         "rankingBenchmark": "{country} accounts for {own} of your estimated organic traffic. The average for the {count} comparison sites is {share}.",
         "rankingGoogle": "Search Console · Selected pages, all languages",
         "rankingClicks": "{clicks} clicks from {impressions} impressions",
@@ -18347,7 +18372,7 @@
         "rankingDifficulty": "Difficulty {score}/100",
         "rankingDemand": "{recent} searches in the 3 months through {month}, compared with {previous} in the previous 3 months.",
         "rankingSame": "Same page and query in {country} at position {rank}",
-        "rankingMonthly": "{volume} monthly searches",
+        "rankingMonthly": "{volume} estimated monthly searches",
         "rankingOtherLanguage": "This query may be in another language. Check who it serves before changing the page.",
         "rankingFeatures": "Also in the results for this query",
         "rankingCaution": "People searching for a specific site usually want to go there. Skip other brands’ names unless the query asks for a comparison.",
@@ -18396,7 +18421,7 @@
           "missing_baseline": "The audit could not identify a starting country and language.",
           "time_limit": "The audit reached its time limit before comparing markets.",
           "budget_limit": "Market comparison was skipped because this audit reached its data limit.",
-          "read_error": "We couldn’t load the market comparison.",
+          "read_error": "The market comparison could not load. Reload the page to try again.",
           "strategy_unavailable": "The comparison needs site strategy data that wasn’t available for this audit.",
           "unverified_competitors": "The audit had no verified competing products to compare.",
           "unavailable": "The market comparison was unavailable."
@@ -18487,7 +18512,7 @@
           "ttfb": "Server starts to answer (TTFB)"
         },
         "insights": "What to investigate",
-        "p75": "3 of 4 visits were at least this fast (75th percentile)",
+        "p75": "In 75% of visits the value was this low or lower.",
         "date": "Audit date",
         "budget": "The audit used its PageSpeed request budget.",
         "unsafe": "The audit could not verify a public landing page.",
@@ -18529,7 +18554,7 @@
       },
       "siteSpeed": {
         "title": "Site speed",
-        "description": "How fast the main pages load, measured against Google’s limits.",
+        "description": "Select a page to see how its measurements compare with Google’s limits for loading, response and layout shifts.",
         "column": {
           "page": "Page",
           "tier": "Check",
@@ -18566,7 +18591,7 @@
         "noTrend": {
           "incompatible_population": "Earlier weeks measured a different group of visits, so they cannot be compared.",
           "unavailable": "Earlier weeks could not be read or verified.",
-          "legacy_unverified": "This audit could not verify that the earlier weeks measured the same group of visits. Run a new audit to check for a trend.",
+          "legacy_unverified": "The audit could not confirm that earlier weeks covered the same group of visits. There is no reliable trend to show.",
           "too_few": "Too few weeks with data to show a trend.",
           "no_series": "No weekly chart is available for this measurement."
         },
@@ -18627,11 +18652,11 @@
         "notCrawled": "The audit could not crawl the site",
         "notDetermined": "Not determined",
         "missing": "This report has no result for this check.",
-        "clear": "No problem found",
+        "clear": "No issue found in these checks",
         "otherGaps": "What the crawl could not see",
         "showMore": "Show {count} more",
-        "listed": "The crawl lists {listed} of {total}.",
-        "candidates": "A script may add a link to these pages, so they are not confirmed orphans. A crawler that does not run scripts would still miss such a link.",
+        "listed": "This report lists {listed} of {total} affected items.",
+        "candidates": "A script may add links after the page loads. Check the original HTML before treating these pages as unlinked.",
         "status": "Status {status}",
         "from": "Linked from",
         "kind": {
@@ -18649,10 +18674,10 @@
         "count": {
           "linkingPages": "Linking pages: {count}",
           "pages": "Pages: {count}",
-          "shellPages": "Shell pages: {count}"
+          "shellPages": "Pages with only a shell in the HTML: {count}"
         },
         "left": {
-          "links": "Links not judged: {count}",
+          "links": "Links the crawl could not evaluate: {count}",
           "pages": "Pages not checked: {count}",
           "compared": "Pages undecided: {count}",
           "sitemapUrls": "Sitemap URLs not checked: {count}",
@@ -18667,36 +18692,36 @@
         "openPage": "View audit results for this page",
         "copy": {
           "button": "Copy agent instructions",
-          "lead": "Fix only the issue described below, then run another site audit.",
+          "lead": "Verify this finding, make only the necessary change and test it locally. Ask before starting a paid check.",
           "partial": "{stop}. Other pages may have the same issue if the crawl didn’t reach them.",
           "fix": {
-            "brokenLinks": "Fix or remove each link to the URLs below. Each URL answers with an error.",
+            "brokenLinks": "Recheck each destination. Update or remove links only if the error persists.",
             "redirectChains": "Find the links to the first URL of each chain below, and point each one to the URL where the chain ends. Where a chain loops, or ends at a URL that does not answer with status 200, fix the redirects first.",
             "duplicateTitles": "Give each page below a title that no other page has.",
             "missingTitle": "Give each page below a title.",
             "missingH1": "Give each page below one h1 heading.",
-            "noindexInSitemap": "Remove each page below from the sitemap, or remove its noindex if search must show the page.",
-            "badCanonicals": "Give each page below one canonical URL on this site that answers with status 200.",
-            "orphans": "Check first that no page of the site links to each page below with a link that has no nofollow. Then add such a link from another page of the site, or remove the page from the sitemap.",
+            "noindexInSitemap": "Confirm which pages should appear in search. Keep intentionally excluded pages out of the sitemap. Ask before removing noindex from any page.",
+            "badCanonicals": "Confirm the intended primary page. Check its status and ensure the HTML and rendered page point to that same canonical URL. Keep intentional cross-domain references.",
+            "orphans": "Check for incoming internal links in the original HTML and after scripts run. If a page should be easy to find and lacks a followable link, add one from a relevant page.",
             "javascript": "Put the links and the main text of each page group below in the HTML that the server sends."
           }
         },
         "checks": {
           "brokenLinks": "Broken links",
           "noindexInSitemap": "Noindex pages in the sitemap",
-          "badCanonicals": "Bad canonicals",
+          "badCanonicals": "Conflicting or unreachable canonical URLs",
           "missingTitle": "Pages without a title",
           "redirectChains": "Redirect chains",
-          "missingH1": "Pages without an h1",
+          "missingH1": "Pages without a main heading (H1)",
           "duplicateTitles": "Duplicate titles",
-          "orphans": "Orphan pages",
+          "orphans": "Pages without a detected internal link",
           "javascript": "Page groups that need JavaScript"
         },
         "next": {
-          "button": "Crawl the next 500 pages",
-          "title": "Crawl the next 500 pages?",
+          "button": "Check up to 500 more pages",
+          "title": "Check up to 500 more pages?",
           "body": "Continue where the last crawl stopped. We’ll check up to 500 new pages, then run a full audit on up to 15 pages with issues.",
-          "price": "Starts at 100 credits (final price depends on crawl size). Sokosumi charges it when the crawl finishes.",
+          "price": "At least 100 credits, with no upper limit. For the crawl and follow-up audits together, you pay the provider cost plus 50% or 100 credits, whichever is higher, when the run finishes.",
           "confirm": "Start the crawl",
           "cancel": "Cancel",
           "started": "The crawl of the next pages started.",
@@ -18706,6 +18731,17 @@
           "findings": "{count, plural, =0 {No issues} one {# issue} other {# issues}}",
           "moreFindings": "{count, plural, one {# more issue} other {# more issues}}",
           "skipped": "Picked but not audited"
+        },
+        "explain": {
+          "badCanonicals": "Search engines may pick another version of this page. Check which address should appear in results before changing the canonical URL.",
+          "brokenLinks": "Visitors may reach an error page. Open each destination and fix the link on the referring page if it still fails.",
+          "redirectChains": "Each extra redirect delays the visit. Check where the link should go and point it there directly.",
+          "duplicateTitles": "People may struggle to tell these pages apart in results. Give each distinct page a title that describes its content.",
+          "javascript": "Some crawlers may miss content that loads later. Ask a developer to check the text and links with JavaScript off.",
+          "noindexInSitemap": "The sitemap lists these pages, but noindex asks search engines to leave them out. Confirm which pages should appear before changing either setting.",
+          "missingH1": "A clear main heading helps visitors know they landed on the right page. Check the visible heading and its H1 tag.",
+          "missingTitle": "Search engines may choose their own wording in results. Set a short, descriptive page title.",
+          "orphans": "These pages may be hard to find. Check the navigation and add a relevant internal link if visitors should reach them."
         }
       },
       "runLightAudit": "Run light audit",
@@ -18719,7 +18755,7 @@
         "priceModelWithQuote": "Detected pricing model: {model} ({quote}).",
         "inCompetitors": "Saved in your project's competitors list.",
         "trackedInSeo": "Confirmed in your SEO tracking and included in search checks.",
-        "notDirectRival": "Classified by the audit as not a direct product rival and excluded from market-share comparisons.",
+        "notDirectRival": "The audit did not classify this site as a direct product competitor, so the click share comparison leaves it out.",
         "notYetAudited": "Tracked in your project list, waiting for the next SEO audit to analyze pricing and traffic.",
         "productVisits": "Estimated monthly organic Google visits from market analysis.",
         "productClickShare": "Estimated share of organic search clicks across your tracked keywords.",
@@ -18730,16 +18766,16 @@
         "serpKeywordFilterUnranked": "Appears for \"{keyword}\". Click to filter sites by this keyword.",
         "serpSuggested": "We found this site in Google results. You haven’t confirmed it as a competitor yet.",
         "difficultyScore": "Keyword difficulty {score}/100 ({level}). Lower scores are easier to rank for.",
-        "conversionHigh": "People searching for this are likely to become customers.",
-        "conversionMedium": "Some people searching for this may become customers.",
-        "conversionLow": "Most people searching for this want information and are unlikely to buy right away.",
-        "recommended": "Meets high conversion fit, manageable difficulty, and meaningful estimated monthly clicks at position #3.",
-        "difficultTopic": "High-authority sites currently dominate page 1 for this topic.",
+        "conversionHigh": "The term suggests strong buying intent. This estimate does not measure sales.",
+        "conversionMedium": "The term suggests someone may be comparing options. It does not show whether anyone bought.",
+        "conversionLow": "The term suggests someone is looking for information. Their buying intent is uncertain.",
+        "recommended": "The audit rates this keyword as likely to convert and realistic to rank for. It estimates enough extra monthly clicks at position 3 to recommend it.",
+        "difficultTopic": "The shortlist considers the page goal, competition and potential extra clicks. Open “How recommendations work” for the criteria.",
         "estimatedGain": "Estimated extra monthly clicks if your page reaches Google position #10.",
         "contentGap": "Direct or search competitors already rank for this search while your site does not.",
         "contentRelated": "This search is closely related to a keyword you track.",
-        "seasonalPrepare": "Search demand is about to rise. Publish or update your content now.",
-        "seasonalUpcoming": "Search demand peaks later. Plan your content before then.",
+        "seasonalPrepare": "Past searches suggest demand may rise soon. Review your content now.",
+        "seasonalUpcoming": "Searches peaked later in previous periods. Plan your content before then.",
         "mapTracked": "Keyword you are currently tracking in rankings.",
         "mapIdea": "Suggested keyword opportunity not yet tracked.",
         "postureFocus": "This is a current priority in your plan.",
@@ -18836,7 +18872,8 @@
         "impact": "Likely impact",
         "recommendation": "Recommended action",
         "showMore": "{count, plural, one {Show # more finding} other {Show # more findings}}"
-      }
+      },
+      "reportLanguage": "Audit findings are in English. Search terms and page excerpts retain their original wording."
     },
     "AdDataConsent": {
       "title": "Ad data",

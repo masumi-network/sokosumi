@@ -1,4 +1,4 @@
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { useLocale, useTranslations } from "next-intl";
 import { SeoDate, SeoPeriod } from "./seo-date";
 import { seoPageKey } from "./seo-serp-features-model";
 import { SeoFoldSummary } from "./seo-shared";
@@ -32,7 +32,7 @@ const scores = [
 /** The closed research row: the verdict of the one page, or how many pages the audit holds. */
 export function pageSpeedSummary(
   rows: Row[],
-  t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
+  t: ReturnType<typeof useTranslations<"App.Seo">>,
 ) {
   const pages = new Set(rows.map((row) => row.pageUrl));
   if (pages.size === 1) {
@@ -56,7 +56,8 @@ function Metrics({
   /** The vitals of the device verdict, where this block decided it. */
   given?: SeoDeviceVerdict["vitals"];
 }) {
-  const t = useSeoResultTranslations("App.Seo.pageSpeed");
+  const locale = useLocale();
+  const t = useTranslations("App.Seo.pageSpeed");
   return (
     <dl className="grid gap-x-5 gap-y-4 rounded-lg bg-muted p-4 sm:grid-cols-3">
       {keys.map((key) => {
@@ -75,7 +76,7 @@ function Metrics({
             <dd className="mt-1 space-y-1">
               {value != null && (
                 <span className="block text-base font-semibold tabular-nums">
-                  {seoSpeedValue(key, value)}
+                  {seoSpeedValue(key, value, locale)}
                 </span>
               )}
               {vital && limits && (
@@ -87,8 +88,8 @@ function Metrics({
                   </span>
                   <span className="block text-xs text-muted-foreground tabular-nums">
                     {t("limit", {
-                      good: seoSpeedValue(vital, limits.good),
-                      poor: seoSpeedValue(vital, limits.poor),
+                      good: seoSpeedValue(vital, limits.good, locale),
+                      poor: seoSpeedValue(vital, limits.poor, locale),
                     })}
                   </span>
                 </>
@@ -110,7 +111,7 @@ function Lab({
   leads: boolean;
   given?: SeoDeviceVerdict["vitals"];
 }) {
-  const t = useSeoResultTranslations("App.Seo.pageSpeed");
+  const t = useTranslations("App.Seo.pageSpeed");
   if (lab.status !== "measured") return <p>{t(lab.status)}</p>;
   const report = lab.pageSpeed;
   return (
@@ -125,7 +126,7 @@ function Lab({
         {report?.measuredAt && (
           <>
             {" "}
-            · <SeoDate report value={report.measuredAt} />
+            · <SeoDate value={report.measuredAt} />
           </>
         )}
       </p>
@@ -187,7 +188,7 @@ function Field({
   given?: SeoDeviceVerdict["vitals"];
   directions?: NonNullable<Row["verdict"]>["trend"];
 }) {
-  const t = useSeoResultTranslations("App.Seo.pageSpeed");
+  const t = useTranslations("App.Seo.pageSpeed");
   if (field.status !== "measured") return <p>{t(field.status)}</p>;
   const first = field.period && seoSpeedDay(field.period.first);
   const last = field.period && seoSpeedDay(field.period.last);
@@ -198,7 +199,7 @@ function Field({
         {first && last && (
           <>
             {" "}
-            · <SeoPeriod report from={first} to={last} />
+            · <SeoPeriod from={first} to={last} />
           </>
         )}
       </p>
@@ -224,7 +225,7 @@ export function SeoSpeedDetail({
   pageUrl: string;
   devices: Row[];
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   return (
     <div className="min-w-0">
       <p className="mb-3 max-w-prose text-xs text-muted-foreground">
@@ -306,17 +307,16 @@ export function SeoPageSpeed({
   rows: Row[] | undefined;
   at: Date | string;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   if (!rows?.length) return null;
   return (
     <section
-      lang="en"
       aria-label={t("pageSpeed.title")}
       className="min-w-0 space-y-4 text-sm"
     >
       <div className="flex flex-wrap items-baseline gap-2">
         <span className="text-xs text-muted-foreground">
-          {t("pageSpeed.date")} <SeoDate report day value={at} />
+          {t("pageSpeed.date")} <SeoDate day value={at} />
         </span>
       </div>
       {Array.from(

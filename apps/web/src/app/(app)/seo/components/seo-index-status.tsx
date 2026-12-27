@@ -8,7 +8,6 @@ import { seoIndexReviewState } from "@sokosumi/utils";
 import { CircleAlert, CircleCheck, CircleHelp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDate } from "./seo-date";
 import { SeoIndexNote, SeoIndexReason } from "./seo-index-triage";
@@ -109,7 +108,6 @@ export function SeoIndexStatus({
   workspace: ProjectSeoWorkspace;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const { inView, pages, notes, assessments, alone, unanswered } =
     seoIndexStatusView(workspace);
   const notesOf = (pageUrl: string) =>
@@ -121,9 +119,7 @@ export function SeoIndexStatus({
     <SeoSection
       title={t("index.title")}
       description={
-        unanswered > 0
-          ? result("index.unanswered", { count: unanswered })
-          : null
+        unanswered > 0 ? t("index.unanswered", { count: unanswered }) : null
       }
     >
       <ul className={cn(HOLDER_ITEM_CLASS, "divide-y")}>
@@ -156,7 +152,7 @@ export function SeoIndexStatus({
                       !fine && "text-muted-foreground",
                     )}
                   />
-                  {result(`index.state.${state}`)}
+                  {t(`index.state.${state}`)}
                 </span>
                 {page.coverageState ? (
                   <>
@@ -164,8 +160,8 @@ export function SeoIndexStatus({
                     <span aria-hidden className="text-muted-foreground">
                       ·
                     </span>
-                    <span className="text-muted-foreground">
-                      {result("indexReview.googleReason", {
+                    <span lang="" dir="auto" className="text-muted-foreground">
+                      {t("indexReview.googleReason", {
                         reason: page.coverageState,
                       })}
                     </span>
@@ -186,15 +182,14 @@ export function SeoIndexStatus({
                     }
                   >
                     {noteStates[0] === "unknown"
-                      ? result("index.state.unknown")
-                      : result(`indexReview.state.${noteStates[0]}`)}
+                      ? t("index.state.unknown")
+                      : t(`indexReview.state.${noteStates[0]}`)}
                   </SeoState>
                 ) : null}
               </p>
               {hasUnavailableInspection && (
                 <p className="text-xs text-muted-foreground">
-                  {result("index.resultDate")}{" "}
-                  <SeoDate report day value={page.checkedAt} />
+                  {t("index.resultDate")} <SeoDate day value={page.checkedAt} />
                 </p>
               )}
               {/* Beside a note row that names its URL, every row names its own. */}
@@ -202,13 +197,12 @@ export function SeoIndexStatus({
                 <SeoPageLink url={page.pageUrl} />
               ) : null}
               <p className="text-muted-foreground text-sm">
-                {result("index.lastCrawl")}{" "}
-                <SeoDate report value={page.lastCrawlTime} day />
+                {t("index.lastCrawl")}{" "}
+                <SeoDate value={page.lastCrawlTime} day />
               </p>
               {canonical ? (
                 <p className="text-sm">
-                  {result("index.otherCanonical")}{" "}
-                  <SeoPageLink url={canonical} />
+                  {t("index.otherCanonical")} <SeoPageLink url={canonical} />
                 </p>
               ) : null}
               {derived ? (
@@ -236,8 +230,8 @@ export function SeoIndexStatus({
                   seoIndexReviewState(note) === "unavailable" ? (
                     <details>
                       <SeoFoldSummary className="min-h-9 text-xs text-muted-foreground">
-                        {result("planning.inspectionHistory")} ·{" "}
-                        <SeoDate report day value={note.checkedAt} />
+                        {t("planning.inspectionHistory")} ·{" "}
+                        <SeoDate day value={note.checkedAt} />
                       </SeoFoldSummary>
                       <div className="mt-2">
                         <SeoIndexNote assessment={note} alone={false} />

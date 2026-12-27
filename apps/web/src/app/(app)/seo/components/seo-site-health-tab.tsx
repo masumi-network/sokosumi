@@ -3,10 +3,11 @@
 import { Play } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
 import {
   matchesMediaQuery,
   REDUCED_MOTION_MEDIA_QUERY,
@@ -62,6 +63,15 @@ export function SeoSiteHealthTab({
   const wanted = jumpTarget ?? choice;
   // A link to a sub tab whose section has no data now opens the first sub tab with data.
   const view = wanted && views.includes(wanted) ? wanted : first;
+  const viewList = useRef<HTMLDivElement>(null);
+  useScrollChildIntoViewX(
+    viewList,
+    () =>
+      viewList.current?.querySelector<HTMLElement>(
+        '[role="tab"][data-state="active"]',
+      ),
+    view,
+  );
   const urlValue = (next: SeoAdvancedView) => (next === first ? null : next);
 
   function bindJumpAnchor(node: HTMLElement | null) {
@@ -193,6 +203,7 @@ export function SeoSiteHealthTab({
           className="gap-4"
         >
           <TabsList
+            ref={viewList}
             aria-label={t("health.views.label")}
             // Five tabs pass a phone's width: the row scrolls on its own, never the page.
             className="scroll-edge-x max-w-full justify-start overflow-x-auto [scrollbar-width:none]"

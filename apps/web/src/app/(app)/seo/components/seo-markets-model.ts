@@ -6,17 +6,17 @@ export const SEO_UNKNOWN_COUNTRY = "ZZZ";
 /** The alpha-2 region of a stored country key: Kosovo stays Google's XKX, as it has no ISO alpha-2 code (XK is user-assigned). */
 export const seoCountryRegion = (key: string) => (key === "XKX" ? "XK" : key);
 
-const regions = new Intl.DisplayNames(["en"], { type: "region" });
-const languages = new Intl.DisplayNames(["en"], { type: "language" });
-export const countryName = (code: string) => {
+export const countryName = (code: string, locale = "en") => {
+  const regions = new Intl.DisplayNames([locale], { type: "region" });
   const region = seoCountryRegion(code);
   return /^[A-Z]{2}$/.test(region) ? (regions.of(region) ?? code) : code;
 };
-export const marketName = (country: string, language: string) =>
+export const marketName = (country: string, language: string, locale = "en") =>
   [
-    countryName(country),
+    countryName(country, locale),
     /^[a-z]{2,3}$/i.test(language)
-      ? (languages.of(language) ?? language)
+      ? (new Intl.DisplayNames([locale], { type: "language" }).of(language) ??
+        language)
       : language,
   ].join(" · ");
 

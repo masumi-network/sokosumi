@@ -882,7 +882,7 @@ describe("SEO workspace integration", () => {
     expect(evidence).toBeVisible();
   });
 
-  it("keeps the issue verdict and its severity list in English on a German workspace", () => {
+  it("explains the English report and summarizes rule severity in the workspace language", () => {
     const workspace = seoTestCheckedAudit();
     const observed = workspace.observations[0];
     observed.issues = 2;
@@ -928,9 +928,10 @@ describe("SEO workspace integration", () => {
       </QueryClientProvider>,
     );
     const verdict = screen.getByTestId("seo-agent-verdict");
-    expect(verdict).toHaveAttribute("lang", "en");
+    expect(screen.getByText(german.App.Seo.reportLanguage)).toBeVisible();
+    expect(verdict).toHaveAttribute("lang", "de");
     expect(verdict).toHaveTextContent(
-      "2 issues found in the last check: 1 high impact and 1 low impact",
+      "2 Probleme in der letzten Prüfung gefunden: 1 schwerwiegend und 1 gering",
     );
   });
 
@@ -1056,7 +1057,7 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace);
     // The headline and the list under it count the same rows.
     expect(await screen.findByTestId("seo-agent-verdict")).toHaveTextContent(
-      "3 things to fix: 2 high impact and 1 low impact",
+      "3 fixes listed here: 2 high severity and 1 low severity",
     );
     for (const title of ["Fix one", "Fix two", "Fix three"])
       expect(
@@ -1109,7 +1110,7 @@ describe("SEO workspace integration", () => {
     );
     renderWorkspace(workspace);
     const verdict = await screen.findByTestId("seo-agent-verdict");
-    expect(verdict).toHaveTextContent("1 thing to fix");
+    expect(verdict).toHaveTextContent("1 fix listed here");
     // A viewer has no lead step; the row stayed under the chart, far from the headline that counted it.
     const card = verdict.parentElement;
     if (!card) throw new Error("Missing verdict card");
@@ -1119,11 +1120,14 @@ describe("SEO workspace integration", () => {
   });
 
   it.each([
-    ["recommended", "1 thing to fix: 1 high impact. 2 suggestions to review"],
+    [
+      "recommended",
+      "1 fix listed here: 1 high severity. 2 suggestions to review",
+    ],
     // The fix has a Task, so no row fixes the issue: the headline says what the check found.
     [
       "task_created",
-      "1 issue found in the last check: 1 high impact. 2 suggestions to review",
+      "1 issue found in the last check: 1 high severity. 2 suggestions to review",
     ],
   ] as const)(
     "names the suggestions of the Agent tab list apart from its fixes: fix %s",
@@ -2571,8 +2575,12 @@ describe("SEO workspace integration", () => {
     // "Other dates" stands in the page header, over the card.
     const dates = screen.getByRole("button", { name: "Other dates" });
     await user.click(dates);
-    // A calendar under the stop, on the month of the first check, with the days of a check marked in words too.
+    // The calendar opens on the visible check. The previous month still marks earlier checks.
     const calendar = await screen.findByRole("dialog");
+    expect(within(calendar).getByText("November 2026")).toBeVisible();
+    await user.click(
+      within(calendar).getByRole("button", { name: "Previous month" }),
+    );
     expect(within(calendar).getByText("October 2026")).toBeVisible();
     within(calendar).getByRole("button", {
       name: /October 28th, 2026, Day with a check/,
@@ -4138,7 +4146,7 @@ describe("SEO workspace integration", () => {
           expect(screen.queryByTestId("seo-agent-statistics")).toBeNull(),
         );
         // The upkeep line still waits on something: the tab does not say that nothing is waiting.
-        expect(screen.queryByText(/^Nothing is waiting/)).toBeNull();
+        expect(screen.queryByText(/^Nothing needs your attention/)).toBeNull();
         if (button)
           expect(
             within(said.parentElement as HTMLElement).getByRole("button", {
@@ -4205,7 +4213,7 @@ describe("SEO workspace integration", () => {
     // A hidden line with no upkeep message leaves the tab to say so: it is not blank.
     expect(
       await screen.findByText(
-        "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
+        "Nothing needs your attention right now. Connected Google accounts update automatically.",
       ),
     ).toBeVisible();
     cleanup();
@@ -4658,8 +4666,8 @@ describe("SEO workspace integration", () => {
     // The figure names the numbers; its period is part of its name.
     expect(
       screen.getByRole("button", {
-        // The period is in the name only; a name joins its parts with a space.
-        name: /^2 clicks · 35 impressions ?, Jan 1\W+2, 2026$/,
+        // Keep the reporting period alongside the counts.
+        name: /^2 clicks · 35 impressions · Jan 1\W+2, 2026$/,
       }),
     ).toHaveAttribute("data-testid", "seo-agent-traffic");
     unmount();
@@ -6157,7 +6165,7 @@ describe("SEO workspace integration", () => {
     expect(
       within(dialog).queryByRole("combobox", { name: "Check type" }),
     ).toBeNull();
-    expect(summary.getByText("All pages")).toBeVisible();
+    expect(summary.getByText(workspace.pages[0].url)).toBeVisible();
     expect(
       within(dialog).getByTestId("seo-schedule-commitment"),
     ).toHaveTextContent("4 runs · From 750 credits per run");
@@ -6353,7 +6361,7 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace, "from=2026-11-01&to=2026-11-02");
     expect(screen.queryByText(messages.App.Seo.setup.title)).toBeNull();
     await user.click(
-      screen.getByRole("button", { name: "Clear activity dates" }),
+      screen.getByRole("button", { name: "Clear activity date filter" }),
     );
     await waitFor(() => {
       expect(screen.getByLabelText(messages.App.Seo.dateFrom)).toHaveValue("");
@@ -7869,7 +7877,7 @@ describe("SEO workspace integration", () => {
     );
     expect(
       screen.getByText(
-        "Rank and backlink numbers need paid search data, which is off in this workspace.",
+        "Rankings and backlinks require search data that costs credits, which is off in this workspace.",
       ),
     ).toBeVisible();
   });
@@ -8256,7 +8264,7 @@ describe("SEO workspace integration", () => {
     );
     expect(write).toHaveBeenLastCalledWith(
       [
-        "Make only the change described below, then check the page again.",
+        messages.App.Seo.actions.copyAgentLead,
         "Fix the page title",
         "Page: https://example.com/",
         "A descriptive search result",
@@ -8542,7 +8550,7 @@ describe("SEO workspace integration", () => {
       "Write a descriptio",
       "Add a main heading",
       "Describe the image",
-      "No competitor has ",
+      "No competitors che",
     ]);
     // One page: the row needs no page.
     expect(within(row!).queryByRole("link")).toBeNull();
@@ -9207,11 +9215,11 @@ describe("SEO workspace integration", () => {
     // The Agent tab says the issue count once, in its headline, and shows the keyword numbers.
     expect(
       await screen.findByRole("heading", {
-        name: "1 issue found in the last check: 1 high impact",
+        name: "1 issue found in the last check: 1 high severity",
       }),
     ).toBeVisible();
     expect(
-      screen.getAllByText("1 issue found in the last check: 1 high impact"),
+      screen.getAllByText("1 issue found in the last check: 1 high severity"),
     ).toHaveLength(1);
     expect(
       screen.queryByRole("heading", { name: "The agent proposes" }),
@@ -9227,7 +9235,7 @@ describe("SEO workspace integration", () => {
     // Every checked keyword has a number: the figure names no share of them, only the keywords it adds up.
     expect(
       within(figures).getByRole("button", {
-        name: "810 searches a month across 2 tracked keywords",
+        name: "810 estimated searches a month · 2 tracked keywords",
       }),
     ).toBeVisible();
     // Earlier-check findings render inline in Fixes & actions with a "Still open" badge.

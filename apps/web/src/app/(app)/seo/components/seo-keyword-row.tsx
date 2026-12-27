@@ -2,16 +2,11 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { Monitor, Smartphone } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Fragment } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { SeoPeriod } from "./seo-date";
 import {
   hasConversionDetails,
@@ -90,8 +85,8 @@ export function SeoKeywordRow({
   onToggleOpen: () => void;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const locale = useLocale();
+  const format = useFormatter();
   const { lead: row, reads, volume, sources } = group;
 
   const lastRead = reads.at(0);
@@ -160,12 +155,12 @@ export function SeoKeywordRow({
     <Fragment>
       <TableRow>
         <TableCell className="min-w-40 whitespace-normal">
-          <p className="font-medium break-words">
+          <p className="font-medium wrap-anywhere">
             <bdi lang={row.languageCode ?? ""}>{row.keyword}</bdi>
           </p>
           {group.guidance && (
-            <p lang="en" className="text-muted-foreground text-xs">
-              {result(`keywords.guidance.${group.guidance}`)}
+            <p lang={locale} className="text-muted-foreground text-xs">
+              {t(`keywords.guidance.${group.guidance}`)}
             </p>
           )}
           {row.pageUrl ? (
@@ -179,15 +174,15 @@ export function SeoKeywordRow({
             ) : null
           ) : (
             <span className="text-muted-foreground text-xs">
-              {result("keywords.anyPage")}
+              {t("keywords.anyPage")}
             </span>
           )}
           {row.version > 0 &&
           manyPages &&
           (target ? target.url !== row.pageUrl || !pageNamed : row.pageUrl) ? (
             <p className="text-muted-foreground mt-0.5 text-xs">
-              {result("keywords.target")}:{" "}
-              {target?.label || target?.url || result("keywords.anyPage")}
+              {t("keywords.target")}:{" "}
+              {target?.label || target?.url || t("keywords.anyPage")}
             </p>
           ) : null}
           <SeoKeywordDemand group={strategyGroup} keyword={row.keyword} />
@@ -203,11 +198,7 @@ export function SeoKeywordRow({
         </TableCell>
         {shown.market ? (
           <TableCell data-label={t("keywords.market")}>
-            {seoMarketName(
-              SEO_RESULT_LOCALE,
-              row.countryCode,
-              row.languageCode,
-            )}
+            {seoMarketName(locale, row.countryCode, row.languageCode)}
           </TableCell>
         ) : null}
         {shown.position ? (
@@ -220,13 +211,13 @@ export function SeoKeywordRow({
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   {positionLines.map((line) => {
                     const deviceLabel = line.device
-                      ? result(`analysis.${line.device}`)
+                      ? t(`analysis.${line.device}`)
                       : null;
                     const outsideText = line.checkedResults
-                      ? result("keywords.notInTop", {
+                      ? t("keywords.notInTop", {
                           depth: line.checkedResults,
                         })
-                      : result("keywords.notFound");
+                      : t("keywords.notFound");
                     const tooltip = deviceLabel
                       ? line.position !== null
                         ? `${deviceLabel}: #${format.number(line.position)}`
@@ -273,11 +264,9 @@ export function SeoKeywordRow({
                   })}
                 </div>
                 {olderDay && compactOlderDay ? (
-                  <SeoTooltip
-                    content={`${result("observed")}: ${dayOf(olderDay)}`}
-                  >
+                  <SeoTooltip content={`${t("observed")}: ${dayOf(olderDay)}`}>
                     <p className="text-muted-foreground w-fit cursor-default text-xs whitespace-nowrap">
-                      <span className="sr-only">{result("observed")}: </span>
+                      <span className="sr-only">{t("observed")}: </span>
                       <time dateTime={new Date(olderDay).toISOString()}>
                         {compactOlderDay}
                       </time>
@@ -288,7 +277,7 @@ export function SeoKeywordRow({
             ) : queries && average?.averagePosition ? (
               <>
                 <p>
-                  {result("keywords.searchConsoleAverage", {
+                  {t("keywords.searchConsoleAverage", {
                     position: format.number(average.averagePosition, {
                       minimumFractionDigits: 1,
                       maximumFractionDigits: 1,
@@ -297,13 +286,10 @@ export function SeoKeywordRow({
                   })}
                 </p>
                 <p className="text-muted-foreground text-xs">
-                  {result("keywords.searchConsoleNote")} ·{" "}
-                  <SeoPeriod
-                    report
-                    {...seoQueryPeriod(queries, model.data.metrics)}
-                  />
+                  {t("keywords.searchConsoleNote")} ·{" "}
+                  <SeoPeriod {...seoQueryPeriod(queries, model.data.metrics)} />
                   {queries.truncated
-                    ? ` · ${result("queries.truncated", { count: queries.rowLimit })}`
+                    ? ` · ${t("queries.truncated", { count: queries.rowLimit })}`
                     : null}
                 </p>
               </>
@@ -311,22 +297,19 @@ export function SeoKeywordRow({
               <>
                 <p>
                   {cellSaysEmpty
-                    ? result("keywords.trendEmpty")
+                    ? t("keywords.trendEmpty")
                     : queries.truncated
-                      ? result("keywords.notInKeptRows", {
+                      ? t("keywords.notInKeptRows", {
                           count: queries.rowLimit,
                         })
-                      : result("keywords.notListed")}
+                      : t("keywords.notListed")}
                 </p>
                 <p className="text-muted-foreground text-xs">
-                  <SeoPeriod
-                    report
-                    {...seoQueryPeriod(queries, model.data.metrics)}
-                  />
+                  <SeoPeriod {...seoQueryPeriod(queries, model.data.metrics)} />
                 </p>
               </>
             ) : (
-              result(
+              t(
                 keywordReadFailed({ reads, sources })
                   ? "keywords.readFailed"
                   : "keywords.unavailable",
@@ -340,8 +323,8 @@ export function SeoKeywordRow({
             data-label={t("keywords.volume")}
           >
             {volume === null ? (
-              <span lang="en" className="text-muted-foreground">
-                {result("none")}
+              <span lang={locale} className="text-muted-foreground">
+                {t("none")}
               </span>
             ) : (
               <SeoBarNumber value={volume} max={mostSearched} />
@@ -405,8 +388,8 @@ export function SeoKeywordRow({
           <TableCell colSpan={columns} className="whitespace-normal">
             <div className="space-y-3">
               {group.guidance && (
-                <p lang="en" className="text-sm">
-                  {result(`keywords.shortlist.${group.guidance}`)}
+                <p lang={locale} className="text-sm">
+                  {t(`keywords.shortlist.${group.guidance}`)}
                 </p>
               )}
               {hasDetails ? <SeoConversionDetails {...group} /> : null}

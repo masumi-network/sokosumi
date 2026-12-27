@@ -2,8 +2,7 @@ import type {
   ProjectSeoMetric,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
-import { seoResultFormat } from "@/i18n/seo-result-messages";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { useFormatter, useTranslations } from "next-intl";
 import { SeoPeriod } from "./seo-date";
 import { seoSearchPeriodInsight } from "./seo-search-period-insight-model";
 
@@ -16,14 +15,14 @@ export function SeoSearchPeriodInsight({
   metrics: ProjectSeoMetric[];
   scope: ProjectSeoWorkspace["scope"];
 }) {
-  const t = useSeoResultTranslations("App.Seo.traffic.periodInsight");
+  const format = useFormatter();
+  const t = useTranslations("App.Seo.traffic.periodInsight");
   const finding = seoSearchPeriodInsight(sharing, metrics, scope);
   const pages = scope.pageIds.length;
   if (!finding || !pages) return null;
-  const number = (n: number) =>
-    seoResultFormat.number(n, { maximumFractionDigits: 1 });
+  const number = (n: number) => format.number(n, { maximumFractionDigits: 1 });
   return (
-    <div lang="en" className="space-y-1 border-t pt-3 text-sm">
+    <div className="space-y-1 border-t pt-3 text-sm">
       <h4 className="font-medium">{t("title")}</h4>
       <p className="text-muted-foreground">
         {t("scope", { count: pages, property: finding.property })}
@@ -32,7 +31,7 @@ export function SeoSearchPeriodInsight({
       <dl className="tabular-nums">
         <div>
           <dt className="inline">
-            <SeoPeriod report {...finding.previous} />
+            <SeoPeriod {...finding.previous} />
           </dt>{" "}
           <dd className="inline">
             ·{" "}
@@ -45,7 +44,7 @@ export function SeoSearchPeriodInsight({
         </div>
         <div>
           <dt className="inline">
-            <SeoPeriod report {...finding.current} />
+            <SeoPeriod {...finding.current} />
           </dt>{" "}
           <dd className="inline">
             ·{" "}

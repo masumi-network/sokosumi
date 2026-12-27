@@ -837,7 +837,9 @@ describe("SEO Traffic search type", () => {
     expect(
       screen.getByText("This search type has no query data"),
     ).toBeVisible();
-    expect(screen.getByText("Clicks by device: Mobile 100%")).toBeVisible();
+    expect(
+      screen.getByText("Clicks by device: Mobile 3/3 (100%)"),
+    ).toBeVisible();
     await userEvent.click(
       screen.getByRole("button", { name: "View all: Markets" }),
     );
@@ -1170,7 +1172,7 @@ describe("SEO Traffic key events", () => {
     ]);
     renderTraffic(workspace, "&trafficView=pages");
     expect(topPagesTable()).toHaveTextContent(
-      "Google Analytics recorded no key events for these pages.",
+      "Google Analytics shows no key events for these pages.",
     );
     cleanup();
     renderTraffic(twoPageWorkspace(), "&trafficView=pages");
@@ -1524,4 +1526,35 @@ describe("SEO Traffic branded split", () => {
       ),
     );
   });
+});
+
+it("does not call the first country the leader when search clicks are tied", () => {
+  const workspace = twoPageWorkspace();
+  const countries = (clicks: number[]) => ({
+    rowLimit: 250,
+    truncated: false,
+    rows: clicks.map((count, i) => ({
+      key: ["DE", "US"][i],
+      clicks: count,
+      impressions: 20,
+      ctr: count / 20,
+      averagePosition: 4,
+    })),
+  });
+  const breakdown = {
+    observationId: "c6b8a2c4-5b8e-4f0e-9a51-1f2f8a3f7c11",
+    propertyId: "sc-domain:example.com",
+    from: "2026-01-01",
+    to: "2026-01-02",
+    observedAt: new Date("2026-01-03T00:00:00Z"),
+  };
+  workspace.searchBreakdown = { ...breakdown, countries: countries([1, 1]) };
+  renderTraffic(workspace);
+  expect(screen.queryByText(/Most search clicks by country/)).toBeNull();
+  cleanup();
+  workspace.searchBreakdown = { ...breakdown, countries: countries([1, 2]) };
+  renderTraffic(workspace);
+  expect(
+    screen.getByText("Most search clicks by country: United States"),
+  ).toBeVisible();
 });

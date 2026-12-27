@@ -10,7 +10,6 @@ import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
 } from "@/components/ui/holder-surface";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
   type SeoFixesQueue,
@@ -110,7 +109,6 @@ export function SeoActionsUnified({
   onOpenPromotion,
 }: SeoActionsUnifiedProps) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const {
     overview,
     planMessage,
@@ -515,7 +513,7 @@ export function SeoActionsUnified({
           !model.data.strategy?.actions.length
         ) ? (
           <p className="text-muted-foreground px-2 text-sm">
-            {result("actions.checksIncompleteBody")}
+            {t("actions.checksIncompleteBody")}
           </p>
         ) : null}
 

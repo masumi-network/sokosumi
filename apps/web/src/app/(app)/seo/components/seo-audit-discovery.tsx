@@ -1,8 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { useFormatter, useTranslations } from "next-intl";
 import { seoWorkspaceOwner } from "@/lib/seo/owner";
 import { SeoConsoleExportActions } from "./seo-console-export-actions";
 
@@ -19,8 +16,8 @@ export function SeoDiscoveryActions({
   evidence: Evidence;
   embedded?: boolean;
 }) {
-  const t = useSeoResultTranslations("App.Seo.discovery");
-  const format = useSeoResultFormatter();
+  const t = useTranslations("App.Seo.discovery");
+  const format = useFormatter();
   const formatDate = (value: Date | string) =>
     format.dateTime(new Date(value), {
       dateStyle: "medium",
@@ -28,7 +25,7 @@ export function SeoDiscoveryActions({
     });
   if (!evidence.actions.length && !evidence.changes.length) return null;
   return (
-    <section lang="en" className="min-w-0 space-y-4 text-sm">
+    <section className="min-w-0 space-y-4 text-sm">
       {!embedded && <h4 className="font-medium">{t("actions")}</h4>}
       {evidence.actions.length > 0 && (
         <ul className="space-y-2">
@@ -71,22 +68,23 @@ export function SeoDiscoveryActions({
 }
 
 export function SeoAuditDiscovery({ evidence }: { evidence: Evidence }) {
-  const t = useSeoResultTranslations("App.Seo.discovery");
-  const format = useSeoResultFormatter();
+  const source = useTranslations("App.Seo.indexReview");
+  const t = useTranslations("App.Seo.discovery");
+  const format = useFormatter();
   const formatDate = (value: Date | string) =>
     format.dateTime(new Date(value), {
       dateStyle: "medium",
       timeZone: "UTC",
     });
   return (
-    <details className="rounded-md border px-3" lang="en">
+    <details className="rounded-md border px-3">
       <SeoFoldSummary className="min-h-10 font-medium">
         {t("heading")}
       </SeoFoldSummary>
       <div className="space-y-3 pb-3">
         <p className="tabular-nums">
           {t(evidence.status, {
-            count: format.number(evidence.sitemaps.length),
+            count: evidence.sitemaps.length,
             date: formatDate(evidence.checkedAt),
           })}
         </p>
@@ -136,7 +134,9 @@ export function SeoAuditDiscovery({ evidence }: { evidence: Evidence }) {
               {evidence.inspections.map((p) => (
                 <li key={p.page}>
                   <p className="break-all">{p.page}</p>
-                  <p>{p.reason ?? p.verdict}</p>
+                  <p lang="" dir="auto">
+                    {source("googleReason", { reason: p.reason ?? p.verdict })}
+                  </p>
                   {p.canonical && (
                     <p className="break-all">
                       {t("canonical", { url: p.canonical })}

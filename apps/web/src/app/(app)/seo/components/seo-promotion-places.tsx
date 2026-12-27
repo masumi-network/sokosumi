@@ -223,17 +223,14 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
             // One site named more than once: one row that opens to its pages. It has the shape of a place row
             // (title, then a quiet line), so it never reads as a heading over the rows after it.
             const titles = new Set(
-              group.map(({ place }) => promotionPlaceTitle(place, result)),
+              group.map(({ place }) => promotionPlaceTitle(place, t)),
             );
             return (
               <li key={`site:${first.place.key}`}>
                 <details>
                   <SeoFoldSummary className="hover:bg-senary gap-3 rounded-none px-4 py-3 [&>svg]:text-muted-foreground">
                     <span className="min-w-0 flex-1 space-y-1">
-                      <span
-                        lang="en"
-                        className="block text-sm font-medium break-words"
-                      >
+                      <span className="block text-sm font-medium break-words">
                         {titles.size === 1 ? [...titles][0] : first.place.name}
                       </span>
                       <span className="text-muted-foreground block text-xs tabular-nums">
@@ -354,10 +351,9 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
             <div className="space-y-1 border-b px-6 pt-6 pb-4">
               <DialogTitle
                 id={dialogTitleId}
-                lang="en"
                 className="pe-8 text-lg leading-snug font-semibold break-words"
               >
-                {promotionPlaceTitle(selected.place, result)}
+                {promotionPlaceTitle(selected.place, t)}
               </DialogTitle>
               {selected.place.page ? (
                 <p
@@ -385,7 +381,7 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
                 model={model}
                 bodyId={dialogBodyId}
                 titleId={dialogTitleId}
-                note={result(`strategy.links.reason.${selected.place.reason}`)}
+                note={t(`strategy.links.reason.${selected.place.reason}`)}
               />
             </div>
           </DialogContent>
@@ -406,8 +402,7 @@ function PromotionPlaceRow({
   onOpen: () => void;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
-  const title = promotionPlaceTitle(place, result);
+  const title = promotionPlaceTitle(place, t);
   const placeUrl = place.action.place?.url ?? place.targetUrl;
 
   return (
@@ -425,7 +420,7 @@ function PromotionPlaceRow({
             onClick={onOpen}
             className="focus-visible:ring-ring rounded-sm text-start text-sm font-medium break-words after:absolute after:inset-0 focus-visible:ring-2 focus-visible:outline-none"
           >
-            <span lang="en">{title}</span>
+            <span>{title}</span>
           </button>
           {place.action.draft ? (
             <Badge variant="outline">{t("actions.promotion.draftReady")}</Badge>
@@ -486,19 +481,15 @@ function DismissedPromotionRow({
   onRestore: () => void;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const tooltips = useTranslations("App.Seo.tooltips");
   const { canEdit } = model.data.availableActions;
-  const title = promotionPlaceTitle(place, result);
+  const title = promotionPlaceTitle(place, t);
 
   return (
     <li className="flex items-center gap-3 px-3 py-2.5">
       <span className="min-w-0 flex-1 gap-3 self-center sm:flex sm:items-center">
         <span className="block min-w-0 sm:flex-1">
-          <span
-            lang="en"
-            className="text-muted-foreground block text-sm break-words"
-          >
+          <span className="text-muted-foreground block text-sm break-words">
             {title}
           </span>
           {place.page ? (
@@ -517,7 +508,7 @@ function DismissedPromotionRow({
               model.setReviewDismissed(
                 review,
                 true,
-                result("actions.dismissed.reasonSaved"),
+                t("actions.dismissed.reasonSaved"),
                 reason,
               )
             }

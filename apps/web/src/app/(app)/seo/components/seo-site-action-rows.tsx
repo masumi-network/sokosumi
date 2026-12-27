@@ -117,14 +117,13 @@ export function SeoCrawlActionRow({
   onOpenSiteHealth: (target: SeoSiteHealthJumpTarget) => void;
 }) {
   const ui = useTranslations("App.Seo");
-  const crawlT = useSeoResultTranslations("App.Seo.siteCrawl");
+  const crawlT = useTranslations("App.Seo.siteCrawl");
   const sampleNames = useSampleNames(workspace);
   const remainingCount = Math.max(0, item.total - item.sampleLabels.length);
   return (
     <SeoSiteActionRow
       rail={WORKLIST_RAIL[seoQueueRowBucket.crawl(item)]}
       title={crawlT(`checks.${item.check}`)}
-      titleLang="en"
       // The order of every row of the list: the pages first, the kind last.
       meta={metaLine([
         item.sampleLabels.length > 0 &&

@@ -9,7 +9,7 @@ import {
   Minus,
   Plus,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -27,10 +27,6 @@ import {
   SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import { useAbortController } from "@/hooks/effects/use-abort-controller";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
   SEO_MAP_BANDS,
@@ -90,8 +86,7 @@ export function SeoKeywordMap({
   model: SeoWorkspaceModel;
 }) {
   const t = useTranslations("App.Seo.keywords");
-  const result = useSeoResultTranslations("App.Seo.keywords");
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
   const hintId = useId();
   const subtitleId = useId();
   const { frame, size, transform, zoomBy, panBy, centerOn } = useSeoMapZoom();
@@ -179,9 +174,9 @@ export function SeoKeywordMap({
     format.number(value, { notation: "compact" });
   const position = (point: SeoKeywordPoint) =>
     point.group.best !== null
-      ? result("ranked", { position: point.group.best })
+      ? t("ranked", { position: point.group.best })
       : point.checked && point.group.reads.length
-        ? result("notFound")
+        ? t("notFound")
         : null;
   const assessmentOf = (point: SeoKeywordPoint) =>
     point.checked ? undefined : assessments.get(point.group.lead.id);
@@ -192,7 +187,7 @@ export function SeoKeywordMap({
   const reasonOf = (point: SeoKeywordPoint) =>
     assessmentOf(point)?.reason === "priority";
   const reasonText = (point: SeoKeywordPoint) =>
-    reasonOf(point) ? result("shortlist.label") : null;
+    reasonOf(point) ? t("shortlist.label") : null;
   const legendItems =
     legend.recommended > 0 ||
     legend.seasonal > 0 ||
@@ -202,14 +197,14 @@ export function SeoKeywordMap({
       : [];
   const details = (point: SeoKeywordPoint) => [
     // Said in words too: the ring of an idea is not the only sign.
-    ...(point.checked ? [] : [reasonText(point) ?? result("map.idea")]),
-    `${format.number(point.volume)} ${result("volumeUnit", { count: point.volume })}`,
-    result("map.difficulty", { value: Math.round(point.difficulty) }),
+    ...(point.checked ? [] : [reasonText(point) ?? t("map.idea")]),
+    `${format.number(point.volume)} ${t("volumeUnit", { count: point.volume })}`,
+    t("map.difficulty", { value: Math.round(point.difficulty) }),
     ...(position(point) ? [position(point) ?? ""] : []),
     ...(point.gain
       ? [
-          result("map.top10", { clicks: point.gain.top10 }),
-          result("map.top3", { clicks: point.gain.top3 }),
+          t("map.top10", { clicks: point.gain.top10 }),
+          t("map.top3", { clicks: point.gain.top3 }),
         ]
       : []),
   ];
@@ -298,17 +293,17 @@ export function SeoKeywordMap({
               id={subtitleId}
               className="text-muted-foreground block text-sm"
             >
-              {result("map.subtitle")}
+              {t("map.subtitle")}
             </span>
           </span>
           {/* The comparison toggle and zoom stand beside the title, not over the dots. */}
-          <span className="flex shrink-0 flex-wrap items-center gap-2">
+          <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             {canCompare ? (
               <fieldset
                 className={cn(
                   SEGMENTED_CONTROL_CLASS_NAME,
                   SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
-                  "min-w-0 overflow-x-auto",
+                  "min-w-0 flex-wrap",
                 )}
               >
                 <legend className="sr-only">{t("map.mode.label")}</legend>
@@ -320,7 +315,7 @@ export function SeoKeywordMap({
                     data-state={effectiveMode === option ? "on" : "off"}
                     className={cn(
                       SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                      "flex-none text-xs",
+                      "h-auto min-h-8 max-w-full flex-none py-1 text-xs whitespace-normal wrap-anywhere max-sm:min-h-10",
                     )}
                     onClick={() => setMode(option)}
                   >
@@ -401,7 +396,7 @@ export function SeoKeywordMap({
                 {leadIdea.group.lead.keyword}
               </bdi>
               {" · "}
-              {result("shortlist.clicks", { count: leadIdea.gain?.top10 ?? 0 })}
+              {t("shortlist.clicks", { count: leadIdea.gain?.top10 ?? 0 })}
             </button>
           </p>
         )}
@@ -418,7 +413,7 @@ export function SeoKeywordMap({
           <span className="sr-only" id={hintId}>
             {t("map.hint")}
           </span>
-          <p lang="en" className="sr-only" role="status">
+          <p className="sr-only" role="status">
             {focus ? (
               <>
                 <bdi lang={focus.group.lead.languageCode ?? ""}>
@@ -612,7 +607,6 @@ export function SeoKeywordMap({
                 {focus ? (
                   <div
                     aria-hidden
-                    lang="en"
                     data-testid="seo-keyword-card"
                     className="bg-popover text-popover-foreground pointer-events-none absolute z-10 w-max max-w-[min(20rem,100%)] rounded-md border px-3 py-2 text-xs shadow-md"
                     // In the other half of the frame from the dot: it never covers the dot or leaves the screen.
@@ -624,7 +618,7 @@ export function SeoKeywordMap({
                       </bdi>
                     </p>
                     <p className="text-muted-foreground tabular-nums">
-                      {result("map.preview", {
+                      {t("map.preview", {
                         volume: focus.volume,
                         value: Math.round(focus.difficulty),
                       })}
@@ -694,7 +688,7 @@ export function SeoKeywordMap({
                     className="absolute -translate-x-1/2 whitespace-nowrap"
                     style={{ left: at ?? `${middle}%` }}
                   >
-                    {result(`difficulty.${band}`)}
+                    {t(`difficulty.${band}`)}
                   </span>
                 ) : null;
               })}

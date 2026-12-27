@@ -13,9 +13,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useSeoBreakdownNames } from "./seo-breakdown";
+import { SeoDate, SeoPeriod } from "./seo-date";
 import { SeoLandingEngagement } from "./seo-landing-engagement";
 import { SeoSearchQueries } from "./seo-search-queries";
 import { SeoPageLink, SeoSection, seoSiteUrl } from "./seo-shared";
+import { seoQueryPeriod } from "./seo-statistics-model";
 import {
   type SeoTrafficView,
   seoBreakdownShown,
@@ -64,7 +66,20 @@ export function SeoTrafficOverview({
       )}
       {overview.queries.length ? (
         // Side by side only where both lists keep a readable name column: the section's width says it, not the page's.
-        <div className="@container min-w-0">
+        <div className="@container min-w-0 space-y-2">
+          {model.data.searchQueries ? (
+            <p className="text-muted-foreground text-xs">
+              {t("statistics.search_console")} ·{" "}
+              <SeoPeriod
+                {...seoQueryPeriod(
+                  model.data.searchQueries,
+                  model.data.metrics,
+                )}
+              />{" "}
+              · {t("queries.lastSynced")}{" "}
+              <SeoDate value={model.data.searchQueries.observedAt} />
+            </p>
+          ) : null}
           <div className="grid min-w-0 grid-cols-1 gap-6 @2xl:grid-cols-2">
             <SeoSection
               title={t("traffic.overview.topQueries")}
@@ -92,7 +107,7 @@ export function SeoTrafficOverview({
                   {overview.pages.map((row) => (
                     <TableRow key={row.pageUrl}>
                       <TableCell className="min-w-0 whitespace-normal">
-                        <SeoPageLink url={row.pageUrl} site={site} clamp />
+                        <SeoPageLink url={row.pageUrl} site={site} />
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
                         {format.number(row.clicks)}
@@ -138,7 +153,7 @@ export function SeoTrafficOverview({
                     devices: devices.shares
                       .map(
                         (row) =>
-                          `${names.device(row.key)} ${percent(row.share)}`,
+                          `${names.device(row.key)} ${format.number(row.count)}/${format.number(devices.total)} (${percent(row.share)})`,
                       )
                       .join(" · "),
                   },
@@ -174,7 +189,7 @@ function OverviewTable({
         <TableHeader>
           <TableRow>
             <TableHead>{name}</TableHead>
-            <TableHead className="w-32 text-right">
+            <TableHead className="w-2/5 text-right whitespace-normal wrap-anywhere sm:w-32">
               {t("queries.clicks")}
             </TableHead>
           </TableRow>

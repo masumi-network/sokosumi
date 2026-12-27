@@ -75,6 +75,12 @@ export function SeoActionsPageFilter({
               {totalCount}
             </span>
           </SelectItem>
+          {options.reduce((total, page) => total + page.count, 0) !==
+          totalCount ? (
+            <p className="text-muted-foreground max-w-64 px-2 py-1 text-xs whitespace-normal wrap-anywhere">
+              {t("actions.queue.pageCounts")}
+            </p>
+          ) : null}
           {options.map((option) => (
             <SelectItem key={option.id} value={option.id}>
               <bdi className="min-w-0 wrap-anywhere">{option.label}</bdi>

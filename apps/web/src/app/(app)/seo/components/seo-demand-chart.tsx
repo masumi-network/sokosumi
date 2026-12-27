@@ -1,11 +1,7 @@
 "use client";
-
-import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { SeoSearchNotes } from "./seo-search-notes";
 import { seoMarketName } from "./seo-shared";
 import { seoDemandAxis, type seoKeywordDemand } from "./seo-summary-model";
 
@@ -32,8 +28,9 @@ export function SeoDemandChart({
   /** Opens the keyword where its results are listed. */
   onOpenKeyword: (keyword: string) => void;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const t = useTranslations("App.Seo");
+  const locale = useLocale();
+  const format = useFormatter();
   const axis = seoDemandAxis(demand.max);
   const percent = (value: number) => (value / axis.top) * 100;
   // The scale lines of one row. Rows touch, so the lines read as one grid.
@@ -53,7 +50,7 @@ export function SeoDemandChart({
   );
   return (
     <figure
-      lang="en"
+      lang={locale}
       // The card around it belongs to the Agent tab's pictures.
       className="space-y-3"
       data-testid="seo-demand-chart"
@@ -65,6 +62,7 @@ export function SeoDemandChart({
         <span className="text-muted-foreground block text-xs">
           {t("agent.demand.unit")}
         </span>
+        <SeoSearchNotes chart />
       </figcaption>
       <div>
         {/* A phone shows the three most searched keywords: five bars were one screen before the first step. */}
@@ -94,21 +92,19 @@ export function SeoDemandChart({
                   .filter(Boolean)
                   .join(" · ")}
               >
-                <p className="flex items-baseline justify-between gap-x-2 max-sm:pt-1.5">
-                  <span className="flex min-w-0 items-baseline gap-1">
-                    {/* The name truncates in its own box, so a ring around it would be cut: focus shows as a
-                        thick underline. The market stays beside the name. */}
+                <p className="flex flex-wrap items-baseline justify-between gap-x-2 max-sm:pt-1.5">
+                  <span className="flex min-w-0 flex-wrap items-baseline gap-1">
                     <button
                       type="button"
-                      className="min-w-0 cursor-pointer truncate text-left underline-offset-4 outline-none hover:underline focus-visible:underline focus-visible:decoration-2"
+                      className="min-w-0 cursor-pointer text-left wrap-anywhere underline-offset-4 outline-none hover:underline focus-visible:underline focus-visible:decoration-2"
                       onClick={() => onOpenKeyword(row.keyword)}
                     >
                       <bdi lang={row.languageCode ?? ""}>{row.keyword}</bdi>
                     </button>
                     {demand.manyMarkets ? (
-                      <span className="text-muted-foreground shrink-0 text-xs">
+                      <span className="text-muted-foreground wrap-anywhere text-xs">
                         {seoMarketName(
-                          SEO_RESULT_LOCALE,
+                          locale,
                           row.countryCode,
                           row.languageCode,
                         )}
@@ -117,7 +113,7 @@ export function SeoDemandChart({
                   </span>
                   {/* The position shows only where the check found the page: the figure under the verdict counts the rest. */}
                   {position ? (
-                    <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                    <span className="text-muted-foreground wrap-anywhere text-xs tabular-nums">
                       {position}
                     </span>
                   ) : null}

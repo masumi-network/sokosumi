@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink, Files } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,7 +12,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
 import { seoWorkspaceOwner } from "@/lib/seo/owner";
 import { SeoAuditSearchConsole } from "./seo-audit-search-console";
 import { SeoConsoleExports } from "./seo-console-exports";
@@ -68,6 +67,7 @@ export function SeoReportFileSelection({
   view = "files",
 }: SeoReportFileProps & { view?: "files" | "console" }) {
   const t = useTranslations("App.Seo");
+  const locale = useLocale();
   const fileText = useTranslations("Components.DocumentViewer");
   const id = useId();
   const newTabId = useId();
@@ -95,7 +95,7 @@ export function SeoReportFileSelection({
       {options.length > 1 ? (
         <SeoField id={id} label={t("reportFiles.run")}>
           <SeoSelect
-            lang={SEO_RESULT_LOCALE}
+            lang={locale}
             id={id}
             options={options}
             value={taskId}
@@ -103,9 +103,7 @@ export function SeoReportFileSelection({
           />
         </SeoField>
       ) : (
-        <p lang={SEO_RESULT_LOCALE} className="text-muted-foreground text-sm">
-          {options[0].label}
-        </p>
+        <p className="text-muted-foreground text-sm">{options[0].label}</p>
       )}
       {(model.data.history.evidenceLimited ?? model.data.history.limited) && (
         <p className="text-muted-foreground text-sm">

@@ -62,7 +62,9 @@ it("loads private comparisons on demand and shows blank anchor text and matching
   });
   mount();
   expect(action).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByText("Private Search Console exports"));
+  await userEvent.click(
+    screen.getByText("Search Console exports for this audit"),
+  );
   expect(await screen.findByText("(Empty link text)")).toBeVisible();
   expect(
     screen.getByText(/Previous comparable export: Jan 1, 2026/),
@@ -84,7 +86,7 @@ it("uploads the owner's dated CSV and displays a same-day conflict without disca
     body ? { ok: false, error: 409 } : { ok: true, value: [] },
   );
   mount();
-  await user.click(screen.getByText("Private Search Console exports"));
+  await user.click(screen.getByText("Search Console exports for this audit"));
   const file = new File(
     ["Target page,Incoming links,Linking sites\nhttps://example.test/,2,1"],
     "links.csv",

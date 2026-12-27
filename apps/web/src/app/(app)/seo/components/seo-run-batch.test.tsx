@@ -297,7 +297,7 @@ describe("SeoRunBatchSummary", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("qualifies filtered page-check-only hover fallbacks and keeps English report copy consistent under German locale", () => {
+  it("localizes the page check fallback in the German timeline preview", () => {
     const workspace = seoTestWorkspace();
     render(
       <NextIntlClientProvider
@@ -324,7 +324,7 @@ describe("SeoRunBatchSummary", () => {
         </SeoResultMessagesProvider>
       </NextIntlClientProvider>,
     );
-    expect(screen.getByText("Page check · 0 rule issues")).toBeVisible();
+    expect(screen.getByText(de.App.Seo.runs.pageCheckClean)).toBeVisible();
     expect(screen.queryByText("No issues found")).toBeNull();
   });
 
