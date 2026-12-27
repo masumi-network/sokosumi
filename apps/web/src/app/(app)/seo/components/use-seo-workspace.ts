@@ -89,14 +89,15 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const { data: session } = useSession();
   const owner = seoWorkspaceOwner(initialData);
   const trackActivity = useTrackActivity();
-  const { filters, setFilters, query, invalidDates } = useSeoFilters(() => {
-    navigation.setShownAction(null);
-    navigation.setHighlightedAction(null);
-    navigation.setShownStrategy(false);
-    navigation.setShownMove(null);
-    navigation.requestedSection.current = null;
-  });
-  const { pickedPlanId, setPickedPlanId } = useSeoPlanPick(filters.to);
+  const { filters, setFilters, query, invalidDates, timelineTo } =
+    useSeoFilters(() => {
+      navigation.setShownAction(null);
+      navigation.setHighlightedAction(null);
+      navigation.setShownStrategy(false);
+      navigation.setShownMove(null);
+      navigation.requestedSection.current = null;
+    });
+  const { pickedPlanId, setPickedPlanId } = useSeoPlanPick(timelineTo);
   const initialQuery = useRef(query.toString());
   const identity = JSON.stringify([
     session?.session.activeOrganizationId,

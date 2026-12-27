@@ -25,7 +25,7 @@ export function SeoDiscoveryActions({
     });
   if (!evidence.actions.length && !evidence.changes.length) return null;
   return (
-    <section className="min-w-0 space-y-4 text-sm">
+    <section data-seo-console-actions="" className="min-w-0 space-y-4 text-sm">
       {!embedded && <h4 className="font-medium">{t("actions")}</h4>}
       {evidence.actions.length > 0 && (
         <ul className="space-y-2">
@@ -33,16 +33,7 @@ export function SeoDiscoveryActions({
             <li key={a.url + a.action} className="space-y-2 border-s-2 ps-4">
               <p className="max-w-prose font-medium">{a.evidence}</p>
               <p className="break-all text-xs text-muted-foreground">{a.url}</p>
-              {embedded ? (
-                <details>
-                  <SeoFoldSummary className="min-h-9">
-                    {t("actions")}
-                  </SeoFoldSummary>
-                  <p className="max-w-prose py-2">{a.action}</p>
-                </details>
-              ) : (
-                <p>{a.action}</p>
-              )}
+              <p className="max-w-prose">{a.action}</p>
             </li>
           ))}
         </ul>

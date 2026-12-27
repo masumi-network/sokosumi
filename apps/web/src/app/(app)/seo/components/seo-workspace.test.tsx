@@ -11958,7 +11958,7 @@ describe("SEO strategy brief follow-up interactions", () => {
     await user.click(compareBtn);
     expect(compareBtn).toHaveAttribute("aria-pressed", "true");
     expect(card.getByTestId("seo-plan-compare-summary")).toHaveTextContent(
-      /1 new · 1 carried over · 1 resolved since Nov 20, 2026/,
+      /1 new · 1 carried over · 1 no longer listed since Nov 20, 2026/,
     );
     // The bubble's steps say which one is new and which carried over.
     const bubbleSteps = within(card.getByTestId("seo-plan-bubble-steps"));
@@ -12122,7 +12122,7 @@ describe("SEO strategy brief follow-up interactions", () => {
     );
     await user.click(sheet.getByTestId("seo-plan-compare-toggle"));
     expect(sheet.getByTestId("seo-plan-compare-summary")).toHaveTextContent(
-      /1 new · 1 carried over · 0 resolved since Nov 20, 2026/,
+      /1 new · 1 carried over · 0 no longer listed since Nov 20, 2026/,
     );
 
     await user.click(sheet.getByRole("button", { name: "Open actions" }));

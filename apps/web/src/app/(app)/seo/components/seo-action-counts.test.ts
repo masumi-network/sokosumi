@@ -66,3 +66,36 @@ describe("seoQueueCategoryCounts", () => {
     expect(content.unplanned).toEqual(rows.unplanned);
   });
 });
+
+it("keeps sitemap work in Foundations and out of sales measurement", () => {
+  const rows = queue({
+    researchItems: [
+      {
+        id: "sitemap",
+        kind: "search_console_actions",
+        target: "indexing",
+        count: 1,
+        urls: [],
+      },
+      {
+        id: "stage",
+        kind: "partial_research",
+        target: "pages",
+        count: 1,
+        urls: [],
+      },
+    ],
+  });
+  expect(seoQueueForCategory(rows, "foundations").researchItems).toEqual([
+    rows.researchItems[0],
+  ]);
+  expect(seoQueueForCategory(rows, "measurement").researchItems).toEqual([
+    rows.researchItems[1],
+  ]);
+  expect(seoQueueCategoryCounts(rows)).toMatchObject({
+    site: 2,
+    all: 2,
+    foundations: 1,
+    measurement: 1,
+  });
+});

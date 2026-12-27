@@ -389,7 +389,10 @@ export function StrategyActionBody({
     ? [action.place.url]
     : action.targets.map((target) => target.url);
   // One type on every place of a list tells no place from another: "List of products" stood on four lines.
-  const { shared, labels } = seoStrategyTargetLabels(action.targets);
+  const { shared, labels, reasons } = seoStrategyTargetLabels(
+    action.targets,
+    action.kind === "link prospect" || action.kind === "outreach",
+  );
   const oneType =
     action.targets.length > 1 &&
     new Set(action.targets.map((target) => target.type)).size === 1;
@@ -460,6 +463,17 @@ export function StrategyActionBody({
                 key={`${index}:${target.url}`}
                 className="flex flex-wrap items-baseline gap-x-2"
               >
+                {reasons?.[index] && (
+                  <p
+                    lang="en"
+                    className={cn(
+                      "text-foreground w-full wrap-anywhere pb-1 text-xs font-medium",
+                      index > 0 && "pt-2",
+                    )}
+                  >
+                    {reasons[index]}
+                  </p>
+                )}
                 <SeoPageLink quiet url={target.url} label={labels[index]} />
                 {notes.length ? (
                   <span className="text-muted-foreground text-xs">

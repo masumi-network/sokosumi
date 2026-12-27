@@ -71,7 +71,7 @@ it("shows Google processing errors, the scoped inspection sample and its source 
   expect(screen.getByText("https://example.test/guide")).toBeDefined();
 });
 
-it("shows Search Console evidence in its panel and the suggested action on request", () => {
+it("shows the action with its evidence when the Search Console panel opens", () => {
   const url = "https://example.test/sitemap.xml";
   render(
     <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
@@ -104,10 +104,5 @@ it("shows Search Console evidence in its panel and the suggested action on reque
   expect(
     screen.getByText("The public sitemap is absent from the submitted list."),
   ).toBeVisible();
-  fireEvent.click(
-    screen.getByText(messages.App.Seo.discovery.actions, {
-      selector: "summary",
-    }),
-  );
   expect(screen.getByText("Submit the existing sitemap.")).toBeVisible();
 });

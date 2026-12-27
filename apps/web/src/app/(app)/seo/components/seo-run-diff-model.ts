@@ -60,10 +60,19 @@ export function seoRunDiffOf(
   );
 }
 
-/** New and solved recommendations of a comparable check. Null where it has none to show. */
-export function seoRunActionChange(diff: ProjectSeoRunDiff | null) {
-  const change = diff?.comparable ? diff.actions : undefined;
-  return change && (change.newCount || change.solvedCount) ? change : null;
+/** An issue disappearing from the comparison is not proof that the action passed its recheck. */
+export function seoRunActionChange(
+  workspace: Pick<ProjectSeoWorkspace, "runs">,
+  observationId: string | undefined,
+) {
+  if (!observationId) return null;
+  const run = workspace.runs?.find(
+    (row) => row.observationId === observationId,
+  );
+  const diff = run?.runDiff;
+  const newCount = diff?.comparable ? (diff.actions?.newCount ?? 0) : 0;
+  const solvedCount = run?.recheck?.actions.passed ?? 0;
+  return newCount || solvedCount ? { newCount, solvedCount } : null;
 }
 
 /** The failed test to fix first: the worst that is new or still failing, a new one before one that stays. */

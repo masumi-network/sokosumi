@@ -8,9 +8,10 @@ import {
 } from "@sokosumi/utils";
 import { Info } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
@@ -59,6 +60,7 @@ export function SeoAnalysisPrice({
   organizationCredits: boolean;
 }) {
   const t = useTranslations("App.Seo");
+  const summaryRef = useRef<HTMLDivElement>(null);
   const audits = focusPlan?.audits.length ?? 1;
   const freeChecks = focusPlan?.pageCheckPages.length ?? 0;
   const minimum =
@@ -93,7 +95,7 @@ export function SeoAnalysisPrice({
     </p>
   );
   return (
-    <div className="text-muted-foreground space-y-0.5 text-xs">
+    <div ref={summaryRef} className="text-muted-foreground space-y-0.5 text-xs">
       <div aria-live="polite" className="space-y-0.5 tabular-nums">
         <p
           className="text-foreground text-sm font-semibold"
@@ -117,6 +119,7 @@ export function SeoAnalysisPrice({
           <p>{t("analysis.costPlus")}</p>
           <div className="flex flex-wrap items-center gap-x-4">
             <CostBreakdown
+              summaryRef={summaryRef}
               price={price}
               perRun={perRun}
               minimum={minimum}
@@ -139,6 +142,7 @@ export function SeoAnalysisPrice({
 }
 
 function CostBreakdown({
+  summaryRef,
   price,
   perRun,
   minimum,
@@ -147,6 +151,7 @@ function CostBreakdown({
   pages,
   extras,
 }: {
+  summaryRef: RefObject<HTMLDivElement | null>;
   price: string | null;
   perRun: number;
   minimum: number;
@@ -176,6 +181,7 @@ function CostBreakdown({
         setOpen(next);
       }}
     >
+      <PopoverAnchor virtualRef={summaryRef} />
       <PopoverTrigger asChild>
         <button
           ref={trigger}
@@ -188,7 +194,7 @@ function CostBreakdown({
       </PopoverTrigger>
       <PopoverContent
         side="top"
-        sideOffset={8}
+        sideOffset={24}
         align="start"
         container={container}
         collisionBoundary={container}

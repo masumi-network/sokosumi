@@ -17506,7 +17506,7 @@
           "compareToggle": "Plan mit {date} vergleichen",
           "compareShort": "Vergleichen",
           "compareActive": "Vergleich mit {date}",
-          "compareSummary": "{added} neu · {carried} übernommen · {resolved} erledigt seit {date}",
+          "compareSummary": "{added} neu · {carried} übernommen · {resolved} nicht mehr aufgeführt seit {date}",
           "stepStatusNew": "Neu",
           "stepStatusCarried": "Übernommen",
           "openCategory": "{lever} in Aktionen öffnen",

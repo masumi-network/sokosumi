@@ -221,3 +221,20 @@ it("names the different destinations behind identical link evidence", () => {
     ]).labels[0],
   ).toBe("https://journal.example/ · " + title);
 });
+
+it("names every prospect site even when only one reason differs", () => {
+  const title = "Links to two competitors";
+  const other = "Links to a different competitor";
+  const targets = [
+    { url: "https://alpha.example/", title },
+    { url: "https://bravo.example/", title },
+    { url: "https://charlie.example/", title: other },
+  ];
+  expect(seoStrategyTargetLabels(targets, true)).toMatchObject({
+    labels: ["alpha.example", "bravo.example", "charlie.example"],
+    reasons: [title, null, other],
+  });
+  expect(seoStrategyTargetLabels(targets.slice(-1), true).labels).toEqual([
+    "charlie.example",
+  ]);
+});
