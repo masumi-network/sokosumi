@@ -136,9 +136,10 @@ describe("SEO monitor card", () => {
   it("shows the plan in words, the last run, the runs left, and keeps the create button", () => {
     const card = renderCard(withMonitors(monitor()));
     expect(
-      within(card).getByText(
-        "Page check for 1 saved page, every Monday at 9:00 AM (Europe/Berlin). Ends after 4 scheduled runs.",
-      ),
+      within(card).getByRole("heading", { name: "Page check" }),
+    ).toBeVisible();
+    expect(
+      within(card).getByText("every Monday at 9:00 AM (Europe/Berlin)"),
     ).toBeVisible();
     expect(within(card).getByText(/Completed,/)).toBeVisible();
     // The term names the unit once: "Runs left", then the count alone.
@@ -167,12 +168,40 @@ describe("SEO monitor card", () => {
       ),
     );
     expect(
-      within(card).getByText(
-        "Page check for 1 saved page, every 3 days at 9:00 AM (Europe/Berlin). Ends on Jan 1, 2027.",
-      ),
+      within(card).getByText("every 3 days at 9:00 AM (Europe/Berlin)"),
     ).toBeVisible();
-    expect(within(card).queryByText(t.leftUntilStopped)).toBeNull();
-    expect(within(card).getByText(new RegExp(`^${t.leftUntil}`))).toBeVisible();
+    expect(within(card).queryByText(t.left)).toBeNull();
+    expect(
+      within(card).getByText(t.endsOn).nextElementSibling,
+    ).toHaveTextContent("Jan 1, 2027");
+  });
+
+  it("shows a new schedule without an end as its plan, next run and cost only", () => {
+    const card = renderCard(
+      withMonitors(
+        monitor({
+          kind: "audit_lite",
+          minimumCredits: 150,
+          lastRun: null,
+          rule: {
+            expr: "0 9 * * MON",
+            timezone: "UTC",
+            endsMode: "NEVER",
+            targetRunCount: null,
+          },
+        }),
+      ),
+    );
+    expect(
+      within(card).getByRole("heading", { name: "Light audit" }),
+    ).toBeVisible();
+    expect(
+      within(card)
+        .getAllByRole("term")
+        .map((term) => term.textContent),
+    ).toEqual([t.next, t.price]);
+    expect(within(card).getByText("From 150 credits")).toBeVisible();
+    expect(within(card).queryByText(t.change.none)).toBeNull();
   });
 
   it("names what got worse and what got better, with the items one press away", async () => {
@@ -321,7 +350,8 @@ describe("SEO monitor card", () => {
   it("pauses an active monitor and resumes a paused one", async () => {
     const user = userEvent.setup();
     let card = renderCard(withMonitors(monitor()));
-    await user.click(within(card).getByRole("button", { name: t.pause }));
+    await user.click(within(card).getByRole("button", { name: t.more }));
+    await user.click(screen.getByRole("menuitem", { name: t.pause }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     expect(mutate.mock.calls[0][0].command).toEqual({
       kind: "monitor_state",
@@ -340,20 +370,19 @@ describe("SEO monitor card", () => {
     const user = userEvent.setup();
     const card = renderCard(withMonitors(monitor({ isOwner: false })));
     expect(
-      within(card).queryByRole("button", { name: new RegExp(`^${t.runNow}`) }),
+      within(card).queryByRole("button", { name: t.runNow }),
     ).not.toBeInTheDocument();
     expect(
       within(card).queryByRole("button", { name: t.edit }),
     ).not.toBeInTheDocument();
-    await user.click(within(card).getByRole("button", { name: t.pause }));
+    await user.click(within(card).getByRole("button", { name: t.more }));
+    await user.click(screen.getByRole("menuitem", { name: t.pause }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
   });
 
-  it("shows no price on Run now when the saved schedule has no minimum", () => {
+  it("shows no cost when the saved schedule has no minimum", () => {
     const card = renderCard(withMonitors(monitor({ kind: "audit_full" })));
-    expect(
-      within(card).getByRole("button", { name: t.runNow }),
-    ).toHaveTextContent(/^Run now$/);
+    expect(within(card).queryByText(t.price)).toBeNull();
   });
 
   it("cancels or confirms one limited manual audit using the refused revision", async () => {
@@ -367,9 +396,9 @@ describe("SEO monitor card", () => {
       withMonitors(monitor({ kind: "audit_full", minimumCredits: 750 })),
     );
     const run = within(card).getByRole("button", {
-      name: new RegExp(`^${t.runNow}`),
+      name: t.runNow,
     });
-    expect(run).toHaveTextContent("From 750 credits");
+    expect(within(card).getByText("From 750 credits")).toBeVisible();
     await user.click(run);
     const warning = await screen.findByRole("dialog", {
       name: "Search Console coverage",
@@ -434,9 +463,7 @@ describe("SEO monitor card", () => {
         });
       return Response.json(workspace);
     });
-    await user.click(
-      screen.getByRole("button", { name: new RegExp(`^${t.runNow}`) }),
-    );
+    await user.click(screen.getByRole("button", { name: t.runNow }));
     await user.click(
       await screen.findByRole("button", { name: "Google connections" }),
     );
@@ -470,9 +497,7 @@ describe("SEO monitor card", () => {
       mutate.mock.calls[1][0].command,
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await user.click(
-      screen.getByRole("button", { name: new RegExp(`^${t.runNow}`) }),
-    );
+    await user.click(screen.getByRole("button", { name: t.runNow }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(4));
     expect(mutate.mock.calls[3][0]).toEqual(mutate.mock.calls[2][0]);
     expect(mutate.mock.calls[1][0].command).toEqual({
@@ -486,9 +511,7 @@ describe("SEO monitor card", () => {
   it("runs now against the revision it shows", async () => {
     const user = userEvent.setup();
     const card = renderCard(withMonitors(monitor()));
-    await user.click(
-      within(card).getByRole("button", { name: new RegExp(`^${t.runNow}`) }),
-    );
+    await user.click(within(card).getByRole("button", { name: t.runNow }));
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(mutate.mock.calls[0][0].command).toEqual({
       kind: "monitor_run_now",
@@ -501,7 +524,8 @@ describe("SEO monitor card", () => {
     const user = userEvent.setup();
     const workspace = withMonitors(monitor());
     const card = renderCard(workspace);
-    await user.click(within(card).getByRole("button", { name: t.end }));
+    await user.click(within(card).getByRole("button", { name: t.more }));
+    await user.click(screen.getByRole("menuitem", { name: t.end }));
     expect(mutate).not.toHaveBeenCalled();
     const confirm = await screen.findByRole("alertdialog");
     expect(within(confirm).getByText(workspace.pages[0].url)).toBeVisible();
@@ -510,6 +534,9 @@ describe("SEO monitor card", () => {
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(mutate.mock.calls[0][0].command.action).toBe("end");
+    await waitFor(() =>
+      expect(within(card).getByRole("button", { name: t.more })).toHaveFocus(),
+    );
   });
 
   it("edits only the rule, and refuses a count at or below the runs already made", async () => {
@@ -559,17 +586,15 @@ describe("SEO monitor card", () => {
 
   it("shows an ended monitor without commands, and a read-only reader no commands at all", () => {
     let card = renderCard(withMonitors(monitor({ state: "ENDED" })));
-    expect(within(card).getByText("None")).toBeVisible();
-    expect(
-      within(card).queryByRole("button", { name: new RegExp(`^${t.runNow}`) }),
-    ).toBeNull();
+    expect(within(card).getByRole("link", { name: t.manage })).toBeVisible();
+    expect(within(card).queryByRole("button", { name: t.runNow })).toBeNull();
     expect(within(card).queryByRole("button", { name: t.edit })).toBeNull();
     document.body.innerHTML = "";
     const workspace = withMonitors(monitor());
     workspace.availableActions.canEdit = false;
     card = renderCard(workspace);
     expect(within(card).getByText(t.blocked.readOnly)).toBeVisible();
-    expect(within(card).queryByRole("button", { name: t.pause })).toBeNull();
+    expect(within(card).queryByRole("button", { name: t.more })).toBeNull();
     expect(
       within(card).getByRole("button", { name: t.createAnother }),
     ).toBeDisabled();

@@ -17137,7 +17137,7 @@
         "description": "The agent repeats this check on a schedule. You can pause or end it at any time.",
         "created": "SEO monitoring scheduled",
         "next": "Next run",
-        "manage": "Manage task schedule",
+        "manage": "View task schedule",
         "createAnother": "Schedule another check",
         "blocked": {
           "readOnly": "You can see these checks. Only an editor can schedule or change them.",
@@ -17151,21 +17151,18 @@
           "completed": "Completed",
           "failed": "Failed"
         },
-        "noRunYet": "No run yet",
         "pausedNext": "Paused. No run is planned.",
         "left": "Runs left",
         "leftCount": "{count, plural, =0 {None} one {#} other {#}}",
-        "leftUntil": "Until",
-        "leftUntilStopped": "Until someone stops it",
         "pagesDiffer": "The selected page group changed after this check was scheduled. It still checks its {count, plural, one {# saved page} other {# saved pages}}. Schedule a new check for the current pages.",
         "runNow": "Run now",
         "pause": "Pause",
         "resume": "Resume",
         "edit": "Edit schedule",
-        "end": "End",
+        "end": "End schedule",
         "endTitle": "End this scheduled check?",
         "endBody": "No more runs start. Saved results stay. You cannot restart an ended check.",
-        "endConfirm": "End check",
+        "endConfirm": "End schedule",
         "saveRule": "Save schedule",
         "cancel": "Cancel",
         "belowReleased": "This check already ran {count, plural, one {# time} other {# times}}. Choose a higher count, or let it run until someone stops it.",
@@ -17206,14 +17203,18 @@
           "untilStopped": "Runs until someone stops it.",
           "endsAfter": "{count, plural, one {Ends after # scheduled run.} other {Ends after # scheduled runs.}}",
           "interval": "every {days} days at {time}",
-          "endsOn": "Ends on {date}."
+          "endsOn": "Ends on {date}.",
+          "whenZone": "{when} ({zone})"
         },
         "onceADay": "A page check runs at most once a day, at one time.",
         "check": "Check to schedule",
         "runsPlanned": "{count, plural, one {# run} other {# runs}}",
         "untilStopped": "Until stopped",
         "pageUnavailable": "Saved page unavailable",
-        "firstRun": "First run:"
+        "firstRun": "First run:",
+        "more": "More schedule options",
+        "price": "Cost per run",
+        "endsOn": "Last day"
       },
       "pageChange": {
         "title": "Record a change",

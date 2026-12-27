@@ -17137,7 +17137,7 @@
         "description": "Der Agent wiederholt diese Prüfung nach Plan. Du kannst sie jederzeit pausieren oder beenden.",
         "created": "SEO-Monitoring geplant",
         "next": "Nächster Durchlauf",
-        "manage": "Aufgabenplan verwalten",
+        "manage": "Aufgabenplan ansehen",
         "createAnother": "Weitere Prüfung planen",
         "blocked": {
           "readOnly": "Du siehst diese Prüfungen. Nur Bearbeiter können sie planen oder ändern.",
@@ -17151,21 +17151,18 @@
           "completed": "Abgeschlossen",
           "failed": "Fehlgeschlagen"
         },
-        "noRunYet": "Noch kein Durchlauf",
         "pausedNext": "Pausiert. Kein Durchlauf geplant.",
         "left": "Verbleibende Durchläufe",
         "leftCount": "{count, plural, =0 {Keine} one {#} other {#}}",
-        "leftUntil": "Bis",
-        "leftUntilStopped": "Bis jemand sie stoppt",
         "pagesDiffer": "Die gewählte Seitengruppe hat sich geändert, nachdem diese Prüfung geplant wurde. Sie prüft weiter ihre {count, plural, one {# gespeicherte Seite} other {# gespeicherten Seiten}}. Plane eine neue Prüfung für die aktuellen Seiten.",
         "runNow": "Jetzt ausführen",
         "pause": "Pausieren",
         "resume": "Fortsetzen",
         "edit": "Plan bearbeiten",
-        "end": "Beenden",
+        "end": "Plan beenden",
         "endTitle": "Diese geplante Prüfung beenden?",
         "endBody": "Es starten keine weiteren Durchläufe. Gespeicherte Ergebnisse bleiben. Eine beendete Prüfung kannst du nicht neu starten.",
-        "endConfirm": "Prüfung beenden",
+        "endConfirm": "Plan beenden",
         "saveRule": "Plan speichern",
         "cancel": "Abbrechen",
         "belowReleased": "Diese Prüfung lief schon {count, plural, one {# Mal} other {# Mal}}. Wähle eine höhere Anzahl oder lass sie laufen, bis jemand sie stoppt.",
@@ -17206,14 +17203,18 @@
           "untilStopped": "Läuft, bis jemand sie stoppt.",
           "endsAfter": "{count, plural, one {Endet nach # geplantem Durchlauf.} other {Endet nach # geplanten Durchläufen.}}",
           "interval": "alle {days} Tage um {time}",
-          "endsOn": "Endet am {date}."
+          "endsOn": "Endet am {date}.",
+          "whenZone": "{when} ({zone})"
         },
         "onceADay": "Eine Seitenprüfung läuft höchstens einmal am Tag, zu einer Uhrzeit.",
         "check": "Geplante Prüfung",
         "runsPlanned": "{count, plural, one {# Durchlauf} other {# Durchläufe}}",
         "untilStopped": "Bis zum Stopp",
         "pageUnavailable": "Gespeicherte Seite nicht verfügbar",
-        "firstRun": "Erster Durchlauf:"
+        "firstRun": "Erster Durchlauf:",
+        "more": "Weitere Optionen zum Plan",
+        "price": "Kosten pro Durchlauf",
+        "endsOn": "Letzter Tag"
       },
       "pageChange": {
         "title": "Änderung vermerken",

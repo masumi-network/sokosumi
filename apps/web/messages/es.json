@@ -17137,7 +17137,7 @@
         "description": "El agente repite esta comprobación según un plan. Puedes pausarla o terminarla en cualquier momento.",
         "created": "Seguimiento SEO programado",
         "next": "Próxima ejecución",
-        "manage": "Gestionar plan de tareas",
+        "manage": "Ver plan de tareas",
         "createAnother": "Programar otra comprobación",
         "blocked": {
           "readOnly": "Puedes ver estas comprobaciones. Solo un editor puede programarlas o cambiarlas.",
@@ -17151,21 +17151,18 @@
           "completed": "Completada",
           "failed": "Fallida"
         },
-        "noRunYet": "Aún no hay ejecuciones",
         "pausedNext": "En pausa. No hay ejecución prevista.",
         "left": "Ejecuciones restantes",
         "leftCount": "{count, plural, =0 {Ninguna} one {#} other {#}}",
-        "leftUntil": "Hasta",
-        "leftUntilStopped": "Hasta que alguien la detenga",
         "pagesDiffer": "El grupo de páginas seleccionado cambió después de programar esta comprobación. Sigue comprobando sus {count, plural, one {# página guardada} other {# páginas guardadas}}. Programa una comprobación nueva para las páginas actuales.",
         "runNow": "Ejecutar ahora",
         "pause": "Pausar",
         "resume": "Reanudar",
         "edit": "Editar plan",
-        "end": "Finalizar",
+        "end": "Finalizar plan",
         "endTitle": "¿Finalizar esta comprobación programada?",
         "endBody": "No se inician más ejecuciones. Los resultados guardados se conservan. No puedes reiniciar una comprobación finalizada.",
-        "endConfirm": "Finalizar comprobación",
+        "endConfirm": "Finalizar plan",
         "saveRule": "Guardar plan",
         "cancel": "Cancelar",
         "belowReleased": "Esta comprobación ya se ejecutó {count, plural, one {# vez} other {# veces}}. Elige un número mayor o deja que siga hasta que alguien la detenga.",
@@ -17206,14 +17203,18 @@
           "untilStopped": "Se ejecuta hasta que alguien la detenga.",
           "endsAfter": "{count, plural, one {Termina tras # ejecución programada.} other {Termina tras # ejecuciones programadas.}}",
           "interval": "cada {days} días a las {time}",
-          "endsOn": "Termina el {date}."
+          "endsOn": "Termina el {date}.",
+          "whenZone": "{when} ({zone})"
         },
         "onceADay": "Una comprobación de página se ejecuta como máximo una vez al día, a una hora.",
         "check": "Comprobación a programar",
         "runsPlanned": "{count, plural, one {# ejecución} other {# ejecuciones}}",
         "untilStopped": "Hasta que se detenga",
         "pageUnavailable": "Página guardada no disponible",
-        "firstRun": "Primera ejecución:"
+        "firstRun": "Primera ejecución:",
+        "more": "Más opciones del plan",
+        "price": "Coste por ejecución",
+        "endsOn": "Último día"
       },
       "pageChange": {
         "title": "Registrar un cambio",
