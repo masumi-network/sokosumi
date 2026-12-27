@@ -57,7 +57,7 @@ export function PageHeader({
           <h1
             ref={titleRef}
             tabIndex={titleRef ? -1 : undefined}
-            className="focus-visible:outline-ring min-w-0 truncate rounded-sm text-lg font-semibold focus-visible:outline-2"
+            className="min-w-0 truncate text-lg font-semibold outline-none"
           >
             {title}
           </h1>
