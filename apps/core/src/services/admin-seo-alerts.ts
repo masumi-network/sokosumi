@@ -164,7 +164,14 @@ export async function listAdminSeoAlerts(
         greatest(a."updatedAt", marker."createdAt", coalesce(terminal."createdAt", t."updatedAt")) AS at,
         -- Only events count as a change after handling: a row write (a rename, a recovery note) is not one.
         greatest(marker."createdAt", terminal."createdAt") AS changed_at
-      FROM ${sharedTable("project_seo_analysis")} a
+      -- PostgreSQL decompresses a stored document again for every field read from it. The recorded timeline is most
+      -- of it, so rows carry an empty object in its place. OFFSET 0 keeps this one pass; read spans from the table.
+      FROM (
+        SELECT id, "auditId", "projectId", "requestedBy", status, "taskId", kind, "createdAt", "updatedAt", "failureReason",
+          CASE WHEN jsonb_typeof(request #> '{fullAuditCostDetail,timeline}') = 'object'
+            THEN jsonb_set(request, '{fullAuditCostDetail,timeline}', '{}') ELSE request END AS request
+        FROM ${sharedTable("project_seo_analysis")} WHERE kind IN ('audit_full', 'audit_lite') OFFSET 0
+      ) a
       LEFT JOIN ${sharedTable("seo_audit")} au ON au.id = a."auditId"
       -- An audit's own Project names its site when the run itself has none.
       LEFT JOIN ${sharedTable("project")} p ON p.id = coalesce(a."projectId", au."projectId")
@@ -225,7 +232,11 @@ export async function listAdminSeoAlerts(
         THEN (report.payload ->> 'pageRunFailures')::int ELSE page_errors.failed_pages END AS failed_pages
       FROM latest l
       LEFT JOIN LATERAL (
-        SELECT o."pageIds", o.payload
+        -- Only the keys read here: a key missing from this list reads as absent.
+        SELECT o."pageIds", CASE WHEN jsonb_typeof(o.payload) = 'object' THEN (
+          SELECT coalesce(jsonb_object_agg(key, value), '{}') FROM jsonb_each(o.payload)
+          WHERE key IN ('specialistFailures', 'sourceFailures', 'pageRunFailures', 'pageUrls', 'notes')
+        ) ELSE o.payload END AS payload
         FROM ${sharedTable("project_seo_observation")} o
         WHERE o."sourceTaskId" = l."taskId" AND o.kind = l.kind AND o.source = 'seo_coworker'
           AND o."auditId" IS NOT DISTINCT FROM l."auditId" AND o."projectId" IS NOT DISTINCT FROM l."projectId"
@@ -338,7 +349,7 @@ export async function listAdminSeoAlerts(
       LEFT JOIN ${sharedTable("user")} hu ON hu.id = hd."handledBy"
       WHERE g.in_period
     )
-    SELECT ${view === "billing" ? seoExperimentRows : PrismaRaw.sql`NULL`} AS experiments,
+    SELECT ${view === "billing" ? seoExperimentRows() : PrismaRaw.sql`NULL`} AS experiments,
       count(*) FILTER (WHERE ${stateFilter})::int AS total, count(*) FILTER (WHERE ${stateFilter} AND severity='critical')::int AS critical,
       count(*) FILTER (WHERE ${stateFilter} AND severity='warning')::int AS warning, count(*) FILTER (WHERE ${stateFilter} AND severity='info')::int AS info,
       count(*) FILTER (WHERE handled IS NOT NULL)::int AS handled, count(*) FILTER (WHERE reopened IS NOT NULL)::int AS reopened,
