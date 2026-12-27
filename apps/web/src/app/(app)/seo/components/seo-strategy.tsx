@@ -24,6 +24,7 @@ import {
   seoStrategyKey,
   seoStrategyPlaceHost,
   seoStrategyReason,
+  seoStrategyTargetLabels,
   seoStrategyTargetNotes,
 } from "./seo-strategy-model";
 import { SeoStrategyPurpose } from "./seo-strategy-purpose";
@@ -380,6 +381,7 @@ export function StrategyActionBody({
     ? [action.place.url]
     : action.targets.map((target) => target.url);
   // One type on every place of a list tells no place from another: "List of products" stood on four lines.
+  const { shared, labels } = seoStrategyTargetLabels(action.targets);
   const oneType =
     action.targets.length > 1 &&
     new Set(action.targets.map((target) => target.type)).size === 1;
@@ -411,6 +413,30 @@ export function StrategyActionBody({
           ) : null}
         </p>
       ) : null}
+      {model.data.auditId ? (
+        <SeoAgentButton
+          aria-describedby={titleId}
+          onClick={() => {
+            model.openChat(
+              t("strategy.actions.prompt", {
+                title: action.title,
+                count: places.length,
+                targets: format.list(places),
+                // An action without a limit must not send the agent to look for one.
+                hasLimit: action.limit ? "yes" : "no",
+                limit: action.limit ?? "",
+              }),
+            );
+          }}
+        >
+          {t("agent.askHow")}
+        </SeoAgentButton>
+      ) : null}
+      {shared ? (
+        <p lang="en" className="text-muted-foreground text-xs wrap-anywhere">
+          {shared}
+        </p>
+      ) : null}
       {action.targets.length ? (
         <ul role="list" className="space-y-2.5">
           {action.targets.map((target, index) => {
@@ -426,7 +452,7 @@ export function StrategyActionBody({
                 key={`${index}:${target.url}`}
                 className="flex flex-wrap items-baseline gap-x-2"
               >
-                <SeoPageLink quiet url={target.url} label={target.title} />
+                <SeoPageLink quiet url={target.url} label={labels[index]} />
                 {notes.length ? (
                   <span className="text-muted-foreground text-xs">
                     {notes.join(" · ")}
@@ -456,25 +482,6 @@ export function StrategyActionBody({
       </dl>
       {action.draft ? (
         <StrategyDraft text={action.draft} titleId={titleId} />
-      ) : null}
-      {model.data.auditId ? (
-        <SeoAgentButton
-          aria-describedby={titleId}
-          onClick={() => {
-            model.openChat(
-              t("strategy.actions.prompt", {
-                title: action.title,
-                count: places.length,
-                targets: format.list(places),
-                // An action without a limit must not send the agent to look for one.
-                hasLimit: action.limit ? "yes" : "no",
-                limit: action.limit ?? "",
-              }),
-            );
-          }}
-        >
-          {t("agent.askHow")}
-        </SeoAgentButton>
       ) : null}
       {review && model.data.availableActions.canEdit ? (
         // A quiet word under the card's controls: the card's own buttons are for the work.

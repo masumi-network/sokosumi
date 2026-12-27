@@ -275,7 +275,7 @@ export function EvidenceRow({
     );
   return (
     <li>
-      <details>
+      <details open={startOpen}>
         {/* The same shape as every other row: the title, then its label on a quiet line under it. */}
         <SeoFoldSummary className="min-h-12 gap-3 px-3 py-2.5 text-sm [&>svg]:self-center">
           <span

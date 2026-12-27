@@ -61,7 +61,7 @@ function connected() {
 }
 
 describe("SEO agent brief", () => {
-  it("offers the audit's strategy actions as one step after the fixes and before upkeep", () => {
+  it("offers the audit's strategy actions by destination after the fixes and before upkeep", () => {
     const workspace = connected();
     workspace.actions = [opportunity("first")];
     expect(
@@ -71,13 +71,15 @@ describe("SEO agent brief", () => {
     ).toBe(false);
     workspace.strategy = seoTestStrategy();
     const steps = seoAgentBrief(workspace, synced).steps;
-    expect(steps.map((step) => step.kind).slice(0, 3)).toEqual([
+    expect(steps.map((step) => step.kind).slice(0, 4)).toEqual([
       "action",
+      "strategy",
       "strategy",
       "refresh",
     ]);
     // One row per place: the page action and the two pages of the listing action.
-    expect(steps[1]).toEqual({ kind: "strategy", count: 3, places: false });
+    expect(steps[1]).toEqual({ kind: "strategy", count: 2, places: true });
+    expect(steps[2]).toEqual({ kind: "strategy", count: 1, places: false });
   });
 
   it("loads missing query rows after a retry delay, not right after a sync", () => {

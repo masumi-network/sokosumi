@@ -123,7 +123,11 @@ export function SeoAgentFigures({
     ) =>
     () => {
       model.setKeywordSearch("");
-      void model.setFilters(next);
+      void model.setFilters(
+        next.tab === "traffic"
+          ? { ...next, trafficView: null }
+          : { ...next, rankings: null },
+      );
     };
   const rankingsDepth = keywords?.depth
     ? keywords.depth.min === keywords.depth.max

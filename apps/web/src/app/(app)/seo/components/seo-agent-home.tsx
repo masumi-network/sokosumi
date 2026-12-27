@@ -301,7 +301,11 @@ function SeoAgentPanel({
         }}
       />
     ) : step.kind === "strategy" ? (
-      <SeoActionsLinkRow key="strategy" model={model}>
+      <SeoActionsLinkRow
+        key={step.places ? "places" : "strategy"}
+        model={model}
+        places={step.places}
+      >
         {t("agent.steps.strategy", {
           count: step.count,
           places: step.places ? "yes" : "no",
@@ -696,11 +700,7 @@ function SeoAgentPanel({
           </p>
         )}
         {!setup && !message && evidence.length > 0 && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void model.setFilters({ tab: "actions" })}
-          >
+          <Button size="sm" variant="outline" onClick={model.showActions}>
             {t("agent.reviewEvidence", { count: evidence.length })}
           </Button>
         )}

@@ -54,7 +54,6 @@ import {
   MIN_GAIN_AT_3,
   type SeoIdeaFilter,
   type ShortlistCause,
-  scrollToSeoContentMoves,
   seoIdeaExportName,
   seoIdeaMovesSummary,
   seoIdeaRowMovePills,
@@ -62,7 +61,6 @@ import {
   seoIdeaTableView,
 } from "./seo-keyword-shortlist";
 import { SeoQueryFilter } from "./seo-query-filter";
-import { normalizeQuery } from "./seo-search-model";
 import { useSeasonalClock } from "./seo-seasonal-ideas-model";
 import {
   SEO_COMPACT_ROWS_CLASS,
@@ -164,8 +162,8 @@ export function SeoKeywordIdeas({
   const keywordHeader = useRef<HTMLButtonElement>(null);
   const moves = seoIdeaMovesSummary(ideas, model.data.seasonalIdeas, now);
   function openContentMoves() {
+    model.setShownStrategy?.("list");
     void model.setFilters?.({ tab: "actions", actions: "content" });
-    scrollToSeoContentMoves();
   }
   if (!ideas.length) {
     if (Boolean(model.keywordSearch) && showSearch) {
@@ -481,17 +479,11 @@ export function SeoKeywordIdeas({
                 manyMarkets={view.manyMarkets}
                 manyPages={manyPages}
                 mostSearched={view.mostSearched}
-                hasContentMove={group.rows.some((row) =>
-                  moves.contentMoveIds.has(row.id),
-                )}
-                seasonalStatus={
-                  group.guidance
-                    ? null
-                    : (moves.seasonalByKeyword.get(
-                        normalizeQuery(group.lead.keyword),
-                      ) ?? null)
-                }
-                onOpenContentMoves={openContentMoves}
+                {...moves.row(group)}
+                onOpenContentMoves={(kind) => {
+                  model.setShownMove?.(moves.target(group, kind));
+                  openContentMoves();
+                }}
               />
             ))}
           </TableBody>
@@ -548,7 +540,7 @@ function SeoIdeaRow({
   mostSearched: number;
   hasContentMove: boolean;
   seasonalStatus: ActiveSeasonalStatus | null;
-  onOpenContentMoves: () => void;
+  onOpenContentMoves: (kind: "seasonal" | "content") => void;
 }) {
   const locale = useLocale();
   const t = useTranslations("App.Seo");
@@ -614,7 +606,7 @@ function SeoIdeaRow({
                   <SeoTooltip key={pill.key} content={t(pill.tooltipKey)}>
                     <button
                       type="button"
-                      onClick={onOpenContentMoves}
+                      onClick={() => onOpenContentMoves(pill.key)}
                       className={cn(SEO_IDEA_MOVE_PILL_CLASS, pill.className)}
                     >
                       {pill.dot ? (

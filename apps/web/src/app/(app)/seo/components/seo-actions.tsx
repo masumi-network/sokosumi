@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useRef } from "react";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
@@ -35,6 +36,8 @@ export function SeoActions({
   /** Switches to the top-level Advanced tab, opens the sub tab of the target and scrolls to it. */
   onOpenSiteHealth?: (target: SeoSiteHealthJumpTarget) => void;
 }) {
+  const fixesButton = useRef<HTMLButtonElement>(null);
+  const promotionButton = useRef<HTMLButtonElement>(null);
   const t = useTranslations("App.Seo");
   const selectedPlan = useSelectedSeoPlan(model);
   const activeFocus =
@@ -95,22 +98,18 @@ export function SeoActions({
     model.data.strategy,
     dismissals,
   );
-  const hasPromotionTarget =
-    promotionPlaces.active.length > 0 ||
-    Boolean(model.data.strategy?.placesNotes?.length);
 
-  // Explicit sub-tab selection wins; otherwise focus/action deep links open Fixes & actions,
-  // and strategy deep links without an explicit section open Promotion when places exist.
+  // A stale Promotion URL must not hide a requested action.
   const activeSection: SeoActionSection = model.filters.focus
     ? "fixes"
     : model.shownAction || model.highlightedAction
       ? "fixes"
       : model.filters.actions
         ? model.filters.actions
-        : model.shownStrategy === "strategy"
-          ? hasPromotionTarget
-            ? "promotion"
-            : "fixes"
+        : model.shownStrategy === "strategy" &&
+            (promotionPlaces.active.length ||
+              model.data.strategy?.placesNotes?.length)
+          ? "promotion"
           : "fixes";
 
   const sections: {
@@ -163,6 +162,21 @@ export function SeoActions({
           {sections.map(({ id, label, count }) => (
             <button
               key={id}
+              ref={
+                id === "promotion"
+                  ? (button) => {
+                      promotionButton.current = button;
+                      if (
+                        button &&
+                        activeSection === "promotion" &&
+                        model.requestedSection?.current === "promotion"
+                      ) {
+                        model.requestedSection.current = null;
+                        button.focus();
+                      }
+                    }
+                  : fixesButton
+              }
               type="button"
               aria-pressed={activeSection === id}
               data-state={activeSection === id ? "on" : "off"}
@@ -211,18 +225,22 @@ export function SeoActions({
           csv={csv}
           category={model.filters.category}
           pageId={model.filters.actionsPage}
-          onCategoryChange={(category) =>
+          onShowAll={() => fixesButton.current?.focus()}
+          onCategoryChange={(category) => {
             void model.setFilters?.(
               { category, focus: null, actions: "fixes" },
               { history: "replace" },
-            )
-          }
+            );
+          }}
           onPageChange={(actionsPage) =>
             void model.setFilters?.({ actionsPage }, { history: "replace" })
           }
           onOpenSiteHealth={handleOpenSiteHealth}
           promotionCount={promotionPlaces.active.length}
-          onOpenPromotion={() => selectSection("promotion")}
+          onOpenPromotion={() => {
+            promotionButton.current?.focus();
+            selectSection("promotion");
+          }}
         />
       ) : null}
 

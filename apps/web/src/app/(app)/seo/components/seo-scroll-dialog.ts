@@ -35,5 +35,11 @@ export const SEO_DIALOG_CONTENT_SELECTOR = '[data-slot="dialog-content"]';
  * form, and on a short screen Close had scrolled out of view.
  */
 export function revealFocused(event: FocusEvent<HTMLElement>) {
+  // A portaled overlay positions itself after autofocus. Scrolling here moves its anchor.
+  if (
+    !event.currentTarget.contains(event.target) ||
+    event.target.closest('[data-slot="popover-content"]')
+  )
+    return;
   event.target.scrollIntoView({ block: "nearest" });
 }

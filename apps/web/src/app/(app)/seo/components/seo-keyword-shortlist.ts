@@ -132,6 +132,20 @@ export function seoIdeaMovesSummary(
     seasonalOnly,
     actionLeadIds,
     contentMoveIds,
+    row(group: SeoKeywordGroup) {
+      return {
+        hasContentMove: group.rows.some((row) => contentMoveIds.has(row.id)),
+        seasonalStatus: group.guidance
+          ? null
+          : (seasonalByKeyword.get(normalizeQuery(group.lead.keyword)) ?? null),
+      };
+    },
+    target(group: SeoKeywordGroup, kind: "seasonal" | "content") {
+      if (kind === "seasonal")
+        return { kind, keyword: normalizeQuery(group.lead.keyword) } as const;
+      const idea = group.rows.find((row) => contentMoveIds.has(row.id));
+      return idea ? ({ kind, id: idea.id } as const) : null;
+    },
     contentMovesCount: contentPlans.length,
     activeSeasonalCount,
     activeSeasonalIdeaCount,
@@ -211,22 +225,6 @@ export function seoIdeaRowMovePills(
   ];
 }
 
-/** Scrolls smoothly to Actions' Content & seasonal moves section after the Actions tab renders. */
-export function scrollToSeoContentMoves() {
-  const scroll = () => {
-    const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)")
-      .matches
-      ? "auto"
-      : "smooth";
-    document
-      .getElementById("seo-content-moves")
-      ?.scrollIntoView?.({ behavior, block: "start" });
-  };
-  requestAnimationFrame(() => {
-    if (document.getElementById("seo-content-moves")) scroll();
-    else requestAnimationFrame(scroll);
-  });
-}
 /** Determines which metric columns appear in the Ideas table from the full comparison set and active sort. */
 export function seoIdeaShownColumns(
   comparisonIdeas: SeoKeywordGroup[],

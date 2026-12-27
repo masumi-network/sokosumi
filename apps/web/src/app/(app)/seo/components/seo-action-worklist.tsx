@@ -66,6 +66,7 @@ const STILL_OPEN_LOW_ORDER = 4;
  * its evidence inline. Dismissed actions stand apart in a collapsed fold at the bottom.
  */
 export function SeoActionWorklist({
+  startOpen = false,
   actions,
   dialogActions,
   dismissed = [],
@@ -78,6 +79,7 @@ export function SeoActionWorklist({
   isExperiment = (action) => Boolean(action.decision),
   model,
 }: {
+  startOpen?: boolean;
   actions: ProjectSeoAction[];
   /** Full action pool for deep-linked dialogs when first-wave actions are pinned above the worklist. */
   dialogActions?: ProjectSeoAction[];
@@ -275,13 +277,15 @@ export function SeoActionWorklist({
                 key={action.key}
                 action={action}
                 model={model}
-                // No row opens by itself; only a jump to the strategy from the Agent tab opens its first card.
-                startOpen={led === "strategy" && action === firstStrategy}
+                startOpen={
+                  startOpen || (led === "strategy" && action === firstStrategy)
+                }
               />
             ) : action.kind === "finding" ? (
               <SeoFindingRow
                 key={action.key}
                 model={model}
+                startOpen={startOpen}
                 finding={action.finding}
                 badgeLabel={action.badgeLabel}
                 rail={WORKLIST_RAIL[bucket(action)]}

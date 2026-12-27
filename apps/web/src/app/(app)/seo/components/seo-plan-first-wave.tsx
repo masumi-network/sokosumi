@@ -96,6 +96,17 @@ export function SeoPlanFirstWave({
   const dismissedFold = showDismissed ? (
     <details
       data-testid="seo-plan-dismissed"
+      ref={(fold) => {
+        if (
+          fold &&
+          focusLever &&
+          model.requestedSection?.current === "dismissed"
+        ) {
+          model.requestedSection.current = null;
+          fold.open = true;
+          fold.querySelector("summary")?.focus();
+        }
+      }}
       open={hasHighlightedDismissed || undefined}
       onToggle={(event) => {
         if (hasHighlightedDismissed && !event.currentTarget.open) {

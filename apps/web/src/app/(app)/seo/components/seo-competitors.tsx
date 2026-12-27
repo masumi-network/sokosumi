@@ -177,7 +177,10 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
       .filter(Boolean)
       .join(" · ");
   // The actions of the keyword strategy come from these results (a list to get on, a forum to post in).
-  const strategyActions = seoStrategyRows(model.data.strategy);
+  const strategyActions = seoStrategyRows(
+    model.data.strategy,
+    model.reviewDismissals?.has,
+  );
   const siteUrl = seoSiteUrl(model.data);
   const renderOwnMetrics = (row: SeoCompetitorSite["lead"]) => (
     <>
@@ -302,14 +305,19 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
         </details>
       ) : null}
       {/* A list of sites alone had no next step. The row opens the strategy actions, as the Agent row does. */}
-      {rows.length && strategyActions.count ? (
-        <SeoNextStepRow onClick={model.showStrategy}>
-          {t("competitors.nextActions", {
-            count: strategyActions.count,
-            places: strategyActions.places ? "yes" : "no",
-          })}
-        </SeoNextStepRow>
-      ) : null}
+      {rows.length
+        ? strategyActions.map(({ count, places }) => (
+            <SeoNextStepRow
+              key={places ? "places" : "strategy"}
+              onClick={() => model.showStrategy(places)}
+            >
+              {t("competitors.nextActions", {
+                count,
+                places: places ? "yes" : "no",
+              })}
+            </SeoNextStepRow>
+          ))
+        : null}
       {/* The filters stand directly on the table they narrow. */}
       <SeoSearchCompetitorsFilters
         search={model.competitorSearch}

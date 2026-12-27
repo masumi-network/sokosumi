@@ -282,8 +282,9 @@ function read(crawl: Crawled, check: SeoCrawlCheck): Reading {
             .filter((group) => group.state === "not determined")
             .reduce((sum, group) => sum + group.shellPages, 0),
         items: needs.map((group) => ({
+          // A route pattern such as /app/* describes a group, never a page URL.
           label: group.group,
-          url: true,
+          url: false,
           count: group.shellPages,
         })),
       };

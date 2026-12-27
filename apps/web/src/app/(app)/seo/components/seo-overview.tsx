@@ -49,6 +49,7 @@ const quietPrefix = (chunks: ReactNode) => (
  * Shared by standalone finding lists and the unified Actions worklist (with optional left severity rail).
  */
 export function SeoFindingRow({
+  startOpen,
   model,
   finding,
   showPage = true,
@@ -58,6 +59,7 @@ export function SeoFindingRow({
 }: {
   model: SeoWorkspaceModel;
   finding: SeoOverviewFinding;
+  startOpen?: boolean;
   showPage?: boolean;
   badgeLabel?: string;
   rail?: string;
@@ -69,7 +71,7 @@ export function SeoFindingRow({
   const affectedUrl = finding.relatedPageUrl ?? finding.pageUrl;
   return (
     <li>
-      <details name={group} className="group text-sm">
+      <details open={startOpen} name={group} className="group text-sm">
         <summary
           className={cn(
             "focus-visible:ring-ring flex cursor-pointer list-none items-stretch gap-3 rounded-sm py-2.5 group-open:pb-1 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden",

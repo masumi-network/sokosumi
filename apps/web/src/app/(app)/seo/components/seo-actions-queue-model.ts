@@ -214,7 +214,7 @@ export function seoMatchesPageFilter(
   if (!selectedPageUrl) return true;
   const targetKey = pageMatchKey(selectedPageUrl);
   return itemUrls.some((url) => {
-    if (!url) return false;
+    if (!url || !URL.canParse(url)) return false;
     return pageMatchKey(url) === targetKey;
   });
 }
@@ -241,7 +241,9 @@ export function seoActionPageFilters(
   // Keep the other pages selectable when a category has no matches there.
   const available = new Set(
     itemUrlGroups.flatMap((group) =>
-      group.flatMap((url) => (url ? [pageMatchKey(url)] : [])),
+      group.flatMap((url) =>
+        url && URL.canParse(url) ? [pageMatchKey(url)] : [],
+      ),
     ),
   );
   const counts = Object.create(null) as Record<string, number>;
@@ -251,7 +253,7 @@ export function seoActionPageFilters(
   for (const group of selectedGroups ?? itemUrlGroups) {
     const matchedKeys = new Set<string>();
     for (const url of group) {
-      if (!url) continue;
+      if (!url || !URL.canParse(url)) continue;
       const key = pageMatchKey(url);
       if (key in counts) matchedKeys.add(key);
     }

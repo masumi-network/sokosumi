@@ -311,13 +311,16 @@ describe("SEO places to get links", () => {
           }),
         ],
       } as ProjectSeoStrategy),
-    ).toEqual({ count: 3, places: false });
+    ).toEqual([
+      { count: 1, places: true },
+      { count: 2, places: false },
+    ]);
     // Only places: the rows that lead there name the list by its title.
     expect(
       seoStrategyRows({
         actions: [action({ draft: "Hello" })],
       } as ProjectSeoStrategy),
-    ).toEqual({ count: 1, places: true });
-    expect(seoStrategyRows(null)).toEqual({ count: 0, places: false });
+    ).toEqual([{ count: 1, places: true }]);
+    expect(seoStrategyRows(null)).toEqual([]);
   });
 });

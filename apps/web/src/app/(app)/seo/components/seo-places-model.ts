@@ -216,9 +216,8 @@ export function seoPlaces(actions: readonly Action[]) {
 }
 
 /**
- * The rows of the strategy: its other actions and its places. The rows that lead there count these, and name
- * them as places while every row is one: the list they open has that title. A place the reader dismissed is
- * not a row to show.
+ * Count visible rows separately for each destination. Promotion shows individual sites.
+ * Fixes shows the remaining strategy recommendations.
  */
 export function seoStrategyRows(
   strategy: ProjectSeoStrategy | null | undefined,
@@ -233,10 +232,10 @@ export function seoStrategyRows(
   const rows = places.filter((place) =>
     shown(seoStrategyReview(strategy, place.index, place.targetUrl)),
   );
-  return {
-    count: actions.length + rows.length,
-    places: rows.length > 0 && !actions.length,
-  };
+  return [
+    { count: rows.length, places: true },
+    { count: actions.length, places: false },
+  ].filter((group) => group.count > 0);
 }
 
 /** What a Dismiss of a strategy row names at Core: a listing page on its own, every other action as a whole. */

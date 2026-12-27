@@ -67,11 +67,7 @@ it("shows what the audit found and every focus area with its number of actions",
     block.getByRole("button", { name: /Authority.*on hold · 1 action/ }),
   );
   expect(onOpenLever).toHaveBeenLastCalledWith("authority");
-  // A focus area the plan does not name is listed too, and opens its actions.
-  await user.click(
-    block.getByRole("button", { name: /Internal links.*no open actions/ }),
-  );
-  expect(onOpenLever).toHaveBeenLastCalledWith("internal_links");
+  expect(block.queryByRole("button", { name: /Internal links/ })).toBeNull();
 });
 
 it("folds the signals after the third and opens the rest on request", async () => {

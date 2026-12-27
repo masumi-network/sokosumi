@@ -102,18 +102,20 @@ function seasonalDemandBars(
 
 /** One queue row that opens in place: a severity rail, the title, one short meta line and a chevron. */
 function SeoQueueRowFold({
+  startOpen,
   rail,
   title,
   meta,
   children,
 }: {
+  startOpen?: boolean;
   rail: string;
   title: ReactNode;
   meta: string;
   children: ReactNode;
 }) {
   return (
-    <details>
+    <details open={startOpen}>
       <SeoFoldSummary className="hover:bg-senary items-stretch gap-3 rounded-none px-3 py-2.5 text-sm [overflow-wrap:anywhere] focus-visible:ring-inset [&>svg]:text-muted-foreground [&>svg]:self-center">
         <span
           aria-hidden
@@ -155,9 +157,11 @@ function useRowHelpers(model: SeoWorkspaceModel) {
  * task and agent buttons and its basis in a fold.
  */
 export function SeoContentPlanRow({
+  startOpen,
   model,
   plan: { idea, gap, related },
 }: {
+  startOpen?: boolean;
   model: SeoWorkspaceModel;
   plan: ContentPlan;
 }) {
@@ -187,6 +191,7 @@ export function SeoContentPlanRow({
   return (
     <li key={`plan:${idea.id}`} lang={locale}>
       <SeoQueueRowFold
+        startOpen={startOpen}
         rail={WORKLIST_RAIL[seoQueueRowBucket.contentPlan(gap)]}
         title={title}
         meta={metaLine([
@@ -266,10 +271,12 @@ export function SeoContentPlanRow({
 
 /** One seasonal idea of the Fixes & actions list: when to prepare the page, and the demand that says why. */
 export function SeoSeasonalRow({
+  startOpen,
   model,
   idea,
   now,
 }: {
+  startOpen?: boolean;
   model: SeoWorkspaceModel;
   idea: SeasonalIdea;
   now: Date;
@@ -347,6 +354,7 @@ export function SeoSeasonalRow({
       ])}`}
     >
       <SeoQueueRowFold
+        startOpen={startOpen}
         rail={rail}
         title={<bdi lang={idea.language}>{idea.keyword}</bdi>}
         meta={metaLine([

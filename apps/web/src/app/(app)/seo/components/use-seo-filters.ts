@@ -63,8 +63,14 @@ export const SEO_FILTER_RESETS = {
  * the Traffic controls. `query` is the search string of the workspace read.
  */
 export function useSeoFilters(onLeaveActions: () => void) {
-  const [urlFilters, setUrlFilters] = useQueryStates(
+  const [
+    { trafficView: _trafficView, advancedView: _advancedView, ...urlFilters },
+    setUrlFilters,
+  ] = useQueryStates(
     {
+      // Deliberate jumps can reset a subview in the same history entry as its tab.
+      advancedView: parseAsString,
+      trafficView: parseAsString,
       tab: parseAsSeoTab.withDefault("agent"),
       pageId: parseAsString,
       scopeId: parseAsString,
@@ -152,6 +158,7 @@ export function useSeoFilters(onLeaveActions: () => void) {
             ...values,
             actions: "fixes" as const,
             category: "content" as const,
+            focus: null,
             actionsPage: null,
           }
         : values;

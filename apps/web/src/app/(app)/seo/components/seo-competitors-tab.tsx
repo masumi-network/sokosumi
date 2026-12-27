@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
@@ -57,10 +57,7 @@ export function SeoCompetitorsTab({ model }: { model: SeoWorkspaceModel }) {
   const linked = model.filters.competitors;
   const setSection = (id: SeoCompetitorSection) =>
     void model.setFilters({ tab: "competitors", competitors: id });
-  const [opening] = useState<SeoCompetitorSection>(() =>
-    hasProductData ? "product" : "serp",
-  );
-  const section = linked ?? opening;
+  const section = linked ?? (hasProductData ? "product" : "serp");
   const sections: {
     id: SeoCompetitorSection;
     label: string;

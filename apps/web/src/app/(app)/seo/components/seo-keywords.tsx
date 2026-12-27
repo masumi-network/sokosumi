@@ -406,7 +406,7 @@ export function SeoKeywords({
           {fixes ? (
             <SeoNextStepRow
               onClick={() => {
-                void model.setFilters({ tab: "actions" });
+                model.showActions();
               }}
             >
               {t("keywords.nextFixes", { count: fixes })}

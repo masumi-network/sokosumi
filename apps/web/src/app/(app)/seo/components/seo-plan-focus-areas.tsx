@@ -11,7 +11,7 @@ import {
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import { seoMoreActionsByLever } from "./seo-action-counts";
+import { seoActionsByLever, seoOtherDestinations } from "./seo-action-counts";
 import { SeoActionDialog } from "./seo-agent-steps";
 import { seoOverviewModel } from "./seo-overview-model";
 import {
@@ -64,7 +64,8 @@ export function SeoPlanFocusAreas({
   const jumpingRef = useRef(false);
 
   const overview = seoOverviewModel(model.data);
-  const moreActionsByLever = seoMoreActionsByLever(model, message, reportText);
+  const actionsByLever = seoActionsByLever(model, message, reportText);
+  const destinations = seoOtherDestinations(model, message);
   const inspectedAction = inspectedActionKey
     ? model.data.actions.find(
         (action) => seoActionKey(action) === inspectedActionKey,
@@ -88,8 +89,24 @@ export function SeoPlanFocusAreas({
   const shownLevers = focusLever ? [focusLever] : message.levers;
 
   const openFocus = (lever: SeoPlanLeverKey | null) => {
+    if (
+      lever &&
+      !actionsByLever[lever] &&
+      destinations[lever]?.kind === "promotion"
+    ) {
+      model.showStrategy(true);
+      return;
+    }
+    if (lever && actionsByLever[lever]) model.setShownStrategy?.("list");
+    else if (
+      lever &&
+      destinations[lever]?.kind === "dismissed" &&
+      model.requestedSection
+    )
+      model.requestedSection.current = "dismissed";
     void model.setFilters({
       tab: "actions",
+      actions: "fixes",
       focus: lever,
       category: null,
       actionsPage: null,
@@ -201,8 +218,9 @@ export function SeoPlanFocusAreas({
               siteUrl={seoSiteUrl(model.data)}
               openLever={openLever}
               onOpenLeverChange={setOpenLever}
-              moreActionsByLever={moreActionsByLever}
-              onOpenCategoryActions={openFocus}
+              destinations={destinations}
+              actionsByLever={actionsByLever}
+              onOpenCategoryActions={focus ? undefined : openFocus}
               onInspectAction={(action, trigger) => {
                 dialogTriggerRef.current = trigger;
                 jumpingRef.current = false;

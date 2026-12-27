@@ -7301,7 +7301,7 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace);
     // The step is one row that leads to the list: the whole row is the button.
     const step = await screen.findByRole("button", {
-      name: "3 actions from the keyword strategy",
+      name: "2 places to show the product",
     });
     expect(step.closest("li")).not.toBeNull();
     expect(screen.queryByTestId("seo-agent-strategy")).toBeNull();
@@ -7385,8 +7385,13 @@ describe("SEO workspace integration", () => {
         name: "Page details",
       }),
     ).toBeVisible();
-    // Non-place strategy actions live on Fixes & actions.
-    await user.click(screen.getByRole("tab", { name: "Actions" }));
+    // The other strategy link opens its recommendation even after a visit to Promotion.
+    await user.click(screen.getByRole("tab", { name: "Agent" }));
+    await user.click(
+      await screen.findByRole("button", {
+        name: "1 action from the keyword strategy",
+      }),
+    );
     expect(
       await screen.findByRole("heading", {
         name: "What to fix & improve",
@@ -7397,8 +7402,7 @@ describe("SEO workspace integration", () => {
       .getByRole("heading", { name: /Write a comparison page/ })
       .closest("article");
     if (!page) throw new Error("no page card");
-    // No card opens by itself on the Actions tab: the owner opens the one to read.
-    await user.click(within(page).getByRole("button", { expanded: false }));
+    // The one matching recommendation is already expanded.
     expect(within(page).getByRole("button", { expanded: true })).toBeVisible();
     // The effort is plain text, and the title alone says the kind of action: no outlined label on a row.
     expect(within(page).getByText("Effort: High")).not.toHaveAttribute(
@@ -10331,12 +10335,11 @@ it.each([true, false])(
     ).toBeNull();
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
     expect(block.getByText("It touches every page.")).toBeVisible();
-    // The summary lists its focus areas under the steps; the full reasons live on the Actions tab.
+    // An area on hold explains why without sending the reader to an empty list.
     expect(
-      within(block.getByTestId("seo-plan-why")).getByRole("button", {
-        name: /Authority.*on hold/,
-      }),
-    ).toBeVisible();
+      block.queryByRole("button", { name: /Authority.*on hold/ }),
+    ).toBeNull();
+    expect(block.getByText("Wait for core fixes first.")).toBeVisible();
     const fold = await openPlanFocusAreas(user);
     if (!chatAvailable) {
       expect(fold.queryByRole("button", { name: /Authority/ })).toBeNull();
@@ -12130,4 +12133,55 @@ describe("SEO strategy brief follow-up interactions", () => {
       ).toBeNull(),
     );
   });
+});
+
+it("opens the one Authority action from Agent despite stale Promotion filters and leaves focus on the tab when returning", async () => {
+  const user = userEvent.setup();
+  const workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  audit.auditPlan = {
+    summary: "Two directories list similar products.",
+    thesis: "Start with a relevant listing.",
+    levers: [
+      {
+        lever: "authority",
+        status: "in_plan",
+        why: "People compare products there.",
+      },
+    ],
+    steps: [
+      {
+        kind: "offsite",
+        action: "Check the directory requirements",
+        why: "The site already lists related products.",
+        nextCheck: "Confirm that the listing includes your product.",
+        actionIds: [],
+      },
+    ],
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json({ sharing: "personal", turns: [] })
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace, "?tab=agent&actions=promotion&category=content");
+  await user.click(
+    await screen.findByRole("button", { name: /Authority.*1 action/ }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Authority · 1 action" }),
+  ).toBeVisible();
+  expect(
+    await screen.findByText("Confirm that the listing includes your product."),
+  ).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: /Agent/ }));
+  await user.click(screen.getByRole("tab", { name: /Actions/ }));
+  expect(screen.getByRole("tab", { name: /Actions/ })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Show all actions" }));
+  expect(screen.getByRole("button", { name: /Fixes & actions/ })).toHaveFocus();
 });

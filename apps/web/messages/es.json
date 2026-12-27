@@ -16459,7 +16459,7 @@
         },
         "focusFilter": {
           "emptyTitle": "No hay acciones abiertas en {lever}",
-          "emptyBody": "Todas las recomendaciones de esta categoría ya están resueltas o descartadas.",
+          "emptyBody": "Consulta las otras categorías para ver más acciones.",
           "showAll": "Ver todas las acciones",
           "openPromotion": "Abrir Promoción ({count})"
         },
@@ -17644,7 +17644,7 @@
             "ga4": "Google Analytics está conectado. Las estadísticas de las páginas seleccionadas se cargan automáticamente."
           },
           "competitors": {
-            "available": "Aún no se han revisado competidores. La comprobación de posiciones usa créditos para encontrar páginas que aparecen para tus palabras clave.",
+            "available": "Una auditoría completa usa créditos para encontrar sitios que aparecen en las búsquedas de tus palabras clave.",
             "unavailable": "Aún no se han revisado competidores. Este espacio tiene desactivados los datos de búsqueda que consumen créditos. Añade los competidores que conoces."
           },
           "strategy": "{places, select, yes {{count, plural, one {# sitio donde mostrar el producto} other {# sitios donde mostrar el producto}}} other {{count, plural, one {# acción} other {# acciones}} de la estrategia de palabras clave}}"
@@ -17666,7 +17666,7 @@
           "simpler": "Explícalo con palabras más sencillas",
           "quickWin": "¿Qué cambio sencillo puedo hacer hoy?"
         },
-        "researchCompetitors": "Investigar competidores",
+        "researchCompetitors": "Revisar la auditoría completa y su coste",
         "verdict": {
           "actions": "{count, plural, one {# corrección en esta lista} other {# correcciones en esta lista}}",
           "issuesFound": "{count, plural, one {# problema encontrado en la última comprobación} other {# problemas encontrados en la última comprobación}}",

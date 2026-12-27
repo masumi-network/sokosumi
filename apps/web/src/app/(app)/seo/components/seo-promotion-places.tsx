@@ -3,7 +3,7 @@
 import type { ProjectSeoStrategy } from "@sokosumi/core-client";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -90,6 +90,7 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const [filter, setFilter] = useState<PromotionFilter>("all");
+  const opener = useRef<HTMLButtonElement>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const dialogTitleId = useId();
@@ -215,7 +216,10 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
                 key={place.key}
                 place={place}
                 commonEase={commonEase}
-                onOpen={() => setSelectedKey(place.key)}
+                onOpen={(trigger) => {
+                  opener.current = trigger;
+                  setSelectedKey(place.key);
+                }}
               />
             ));
             const [first] = group;
@@ -345,7 +349,12 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
       >
         {selected ? (
           <DialogContent
-            className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl"
+            onCloseAutoFocus={(event) => {
+              if (!opener.current?.isConnected) return;
+              event.preventDefault();
+              opener.current.focus();
+            }}
+            className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto overscroll-contain p-0 sm:max-w-xl"
             aria-describedby={undefined}
           >
             <div className="space-y-1 border-b px-6 pt-6 pb-4">
@@ -373,7 +382,7 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
                   .join(" · ")}
               </p>
             </div>
-            <div className="overflow-y-auto px-2 py-3">
+            <div className="overflow-y-auto overscroll-contain px-2 py-3">
               <StrategyActionBody
                 key={selected.place.key}
                 action={selected.place.action}
@@ -399,7 +408,7 @@ function PromotionPlaceRow({
   place: SeoPlace;
   /** The ease most places share: the row names its own ease only when it differs. */
   commonEase: SeoPlaceEase | null;
-  onOpen: () => void;
+  onOpen: (trigger: HTMLButtonElement) => void;
 }) {
   const t = useTranslations("App.Seo");
   const title = promotionPlaceTitle(place, t);
@@ -417,7 +426,7 @@ function PromotionPlaceRow({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onOpen}
+            onClick={(event) => onOpen(event.currentTarget)}
             className="focus-visible:ring-ring rounded-sm text-start text-sm font-medium break-words after:absolute after:inset-0 focus-visible:ring-2 focus-visible:outline-none"
           >
             <span>{title}</span>
