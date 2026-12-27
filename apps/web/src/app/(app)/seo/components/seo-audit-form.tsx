@@ -22,6 +22,7 @@ export function SeoAuditForm({
 }) {
   const t = useTranslations("App.Seo");
   const [edited, setEdited] = useState<string>();
+  const prefilled = edited === undefined && Boolean(form.website);
   const urlInput = useRef<HTMLInputElement>(null);
   const errorId = useId();
   useFocusWhen(urlInput, Boolean(form.error), { resetKey: form.error });
@@ -34,7 +35,11 @@ export function SeoAuditForm({
         void form.submit(new FormData(event.currentTarget));
       }}
     >
-      <SeoField id="seo-audit-url" label={t("audits.firstPage")}>
+      <SeoField
+        id="seo-audit-url"
+        label={t("audits.firstPage")}
+        help={prefilled ? t("audits.websiteSource") : undefined}
+      >
         <Input
           ref={urlInput}
           id="seo-audit-url"
@@ -52,7 +57,14 @@ export function SeoAuditForm({
           maxLength={4096}
           required
           aria-invalid={Boolean(form.error) || undefined}
-          aria-describedby={form.error ? errorId : undefined}
+          aria-describedby={
+            [
+              prefilled && seoFieldHelpId("seo-audit-url"),
+              form.error && errorId,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
           // Read-only keeps keyboard focus in the field; disabled drops it.
           readOnly={form.pending}
         />
@@ -75,15 +87,10 @@ export function SeoAuditForm({
           {form.error}
         </p>
       ) : null}
-      <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">
-          {t("setup.goal.advanced")}
-        </summary>
-        <Label className="mt-3 flex items-center gap-2">
-          <Checkbox name="includePageCheck" disabled={form.pending} />
-          {t("audits.optionalCheck")}
-        </Label>
-      </details>
+      <Label className="flex items-center gap-2">
+        <Checkbox name="includePageCheck" disabled={form.pending} />
+        {t("audits.optionalCheck")}
+      </Label>
       {/* The one line of cost and consent, right above the button that creates the audit. */}
       <p className="text-muted-foreground text-sm">{t("audits.disclosure")}</p>
       {/* Outside a dialog the button sits on the edge the fields start on. */}

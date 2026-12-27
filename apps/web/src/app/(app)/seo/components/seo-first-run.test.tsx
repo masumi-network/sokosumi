@@ -438,7 +438,7 @@ describe("SEO audit first run", () => {
     expect(setup.getByText("Suggested goal · Buy")).toBeVisible();
     await userEvent
       .setup()
-      .click(setup.getByText("9 other languages detected"));
+      .click(setup.getByText("This page has 9 other language versions"));
     const french = setup.getByRole("link", { name: "French" });
     expect(french).toHaveAttribute("href", "https://example.com/fr/");
     expect(french).toHaveAttribute("target", "_blank");

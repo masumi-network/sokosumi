@@ -2,7 +2,7 @@
 
 import { Loader2, X } from "lucide-react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { type ReactNode, Suspense, useCallback, useState } from "react";
 import { useCoreNetwork } from "@/contexts/core-network-context";
 import { useSession } from "@/lib/auth/auth.client";
@@ -47,18 +47,23 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
 function ActivityWidget(props: Parameters<typeof useActivityStatus>[0]) {
   const { visible, updates } = useActivityStatus(props);
   const t = useTranslations("App.Activity");
+  const format = useFormatter();
   const [expanded, setExpanded] = useState(false);
   const { scope } = props;
   if (!visible.length) return null;
   return (
     <aside className="fixed end-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover text-popover-foreground shadow-sm md:end-6 md:bottom-[var(--toast-bottom-offset,1.5rem)]">
-      <div className="app-scrollbar max-h-[35dvh] overflow-y-auto">
+      <div className="app-scrollbar max-h-[35dvh] overflow-y-auto overscroll-contain">
         {visible.slice(0, expanded ? visible.length : 1).map((work) => {
           const id = workId(work);
           const update = updates[id];
           const percent =
             update?.state === "running" ? update.percent : undefined;
           const name = t(work.kind);
+          // Two jobs of one kind differ only by when they started.
+          const started = t("startedAt", {
+            time: format.dateTime(new Date(work.started), "time"),
+          });
           return (
             <div key={id} className="flex items-center gap-1 px-2">
               <Link
@@ -70,7 +75,12 @@ function ActivityWidget(props: Parameters<typeof useActivityStatus>[0]) {
                   className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
                   aria-hidden
                 />
-                <span className="font-medium">{name}</span>
+                <span className="flex flex-col">
+                  <span className="font-medium">{name}</span>
+                  <span className="text-muted-foreground text-xs tabular-nums">
+                    {started}
+                  </span>
+                </span>
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {percent !== undefined
                     ? percent + "%"
@@ -85,7 +95,7 @@ function ActivityWidget(props: Parameters<typeof useActivityStatus>[0]) {
               </Link>
               <button
                 className="hit-area hover:bg-accent ms-auto flex size-9 shrink-0 items-center justify-center rounded-full"
-                aria-label={t("dismiss", { name })}
+                aria-label={t("dismiss", { name: `${name}, ${started}` })}
                 type="button"
                 onClick={() => forget(scope, id)}
               >
@@ -95,13 +105,14 @@ function ActivityWidget(props: Parameters<typeof useActivityStatus>[0]) {
           );
         })}
       </div>
-      {visible.length > 1 && !expanded ? (
+      {visible.length > 1 ? (
         <button
           className="w-full border-t py-2 text-xs hover:bg-accent"
           type="button"
-          onClick={() => setExpanded(true)}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
         >
-          {t("more", { count: visible.length - 1 })}
+          {expanded ? t("less") : t("more", { count: visible.length - 1 })}
         </button>
       ) : null}
     </aside>

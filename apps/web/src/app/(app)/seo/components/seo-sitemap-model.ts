@@ -6,6 +6,20 @@ const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const MAX_XML_URL_CHARS = 2048;
 export const MAX_SITEMAP_IMPORT_BYTES = 512 * 1024;
 
+/** The rules Core applies to a sitemap link, so a wrong one is explained at its field. */
+export function isSitemapLink(value: string, seed: string) {
+  const link = URL.parse(value);
+  const site = URL.parse(seed);
+  if (!link || !site) return false;
+  const host = (url: URL) => url.hostname.replace(/^www\./, "");
+  return (
+    host(link) === host(site) &&
+    link.port === site.port &&
+    (link.protocol === site.protocol || link.protocol === "https:") &&
+    /\.xml$/i.test(link.pathname)
+  );
+}
+
 /** Read only direct page locations. Metadata, extension URLs and XML processing instructions cannot add page hints. */
 export function importedSitemapHints(xml: string, seed: string) {
   if (

@@ -205,7 +205,6 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     }
     const languageCode = formText(form, "languageCode");
     if (!SEO_ANALYSIS_LANGUAGE_PATTERN.test(languageCode)) {
-      setOptionsOpen(true);
       const message = t("analysis.invalid");
       setValidation((previous) => ({
         message,
@@ -216,7 +215,6 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       return;
     }
     if (monitor && !rule) {
-      if (!tooOften) setOptionsOpen(true);
       const message = t(tooOften ? "monitor.onceADay" : "analysis.invalid");
       setValidation((previous) => ({
         message,

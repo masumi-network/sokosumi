@@ -1,10 +1,12 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -24,6 +26,7 @@ export function SeoStatisticsDialog({
   source,
   chooseSearchProperty = false,
   selectionContext,
+  backLabel,
   onClose = () => model.setDialog(null),
 }: {
   model: SeoWorkspaceModel;
@@ -31,6 +34,8 @@ export function SeoStatisticsDialog({
   onClose?: () => void;
   chooseSearchProperty?: boolean;
   selectionContext?: string;
+  /** Names the step below this one, where the dialog is a step of another form. */
+  backLabel?: string;
 }) {
   const t = useTranslations("App.Seo");
   const forms = {
@@ -81,6 +86,18 @@ export function SeoStatisticsDialog({
             <p>{t("statistics.shared")}</p>
           ) : null}
         </div>
+        {backLabel ? (
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={model.pending}
+              onClick={onClose}
+            >
+              {backLabel}
+            </Button>
+          </DialogFooter>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

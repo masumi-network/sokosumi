@@ -1,66 +1,16 @@
 "use client";
 
 import { ChevronDown, Globe2 } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useId, useRef } from "react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useId, useState } from "react";
 import type { SeoMarket } from "./seo-analysis-market-model";
-import {
-  SeoMarketAlternatives,
-  SeoMarketChoices,
-  SeoMarketEvidence,
-} from "./seo-market-preview";
+import { SeoMarketChoices, SeoMarketEvidence } from "./seo-market-preview";
 import type { seoMarketSuggestions } from "./seo-market-suggestions";
 import { SeoMarketStatus } from "./seo-setup-review";
-import { seoMarketName } from "./seo-shared";
 import type { useSeoAnalysisMarket } from "./use-seo-analysis-market";
 
 /** A shop can ship to dozens of countries: the first few stay in view, the rest behind one more step. */
 const SHOWN_CHOICES = 3;
-
-type MarketReview = {
-  market: ReturnType<typeof useSeoAnalysisMarket>;
-  markets: ReturnType<typeof seoMarketSuggestions>;
-  /** The page's language, the suggestions and their evidence describe one page: an audit of several shows none. */
-  singlePage: boolean;
-  /** What the audited page says about its own language. */
-  pageLocale?: string;
-};
-
-function MarketStatus({
-  market,
-  markets,
-  singlePage,
-  pageLocale,
-}: MarketReview) {
-  return (
-    <SeoMarketStatus
-      detecting={market.detecting}
-      chosen={market.chosen}
-      origin={markets.origin}
-      languageCode={market.languageCode}
-      pageLocale={singlePage ? pageLocale : undefined}
-    />
-  );
-}
-
-/** The main market of a schedule of full audits: its fields sit with the schedule's other options. */
-export function SeoScheduleMarket(review: MarketReview) {
-  const { market, markets, singlePage } = review;
-  return (
-    <>
-      <MarketStatus {...review} />
-      {singlePage && !market.detecting && (
-        <SeoMarketAlternatives
-          markets={markets}
-          active={market}
-          choose={market.setMarket}
-        />
-      )}
-    </>
-  );
-}
 
 function MarketSwitch({
   options,
@@ -97,26 +47,28 @@ function MarketSwitch({
 }
 
 /**
- * The main market of a one-off full audit: the button that names it, its fields right under that button, then what
- * speaks for it. Closed fields stay in the form, so the audit starts with their values.
+ * The main market of a full audit, one-off or scheduled: its country and language, each its own list, then the
+ * suggestions for them. The market is part of what the reader pays for, so it is never behind a fold.
  */
 export function SeoAuditMarket({
-  controlsId,
-  open,
-  onToggle,
+  market,
+  markets,
+  singlePage,
+  pageLocale,
   fields,
-  ...review
-}: MarketReview & {
-  controlsId: string;
-  open: boolean;
-  onToggle: () => void;
+}: {
+  market: ReturnType<typeof useSeoAnalysisMarket>;
+  markets: ReturnType<typeof seoMarketSuggestions>;
+  /** The page's language, the suggestions and their evidence describe one page: an audit of several shows none. */
+  singlePage: boolean;
+  /** What the audited page says about its own language. */
+  pageLocale?: string;
   fields: ReactNode;
 }) {
-  const { market, markets, singlePage } = review;
   const t = useTranslations("App.Seo.analysis");
-  const locale = useLocale();
   const labelId = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
+  // A choice never takes its own button away, also where it was the only other market.
+  const [switched, setSwitched] = useState(false);
   const suggests = singlePage && !market.detecting;
   const hasOther = markets.options.some(
     (option) =>
@@ -124,63 +76,33 @@ export function SeoAuditMarket({
       option.languageCode !== market.languageCode,
   );
   return (
-    <div className="space-y-2">
-      <div className="border-control-border rounded-lg border">
-        <Button
-          ref={trigger}
-          type="button"
-          variant="ghost"
-          className="h-auto min-h-11 w-full justify-between gap-3 rounded-[inherit] px-3.5 py-2 text-start whitespace-normal has-[>svg]:px-3.5"
-          aria-expanded={open}
-          aria-controls={controlsId}
-          onClick={onToggle}
-        >
-          <Globe2 aria-hidden className="text-muted-foreground size-4" />
-          <span className="flex min-w-0 flex-1 flex-wrap gap-x-2">
-            <span id={labelId} className="text-muted-foreground font-normal">
-              {t("marketSuggested")}
-            </span>{" "}
-            <span className="min-w-0 wrap-anywhere">
-              {market.detecting
-                ? t("marketDetecting")
-                : seoMarketName(
-                    locale,
-                    market.countryCode,
-                    market.languageCode,
-                  )}
-            </span>
-          </span>
-          <ChevronDown
-            aria-hidden
-            className={cn(
-              "text-muted-foreground size-4 transition-transform duration-150 ease-out motion-reduce:transition-none",
-              open && "rotate-180",
-            )}
-          />
-        </Button>
-        <div
-          id={controlsId}
-          role="group"
-          aria-labelledby={labelId}
-          hidden={!open}
-          className="space-y-4 px-3.5 pt-2 pb-3.5"
-        >
-          {fields}
-          {suggests && hasOther && (
-            <MarketSwitch
-              options={markets.options}
-              active={market}
-              choose={(next) => {
-                // A sole alternative disappears once selected.
-                if (markets.options.length === 1) trigger.current?.focus();
-                market.setMarket(next);
-              }}
-            />
-          )}
-        </div>
-      </div>
-      <MarketStatus {...review} />
+    <div role="group" aria-labelledby={labelId} className="space-y-2">
+      <p id={labelId} className="flex items-center gap-2 text-sm font-medium">
+        <Globe2 aria-hidden className="text-muted-foreground size-4" />
+        {t("marketMain")}
+      </p>
+      {fields}
+      {singlePage ? null : (
+        <p className="text-muted-foreground text-xs">{t("marketAllPages")}</p>
+      )}
+      <SeoMarketStatus
+        detecting={market.detecting}
+        chosen={market.chosen}
+        origin={markets.origin}
+        languageCode={market.languageCode}
+        pageLocale={singlePage ? pageLocale : undefined}
+      />
       {suggests && <SeoMarketEvidence markets={markets} active={market} />}
+      {suggests && (hasOther || switched) && (
+        <MarketSwitch
+          options={markets.options}
+          active={market}
+          choose={(next) => {
+            setSwitched(true);
+            market.setMarket(next);
+          }}
+        />
+      )}
     </div>
   );
 }

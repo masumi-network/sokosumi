@@ -836,7 +836,7 @@ src/app/(app)/seo/components/seo-promotion-places-model.ts#seoPromotionGroups|ma
 src/app/(app)/seo/components/seo-rank-history-model.ts#seoRankHistory|map|Map|1
 src/app/(app)/seo/components/seo-rank-history-model.ts#seoRankHistory|map|Map|2
 src/app/(app)/seo/components/seo-ranking-extras.tsx#dismissed|storage|getItem|1
-src/app/(app)/seo/components/seo-ranking-extras.tsx#useRankingExtras/toggle|storage|setItem|1
+src/app/(app)/seo/components/seo-ranking-extras.tsx#useRankingExtras/setHidden|storage|setItem|1
 src/app/(app)/seo/components/seo-report-files-model.ts#seoReportVersions|map|Map|1
 src/app/(app)/seo/components/seo-report-files-model.ts#seoTaskReportFiles|map|Map|1
 src/app/(app)/seo/components/seo-report-history.ts#reportHypotheses|map|Map|1

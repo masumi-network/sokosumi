@@ -326,37 +326,3 @@ export function SeoMarketChoices({
     </ul>
   );
 }
-
-/** The ranking market is a single choice. The report can still compare other regions. */
-export function SeoMarketAlternatives({
-  markets,
-  active,
-  choose,
-}: {
-  markets: Markets;
-  active: SeoMarket;
-  choose: (market: SeoMarket) => void;
-}) {
-  const t = useTranslations("App.Seo.analysis");
-  const other = markets.options.filter(
-    (o) =>
-      o.countryCode !== active.countryCode ||
-      o.languageCode !== active.languageCode,
-  );
-  return (
-    <>
-      <SeoMarketEvidence markets={markets} active={active} />
-      {other.length > 0 && (
-        <details className="group text-muted-foreground text-xs">
-          <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-2 rounded-sm text-foreground text-sm focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-            <Globe2 aria-hidden className="size-4 text-muted-foreground" />
-            {t("marketMore")}
-            <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
-          </summary>
-          <p className="mb-1">{t("marketScope")}</p>
-          <SeoMarketChoices options={other} choose={choose} />
-        </details>
-      )}
-    </>
-  );
-}

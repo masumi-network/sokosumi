@@ -157,8 +157,18 @@ function showDialog(
 }
 function optionsOf(dialog: HTMLElement) {
   return within(dialog).getByRole("button", {
-    name: /^(Change options|Search market)/,
+    name: "Change options",
   });
+}
+/** The main market is always in view: its country and its language, each in its own list. */
+function expectMarket(dialog: HTMLElement, country: string, language: string) {
+  for (const [name, value] of [
+    ["Search country", country],
+    ["Search language", language],
+  ])
+    expect(within(dialog).getByRole("combobox", { name })).toHaveTextContent(
+      value,
+    );
 }
 async function selectCountry(
   user: ReturnType<typeof userEvent.setup>,
@@ -203,16 +213,15 @@ describe("SEO check defaults", () => {
         /Up to 10 internal links and 10 indexing checks\.$/,
       ),
     ).toBeVisible();
-    expect(within(dialog).getByText("~750 credits")).toBeVisible();
-    expect(within(dialog).getByText("1 full audit")).toBeVisible();
-    // The line says the pages: no device and no typed keyword are defaults, and the market sits on the options button.
+    expect(within(dialog).getByText("From 750 credits")).toBeVisible();
+    // The line says the pages: no device and no typed keyword are defaults, and the market has its own fields.
     expect(summary).toHaveTextContent(/^All pages/);
     expect(summary).not.toHaveTextContent("Mobile");
     // Clickable options button shows live market and opens sitemap, market, and Google data fields.
-    const options = optionsOf(dialog);
-    expect(options).toHaveAttribute("aria-expanded", "false");
-    expect(options).toHaveTextContent("Germany · German");
-    await user.click(options);
+    expect(
+      within(dialog).queryByRole("button", { name: "Change options" }),
+    ).toBeNull();
+    expectMarket(dialog, "Germany", "German");
     await user.click(
       within(dialog).getByRole("button", { name: /Use a link or file/ }),
     );
@@ -307,7 +316,6 @@ describe("SEO check defaults", () => {
       expect((monitor ? sent.analysis : sent).analyticsPropertyId).toBe(
         "properties/123456",
       );
-      await openCheckOptions(user);
       expect(
         within(dialog).queryByLabelText("Include Google search data"),
       ).toBeNull();
@@ -320,7 +328,6 @@ describe("SEO check defaults", () => {
     async (last) => {
       const user = userEvent.setup();
       const dialog = within(showDialog(workspace()));
-      await user.click(dialog.getByRole("button", { name: /^Search market/ }));
       await user.click(
         dialog.getByRole("button", { name: /Use a link or file/ }),
       );
@@ -370,7 +377,7 @@ describe("SEO check defaults", () => {
       dialog = showDialog(data, false, "rankings");
     const summary = within(dialog).getByTestId("seo-analysis-summary");
     // No saved keyword and a .com page: the market falls back to US English.
-    expect(summary).toHaveTextContent("United States · English");
+    expectMarket(dialog, "United States", "English");
     // Both devices are the default and go unsaid.
     expect(summary).not.toHaveTextContent("Mobile");
     await user.click(
@@ -382,7 +389,7 @@ describe("SEO check defaults", () => {
       within(dialog).getByRole("heading", { name: "Keyword positions" }),
     ).toBeVisible();
     // One device is a choice, so the line says it.
-    expect(summary).toHaveTextContent("United States · English · Desktop");
+    expect(summary).toHaveTextContent("Desktop");
     // No keyword means no paid request yet, so no price in credits.
     expect(within(dialog).queryByText(/credits/)).toBeNull();
     // Keyword positions need a keyword: the request is not sent.
@@ -430,8 +437,8 @@ describe("Search Console audit launch", () => {
         screen.getByRole("dialog", { name: "Search Console coverage" }),
       ).toHaveAccessibleDescription(
         monitor
-          ? /Approximately 750 credits per run/
-          : /1 full audit · approximately 750 credits/,
+          ? /From 750 credits per run/
+          : /1 full audit · from 750 credits/,
       );
       expect(screen.queryByText(/private account diagnostic/)).toBeNull();
       expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
@@ -481,7 +488,9 @@ describe("uncertain audit launches", () => {
     });
     await user.click(start);
     await act(async () => finish());
-    await openCheckOptions(user);
+    await user.click(
+      within(dialog).getByRole("button", { name: /Use a link or file/ }),
+    );
     const sitemap = "https://example.com/edited-map.xml";
     await user.type(
       within(dialog).getByLabelText("Public sitemap URL (optional)"),
@@ -519,7 +528,6 @@ describe("uncertain audit launches", () => {
         monitor,
         monitor ? "audit_full" : undefined,
       );
-      await openCheckOptions(user);
       const start = within(dialog).getByRole("button", {
         name: monitor
           ? messages.App.Seo.monitor.schedule.audit_full
@@ -626,8 +634,12 @@ describe("full-audit price terms", () => {
   it("shows one price estimate and sends no price terms from the browser", async () => {
     const user = userEvent.setup(),
       dialog = showDialog(workspace());
-    expect(within(dialog).getByText("~750 credits")).toBeVisible();
-    expect(within(dialog).getByText("1 full audit")).toBeVisible();
+    expect(within(dialog).getByText("From 750 credits")).toBeVisible();
+    // How the price is made up is said once, and who pays.
+    expect(
+      within(dialog).getByText("Actual cost + 50%, no upper limit"),
+    ).toBeVisible();
+    expect(within(dialog).getByText(/^Uses .* credits$/)).toBeVisible();
     expect(dialog).not.toHaveTextContent(
       /api costs|there is no maximum|for example, usd/i,
     );
@@ -652,12 +664,10 @@ describe("full-audit price terms", () => {
     // The runs and the estimate of one run are the one line; the footer adds no price.
     expect(
       within(dialog).getByTestId("seo-schedule-commitment"),
-    ).toHaveTextContent("4 scheduled runs · Approximately 750 credits per run");
-    expect(
-      within(dialog).getAllByText(/Approximately 750 credits/),
-    ).toHaveLength(1);
+    ).toHaveTextContent("4 runs · From 750 credits per run");
+    expect(within(dialog).getAllByText(/From 750 credits/)).toHaveLength(1);
     expect(dialog).not.toHaveTextContent(
-      /api costs|50 ?%|there is no maximum|for example, usd|AI Gateway/i,
+      /api costs|there is no maximum|for example, usd|AI Gateway/i,
     );
     expect(within(dialog).queryByText(/up to [\d,.]+ credits/i)).toBeNull();
     await user.click(
@@ -671,6 +681,31 @@ describe("full-audit price terms", () => {
     expect(body.analysis).not.toHaveProperty("fullAuditCredits");
   });
 
+  it("keeps the end of the schedule when the check changes", async () => {
+    const user = userEvent.setup(),
+      dialog = showDialog(workspace(), true),
+      runs = () => within(dialog).getByTestId("seo-schedule-commitment"),
+      check = async (name: string) => {
+        await user.click(
+          within(dialog).getByRole("combobox", {
+            name: messages.App.Seo.monitor.check,
+          }),
+        );
+        await user.click(await screen.findByRole("option", { name }));
+      },
+      ends = () => within(dialog).getByRole("button", { name: /^Ends/ });
+    fireEvent.change(
+      within(dialog).getByLabelText("Ends", { selector: "input" }),
+      { target: { value: "7" } },
+    );
+    await check("Full audit");
+    expect(ends()).toBeVisible();
+    expect(runs()).toHaveTextContent("7 runs · From 750 credits per run");
+    await check("Light audit");
+    expect(ends()).toBeVisible();
+    expect(runs()).toHaveTextContent(/^7 runs/);
+  });
+
   it("schedules the full audit with its timing once the reader chooses it", async () => {
     const user = userEvent.setup(),
       dialog = showDialog(workspace(), true, "audit_full");
@@ -681,12 +716,13 @@ describe("full-audit price terms", () => {
       within(dialog).getByTestId("seo-analysis-summary"),
     ).toHaveTextContent(/^All pages/);
     expect(within(dialog).getByRole("radio", { name: "Weekly" })).toBeChecked();
-    // The check is the reader's choice, and the end of the schedule sits under "Change options".
+    // The check and the end of the schedule change what runs and what it costs: both are in view from the start.
     expect(
-      within(dialog).queryByRole("combobox", {
+      within(dialog).getByRole("combobox", {
         name: messages.App.Seo.monitor.check,
       }),
-    ).toBeNull();
+    ).toHaveTextContent("Full audit");
+    expect(within(dialog).getByRole("button", { name: /^Ends/ })).toBeVisible();
     expect(
       within(dialog).queryByRole("combobox", { name: "Check type" }),
     ).toBeNull();
@@ -720,7 +756,7 @@ describe("SEO monitor credits", () => {
     // The runs and the price of one, once: no label and no fine print.
     expect(
       within(dialog).getByTestId("seo-schedule-commitment"),
-    ).toHaveTextContent("4 scheduled runs · Up to 15 credits per run");
+    ).toHaveTextContent("4 runs · Up to 15 credits per run");
     expect(within(dialog).queryByText(/costs nothing/)).toBeNull();
     // A focused check keeps its own ceiling and shows no full-audit terms.
     expect(within(dialog).queryByText(/Vercel AI Gateway/)).toBeNull();
@@ -730,13 +766,15 @@ describe("SEO monitor credits", () => {
 describe("SEO check closed fields", () => {
   it("shows the fields when the browser refuses a value in a closed field", () => {
     const dialog = showDialog(workspace());
-    const options = optionsOf(dialog);
-    expect(options).toHaveAttribute("aria-expanded", "false");
+    const sitemap = within(dialog).getByRole("button", {
+      name: /Use a link or file/,
+    });
+    expect(sitemap).toHaveAttribute("aria-expanded", "false");
     // A closed field cannot take focus, so the browser could not show its message.
     fireEvent.invalid(
       within(dialog).getByLabelText("Public sitemap URL (optional)"),
     );
-    expect(options).toHaveAttribute("aria-expanded", "true");
+    expect(sitemap).toHaveAttribute("aria-expanded", "true");
   });
 
   it("reruns an audit after discovery with the primary page and the oldest related pages", async () => {
@@ -779,10 +817,8 @@ describe("SEO check closed fields", () => {
       url: `https://example.com/page-${index}`,
     }));
     data.scope = { ...data.scope, pageIds: data.pages.map((page) => page.id) };
-    const user = userEvent.setup(),
-      dialog = showDialog(data);
+    const dialog = showDialog(data);
     // The audit adds no page from a sitemap once the selection fills the limit.
-    await openCheckOptions(user);
     expect(
       within(dialog).queryByLabelText("Public sitemap URL (optional)"),
     ).toBeNull();
@@ -820,11 +856,10 @@ describe("SEO check closed fields", () => {
         }}
       />
     ));
-    expect(optionsOf(dialog)).toHaveTextContent(/Germany · German$/);
+    expectMarket(dialog, "Germany", "German");
     expect(
       within(dialog).getByRole("button", { name: "Add brief" }),
     ).toBeVisible();
-    await user.click(optionsOf(dialog));
     expect(dialog).not.toHaveTextContent("Search Console");
     await user.click(
       within(dialog).getByRole("button", { name: "Run full audit" }),
@@ -909,10 +944,8 @@ describe("SEO check market selection", () => {
       name: /^Additional checks.*1 page \(free\)$/,
     });
     expect(dialog.getByText(otherPage.url)).not.toBeVisible();
-    expect(dialog.getByText("~750 credits")).toBeVisible();
-    expect(
-      dialog.getByText("1 full audit · 1 additional check free"),
-    ).toBeVisible();
+    expect(dialog.getByText("From 750 credits")).toBeVisible();
+    expect(dialog.getByText("1 additional check free")).toBeVisible();
     expect(dialog.queryByRole("button", { name: /^Remove / })).toBeNull();
     await user.click(checks);
     expect(dialog.getByText(otherPage.url)).toBeVisible();
@@ -921,7 +954,7 @@ describe("SEO check market selection", () => {
     expect(
       dialog.getByRole("heading", { name: "Run 2 full audits" }),
     ).toBeVisible();
-    expect(dialog.getByText("~1,500 credits")).toBeVisible();
+    expect(dialog.getByText("From 1,500 credits")).toBeVisible();
     expect(dialog.getByText("2 full audits")).toBeVisible();
     expect(checks).not.toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Remove Blog" })).toBeVisible();
@@ -1111,18 +1144,16 @@ describe("SEO check market selection", () => {
           name: monitor ? "Schedule page check" : "Page check",
         }),
       ).toBeVisible();
-      // A one-off page check has no field; a schedule keeps the end of its runs under the fold.
+      // A page check has no optional list, and the end of a schedule never folds away.
       expect(
-        Boolean(dialog.queryByRole("button", { name: "Change options" })),
-      ).toBe(monitor);
+        dialog.queryByRole("button", { name: "Change options" }),
+      ).toBeNull();
       expect(dialog.queryByLabelText("Search country")).toBeNull();
       expect(dialog.queryByLabelText("Search language")).toBeNull();
       expect(dialog.queryByRole("group", { name: "Devices" })).toBeNull();
       expect(
         dialog.getByText(
-          monitor
-            ? "4 scheduled runs · Free, 0 credits per run"
-            : "Free, 0 credits",
+          monitor ? "4 runs · Free, 0 credits per run" : "Free, 0 credits",
         ),
       ).toBeVisible();
       await user.click(
@@ -1158,19 +1189,15 @@ describe("SEO check market selection", () => {
       ).toHaveTextContent(/^All pages/);
       expect(
         within(dialog).getByText(
-          monitor
-            ? "4 scheduled runs · Free, 0 credits per run"
-            : "Free, 0 credits",
+          monitor ? "4 runs · Free, 0 credits per run" : "Free, 0 credits",
         ),
       ).toBeVisible();
       expect(
         within(dialog).getByText(messages.App.Seo.analysis.htmlOnly),
       ).toBeVisible();
       expect(
-        Boolean(
-          within(dialog).queryByRole("button", { name: "Change options" }),
-        ),
-      ).toBe(monitor);
+        within(dialog).queryByRole("button", { name: "Change options" }),
+      ).toBeNull();
       expect(within(dialog).queryByLabelText("Search country")).toBeNull();
       expect(within(dialog).queryByLabelText("Search language")).toBeNull();
       expect(
@@ -1366,7 +1393,7 @@ describe("SEO Light audit", () => {
       dialog.getByRole("heading", { name: "Schedule light audit" }),
     ).toBeVisible();
     expect(dialog.getByTestId("seo-schedule-commitment")).toHaveTextContent(
-      "4 scheduled runs · From 150 credits per run",
+      "4 runs · From 150 credits per run",
     );
     expect(dialog.getAllByText(/From 150 credits/)).toHaveLength(1);
     await user.click(
@@ -1381,7 +1408,6 @@ describe("SEO Light audit", () => {
   it("gives way to the full audit as an explicit schedule choice with its price", async () => {
     const user = userEvent.setup();
     const dialog = within(showDialog(workspace(), true));
-    await openCheckOptions(user);
     await user.click(
       dialog.getByRole("combobox", { name: messages.App.Seo.monitor.check }),
     );
@@ -1396,7 +1422,7 @@ describe("SEO Light audit", () => {
       dialog.getByRole("heading", { name: "Schedule full audit" }),
     ).toBeVisible();
     expect(dialog.getByTestId("seo-schedule-commitment")).toHaveTextContent(
-      "4 scheduled runs · Approximately 750 credits per run",
+      "4 runs · From 750 credits per run",
     );
     await user.click(
       dialog.getByRole("button", { name: "Schedule full audit" }),
@@ -1835,11 +1861,10 @@ describe("Run full audit UX follow-ups", () => {
         />
       ));
     const first = openConnected(data);
-    await user.click(optionsOf(first));
     // Changing only country still saves the complete valid market pair so later keywords cannot mix languages.
     await selectCountry(user, "United Kingdom");
     await selectLanguage(user, "English");
-    expect(optionsOf(first)).toHaveTextContent("United Kingdom · English");
+    expectMarket(first, "United Kingdom", "English");
 
     // Reopening after a scope/page selection change on the same project restores the choices and submits them.
     cleanup();
@@ -1852,7 +1877,7 @@ describe("Run full audit UX follow-ups", () => {
       },
     };
     const reopened = openConnected(rescoped);
-    expect(optionsOf(reopened)).toHaveTextContent("United Kingdom · English");
+    expectMarket(reopened, "United Kingdom", "English");
     await user.click(
       within(reopened).getByRole("button", { name: "Run full audit" }),
     );
@@ -1891,7 +1916,7 @@ describe("Run full audit UX follow-ups", () => {
       projectId: "99999999-aade-4322-aed5-3f139a34b127",
     };
     const otherDialog = openConnected(otherProject);
-    expect(optionsOf(otherDialog)).toHaveTextContent("Germany · German");
+    expectMarket(otherDialog, "Germany", "German");
   });
 
   it("supports 1-3 quick-select and Enter toggling with a live price without hijacking search or violating bounds", async () => {
@@ -1909,49 +1934,49 @@ describe("Run full audit UX follow-ups", () => {
 
     // Pressing "1" on the sole focus page keeps it selected (cannot leave 0 focus pages).
     await user.keyboard("1");
-    expect(within(dialog).getByText("~750 credits")).toBeVisible();
+    expect(within(dialog).getByText("From 750 credits")).toBeVisible();
 
     // Modifier chords are ignored and do not toggle.
     await user.keyboard("{Control>}3{/Control}");
-    expect(within(dialog).getByText("~750 credits")).toBeVisible();
+    expect(within(dialog).getByText("From 750 credits")).toBeVisible();
 
     // Pressing "3" with an empty search toggles the 3rd ordered page (Blog) and updates the price.
     await user.keyboard("3");
-    expect(within(dialog).getByText("~1,500 credits")).toBeVisible();
+    expect(within(dialog).getByText("From 1,500 credits")).toBeVisible();
     const blogOption = screen.getByRole("option", { name: /Blog/ });
     expect(blogOption).toHaveAttribute("aria-checked", "true");
 
     // Pressing "2" adds Pricing (3/3 selected), which puts Shop at the cap.
     await user.keyboard("2");
-    expect(within(dialog).getByText("~2,250 credits")).toBeVisible();
+    expect(within(dialog).getByText("From 2,250 credits")).toBeVisible();
     const shopOption = screen.getByRole("option", { name: /Shop/ });
     expect(shopOption).toHaveAttribute("aria-disabled", "true");
 
     // Unselect Home ("1"), select Shop via click so 3 pages are selected while #1 is unselected, then verify "1" respects cap.
     await user.keyboard("1");
     await user.click(screen.getByRole("option", { name: /Shop/ }));
-    expect(within(dialog).getByText("~2,250 credits")).toBeVisible();
+    expect(within(dialog).getByText("From 2,250 credits")).toBeVisible();
     await user.keyboard("1");
     expect(screen.getByRole("option", { name: /Home/ })).toHaveAttribute(
       "aria-checked",
       "false",
     );
-    expect(within(dialog).getByText("~2,250 credits")).toBeVisible();
+    expect(within(dialog).getByText("From 2,250 credits")).toBeVisible();
 
     // Pressing "2" removes Pricing and drops back to ~1,500 credits.
     await user.keyboard("2");
-    expect(within(dialog).getByText("~1,500 credits")).toBeVisible();
+    expect(within(dialog).getByText("From 1,500 credits")).toBeVisible();
 
     // Typing into search lets digits pass through normally without toggling focus pages.
     await user.type(search, "shop2");
     expect(search).toHaveValue("shop2");
-    expect(within(dialog).getByText("~1,500 credits")).toBeVisible();
+    expect(within(dialog).getByText("From 1,500 credits")).toBeVisible();
 
     // Clearing search and using Enter toggles the active item without closing the popover.
     await user.clear(search);
     await user.type(search, "Pricing");
     await user.keyboard("{Enter}");
-    expect(within(dialog).getByText("~2,250 credits")).toBeVisible();
+    expect(within(dialog).getByText("From 2,250 credits")).toBeVisible();
     expect(screen.getByPlaceholderText("Search pages")).toBeVisible();
 
     // One page leaves nothing to choose: its name stands without a menu.
@@ -1973,22 +1998,19 @@ describe("Run full audit UX follow-ups", () => {
     );
     // Two pages take the digits 1 and 2 only: 3 goes to the search.
     await user.keyboard("2");
-    expect(within(twoPageDialog).getByText("~1,500 credits")).toBeVisible();
+    expect(within(twoPageDialog).getByText("From 1,500 credits")).toBeVisible();
     await user.keyboard("3");
     expect(screen.getByPlaceholderText("Search pages")).toHaveValue("3");
   });
 
-  it("opens a Compare cost popover breaking down per-host, same-host, and free additional checks", async () => {
+  it("opens a cost breakdown breaking down per-host, same-host, and free additional checks", async () => {
     const user = userEvent.setup();
     const dialog = showDialog(multiHostWorkspace());
     await user.click(
-      within(dialog).getByRole("button", { name: "Compare cost" }),
+      within(dialog).getByRole("button", { name: "Cost breakdown" }),
     );
-    const breakdownTitle = screen.getByText("Cost breakdown");
-    expect(breakdownTitle).toBeVisible();
-    const popover = breakdownTitle.closest('[data-slot="popover-content"]');
-    expect(popover).toBeInstanceOf(HTMLElement);
-    if (!(popover instanceof HTMLElement)) return;
+    const popover = screen.getByRole("dialog", { name: "Cost breakdown" });
+    expect(popover).toBeVisible();
     expect(within(popover).getByText("example.com")).toBeVisible();
     expect(within(popover).getByText(/·\s*2 pages/)).toBeVisible();
     expect(
@@ -2005,13 +2027,11 @@ describe("Run full audit UX follow-ups", () => {
     await user.click(screen.getByRole("option", { name: /Blog/ }));
     await user.keyboard("{Escape}");
     await user.click(
-      within(dialog).getByRole("button", { name: "Compare cost" }),
+      within(dialog).getByRole("button", { name: "Cost breakdown" }),
     );
-    const updatedPopover = screen
-      .getByText("Cost breakdown")
-      .closest('[data-slot="popover-content"]');
-    expect(updatedPopover).toBeInstanceOf(HTMLElement);
-    if (!(updatedPopover instanceof HTMLElement)) return;
+    const updatedPopover = screen.getByRole("dialog", {
+      name: "Cost breakdown",
+    });
     expect(within(updatedPopover).getByText("example.com/")).toBeVisible();
     expect(
       within(updatedPopover).getByText("example.com/pricing"),
@@ -2025,13 +2045,11 @@ describe("Run full audit UX follow-ups", () => {
     cleanup();
     const singleHostDialog = showDialog(workspace());
     await user.click(
-      within(singleHostDialog).getByRole("button", { name: "Compare cost" }),
+      within(singleHostDialog).getByRole("button", { name: "Cost breakdown" }),
     );
-    const singlePopover = screen
-      .getByText("Cost breakdown")
-      .closest('[data-slot="popover-content"]');
-    expect(singlePopover).toBeInstanceOf(HTMLElement);
-    if (!(singlePopover instanceof HTMLElement)) return;
+    const singlePopover = screen.getByRole("dialog", {
+      name: "Cost breakdown",
+    });
     expect(within(singlePopover).getByText("example.com")).toBeVisible();
     expect(within(singlePopover).queryByText("Free")).toBeNull();
   });
@@ -2134,14 +2152,33 @@ describe("SEO audit setup detection", () => {
     ).toBeNull();
     expect(first.option).not.toBeChecked();
     await user.click(first.option);
-    expect(first.dialog).toHaveTextContent("Minimum 1,250 credits");
+    expect(first.dialog).toHaveTextContent("From 1,250 credits");
+    // Unchecking is a price choice: the market stays where it was, and only "Hide" takes it away.
     await user.click(first.option);
-    expect(first.dialog).toHaveTextContent("Skipped countries (1)");
+    expect(first.option).toBeVisible();
+    expect(first.dialog).toHaveTextContent("From 750 credits");
+    await user.click(
+      within(first.dialog).getByRole("button", {
+        name: /^Hide suggestion: Austria/,
+      }),
+    );
+    expect(first.option).not.toBeInTheDocument();
+    expect(
+      within(first.dialog).getByRole("button", { name: /show Austria/ }),
+    ).toHaveFocus();
     cleanup();
-    const second = await open();
-    expect(second.option).not.toBeChecked();
-    await user.click(within(second.dialog).getByText("Skipped countries (1)"));
-    await user.click(second.option);
+    const second = detect(newSite(), false, advice);
+    act(second.answer);
+    await user.click(
+      await within(second.dialog).findByRole("button", {
+        name: /show Austria/,
+      }),
+    );
+    const back = within(second.dialog).getByRole("checkbox", {
+      name: /Austria.*German/,
+    });
+    expect(back).not.toBeChecked();
+    await user.click(back);
     cleanup();
     const third = await open();
     expect(third.option).not.toBeChecked();
@@ -2183,13 +2220,10 @@ describe("SEO audit setup detection", () => {
     const user = userEvent.setup();
     const { dialog, answer } = detect(data, false, german);
     act(answer);
-    await waitFor(() =>
-      expect(optionsOf(dialog)).toHaveTextContent(/Austria.*German/),
-    );
+    await waitFor(() => expectMarket(dialog, "Austria", "German"));
     expect(dialog).toHaveTextContent(
       "Austria had 23 search clicks from 164 impressions",
     );
-    await user.click(optionsOf(dialog));
     const france = within(dialog).getByRole("button", {
       name: /France.*French/,
     });
@@ -2197,7 +2231,7 @@ describe("SEO audit setup detection", () => {
     // The choice stays in the list, so the keyboard keeps its place.
     expect(france).toHaveFocus();
     expect(france).toHaveAttribute("aria-pressed", "true");
-    expect(optionsOf(dialog)).toHaveTextContent("France · French");
+    expectMarket(dialog, "France", "French");
     await user.click(submitOf(dialog, false));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     expect(sentBody(false)).toMatchObject({
@@ -2207,7 +2241,7 @@ describe("SEO audit setup detection", () => {
   });
 
   it.each([false, true])(
-    "waits for the page, then shows and sends its language and sitemap with the options closed (monitor: %s)",
+    "waits for the page, then shows and sends its language and sitemap (monitor: %s)",
     async (monitor) => {
       const user = userEvent.setup();
       const { dialog, answer } = detect(newSite(), monitor, german);
@@ -2222,7 +2256,7 @@ describe("SEO audit setup detection", () => {
       ).toBeVisible();
       expect(within(dialog).getByText(german.sitemapUrl)).toBeVisible();
       expect(dialog).toHaveTextContent(/Germany.·.German/);
-      expect(optionsOf(dialog)).toHaveAttribute("aria-expanded", "false");
+      expectMarket(dialog, "Germany", "German");
       await user.click(submitOf(dialog, monitor));
       await waitFor(() => expect(mutate).toHaveBeenCalled());
       expect(sentBody(monitor)).toMatchObject({
@@ -2236,14 +2270,13 @@ describe("SEO audit setup detection", () => {
   it("keeps a country chosen while the page is read, and fills only the language", async () => {
     const user = userEvent.setup();
     const { dialog, answer } = detect(newSite(), false, german);
-    await user.click(optionsOf(dialog));
     await selectCountry(user, "Switzerland");
     act(answer);
     await waitFor(() => expect(submitOf(dialog, false)).toBeEnabled());
-    expect(optionsOf(dialog)).toHaveTextContent("Switzerland · German");
+    expectMarket(dialog, "Switzerland", "German");
   });
 
-  it("returns focus to the market button when the only alternative becomes current", async () => {
+  it("keeps the focus on the only alternative when it becomes current", async () => {
     const user = userEvent.setup();
     const { dialog, answer } = detect(newSite(), false, {
       ...german,
@@ -2252,35 +2285,31 @@ describe("SEO audit setup detection", () => {
     });
     act(answer);
     await within(dialog).findByText(german.sitemapUrl);
-    const trigger = optionsOf(dialog);
-    await user.click(trigger);
     await selectCountry(user, "Switzerland");
     const option = within(dialog).getByRole("button", {
       name: /^Germany.*German/,
     });
     option.focus();
     await user.keyboard("{Enter}");
-    expect(trigger).toHaveTextContent("Germany · German");
-    expect(trigger).toHaveFocus();
+    expectMarket(dialog, "Germany", "German");
+    expect(option).toHaveFocus();
   });
 
-  it("opens the market fields right after their button, before the brief and the data sources, and sends them closed", async () => {
+  it("shows the market fields before the brief and the data sources, and sends them", async () => {
     const user = userEvent.setup();
     const { dialog, answer } = detect(newSite(), false, german);
     act(answer);
     await within(dialog).findByText(german.sitemapUrl);
-    const options = optionsOf(dialog);
     const brief = await within(dialog).findByRole("button", {
       name: messages.App.Seo.brief.add,
     });
-    await user.click(options);
     const country = within(dialog).getByRole("combobox", {
       name: "Search country",
     });
     const language = within(dialog).getByRole("combobox", {
       name: "Search language",
     });
-    await user.tab();
+    country.focus();
     expect(country).toHaveFocus();
     await user.tab();
     expect(language).toHaveFocus();
@@ -2297,8 +2326,6 @@ describe("SEO audit setup detection", () => {
         messages.App.Seo.analysis.marketHelp,
       );
     await selectCountry(user, "Switzerland");
-    await user.click(options);
-    expect(country).not.toBeVisible();
     await user.click(submitOf(dialog, false));
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(sentBody(false)).toMatchObject({
@@ -2310,16 +2337,15 @@ describe("SEO audit setup detection", () => {
   it("lets a remembered market win over the page, without waiting for it", async () => {
     const user = userEvent.setup();
     showDialog(newSite());
-    await user.click(optionsOf(screen.getByRole("dialog")));
     await selectCountry(user, "France");
     await selectLanguage(user, "French");
     cleanup();
     const { dialog, answer } = detect(newSite(), false, german);
-    expect(optionsOf(dialog)).toHaveTextContent("France · French");
+    expectMarket(dialog, "France", "French");
     expect(submitOf(dialog, false)).toBeEnabled();
     act(answer);
     expect(await within(dialog).findByText(german.sitemapUrl)).toBeVisible();
-    expect(optionsOf(dialog)).toHaveTextContent("France · French");
+    expectMarket(dialog, "France", "French");
     expect(dialog).not.toHaveTextContent("Page language detected");
     // The page is in another language than the kept market: a fact, not a success.
     expect(
@@ -2468,7 +2494,6 @@ describe("SEO audit setup detection", () => {
     await within(dialog).findByText(
       "Page language detected: German. Check the country.",
     );
-    await user.click(optionsOf(dialog));
     const language = within(dialog).getByRole("combobox", {
       name: "Search language",
     });
@@ -2508,5 +2533,49 @@ describe("SEO audit setup detection", () => {
     await user.click(submitOf(dialog, true));
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(sentBody(true).publicSitemapUrl).toBe("https://example.com/own.xml");
+  });
+
+  it("never says a wrong sitemap link or a rejected file is in use, and says why at its field", async () => {
+    const user = userEvent.setup();
+    const { dialog, answer } = detect(newSite(), true, german);
+    act(answer);
+    await within(dialog).findByText(german.sitemapUrl);
+    const override = within(dialog).getByRole("button", {
+      name: /^Sitemap detected/,
+    });
+    await user.click(override);
+    const link = within(dialog).getByLabelText("Public sitemap URL (optional)");
+    await user.clear(link);
+    await user.type(link, "https://other.example/sitemap.xml");
+    expect(link).not.toHaveAttribute("aria-invalid");
+    await user.tab();
+    expect(link).toBeInvalid();
+    expect(override).toHaveAccessibleName(/^Check the sitemap URL/);
+    expect(
+      within(dialog).getByText(messages.App.Seo.analysis.sitemapLinkInvalid),
+    ).toBeVisible();
+
+    const file = dialog.querySelector<HTMLInputElement>("#seo-import-sitemap");
+    if (!file) throw new Error("Missing sitemap file field");
+    await user.upload(
+      file,
+      new File(["<html></html>"], "page.xml", { type: "text/xml" }),
+    );
+    expect(
+      await within(dialog).findByText(messages.App.Seo.analysis.sitemapInvalid),
+    ).toBeVisible();
+    expect(override).toHaveAccessibleName(/^File not used/);
+    // One source at a time: the file took the place of the wrong link.
+    expect(link).not.toBeInvalid();
+    await user.click(submitOf(dialog, true));
+    expect(mutate).not.toHaveBeenCalled();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Remove file" }),
+    );
+    expect(override).toHaveAccessibleName(/^Sitemap detected/);
+    expect(file).toHaveFocus();
+    await user.click(submitOf(dialog, true));
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
   });
 });

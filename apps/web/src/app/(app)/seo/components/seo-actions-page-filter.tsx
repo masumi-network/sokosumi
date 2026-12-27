@@ -59,14 +59,16 @@ export function SeoActionsPageFilter({
             {selectedPageId === null ? (
               t("actions.queue.allPages")
             ) : (
-              <bdi className="truncate">
-                {options.find((option) => option.id === selectedPageId)
-                  ?.label ?? t("actions.queue.allPages")}
-              </bdi>
+              <PageName
+                name={
+                  options.find((option) => option.id === selectedPageId)
+                    ?.label ?? t("actions.queue.allPages")
+                }
+              />
             )}
           </SelectValue>
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent className="max-w-(--radix-select-content-available-width)">
           <SelectItem value={ALL_PAGES}>
             {t("actions.queue.allPages")}
             <span className="text-muted-foreground tabular-nums">
@@ -75,8 +77,8 @@ export function SeoActionsPageFilter({
           </SelectItem>
           {options.map((option) => (
             <SelectItem key={option.id} value={option.id}>
-              <bdi className="truncate">{option.label}</bdi>
-              <span className="text-muted-foreground tabular-nums">
+              <bdi className="min-w-0 wrap-anywhere">{option.label}</bdi>
+              <span className="text-muted-foreground shrink-0 tabular-nums">
                 {option.count}
               </span>
             </SelectItem>
@@ -84,5 +86,17 @@ export function SeoActionsPageFilter({
         </SelectContent>
       </Select>
     </div>
+  );
+}
+
+/** A long address keeps its last part: pages of one site often start the same. */
+function PageName({ name }: { name: string }) {
+  const end = name.lastIndexOf("/", name.length - 2);
+  if (end < 1) return <bdi className="truncate">{name}</bdi>;
+  return (
+    <bdi className="flex min-w-0" title={name}>
+      <span className="truncate">{name.slice(0, end)}</span>
+      <span className="max-w-3/4 shrink-0 truncate">{name.slice(end)}</span>
+    </bdi>
   );
 }
