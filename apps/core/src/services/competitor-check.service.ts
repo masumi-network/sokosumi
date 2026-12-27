@@ -43,6 +43,7 @@ import { dailyCreditCapRefusal } from "@/lib/soko-bot/daily-credit-cap";
 import { searchExa } from "@/lib/soko-bot/exa";
 import {
   listTrackedCompetitors,
+  lockCompetitors,
   type TrackedCompetitorRow,
 } from "@/services/competitors.service";
 import { insertSokoBotUsage } from "@/services/soko-bot-billing.service";
@@ -490,38 +491,42 @@ function overall(statuses: SourceStatus[]): SourceStatus {
 /**
  * The check to run now, if one is due: none yet, the last one about a week
  * old, or one that started over an hour ago and never finished (it is run
- * again under the same row, so it is charged once). Two callers on one day
- * get one row.
+ * again under the same row, so it is charged once). Callers on one Project
+ * decide one after another, so two at once start one check.
  */
 async function claimCheck(
   projectId: string,
   now: Date,
 ): Promise<{ id: string; since: Date } | null> {
-  const [latest, lastFinished] = await Promise.all([
-    prisma.competitorCheck.findFirst({
-      where: { projectId },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, createdAt: true, finishedAt: true },
-    }),
-    prisma.competitorCheck.findFirst({
-      where: { projectId, finishedAt: { not: null } },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    }),
-  ]);
-  const since = lastFinished?.createdAt ?? new Date(now.getTime() - WEEK_MS);
-  const age = latest ? now.getTime() - latest.createdAt.getTime() : null;
-  if (latest && age !== null) {
-    if (!latest.finishedAt)
-      return age > STALE_CHECK_MS ? { id: latest.id, since } : null;
-    if (age < CHECK_EVERY_MS) return null;
-  }
   try {
-    const check = await prisma.competitorCheck.create({
-      data: { projectId, day: day(now), createdAt: now },
-      select: { id: true },
+    return await prisma.$transaction(async (tx) => {
+      // Before the reads: the unique day alone lets two runs on either side
+      // of midnight UTC both find a check due.
+      await lockCompetitors(tx, projectId);
+      const latest = await tx.competitorCheck.findFirst({
+        where: { projectId },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, createdAt: true, finishedAt: true },
+      });
+      const lastFinished = await tx.competitorCheck.findFirst({
+        where: { projectId, finishedAt: { not: null } },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
+      const since =
+        lastFinished?.createdAt ?? new Date(now.getTime() - WEEK_MS);
+      if (latest) {
+        const age = now.getTime() - latest.createdAt.getTime();
+        if (!latest.finishedAt)
+          return age > STALE_CHECK_MS ? { id: latest.id, since } : null;
+        if (age < CHECK_EVERY_MS) return null;
+      }
+      const check = await tx.competitorCheck.create({
+        data: { projectId, day: day(now), createdAt: now },
+        select: { id: true },
+      });
+      return { id: check.id, since };
     });
-    return { id: check.id, since };
   } catch (error) {
     if (isPrismaUniqueViolation(error)) return null;
     throw error;
@@ -543,7 +548,9 @@ export interface CompetitorCheckCharge {
 
 /**
  * Charges one check to whoever pays for the Project, once: a check that is
- * run again under the same row asks again and must not pay again.
+ * run again under the same row asks again and must not pay again. A debit
+ * writes `chargedCents` on the check in its own transaction: that keeps the
+ * check when another run of it is refused.
  */
 export type ChargeCompetitorCheck = (check: {
   id: string;
@@ -654,7 +661,16 @@ export async function runCompetitorCheck(
   });
   // Free hiring is charged nothing and still runs; an empty wallet does not.
   if (competitorCheckUnfunded(charged)) {
-    await prisma.competitorCheck.delete({ where: { id: check.id } });
+    // Another run of the same unfinished check may have paid for it since:
+    // deleting that one would make the next run pay again.
+    await prisma.competitorCheck.deleteMany({
+      where: {
+        id: check.id,
+        finishedAt: null,
+        transactionId: null,
+        chargedCents: 0n,
+      },
+    });
     return "unfunded";
   }
 
