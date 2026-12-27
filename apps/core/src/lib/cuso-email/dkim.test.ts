@@ -101,6 +101,54 @@ describe("aligned DKIM", () => {
     ).resolves.toMatchObject({ verdict: "FAIL", from: "ada@acme.com" });
   });
 
+  // GHSA-w88m-fc5q-62jj: other parsers end the From header at the break and
+  // would show ada@acme.com on a mail that attacker.net signed.
+  it.each([
+    ["CRLF", "\r\n"],
+    ["LF", "\n"],
+  ])(
+    "fails a From cut by a bare %s after signing",
+    async (_name, lineBreak) => {
+      const raw = await signed(
+        message("ada@acme.com").replace(
+          "From: Ada <ada@acme.com>",
+          "From: ada@acme.com.attacker.net",
+        ),
+        "attacker.net",
+      );
+      const cut = Buffer.from(
+        raw
+          .toString()
+          .replace("From: ada@acme.com", `From: ada@acme.com${lineBreak}`),
+      );
+      const options = { resolver: resolver("attacker.net") };
+
+      await expect(verifyAlignedDkim(raw, options)).resolves.toMatchObject({
+        verdict: "PASS",
+        from: "ada@acme.com.attacker.net",
+      });
+      await expect(verifyAlignedDkim(cut, options)).resolves.toMatchObject({
+        verdict: "FAIL",
+        signingDomains: [],
+      });
+    },
+  );
+
+  it("passes a From folded in transit", async () => {
+    const raw = await signed(message("ada@acme.com"), "acme.com");
+    const folded = Buffer.from(
+      raw.toString().replace("From: Ada <", "From: Ada\r\n <"),
+    );
+
+    await expect(
+      verifyAlignedDkim(folded, { resolver: resolver("acme.com") }),
+    ).resolves.toEqual({
+      verdict: "PASS",
+      from: "ada@acme.com",
+      signingDomains: ["acme.com"],
+    });
+  });
+
   it("fails a mail with more than one author", async () => {
     const raw = await signed(
       message("ada@acme.com").replace(
