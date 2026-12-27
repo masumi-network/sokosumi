@@ -4,18 +4,17 @@
  * ## What is enforced where, exactly
  *
  * This module counts **in memory, per runtime**. On a platform that runs
- * many instances that is not a ceiling: ten instances meant ten times every
- * per-minute number here, under a name that read as global.
+ * many instances that is not a ceiling: ten instances would mean ten times
+ * every per-minute number here, under a name that reads as global.
  *
- * So the per-minute ceilings gained a shared enforcement point.
+ * So the per-minute ceilings also have a shared enforcement point.
  * `admitJevRequest` enforces `GLOBAL_REQUESTS_PER_MINUTE`,
  * `GLOBAL_INPUT_TOKENS_PER_MINUTE` and
  * `PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE` by counting admission **rows**
  * under one advisory lock, so every runtime sees one total.
  *
- * **"Moved" overstated it, and an earlier version of this docstring said so
- * wrongly.** Only `GLOBAL_REQUESTS_PER_MINUTE` has no in-memory counterpart
- * left. `tryAdmit` below still enforces *both* token ceilings itself, in
+ * Only `GLOBAL_REQUESTS_PER_MINUTE` has no in-memory counterpart.
+ * `tryAdmit` below still enforces *both* token ceilings itself, in
  * per-runtime windows (`takeFromTokenWindow`), so each of those two is
  * checked twice: once here as a per-process share, and once in the
  * admission as the real global total. The local copy is a pre-filter that
@@ -63,13 +62,13 @@ export const GLOBAL_INPUT_TOKENS_PER_MINUTE = 6_000_000;
 export const PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE = 1_500_000;
 
 /**
- * Daily budgets. The per-minute ceilings above bound a *burst*; until these
- * existed nothing bounded a **day**.
+ * Daily budgets. The per-minute ceilings above bound a *burst*; these bound a
+ * **day**.
  *
  * `PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE` sustained for 24 hours is
  * 2,160,000,000 input tokens for one workspace. A heavy real day — 100
  * reranked searches, 20 related passes and 300 documents labelled — is
- * 4,956,000. The minute ceiling was therefore 436× a heavy day, which is not
+ * 4,956,000. The minute ceiling is therefore 436× a heavy day, which is not
  * a spend control, it is a rate limiter wearing one's name.
  *
  * Two budgets, deliberately, because each covers the other's blind spot:
@@ -83,15 +82,13 @@ export const PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE = 1_500_000;
  *   a spend-only cap would fail **open**. That is why it is not alone.
  *
  * The token figure is ~12× a heavy day and 1/36th of what the minute ceiling
- * allowed.
+ * allows.
  *
- * ## Which one binds, and why the dollar figure moved
+ * ## Which one binds
  *
- * **Tokens bind. Dollars are the backstop.** They were the other way round
- * on paper and neither on the evidence: the dollar cap was $25 and could
- * not be reached.
+ * **Tokens bind. Dollars are the backstop.**
  *
- * The arithmetic, from a review that priced it rather than guessing.
+ * The arithmetic:
  * `task-tag-classification.service.ts` records a production measurement of
  * this model over this Gateway at two priced points; fitting them gives
  * ~$0.0105 per million code points, and the ledger counts code points, so
@@ -99,18 +96,13 @@ export const PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE = 1_500_000;
  *
  * - `PER_WORKSPACE_INPUT_TOKENS_PER_DAY` fully consumed: **$0.63** per
  *   workspace per day.
- * - Reaching $25 would take **2.38 billion** code points, **40×** the token
- *   cap.
  * - `GLOBAL_INPUT_TOKENS_PER_MINUTE` saturated for a day: **~$91**
  *   platform-wide.
  *
- * So the dollar cap did nothing at all, and two rounds of review argued
- * about a number that could never fire. The fix is not to raise the token
- * cap to meet $25 — that authorises forty times the spend, and expense was
- * the stated worry. The dollar cap comes down to sit just above what the
- * token cap actually permits: $2.00, about 3.2× the $0.63 the tokens allow.
- * It fires only if the price rises more than threefold or the token
- * accounting is wrong, which is what a backstop is for.
+ * So the dollar cap sits just above what the token cap actually permits:
+ * $2.00, about 3.2× the $0.63 the tokens allow. It fires only if the price
+ * rises more than threefold or the token accounting is wrong, which is what a
+ * backstop is for. A dollar cap far above the token cap could never fire.
  *
  * The error bar on the price is a factor of two until a live call records
  * `providerMetadata.gateway.cost`, which no call from this branch has yet
@@ -129,7 +121,7 @@ export const PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE = 1_500_000;
  *
  * Not sharded here — that is a design change, not a constant. What matters
  * more in the meantime is that hitting it is visible: admission returns
- * null, ranking falls back, and the reason now travels to the caller rather
+ * null, ranking falls back, and the reason travels to the caller rather
  * than reading as a healthy deterministic ranking.
  */
 export const SPEND_WINDOW_MS = 86_400_000;
@@ -140,8 +132,8 @@ export const PER_WORKSPACE_USD_PER_DAY = 2;
  * Covers queueing, admissions and every wave — not one pair.
  *
  * **A cold instance loses the rerank, and that is the intended behaviour.**
- * Writing it down because it was previously true and unexplained, and 25% of
- * a small sample reads as broken to anyone who has not been told otherwise.
+ * Writing it down because 25% of a small sample reads as broken to anyone who
+ * has not been told otherwise.
  *
  * What was measured against the preview (numbers and raw events in
  * `evidence/ADMISSION-WINDOW-MEASUREMENT.md`): a whole ranking takes p50
@@ -151,14 +143,9 @@ export const PER_WORKSPACE_USD_PER_DAY = 2;
  * **In every case the cause was provider latency under this cap, not our
  * own overhead.** The cold fallback logged `rank-deadline:aborted` — our
  * signal cutting a call the provider still had — with grants that had taken
- * 13 ms and 9 ms to arrive. An earlier version of this comment said the
- * cold admission round trip alone was ~721 ms and therefore past this
- * deadline before any evaluation was requested. That rested on a single
- * observation from `405ddcadd` which the measured run did not reproduce,
- * and it is withdrawn.
+ * 13 ms and 9 ms to arrive.
  *
- * What survives is the decision, and it survives for a better reason: the
- * model stage on a cold instance is slow where it is *expensive* to be
+ * The model stage on a cold instance is slow where it is *expensive* to be
  * slow, in the provider call, and no local tuning reaches that. Raising
  * this deadline is the only thing that would, and raising it is the one
  * thing it exists to prevent. The deadline's purpose is that a user waiting
@@ -166,15 +153,10 @@ export const PER_WORKSPACE_USD_PER_DAY = 2;
  * not a degraded answer — it is the deterministic fused order, the same
  * order the reader would have had before this feature existed.
  *
- * Telling the causes apart from outside the process is now possible and was
- * not before, on two counts: every event carries `grantTransitMs`, so a
- * slow grant is visible rather than inferred, and the deadline reasons are
+ * The causes can be told apart from outside the process: every event carries
+ * `grantTransitMs`, so a slow grant is visible rather than inferred, and the deadline reasons are
  * split per return site, so `:pre-wave` (budget gone before the wave) reads
  * differently from `:aborted` (we cut the provider).
- *
- * (`ADMISSION_QUEUE_MAX_MS = 50` stood here, exported and referenced by
- * nothing. Removed rather than left: it was the same number as the old
- * admission window and a reader could easily take one for the other.)
  */
 export const RANK_DEADLINE_MS = 600;
 
@@ -380,7 +362,7 @@ export class JevScheduler {
    * denied authorization, an expired admission, a rejected request body. The
    * slot must come back, but the breaker must not hear about it: it exists to
    * notice *the provider* failing, and counting our own refusals against it
-   * opened it during a run that never reached the network once.
+   * can open it during a run that never reaches the network.
    */
   release(): void {
     this.inFlight = Math.max(0, this.inFlight - 1);

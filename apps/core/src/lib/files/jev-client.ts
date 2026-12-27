@@ -93,9 +93,9 @@ const answersSchema = z.record(z.string(), booleanAnswerSchema);
  *
  * A rung is an ordinary yes/no claim, so the neutral reading of "probability
  * of a yes" is the right one: caution belongs in the rubric's wording and in
- * this one visible number, not in both. The rubric instructions used to add
- * "Answer false when unclear", which pushed the value down before we
- * thresholded it — the same caution counted twice.
+ * this one visible number, not in both. An "Answer false when unclear"
+ * instruction would push the value down before we threshold it — the same
+ * caution counted twice.
  */
 const RUNG_TRUE_PROBABILITY = 0.5;
 
@@ -105,10 +105,8 @@ const RUNG_TRUE_PROBABILITY = 0.5;
  * 0.85, matching main's shipped task-tag classifier, which has the only
  * production evidence anyone has about how this model's probabilities land.
  * A suggestion is shown to a reader as a proposal about their document, so it
- * is a precision decision, not a neutral one — and it is now the *only* gate
- * on that decision. `SUGGESTION_MIN_SCORE` used to sit beside it and stopped
- * gating anything when labelling became a single call; it is gone rather than
- * left for the next reader to trust.
+ * is a precision decision, not a neutral one — and it is the *only* gate
+ * on that decision.
  */
 const LABEL_MIN_PROBABILITY = 0.85;
 
@@ -151,10 +149,10 @@ type LadderReading =
  * its subject. A consistent answer set is therefore monotone — once a rung is
  * true, every rung below it is true.
  *
- * An earlier version took the highest true rung and stopped, so
+ * Taking the highest true rung and stopping would give
  * `{directly_answers: true, mentions: false}` — an answer set that
- * contradicts itself — scored the **maximum**. That is failing open: the
- * least trustworthy reply produced the most confident score.
+ * contradicts itself — the **maximum** score. That is failing open: the
+ * least trustworthy reply producing the most confident score.
  *
  * Both failures carry their own reason rather than collapsing to a low
  * score. A scoring bug that reads as "not very relevant" is nearly invisible
@@ -283,8 +281,8 @@ async function postEvaluation(input: {
           },
         },
       }),
-      // Compose rather than replace. `signal ?? timeout` removed the only
-      // bound on the fetch for any caller that passed one; main composes,
+      // Compose rather than replace. `signal ?? timeout` would remove the only
+      // bound on the fetch for any caller that passes one; main composes,
       // and so does this.
       signal: input.signal ? AbortSignal.any([input.signal, timeout]) : timeout,
     });
@@ -304,11 +302,9 @@ async function postEvaluation(input: {
        * For other refusals, report status only and use the same fallback
        * for every status. A body can carry back the document text we sent.
        *
-       * 400 and 422 used to be singled out as "the Gateway rejected our
-       * retention options" and latch the evaluator off. The Gateway
-       * discriminates on `error.type`, so the status told us nothing of
-       * the sort, and the reason string that went with it claimed
-       * knowledge this code does not have.
+       * 400 and 422 are not singled out as "the Gateway rejected our
+       * retention options": the Gateway discriminates on `error.type`, so
+       * the status says nothing of the sort.
        */
       return { kind: "failed", reason: `status-${response.status}`, latencyMs };
     }

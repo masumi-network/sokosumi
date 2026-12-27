@@ -112,9 +112,8 @@ export async function enqueueFileIndexJob(
       runAfter: input.runAfter ?? new Date(),
     },
     /**
-     * Nothing. Deliberately, and the comment that used to sit here said
-     * the opposite: "re-enqueueing a settled job is an explicit retry:
-     * same identity, new attempt". It is not, and SUCCEEDED is settled.
+     * Nothing, deliberately. Re-enqueueing a settled job is not a retry, and
+     * SUCCEEDED is settled.
      *
      * An identical key finds the existing row and changes nothing; only
      * the FAILED and CANCELLED branch below moves a row back to QUEUED.
@@ -153,11 +152,10 @@ interface RequeueOutcome {
   /**
    * True when this call made work runnable that was not runnable before.
    *
-   * The caller has to be able to tell the difference. `POST .../reindex`
-   * returned 200 `{ queued: true }` for a document whose EXTRACT and
-   * SUGGEST had both SUCCEEDED, having queued nothing at all — the same
-   * quiet lie this feature has produced repeatedly, in the one place
-   * whose whole purpose is recovery.
+   * The caller has to be able to tell the difference. Otherwise
+   * `POST .../reindex` could answer `{ queued: true }` for a document whose
+   * EXTRACT and SUGGEST had both SUCCEEDED, having queued nothing at all,
+   * in the one place whose whole purpose is recovery.
    */
   queued: boolean;
   generation: number;
@@ -168,12 +166,10 @@ interface RequeueOutcome {
  *
  * `enqueueFileIndexJob` cannot do this and should not learn how. Its
  * dedupe key is built from the resource, pipeline, content revision,
- * scope version and generation, and the route passed none of the last
- * two — so an explicit retry computed the key the original job already
- * had, the upsert matched it, `update: {}` changed nothing, and the
- * FAILED/CANCELLED requeue did not apply to a SUCCEEDED row. Reproduced
- * against a real database: two job rows before, two after, neither
- * leasable.
+ * scope version and generation, so a retry that passes none of the last
+ * two computes the key the original job already has: the upsert matches
+ * it, `update: {}` changes nothing, and the FAILED/CANCELLED requeue does
+ * not apply to a SUCCEEDED row.
  *
  * Making `enqueueFileIndexJob` requeue SUCCEEDED for everyone would fix
  * it in the wrong place. Upload and the cron enqueue through the same
@@ -255,15 +251,15 @@ export interface LeasedFileIndexJob {
  * `enqueueFileIndexJob` does move a FAILED row back to QUEUED, but its
  * only automatic caller is the extraction chain, which runs when a
  * document is re-extracted and on no timer; `requeueFileIndexJob`'s only
- * caller is the reindex route. So once `FILE_INDEX_JOB_MAX_ATTEMPTS` was
- * spent, nothing would look at that document again unless a person asked,
- * one document at a time.
+ * caller is the reindex route. So without this, once
+ * `FILE_INDEX_JOB_MAX_ATTEMPTS` is spent, nothing looks at that document
+ * again unless a person asks, one document at a time.
  *
- * That made a long provider outage terminal. The circuit breaker means a
- * short one costs nothing, so the damage was a function of how long the
- * incident lasted rather than of how big the backlog was: measured, a
- * backlog was entirely FAILED by simulated hour six, and a healthy
- * provider afterwards never touched it again.
+ * That would make a long provider outage terminal. The circuit breaker means
+ * a short one costs nothing, so the damage is a function of how long the
+ * incident lasts rather than of how big the backlog is: in simulation, a
+ * backlog is entirely FAILED by hour six, and a healthy provider afterwards
+ * never touches it.
  *
  * ## SUGGEST only, deliberately
  *
@@ -347,15 +343,12 @@ const SUGGEST_BACKFILL_BATCH = 20;
  * that exists now.
  *
  * Every workspace was seeded with the curated vocabulary by migration, and
- * that migration reached no file that already existed. A SUGGEST job that ran
- * before the seed took the `noVocabulary` branch: it counted the workspace's
- * labels, found none, wrote nothing and SUCCEEDED. Nothing re-leases a
+ * that migration reaches no file that already existed. A SUGGEST job that runs
+ * before the seed takes the `noVocabulary` branch: it counts the workspace's
+ * labels, finds none, writes nothing and SUCCEEDS. Nothing re-leases a
  * SUCCEEDED job — `reviveFailedSuggestionJobs` only touches FAILED,
  * `enqueueFileIndexJob`'s only automatic caller is the extraction chain, and
  * `requeueFileIndexJob`'s only caller is the reindex route, which no UI calls.
- * Measured against production: nine extracted documents, two SUGGEST jobs,
- * both SUCCEEDED with zero labels four hours before the vocabulary landed, and
- * zero `file_label` rows in the entire database.
  *
  * So the sweep, not a person one document at a time. It is deliberately
  * narrow: a document with no labels at all, in a workspace that has a
@@ -550,11 +543,11 @@ const DEFER_BACKOFF_MS = 30_000;
 /**
  * Put a job back exactly as it was, because we refused it — not it.
  *
- * A capacity refusal is neither a success nor a failure, and the two
- * existing endings both lied about it. `completeFileIndexJob` recorded the
- * document as done with zero suggestions and it was never looked at again;
- * `failFileIndexJob` consumed one of `FILE_INDEX_JOB_MAX_ATTEMPTS`, so five
- * refusals failed a perfectly good document permanently. Leasing increments
+ * A capacity refusal is neither a success nor a failure, and the two other
+ * endings would both lie about it. `completeFileIndexJob` records the
+ * document as done with zero suggestions and it is never looked at again;
+ * `failFileIndexJob` consumes one of `FILE_INDEX_JOB_MAX_ATTEMPTS`, so five
+ * refusals would fail a perfectly good document permanently. Leasing increments
  * `attempt`, so giving that increment back is what "as it was" means here.
  *
  * `lastError` is deliberately left alone: there was no error, and a previous

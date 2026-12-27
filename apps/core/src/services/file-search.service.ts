@@ -138,10 +138,8 @@ export async function searchFiles(
        * As recorded with the order, not as re-derived.
        *
        * Both pages serve positions out of one stored order. This branch
-       * ranks nothing, so it used to leave the initialiser alone and page
-       * two reported "deterministic" for a window the model had ordered.
-       * The same twenty documents, the same order, and two different
-       * accounts of how they got there.
+       * ranks nothing, so leaving the initialiser alone would make page two
+       * report "deterministic" for a window the model had ordered.
        *
        * `rankingFallback` stays null here on purpose: it describes an
        * attempt, and this page attempts no ranking.
@@ -212,10 +210,10 @@ export async function searchFiles(
   /**
    * Fill the page, fetching more of the window when entries drop out.
    *
-   * One prefetch of `limit + 20` was not enough. Once more than 20 of the
-   * scanned entries had genuinely moved, the walk ran past what had been
-   * fetched and treated every further entry as missing — dropping live
-   * files, and advancing the cursor past them so they never returned. Now
+   * One prefetch of `limit + 20` is not enough. Once more than 20 of the
+   * scanned entries have genuinely moved, the walk would run past what was
+   * fetched and treat every further entry as missing — dropping live
+   * files, and advancing the cursor past them so they never return. So
    * the walk is bounded by what we actually looked up, and we look up more
    * until the page is full or the window ends.
    */
@@ -299,11 +297,9 @@ export async function searchFiles(
   /**
    * Over the window, not over this page.
    *
-   * `windowCount` two lines below is the whole window and this used to be
-   * `coverageOf(items)`, the current page — so one sentence rendered an
-   * accumulated numerator, a window-wide denominator and a last-page-only
-   * processing count, and read as though all three shared a scope. The
-   * header said "3 still processing" over forty-three Processing badges.
+   * `windowCount` two lines below is the whole window, so `coverageOf(items)`,
+   * the current page, would give one sentence an accumulated numerator, a
+   * window-wide denominator and a last-page-only processing count.
    *
    * Run after `loadPage` so window coverage never reads an earlier snapshot
    * than the live authorization pass that selected this page.
@@ -367,11 +363,9 @@ export interface FileIndexCoverage {
 /**
  * The one place an extraction state becomes a coverage bucket.
  *
- * It is exported and it is the only switch of its kind on purpose. This
- * count was computed in two places over two different sets — the header
- * said "3 still processing" while forty-three rows wore a Processing
- * badge — and the way that happened was one classification rule written
- * twice. A second copy is how it comes back.
+ * It is exported and it is the only switch of its kind on purpose. Two copies
+ * of the classification rule, counted over different sets, let the header say
+ * "3 still processing" while forty-three rows wear a Processing badge.
  *
  * `null` lands in `filenameOnly` through `default:`, and that is
  * load-bearing rather than incidental: hydration LEFT JOINs
@@ -492,12 +486,11 @@ export async function loadLiveResources(
     /**
      * The chunk that matched, per resource, aligned with `resourceIds`.
      *
-     * Without it the snippet under every result is the document's opening,
-     * whatever the reader searched for: the query below took
-     * `ORDER BY fc.ordinal ASC LIMIT 1`, which is the first chunk, always.
+     * Without it the snippet under every result is the document's opening
+     * chunk, whatever the reader searched for.
      * Optional and null-tolerant, because the browse, metadata and
      * exact-name legs match a document rather than a passage, and because
-     * result windows written before this existed carry no chunk id.
+     * some stored result windows carry no chunk id.
      */
     chunkIds?: (string | null | undefined)[];
     query?: string | null;
@@ -569,9 +562,8 @@ export async function loadLiveResources(
  * to see. Confirmed labels order and filter; suggestions are shown as
  * suggestions, with the extracted span that justifies them.
  *
- * "In-scope" used to appear in this sentence. These queries filter on
- * `resourceId` and `state`, with no scope predicate, so it was not true —
- * what makes the result safe is that `loadLiveResources` re-checked every
+ * These queries filter on `resourceId` and `state`, with no scope predicate.
+ * What makes the result safe is that `loadLiveResources` re-checked every
  * one of these resources through the authorization predicate first.
  */
 export async function hydrateResources(input: {
@@ -615,11 +607,10 @@ export async function hydrateResources(input: {
           /**
            * Every state, partitioned in memory below.
            *
-           * This asked for `state: { not: REJECTED }`, which made a vetoed label
-           * invisible in every response — search, the one-file read, the metadata
-           * PATCH reply and related files all hydrate through here. The veto was
-           * therefore uncorrectable from any client: nothing could show it, so
-           * nothing could offer to withdraw it.
+           * `state: { not: REJECTED }` would make a vetoed label invisible in
+           * every response — search, the one-file read, the metadata PATCH
+           * reply and related files all hydrate through here — and so
+           * uncorrectable from any client: nothing could offer to withdraw it.
            *
            * Widened rather than joined by a second query: this runs once per page
            * and a second round trip per page to fetch the same table again would
@@ -694,18 +685,16 @@ export async function hydrateResources(input: {
     /**
      * What a reader may see as a label on this document.
      *
-     * `retrieval.ts` made SUGGESTED findable — by the search box, by a tag
-     * filter and by a category filter — and this partition then kept it out
-     * of `tags`, so the row rendered every automatic label as one dashed
-     * "Suggested:" chip and the rest not at all. Nothing promotes a label to
-     * CONFIRMED any more, so that was the permanent rendering of every tag
-     * the product produces.
+     * SUGGESTED is included: `retrieval.ts` makes it findable — by the search
+     * box, by a tag filter and by a category filter — and nothing promotes a
+     * label to CONFIRMED, so leaving it out of `tags` would hide every
+     * automatic label the product produces.
      *
      * CONFIRMED first, so a category a person agreed with wins the single
      * category slot over one the model proposed for the same document.
      *
      * The state is still on every entry. Ranking weight, the `stale` marker
-     * and the dismissal all read it; only the display stopped depending on it.
+     * and the dismissal all read it; display does not depend on it.
      */
     const findable = resourceLabels
       .filter((label) => label.state !== FileMetadataState.REJECTED)
