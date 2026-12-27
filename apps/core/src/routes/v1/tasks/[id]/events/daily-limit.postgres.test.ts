@@ -332,6 +332,36 @@ describe.skipIf(!enabled)(
     );
 
     it(
+      "resumes the charge when a newer pause replaced the limit pause a Ready read",
+      async () => {
+        const payer = await owner(5, 1);
+        const id = await task(payer);
+        expect((await charge(id, 6)).status).toBe(422);
+
+        // After the read: another Ready resumes the Task, and a short balance
+        // pauses it again before the first Ready writes.
+        pauseRead.then = async () => {
+          pauseRead.then = undefined;
+          expect((await setReady(payer, id)).status).toBe(201);
+          await setLimit(payer, null);
+          expect((await charge(id, 6)).body.message).toBe(
+            "Insufficient balance",
+          );
+        };
+        const late = await setReady(payer, id);
+
+        expect(pauseRead.then).toBeUndefined();
+        expect(late).toMatchObject({
+          status: 201,
+          body: { data: { status: "CREDITS_TOPPED_UP" } },
+        });
+        expect((await state(id)).status).toBe("CREDITS_TOPPED_UP");
+        expect(await debited(payer)).toBe(0n);
+      },
+      TIMEOUT,
+    );
+
+    it(
       "keeps Ready as it is on a short balance, also after a limit pause",
       async () => {
         const payer = await owner(5, 1);

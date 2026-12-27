@@ -153,6 +153,8 @@ function mountTaskEventRoute(
 
     /** The Task's status at the first attempt: a conflict runs `writeEvent` again. */
     let firstStatus: TaskStatus | undefined;
+    /** Stays true once an attempt read a limit pause, even if a newer pause replaced it. */
+    let resumesCharge = false;
     const writeEvent = async (
       tx: Prisma.TransactionClient,
       checkedStart?: string,
@@ -313,10 +315,11 @@ function mountTaskEventRoute(
         !isAgent &&
         status === TaskStatus.READY &&
         task.status === TaskStatus.OUT_OF_CREDITS &&
-        task.assigneeId !== null &&
-        (await isPausedByDailyLimit(tx, taskId))
-      )
-        eventStatus = TaskStatus.CREDITS_TOPPED_UP;
+        task.assigneeId !== null
+      ) {
+        resumesCharge ||= await isPausedByDailyLimit(tx, taskId);
+        if (resumesCharge) eventStatus = TaskStatus.CREDITS_TOPPED_UP;
+      }
       let chargedMasumiPayment = false;
       let pausedForInsufficientBalance = false;
       let overDailyLimit: true | undefined;
