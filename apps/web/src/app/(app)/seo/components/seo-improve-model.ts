@@ -1,24 +1,10 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import {
   readSeoStatisticsNote,
-  SEO_CAPABILITIES,
-  SEO_CAPABILITY_GROUPS,
-  type SeoCapability,
   type SeoStatisticsNoteGap,
 } from "@sokosumi/utils";
 import { seoIndexAssessments } from "./seo-index-triage-model";
 import { latestSeoMeasurements } from "./seo-statistics-model";
-
-/** The items not built yet, in the doc's groups and order; a group with no open item is left out. */
-export function seoCapabilityGroups(
-  catalog: readonly SeoCapability[] = SEO_CAPABILITIES,
-) {
-  const open = catalog.filter((item) => item.status !== "built");
-  return SEO_CAPABILITY_GROUPS.map((group) => ({
-    group,
-    items: open.filter((item) => item.group === group),
-  })).filter((group) => group.items.length > 0);
-}
 
 /** The step that fills a gap, where the reader may take it. */
 export type SeoAuditGapFix =
