@@ -33,7 +33,7 @@ import {
   suggestedBrief,
 } from "./seo-brief-model";
 import { SeoBriefFollowUp } from "./seo-brief-summary";
-import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoField, SeoSelect, seoFieldHelpId } from "./seo-form-fields";
 import {
   revealFocused,
   SEO_SCROLL_DIALOG_BODY_CLASS,
@@ -335,9 +335,14 @@ function BriefEditor({
                       />
                     </SeoField>
                   )}
-                  <SeoField id="seo-brief-index" label={t("brief.index")}>
+                  <SeoField
+                    id="seo-brief-index"
+                    label={t("brief.index")}
+                    help={t("brief.indexHelp")}
+                  >
                     <SeoSelect
                       id="seo-brief-index"
+                      describedBy={seoFieldHelpId("seo-brief-index")}
                       value={page.indexIntent}
                       options={options(SEO_BRIEF_INDEX_INTENTS, "visibility")}
                       onValueChange={(v) =>

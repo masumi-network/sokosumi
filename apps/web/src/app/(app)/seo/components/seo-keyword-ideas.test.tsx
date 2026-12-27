@@ -592,11 +592,11 @@ describe("SEO keyword ideas toolbar, seasonal highlight, and Actions handoff", (
     );
     expect(screen.getByText("Why this idea is seasonal")).toBeVisible();
     expect(
-      screen.getByText("Start the brief now for November 2026"),
+      screen.getByText("Start the draft now for November 2026"),
     ).toBeVisible();
     expect(
       screen.getByText(
-        "Searches jumped 300% above typical months in November 2025 (based on 1 year of search data).",
+        "Searches rose 300% above a typical month in November 2025. This is one year of data, so the rise may not repeat.",
       ),
     ).toBeVisible();
 

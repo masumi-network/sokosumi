@@ -274,6 +274,10 @@ export function SeoActionDetail({
             </Chip>
           )}
         </div>
+      </div>
+      {/* The body gives up its room first, down to a floor: on a very short screen the whole dialog scrolls, so
+          the buttons at the foot stay in reach. */}
+      <div className="min-h-32 space-y-6 overflow-y-auto px-6 py-5 text-sm [@media(max-height:40em)]:shrink-0 [@media(max-height:40em)]:overflow-visible">
         {/* What each level means, in words: a touch and a keyboard cannot hover a caption for its hint. */}
         {severity || priority ? (
           <div className="text-muted-foreground space-y-0.5 text-xs">
@@ -285,10 +289,6 @@ export function SeoActionDetail({
             ) : null}
           </div>
         ) : null}
-      </div>
-      {/* The body gives up its room first, down to a floor: on a very short screen the whole dialog scrolls, so
-          the buttons at the foot stay in reach. */}
-      <div className="min-h-32 space-y-6 overflow-y-auto px-6 py-5 text-sm [@media(max-height:40em)]:shrink-0 [@media(max-height:40em)]:overflow-visible">
         {action.decision ? (
           <DetailPart title={t("actions.why")}>
             <p

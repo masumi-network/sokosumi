@@ -11,7 +11,6 @@ import { useNow, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { TaskScheduleWhen } from "@/app/tasks/components/task-schedule-when";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -20,7 +19,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 
 import { TaskScheduleEndsMode } from "@/lib/types/task-schedule";
 import { cn } from "@/lib/utils";
@@ -29,6 +27,7 @@ import {
   seoAnalysisOptionsStorageKey,
   seoFreeAnalysisMarket,
 } from "./seo-analysis-market-model";
+import { SeoAnalysisModules } from "./seo-analysis-modules";
 import { SeoAnalysisPrice, seoRunMinimum } from "./seo-analysis-price";
 import {
   type SeoAnalysisLimits,
@@ -43,7 +42,6 @@ import { SeoFocusPages } from "./seo-focus-pages";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import {
   formLines,
-  SEO_ANALYSIS_MODULES,
   SEO_DEVICES,
   SEO_MAX_MONITOR_RUNS,
   SEO_MAX_PAGES,
@@ -52,6 +50,7 @@ import {
 } from "./seo-form-model";
 import { seoMarketSuggestions } from "./seo-market-suggestions";
 import { RankingExtras, useRankingExtras } from "./seo-ranking-extras";
+import { SeoScheduleFirstRun } from "./seo-schedule-first-run";
 import {
   revealFocused,
   SEO_SCROLL_DIALOG_BODY_CLASS,
@@ -431,9 +430,9 @@ export function SeoAnalysisDialog({
                   {t("setup.goal.unsupportedCheck")}
                 </p>
               ) : null}
-              {light ? (
+              {light || form.kind === "links" ? (
                 <p className="text-muted-foreground text-sm">
-                  {t("analysis.lightOnly")}
+                  {t(light ? "analysis.lightOnly" : "analysis.linksOnly")}
                 </p>
               ) : null}
             </div>
@@ -505,27 +504,7 @@ export function SeoAnalysisDialog({
           {/* The custom check is its choice: which checks run, and the lists the paid ones read. The market and the
               devices stay at their defaults, as with every check that does not ask for them. */}
           {custom && form.canUsePaidSearchData ? (
-            <fieldset className="space-y-3">
-              <legend className="mb-2 text-sm font-medium">
-                {t("analysis.modules")}
-              </legend>
-              {SEO_ANALYSIS_MODULES.map((module) => (
-                <div className="flex items-center gap-2" key={module}>
-                  <Checkbox
-                    name="analyses"
-                    value={module}
-                    id={`seo-module-${module}`}
-                    checked={form.modules.includes(module)}
-                    onCheckedChange={(checked) =>
-                      form.toggleModule(module, checked === true)
-                    }
-                  />
-                  <Label htmlFor={`seo-module-${module}`}>
-                    {t(`analysis.moduleNames.${module.replace(".", "_")}`)}
-                  </Label>
-                </div>
-              ))}
-            </fieldset>
+            <SeoAnalysisModules form={form} />
           ) : custom ? (
             <input type="hidden" name="analyses" value="page.inspect" />
           ) : null}
@@ -571,6 +550,7 @@ export function SeoAnalysisDialog({
                 endsModes={SEO_MONITOR_ENDS}
                 className="space-y-5"
               />
+              {form.tooOften ? null : <SeoScheduleFirstRun when={form.when} />}
               {form.tooOften ? (
                 <p
                   id={

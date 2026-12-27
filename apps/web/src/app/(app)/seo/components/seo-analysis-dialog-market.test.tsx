@@ -209,9 +209,7 @@ describe("SEO check defaults", () => {
       within(dialog).getByRole("heading", { name: "Run full audit" }),
     ).toBeVisible();
     expect(
-      within(dialog).getByText(
-        /Up to 10 internal links and 10 indexing checks\.$/,
-      ),
+      within(dialog).getByText(/Tests up to 10 links between your pages/),
     ).toBeVisible();
     expect(within(dialog).getByText("From 750 credits")).toBeVisible();
     // The line says the pages: no device and no typed keyword are defaults, and the market has its own fields.
@@ -948,7 +946,7 @@ describe("SEO check market selection", () => {
     expect(dialog.queryByRole("button", { name: /^Remove / })).toBeNull();
     await user.click(checks);
     expect(dialog.getByText(otherPage.url)).toBeVisible();
-    await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
+    await user.click(dialog.getByRole("button", { name: /Main pages?/ }));
     await user.click(await screen.findByRole("option", { name: "Blog" }));
     expect(
       dialog.getByRole("heading", { name: "Run 2 full audits" }),
@@ -977,7 +975,7 @@ describe("SEO check market selection", () => {
     // No price line: neither a count of audits nor the price of one.
     expect(dialog.queryByText(/approximately/i)).toBeNull();
     // No focus page to name.
-    expect(dialog.queryByText(/^Focus pages:/)).toBeNull();
+    expect(dialog.queryByText(/^Main pages?:/)).toBeNull();
     const submit = dialog.getByRole("button", { name: "Run full audit" });
     expect(submit).toBeDisabled();
     await user.click(submit);
@@ -1014,7 +1012,7 @@ describe("SEO check market selection", () => {
     });
     const user = userEvent.setup();
     const dialog = within(showDialog(data));
-    await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
+    await user.click(dialog.getByRole("button", { name: /Main pages?/ }));
     await user.click(await screen.findByRole("option", { name: "Blog" }));
     await user.click(dialog.getByRole("button", { name: "Run 2 full audits" }));
     const choice = await screen.findByRole("radiogroup", {
@@ -1056,9 +1054,9 @@ describe("SEO check market selection", () => {
     const user = userEvent.setup();
     const element = showDialog(data);
     const dialog = within(element);
-    const trigger = dialog.getByRole("button", { name: /Focus pages/ });
+    const trigger = dialog.getByRole("button", { name: /Main pages?/ });
     // The search field in the list is the combobox: the trigger is a button.
-    expect(dialog.queryByRole("combobox", { name: /Focus pages/ })).toBeNull();
+    expect(dialog.queryByRole("combobox", { name: /Main pages?/ })).toBeNull();
     await user.click(trigger);
     // The list opens inside the dialog, where it can scroll.
     expect(element).toContainElement(await screen.findByRole("listbox"));
@@ -1072,10 +1070,10 @@ describe("SEO check market selection", () => {
     await user.click(screen.getByRole("option", { name: "Shop" }));
     await user.keyboard("{Escape}");
     // Two focus pages named Home say their site.
-    const status = dialog.getByText(/^Focus pages:/);
+    const status = dialog.getByText(/^Main pages?:/);
     expect(status).toHaveAttribute("role", "status");
     expect(status).toHaveTextContent(
-      "Focus pages: Home · example.com, Home · blog.example.com, and Shop",
+      "Main pages: Home · example.com, Home · blog.example.com, and Shop",
     );
     dialog.getByRole("button", { name: "Remove Home · example.com" }).focus();
     await user.keyboard("{Enter}");
@@ -1083,7 +1081,7 @@ describe("SEO check market selection", () => {
     await user.keyboard("{Enter}");
     // The last focus page cannot go: the menu keeps the place.
     expect(trigger).toHaveFocus();
-    expect(status).toHaveTextContent("Focus pages: Shop");
+    expect(status).toHaveTextContent("Main pages: Shop");
   });
 
   it("names the focus list by its label, and two focus pages of one name and site by their path", async () => {
@@ -1098,7 +1096,7 @@ describe("SEO check market selection", () => {
     const user = userEvent.setup();
     const dialog = within(showDialog(data));
     // The name holds the label and the currently selected focus page text.
-    await user.click(dialog.getByRole("button", { name: "Focus pages Home" }));
+    await user.click(dialog.getByRole("button", { name: "Main page Home" }));
     expect(
       await screen.findByRole("combobox", { name: "Search pages" }),
     ).toBeVisible();
@@ -1110,8 +1108,8 @@ describe("SEO check market selection", () => {
       screen.getByRole("option", { name: /Home/, checked: false }),
     );
     await user.keyboard("{Escape}");
-    expect(dialog.getByText(/^Focus pages:/)).toHaveTextContent(
-      "Focus pages: Home · example.com/ and Home · example.com/de",
+    expect(dialog.getByText(/^Main pages?:/)).toHaveTextContent(
+      "Main pages: Home · example.com/ and Home · example.com/de",
     );
   });
 
@@ -1237,7 +1235,7 @@ describe("SEO custom check", () => {
     expect(
       within(dialog).queryByRole("button", { name: "Change options" }),
     ).toBeNull();
-    expect(moduleBox(dialog, "Page inspection")).toBeChecked();
+    expect(moduleBox(dialog, "Page check")).toBeChecked();
     expect(moduleBox(dialog, "Keyword positions")).not.toBeChecked();
     expect(moduleBox(dialog, "Backlink overview")).not.toBeChecked();
     expect(
@@ -1527,7 +1525,7 @@ describe("Search Console property of a focus page", () => {
     focus: string[],
   ) {
     const dialog = within(showDialog(sites()));
-    await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
+    await user.click(dialog.getByRole("button", { name: /Main pages?/ }));
     for (const name of focus)
       await user.click(await screen.findByRole("option", { name }));
     await user.keyboard("{Escape}");
@@ -1940,13 +1938,13 @@ describe("Run full audit UX follow-ups", () => {
     const user = userEvent.setup();
     const dialog = showDialog(multiHostWorkspace());
     await user.click(
-      within(dialog).getByRole("button", { name: /^Focus pages/ }),
+      within(dialog).getByRole("button", { name: /^Main pages?/ }),
     );
     const search = screen.getByPlaceholderText("Search pages");
     expect(search).toBeVisible();
     // The price, the limit and the free checks are said once, and the search field reads them.
     expect(search).toHaveAccessibleDescription(
-      "750+ credits per page, up to 3 pages. Other sites get a free check.",
+      "Each main page gets its own audit from 750 credits. Choose up to 3. Other sites get a free check.",
     );
 
     // Pressing "1" on the sole focus page keeps it selected (cannot leave 0 focus pages).
@@ -1999,10 +1997,10 @@ describe("Run full audit UX follow-ups", () => {
     // One page leaves nothing to choose: its name stands without a menu.
     cleanup();
     const singlePage = within(showDialog(workspace()));
-    expect(singlePage.getByText("Focus pages")).toBeVisible();
+    expect(singlePage.getByText("Main page")).toBeVisible();
     expect(singlePage.getByText("Home")).toBeVisible();
     expect(
-      singlePage.queryByRole("button", { name: /^Focus pages/ }),
+      singlePage.queryByRole("button", { name: /^Main pages?/ }),
     ).toBeNull();
 
     cleanup();
@@ -2011,7 +2009,7 @@ describe("Run full audit UX follow-ups", () => {
     twoPageData.scope.pageIds = twoPageData.pages.map((page) => page.id);
     const twoPageDialog = showDialog(twoPageData);
     await user.click(
-      within(twoPageDialog).getByRole("button", { name: /^Focus pages/ }),
+      within(twoPageDialog).getByRole("button", { name: /^Main pages?/ }),
     );
     // Two pages take the digits 1 and 2 only: 3 goes to the search.
     await user.keyboard("2");
@@ -2038,7 +2036,7 @@ describe("Run full audit UX follow-ups", () => {
     // Adding a second focus page on the same host (Pricing) disambiguates paths; adding Blog updates free checks.
     await user.keyboard("{Escape}");
     await user.click(
-      within(dialog).getByRole("button", { name: /^Focus pages/ }),
+      within(dialog).getByRole("button", { name: /^Main pages?/ }),
     );
     await user.click(screen.getByRole("option", { name: /Pricing/ }));
     await user.click(screen.getByRole("option", { name: /Blog/ }));
@@ -2427,7 +2425,7 @@ describe("SEO audit setup detection", () => {
       await within(dialog).findByText(/^Page language detected: French/),
     ).toBeVisible();
     await user.click(
-      within(dialog).getByRole("button", { name: /^Focus pages/ }),
+      within(dialog).getByRole("button", { name: /^Main pages?/ }),
     );
     await user.keyboard("2");
     await user.keyboard("1");

@@ -72,6 +72,13 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
             : kind === "keyword"
               ? t("keywords.add")
               : t("competitors.add");
+  // The button says what it does; the words of an "Edit" title would not.
+  const submit =
+    kind === "edit_scope"
+      ? t("createScope")
+      : kind === "edit_keyword"
+        ? t("keywords.saveEdit")
+        : title;
   return (
     <Dialog
       open
@@ -84,14 +91,18 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {group
-              ? t("scopeHelp")
+              ? t(scope ? "scopeEditHelp" : "scopeHelp")
               : kind === "page"
                 ? t("pageHelp", {
                     added: seoFullAuditAutoPages(1),
                     limit: 1 + seoFullAuditAutoPages(1),
                   })
                 : keywordForm
-                  ? t("keywords.dialogHelp")
+                  ? t(
+                      editingKeyword
+                        ? "keywords.editHelp"
+                        : "keywords.dialogHelp",
+                    )
                   : t("competitors.dialogHelp")}
           </DialogDescription>
         </DialogHeader>
@@ -109,7 +120,10 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
           className="space-y-4"
         >
           {kind === "page" || kind === "competitor" ? (
-            <SeoField id="seo-edit-url" label={t("url")}>
+            <SeoField
+              id="seo-edit-url"
+              label={kind === "page" ? t("url") : t("competitors.site")}
+            >
               <Input
                 id="seo-edit-url"
                 name="url"
@@ -117,7 +131,9 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
                 inputMode="url"
                 autoComplete="url"
                 placeholder={
-                  kind === "page" ? "https://example.com/pricing" : undefined
+                  kind === "page"
+                    ? "https://example.com/pricing"
+                    : "https://competitor.example"
                 }
                 defaultValue={
                   kind === "page" &&
@@ -215,11 +231,6 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
                   </p>
                 ) : null}
               </fieldset>
-              {scope ? (
-                <p className="text-muted-foreground text-sm">
-                  {t("scopeVersion", { version: scope.version })}
-                </p>
-              ) : null}
             </>
           ) : null}
           {keywordForm ? (
@@ -313,7 +324,7 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
               {t("cancel")}
             </Button>
             <Button type="submit" variant="primary" loading={model.pending}>
-              {kind === "page" ? t("addPage") : t("save")}
+              {submit}
             </Button>
           </DialogFooter>
         </form>

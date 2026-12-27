@@ -22,7 +22,9 @@ it("shows a regional version without claiming rival demand or recommending trans
     </NextIntlClientProvider>,
   );
   expect(screen.getByText("Germany · German")).toBeDefined();
-  expect(screen.getByText(/no competitor comparison/i)).toBeDefined();
+  expect(
+    screen.getByText(/did not compare your markets with competitors/i),
+  ).toBeDefined();
   expect(screen.queryByText(/check local queries/i)).toBeNull();
 });
 

@@ -71029,6 +71029,10 @@ export const ProjectSeoMonitorSchema = {
         maxProviderCalls: {
             type: 'integer'
         },
+        minimumCredits: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        },
         isOwner: {
             type: 'boolean'
         },

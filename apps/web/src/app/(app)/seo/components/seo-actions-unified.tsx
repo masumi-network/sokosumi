@@ -355,6 +355,7 @@ export function SeoActionsUnified({
             failing
             status={speedWorst}
             count={speed.issueCount}
+            total={model.data.siteSpeed?.rows.length ?? 0}
             action={
               <Button
                 type="button"
@@ -602,6 +603,7 @@ export function SeoActionsUnified({
           <SeoSpeedPassingBar
             footer
             count={speed.passingCount}
+            total={model.data.siteSpeed?.rows.length ?? 0}
             action={
               <Button
                 type="button"

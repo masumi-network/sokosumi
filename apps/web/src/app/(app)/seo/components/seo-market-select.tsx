@@ -133,7 +133,7 @@ export function SeoMarketSelect({
             defaultValue={chosen?.label}
           >
             <CommandInput placeholder={searchLabel} autoCorrect="off" />
-            <CommandList className="max-h-60">
+            <CommandList label={label} className="max-h-60">
               <CommandEmpty>{emptyLabel}</CommandEmpty>
               {leading.length > 0 ? (
                 <CommandGroup heading={foundLabel}>

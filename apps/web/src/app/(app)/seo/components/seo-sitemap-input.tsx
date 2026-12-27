@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronDown, Network } from "lucide-react";
+import { ChevronDown, Network, Upload } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { SeoField, seoFieldHelpId } from "./seo-form-fields";
 import { SEO_MAX_PAGES } from "./seo-form-model";
 import { SeoSetupStatus } from "./seo-setup-review";
@@ -26,7 +27,8 @@ export function SeoSitemapInput({
   checked?: boolean;
 }) {
   const [manual, setManual] = useState<string>();
-  const [hasFile, setHasFile] = useState(false);
+  const [fileName, setFileName] = useState("");
+  const hasFile = Boolean(fileName);
   const [hints, setHints] = useState<string[]>([]);
   const [invalid, setInvalid] = useState<
     "sitemapTooLarge" | "sitemapInvalid" | null
@@ -62,7 +64,7 @@ export function SeoSitemapInput({
   const t = useTranslations("App.Seo.analysis");
   async function read(input: HTMLInputElement) {
     const file = input.files?.[0];
-    setHasFile(Boolean(file));
+    setFileName(file?.name ?? "");
     setHints([]);
     setInvalid(null);
     input.setCustomValidity("");
@@ -180,11 +182,12 @@ export function SeoSitemapInput({
               : t("importSitemapHint")
           }
         >
-          <Input
+          {/* The browser writes its own button and "no file chosen" in its own language, so ours stand in for them. */}
+          <input
             ref={fileInput}
             id="seo-import-sitemap"
             type="file"
-            className="min-w-0 truncate file:me-3 file:font-medium file:underline file:underline-offset-4"
+            className="peer sr-only"
             accept=".xml,application/xml,text/xml"
             aria-invalid={Boolean(invalid) || undefined}
             aria-describedby={
@@ -194,6 +197,21 @@ export function SeoSitemapInput({
             }
             onChange={(event) => void read(event.currentTarget)}
           />
+          <label
+            htmlFor="seo-import-sitemap"
+            className={cn(
+              buttonVariants({ variant: "outline", size: "sm" }),
+              "w-fit cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background pointer-coarse:min-h-11",
+            )}
+          >
+            <Upload aria-hidden />
+            {t(hasFile ? "sitemapReplace" : "sitemapChoose")}
+          </label>
+          {hasFile ? (
+            <p className="text-sm wrap-anywhere">
+              <bdi>{fileName}</bdi>
+            </p>
+          ) : null}
           {invalid && (
             <p
               id="seo-import-sitemap-error"

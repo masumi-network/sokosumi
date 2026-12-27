@@ -5,6 +5,7 @@ import {
   Check,
   MoreHorizontal,
   Settings2,
+  TriangleAlert,
   Unplug,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -49,6 +50,8 @@ export const SEO_GOOGLE_SOURCES: SeoConnectionProvider[] = [
 type GoogleAccountsProps = {
   /** Opens the statistics settings. Left out where the card is inside them. */
   onSettings?: () => void;
+  /** Connected sources whose account has no property for these pages: no data can load from them. */
+  withoutData?: readonly SeoConnectionProvider[];
 };
 
 /**
@@ -71,7 +74,10 @@ export function SeoGoogleAccounts(props: GoogleAccountsProps) {
   );
 }
 
-function SeoGoogleAccountsCard({ onSettings }: GoogleAccountsProps) {
+function SeoGoogleAccountsCard({
+  onSettings,
+  withoutData = [],
+}: GoogleAccountsProps) {
   const t = useTranslations("App.Seo");
   const models = {
     search_console: useSeoConnection("search_console"),
@@ -194,6 +200,7 @@ function SeoGoogleAccountsCard({ onSettings }: GoogleAccountsProps) {
             name={name(provider)}
             model={models[provider]}
             shown={account}
+            withoutData={withoutData.includes(provider)}
           />
         ))}
       </div>
@@ -261,23 +268,28 @@ function SourceRow({
   name,
   model,
   shown,
+  withoutData,
 }: {
   provider: SeoConnectionProvider;
   name: string;
   model: SeoConnection;
   /** The account the card's top row names. */
   shown: SeoGoogleAccount | null;
+  withoutData: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const status = model.status.data?.status;
   const connected = status === "connected";
   // Only a status that was read says "not connected". A failed read or an approval in
   // progress has no state here: the button and the error below say what it is.
-  const state = connected
-    ? "connections.connectedShort"
-    : status === "not_connected"
-      ? "connections.notConnected"
-      : null;
+  const noData = connected && withoutData;
+  const state = noData
+    ? "connections.connectedNoData"
+    : connected
+      ? "connections.connectedShort"
+      : status === "not_connected"
+        ? "connections.notConnected"
+        : null;
   const account = seoConnectionAccount(model.status.data);
   // Another Google account than the one on top: the row names it.
   const own = account && account.email !== shown?.email ? account.email : null;
@@ -290,12 +302,18 @@ function SourceRow({
         aria-hidden
         className={cn(
           "flex size-5 shrink-0 items-center justify-center rounded-full",
-          connected && "bg-semantic-success text-semantic-success-foreground",
+          connected &&
+            !noData &&
+            "bg-semantic-success text-semantic-success-foreground",
           state === "connections.notConnected" &&
             "border-muted-foreground border border-dashed",
         )}
       >
-        {connected ? <Check className="size-3" strokeWidth={3} /> : null}
+        {noData ? (
+          <TriangleAlert className="text-status-warning size-4" />
+        ) : connected ? (
+          <Check className="size-3" strokeWidth={3} />
+        ) : null}
       </span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
         {/* A basis keeps room for the description, so the button wraps under it on a phone
@@ -303,8 +321,19 @@ function SourceRow({
         <div className="min-w-0 flex-1 basis-40">
           <p className="text-sm">
             {name}
-            {state ? <span className="sr-only">: {t(state)}</span> : null}
+            {state && !noData ? (
+              <span className="sr-only">: {t(state)}</span>
+            ) : null}
           </p>
+          {/* The region stays mounted, so a check that ends without a property is announced. */}
+          <div role="status">
+            {noData && state ? (
+              <p className="text-xs">
+                <span className="sr-only">{name}: </span>
+                {t(state)}
+              </p>
+            ) : null}
+          </div>
           <p className="text-muted-foreground break-words text-xs">
             {own ?? t(`statistics.measures.${provider}`)}
           </p>

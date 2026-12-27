@@ -315,7 +315,7 @@ export function SeoActionStepRow({
             <span
               id={findingId}
               aria-hidden
-              className="text-muted-foreground mt-1 line-clamp-2 text-sm break-words"
+              className="text-muted-foreground mt-1 line-clamp-2 text-sm break-words whitespace-pre-line"
             >
               <SeoActionFinding action={action} model={model} />
             </span>

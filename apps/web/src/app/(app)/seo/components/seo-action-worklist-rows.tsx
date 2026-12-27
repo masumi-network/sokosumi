@@ -259,6 +259,7 @@ export function EvidenceRow({
           review={action.review}
           model={model}
           startOpen={startOpen}
+          rail={WORKLIST_RAIL[action.bucket]}
           page={place?.page}
           meta={
             place &&

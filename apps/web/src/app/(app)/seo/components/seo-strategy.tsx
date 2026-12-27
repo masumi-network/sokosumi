@@ -273,6 +273,7 @@ export function StrategyActionCard({
   review,
   model,
   startOpen,
+  rail,
   title = action.title,
   page,
   meta,
@@ -284,11 +285,13 @@ export function StrategyActionCard({
   model: SeoWorkspaceModel;
   /** The one action of a list has nothing to choose from, so it starts open. So does the first action after a row that led here. */
   startOpen: boolean;
+  /** The colour bar of the list the card stands in. */
+  rail: string;
   /** A place row names the place. */
   title?: string;
   /** The page of a listing place, quiet under its site. */
   page?: string | null;
-  /** Beside the title instead of the effort. */
+  /** Under the title instead of the effort. */
   meta?: ReactNode;
   /** The first line of the open card. */
   note?: string;
@@ -308,9 +311,14 @@ export function StrategyActionCard({
           open={open}
           onToggle={() => setToggled(!open)}
         >
-          <span className="min-w-0 flex-1 gap-3 sm:flex sm:items-center">
+          <span
+            aria-hidden
+            className={cn("w-1 shrink-0 self-stretch rounded-full", rail)}
+          />
+          {/* The shape of every other row: the title, then one quiet line under it. */}
+          <span className="min-w-0 flex-1 space-y-0.5">
             {/* The page belongs to the name: two pages of one site have the same task. */}
-            <span id={titleId} className="block min-w-0 sm:flex-1">
+            <span id={titleId} className="block min-w-0">
               <span
                 // Plain wrap: a heading balances its lines, so the same title broke at another word here than
                 // on the Agent tab.
@@ -326,7 +334,7 @@ export function StrategyActionCard({
             </span>
             {/* Quiet plain text, as the impact of a fix row. Two outlined labels on every row made the list a
                 list of labels, and the title already says what kind of action it is. */}
-            <span className="text-muted-foreground block text-xs font-normal whitespace-nowrap max-sm:mt-0.5">
+            <span className="text-muted-foreground block text-xs font-normal">
               {meta ??
                 `${t("actions.effort")}: ${t(`actions.effortLevel.${action.effort}`)}`}
             </span>

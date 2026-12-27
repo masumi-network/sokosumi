@@ -12,7 +12,10 @@ import {
 } from "@/components/ui/dialog";
 import { SEO_GOOGLE_SOURCES, SeoGoogleAccounts } from "./seo-google-accounts";
 import type { SeoStatisticsProvider } from "./seo-statistics-model";
-import { SeoStatisticsSource } from "./seo-statistics-source";
+import {
+  SeoStatisticsSource,
+  seoSourceWithoutProperty,
+} from "./seo-statistics-source";
 import { useSeoStatistics } from "./use-seo-statistics";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -79,7 +82,11 @@ export function SeoStatisticsDialog({
           <DialogDescription>{t("statistics.description")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <SeoGoogleAccounts />
+          <SeoGoogleAccounts
+            withoutData={SEO_GOOGLE_SOURCES.filter((provider) =>
+              seoSourceWithoutProperty(forms[provider]),
+            )}
+          />
           {SEO_GOOGLE_SOURCES.map((provider) => (
             <SeoStatisticsSource
               key={provider}

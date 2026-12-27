@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { SeoField, seoFieldHelpId } from "./seo-form-fields";
+import { SeoField } from "./seo-form-fields";
 import { useSeoPageChange } from "./use-seo-page-change";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -45,8 +45,10 @@ export function SeoPageChangeDialog({ model }: { model: SeoWorkspaceModel }) {
           }}
         >
           <p className="text-muted-foreground text-sm">
-            {t("pages.count", { count: form.workspace.scope.pageIds.length })}:{" "}
-            {form.workspace.scope.name}
+            {t("pageChange.scope", {
+              count: form.workspace.scope.pageIds.length,
+              name: form.workspace.scope.name,
+            })}
           </p>
           <SeoField id="seo-change-title" label={t("pageChange.summary")}>
             <Input
@@ -58,19 +60,17 @@ export function SeoPageChangeDialog({ model }: { model: SeoWorkspaceModel }) {
           </SeoField>
           <SeoField
             id="seo-change-time"
-            label={t("pageChange.occurredAt")}
-            help={form.timeZone}
+            label={t("pageChange.occurredAt", {
+              zone: form.timeZone.replaceAll("_", " "),
+            })}
           >
             <Input
               id="seo-change-time"
               name="occurredAt"
               type="datetime-local"
+              className="dark:[color-scheme:dark]"
               aria-invalid={Boolean(form.error) || undefined}
-              aria-describedby={
-                form.error
-                  ? `${seoFieldHelpId("seo-change-time")} seo-change-error`
-                  : seoFieldHelpId("seo-change-time")
-              }
+              aria-describedby={form.error ? "seo-change-error" : undefined}
               onChange={() => form.clearError()}
               required
             />

@@ -1,6 +1,6 @@
 "use client";
 
-import { Play, Plug, Settings2 } from "lucide-react";
+import { ListChecks, Play, Plug, Settings2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,12 +18,6 @@ import {
 import { seoCheckRunning, seoRunAction } from "./seo-setup-model";
 import { SEO_ROW_LIST_CLASS, SeoFoldSummary } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
-
-/** The source a connect fix opens: two fixes share the words "Set up statistics", so the name of each says its source. */
-const FIX_SOURCES = {
-  connect_search_console: "Search Console",
-  connect_ga4: "Google Analytics",
-} as const satisfies Partial<Record<SeoAuditGapFix, string>>;
 
 const FIX_ICONS = {
   connect_search_console: Plug,
@@ -64,7 +58,9 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
     >
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
-          <DialogTitle>{t("catalog.title")}</DialogTitle>
+          <DialogTitle>
+            {t(coverage ? "catalog.auditTitle" : "catalog.title")}
+          </DialogTitle>
           <DialogDescription>
             {running
               ? t("catalog.running")
@@ -81,6 +77,19 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
             <p className="text-sm text-muted-foreground">
               {t(coverage ? "catalog.after" : "catalog.audit")}
             </p>
+            {coverage ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  model.setDialog(null);
+                  void model.setFilters({ tab: "actions" });
+                }}
+              >
+                <ListChecks className="size-4" />
+                {t("catalog.openActions")}
+              </Button>
+            ) : null}
           </section>
           {gaps.length ? (
             <details className="border-t" open={Boolean(coverage)}>
@@ -137,15 +146,8 @@ function FixButton({
   onClick: () => void;
 }) {
   const Icon = FIX_ICONS[fix];
-  const source =
-    fix in FIX_SOURCES ? FIX_SOURCES[fix as keyof typeof FIX_SOURCES] : null;
   return (
-    <Button
-      size="sm"
-      variant="outline"
-      aria-label={source ? `${label}: ${source}` : undefined}
-      onClick={onClick}
-    >
+    <Button size="sm" variant="outline" onClick={onClick}>
       <Icon className="size-4" />
       {label}
     </Button>

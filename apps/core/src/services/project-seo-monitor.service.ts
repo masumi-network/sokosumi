@@ -11,6 +11,7 @@ import {
   requireSeoAnalysisBalance,
   requireSeoFullAuditPriceApproval,
   seoAnalysisAdmissionCredits,
+  seoApprovedMinimumCredits,
 } from "@/lib/seo/analysis-price";
 import {
   parseSeoMonitorPlan,
@@ -476,6 +477,7 @@ export async function listProjectSeoMonitors(
                   devices: packet.analysis.devices,
                   kind: packet.analysis.kind,
                   maxProviderCalls: packet.analysis.maxProviderCalls,
+                  minimumCredits: seoApprovedMinimumCredits(packet.analysis),
                   isOwner: row.ownerId === actor.userId,
                 },
               ]

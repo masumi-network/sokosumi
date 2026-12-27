@@ -104,7 +104,7 @@ describe("What the SEO agent can do", () => {
     expect(dialog.queryByText(/^No Search Console data/)).toBeNull();
     expect(
       dialog.getByRole("button", {
-        name: "Set up statistics: Google Analytics",
+        name: "Connect Google Analytics",
       }),
     ).toBeVisible();
     // What the owner can change now leads the dialog.
