@@ -10,12 +10,15 @@ import { SeoSpeedMark } from "./seo-speed-status";
 /** Site speed in one line: the count of pages that pass, or of pages that miss Google's limits, and one button to the pages. */
 export function SeoSpeedPassingBar({
   count,
+  total,
   action,
   footer = false,
   failing = false,
   status,
 }: {
   count: number;
+  /** Every page of the speed report, also those Google has no data for. */
+  total: number;
   action: ReactNode;
   /** A quiet line at the foot of a section, not a card of its own: there it is a note, not a finding. */
   footer?: boolean;
@@ -40,7 +43,7 @@ export function SeoSpeedPassingBar({
       <SeoSpeedMark status={markStatus} announceStatus={false}>
         {t(
           failing ? "actions.queue.speedFailing" : "actions.queue.speedPassing",
-          { count },
+          { count, total, rest: total - count },
         )}
       </SeoSpeedMark>
       {action}

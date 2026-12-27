@@ -310,7 +310,7 @@ describe("Google Analytics in the full audit form", () => {
     const { dialog, user, submit } = open(data);
     // One focus page is one site: its own property is matched, and the saved one of both sites is not trusted.
     expect(await dialog.findByText(/^Matched to example\.com\./)).toBeVisible();
-    await user.click(dialog.getByRole("button", { name: /^Focus pages/ }));
+    await user.click(dialog.getByRole("button", { name: /^Main pages?/ }));
     await user.click(
       await screen.findByRole("option", { name: /Home/, checked: false }),
     );

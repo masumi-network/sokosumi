@@ -5196,7 +5196,9 @@ describe("SEO workspace integration", () => {
         updated,
       );
     });
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save page selection" }),
+    );
     expect(mutate).toHaveBeenCalledWith({
       owner: { kind: "project", id: workspace.projectId },
       command: {
@@ -6391,10 +6393,9 @@ describe("SEO workspace integration", () => {
       within(dialog).getByLabelText("What changed?"),
       "Title update",
     );
-    fireEvent.change(
-      within(dialog).getByLabelText("When (device local time)"),
-      { target: { value: "2026-01-01T13:00" } },
-    );
+    fireEvent.change(within(dialog).getByLabelText(/^When \(/), {
+      target: { value: "2026-01-01T13:00" },
+    });
     await user.type(
       within(dialog).getByLabelText("Details (optional)"),
       "Published in CMS",
@@ -6984,7 +6985,7 @@ describe("SEO workspace integration", () => {
     for (const line of [
       /^Checks the (page|\d+ pages) you selected\.$/,
       "May add up to 11 related pages, chosen automatically.",
-      "Up to 10 internal links and 10 indexing checks.",
+      "Tests up to 10 links between your pages and asks whether Google lists up to 10 pages.",
     ])
       expect(screen.getByText(line)).toBeVisible();
     // The full audit reviews its pages, its market and its price: it asks for no check type or keyword, and saved
@@ -8260,7 +8261,7 @@ describe("SEO workspace integration", () => {
     );
     expect(write).toHaveBeenLastCalledWith("<title>Battery Sensei</title>");
     await user.click(
-      within(dialog).getByRole("button", { name: "Copy agent instructions" }),
+      within(dialog).getByRole("button", { name: "Copy instructions" }),
     );
     expect(write).toHaveBeenLastCalledWith(
       [
@@ -10046,9 +10047,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   ).toBeVisible();
   // The written plan is the one result of the tab: no second plan, no verdict, no row for an action.
   // No copy of the whole plan: each step lives in First wave on the Actions tab.
-  expect(
-    card.queryByRole("button", { name: "Copy agent instructions" }),
-  ).toBeNull();
+  expect(card.queryByRole("button", { name: "Copy instructions" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
   expect(screen.queryByTestId("seo-agent-verdict")).toBeNull();
   // The floating Ask button stays hidden while inline chat is rendered inside the Strategy card.
@@ -10183,7 +10182,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   const writePlan = vi.spyOn(navigator.clipboard, "writeText");
   await user.click(
     within(firstFold).getByRole("button", {
-      name: "Copy agent instructions: Give the page one price",
+      name: "Copy instructions: Give the page one price",
     }),
   );
   const copiedAction = writePlan.mock.lastCall?.[0];
@@ -11672,7 +11671,7 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
   const write = vi.spyOn(navigator.clipboard, "writeText");
   await user.click(
     within(first).getByRole("button", {
-      name: "Copy agent instructions: Choose one price for the home page",
+      name: "Copy instructions: Choose one price for the home page",
     }),
   );
   const homeCopy = write.mock.lastCall?.[0];
@@ -11702,7 +11701,7 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
   expect(second.textContent).not.toContain("Match the home page price");
   await user.click(
     within(second).getByRole("button", {
-      name: "Copy agent instructions: Repeat the mobile lab measurement on the guide",
+      name: "Copy instructions: Repeat the mobile lab measurement on the guide",
     }),
   );
   expect(write.mock.lastCall?.[0]).toBe(
@@ -11726,7 +11725,7 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
   ).toBeNull();
   await user.click(
     within(third).getByRole("button", {
-      name: "Copy agent instructions: Ask the app lists to review the site",
+      name: "Copy instructions: Ask the app lists to review the site",
     }),
   );
   expect(write.mock.lastCall?.[0]).toBe(

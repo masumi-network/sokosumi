@@ -348,7 +348,18 @@ export function SeoSeasonalRow({
     >
       <SeoQueueRowFold
         rail={rail}
-        title={<bdi lang={idea.language}>{idea.keyword}</bdi>}
+        title={
+          timing.upcoming.length > 0 && !timing.passed ? (
+            <span lang={locale}>
+              {display.rich("rowTitle", {
+                keyword: idea.keyword,
+                phrase: (words) => <bdi lang={idea.language}>{words}</bdi>,
+              })}
+            </span>
+          ) : (
+            <bdi lang={idea.language}>{idea.keyword}</bdi>
+          )
+        }
         meta={metaLine([
           seoPageName(idea.url, site, homeLabel),
           timingStatus && display(`badge.${timingStatus}`),
@@ -493,6 +504,13 @@ export function SeoSeasonalRow({
                   ))}
                 </div>
               ) : null}
+              {bars.length > 1 ? (
+                // The bars have no axis: their first and last month say which time they show.
+                <div className="text-muted-foreground flex justify-between gap-2">
+                  <span>{month(bars[0].period)}</span>
+                  <span>{month(bars[bars.length - 1].period)}</span>
+                </div>
+              ) : null}
               {signal ? (
                 <p className="text-muted-foreground">
                   {display(signal.key, {
@@ -519,7 +537,13 @@ export function SeoSeasonalRow({
                   {display("verifyDemand")}
                 </p>
               ) : null}
-              {idea.windows.map((window) => (
+              {/* One month with its rise said above needs no second sentence with the same numbers. */}
+              {(signal &&
+              idea.windows.length === 1 &&
+              !firstWindow?.referenceMonths
+                ? []
+                : idea.windows
+              ).map((window) => (
                 <p key={window.targetPeriod}>
                   {display(window.referenceMonths ? "windowOther" : "window", {
                     months: format.list(

@@ -122,7 +122,7 @@ export function SeoFocusPages({
             aria-hidden
             className="text-muted-foreground size-4 shrink-0"
           />
-          {t("label")}
+          {t("label", { count: Math.max(chosen.length, 1) })}
         </span>
         {/* One page has no other to choose: its name is the whole answer. */}
         {singleChosen && orderedPages.length === 1 ? (
@@ -190,7 +190,7 @@ export function SeoFocusPages({
                   value={search}
                   onValueChange={setSearch}
                 />
-                <CommandList>
+                <CommandList label={t("choose")}>
                   <CommandEmpty>{t("empty")}</CommandEmpty>
                   {groups.map(({ host, pages }) => (
                     <CommandGroup key={host} heading={host}>

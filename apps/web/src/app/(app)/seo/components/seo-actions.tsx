@@ -84,7 +84,11 @@ export function SeoActions({
   const csv = (
     <SeoExportMenu
       name="actions"
-      showTitle={evidence.length > 0}
+      label={
+        evidence.length > 0
+          ? t("planning.exportActions", { count: overview.actions.length })
+          : undefined
+      }
       titleKey={evidence.length ? "planning.savedActions" : "actions.title"}
       workspace={model.data}
       table={(report) => seoActionsExport(overview.actions, report)}

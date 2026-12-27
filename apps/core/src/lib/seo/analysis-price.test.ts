@@ -1,9 +1,16 @@
-import { SEO_FULL_AUDIT_CREDITS, seoFullAuditPrice } from "@sokosumi/utils";
+import {
+  SEO_FULL_AUDIT_CREDITS,
+  SEO_LIGHT_AUDIT_MIN_CREDITS,
+  seoFullAuditPrice,
+} from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { describe, expect, it } from "vitest";
 import type { RequestSeoAnalysis } from "@/schemas/project-seo.schema";
 
-import { requireSeoFullAuditPriceApproval } from "./analysis-price";
+import {
+  requireSeoFullAuditPriceApproval,
+  seoApprovedMinimumCredits,
+} from "./analysis-price";
 
 const price = seoFullAuditPrice();
 
@@ -56,6 +63,22 @@ describe("requireSeoFullAuditPriceApproval", () => {
     expect(error.status).toBe(409);
     expect(error.message).toContain("price changed");
   });
+});
+
+it("names the least one scheduled run costs, and nothing for terms without a minimum", () => {
+  expect(seoApprovedMinimumCredits(fullAudit({ fullAuditPrice: price }))).toBe(
+    SEO_FULL_AUDIT_CREDITS,
+  );
+  expect(
+    seoApprovedMinimumCredits(
+      fullAudit({ kind: "audit_lite", lightAudit: true }),
+    ),
+  ).toBe(SEO_LIGHT_AUDIT_MIN_CREDITS);
+  // Schedules saved before the cost-plus price still run on their old budget.
+  expect(seoApprovedMinimumCredits(fullAudit({}))).toBeUndefined();
+  expect(
+    seoApprovedMinimumCredits(fullAudit({ kind: "page_check" })),
+  ).toBeUndefined();
 });
 
 it("requires the full bundled minimum before admission and refuses repeated or capped countries", async () => {

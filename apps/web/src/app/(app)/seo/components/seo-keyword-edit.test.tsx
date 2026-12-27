@@ -471,13 +471,15 @@ describe("Saved keyword edits", () => {
     const dialog = await screen.findByRole("dialog", { name: "Edit keyword" });
     // The same page "Stop tracking" would store: not "No target page".
     expect(
-      within(dialog).getByRole("combobox", { name: "Target page" }),
+      within(dialog).getByRole("combobox", { name: "Page that should rank" }),
     ).toHaveTextContent("Pricing");
     await user.click(
       within(dialog).getByRole("combobox", { name: "Priority" }),
     );
     await user.click(screen.getByRole("option", { name: "High" }));
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save keyword" }),
+    );
     const { body } = mutate.mock.calls[0][0].command;
     expect(body).toMatchObject({
       keyword: "usdc",
@@ -675,7 +677,9 @@ describe("Saved keyword edits", () => {
       within(dialog).getByRole("combobox", { name: "Search language" }),
     );
     await user.click(screen.getByRole("option", { name: "German" }));
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Track a keyword" }),
+    );
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
       keyword: "Wallets",
       countryCode: "DE",
@@ -717,7 +721,9 @@ describe("Saved keyword edits", () => {
       within(dialog).getByRole("textbox", { name: "Language code" }),
       "fr-CA",
     );
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Track a keyword" }),
+    );
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
       keyword: "Wallets",
       countryCode: "CA",
@@ -748,7 +754,9 @@ describe("Saved keyword edits", () => {
     expect(
       within(dialog).getByRole("combobox", { name: "Search language" }),
     ).toHaveTextContent("Canadian French");
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save keyword" }),
+    );
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
       keyword: "Stablecoins",
       countryCode: "CA",
@@ -766,8 +774,8 @@ describe("Saved keyword edits", () => {
     renderWorkspace(workspace);
     const row = screen.getByText("Stablecoins").closest("tr");
     if (!row) throw new Error("The keyword row is missing");
-    expect(within(row).getByText("Target page: Home")).toBeVisible();
-    expect(within(row).queryByText(/No target page/)).toBeNull();
+    expect(within(row).getByText("Page that should rank: Home")).toBeVisible();
+    expect(within(row).queryByText(/No page chosen/)).toBeNull();
   });
 
   it("says no target page once under a keyword without one", () => {
@@ -779,7 +787,7 @@ describe("Saved keyword edits", () => {
     renderWorkspace(workspace);
     const row = screen.getByText("Stablecoins").closest("tr");
     if (!row) throw new Error("The keyword row is missing");
-    expect(within(row).getAllByText(/No target page/)).toHaveLength(1);
+    expect(within(row).getAllByText(/No page chosen/)).toHaveLength(1);
   });
 
   it("edits a saved keyword target and priority with the version shown when editing began", async () => {
@@ -806,7 +814,7 @@ describe("Saved keyword edits", () => {
       within(dialog).getByRole("combobox", { name: "Search language" }),
     ).toHaveTextContent("German");
     expect(
-      within(dialog).getByRole("combobox", { name: "Target page" }),
+      within(dialog).getByRole("combobox", { name: "Page that should rank" }),
     ).toHaveTextContent("Home");
     await act(async () => {
       view.client.setQueryData(
@@ -818,14 +826,16 @@ describe("Saved keyword edits", () => {
       );
     });
     await user.click(
-      within(dialog).getByRole("combobox", { name: "Target page" }),
+      within(dialog).getByRole("combobox", { name: "Page that should rank" }),
     );
     await user.click(screen.getByRole("option", { name: "Pricing" }));
     await user.click(
       within(dialog).getByRole("combobox", { name: "Priority" }),
     );
     await user.click(screen.getByRole("option", { name: "High" }));
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save keyword" }),
+    );
     expect(mutate).toHaveBeenCalledWith({
       owner: { kind: "project", id: workspace.projectId },
       command: {

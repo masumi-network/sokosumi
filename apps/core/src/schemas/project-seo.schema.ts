@@ -419,6 +419,8 @@ export const seoMonitorSchema = z
     devices: z.array(seoDeviceSchema),
     kind: seoAnalysisKindSchema,
     maxProviderCalls: z.number().int(),
+    /** The least one run costs. Absent when the approved terms name no minimum. */
+    minimumCredits: z.number().int().positive().optional(),
     /** The viewer owns the monitor. Only the owner may run it now or change its rule. */
     isOwner: z.boolean(),
     lastRun: z.union([seoMonitorLastRunSchema, z.null()]),

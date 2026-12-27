@@ -103,6 +103,7 @@ export function SeoAuditDiscovery({ evidence }: { evidence: Evidence }) {
                         s.warnings != null ? format.number(s.warnings) : "?",
                     })}
                   </p>
+                  {s.errors ? <p>{t("countsNext")}</p> : null}
                   {s.webUrls !== null && (
                     <p className="tabular-nums">
                       {t("webUrls", { count: format.number(s.webUrls) })}

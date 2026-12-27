@@ -201,7 +201,7 @@ describe("SEO action dismissal", () => {
     const dialogBefore = within(screen.getByRole("dialog"));
     // A quiet word under the facts, not a button in the bar at the foot.
     const bar = dialogBefore
-      .getByRole("button", { name: "Copy agent instructions" })
+      .getByRole("button", { name: "Copy instructions" })
       .closest("div");
     expect(
       within(bar!).queryByRole("button", { name: "Dismiss action" }),

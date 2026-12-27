@@ -37,6 +37,7 @@ export function SeoMonitorRow({
   monitor: ProjectSeoMonitor;
 }) {
   const t = useTranslations("App.Seo.monitor");
+  const analysis = useTranslations("App.Seo.analysis");
   const tooltips = useTranslations("App.Seo.tooltips");
   const scheduleT = useTranslations("App.Tasks.Schedules");
   const planText = useSeoMonitorPlanText();
@@ -220,7 +221,15 @@ export function SeoMonitorRow({
                   disabled={row.pending && row.busy !== "runNow"}
                   onClick={() => void row.runNow()}
                 >
-                  {t("runNow")}
+                  {t("runNow")}{" "}
+                  {/* A press starts the check at once, so its least price stands on the button. */}
+                  {monitor.minimumCredits ? (
+                    <span className="text-muted-foreground font-normal">
+                      {analysis("fromCredits", {
+                        credits: monitor.minimumCredits,
+                      })}
+                    </span>
+                  ) : null}
                 </Button>
               ) : null}
               <Button

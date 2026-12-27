@@ -35,6 +35,15 @@ function minimumFor(price: z.infer<typeof storedSeoFullAuditPriceSchema>) {
     : (price.maxCredits ?? price.minimumCredits);
 }
 
+/** The least one run costs under its approved terms. Undefined when they name no minimum, as in older full audits. */
+export function seoApprovedMinimumCredits(
+  input: RequestSeoAnalysis,
+): number | undefined {
+  if (input.kind === "audit_full" && input.fullAuditPrice)
+    return minimumFor(input.fullAuditPrice);
+  return input.lightAudit ? SEO_LIGHT_AUDIT_MIN_CREDITS : undefined;
+}
+
 /** Balance required before dispatch. Uncapped full audits check only their minimum here. */
 export function seoAnalysisAdmissionCredits(
   input: RequestSeoAnalysis,

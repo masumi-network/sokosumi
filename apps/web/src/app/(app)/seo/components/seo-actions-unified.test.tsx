@@ -457,7 +457,7 @@ describe("SeoActionsUnified", () => {
 
     const passingBar = screen.getByTestId("seo-speed-passing-bar");
     expect(passingBar).toHaveTextContent(
-      "Site speed: all 2 pages Google measured pass",
+      "Site speed: 2 of 2 pages meet Google's limits.",
     );
     expect(screen.queryByRole("table")).toBeNull();
 
@@ -513,7 +513,11 @@ describe("SeoActionsUnified", () => {
     expect(
       screen.queryByText("Publish a workflow automation comparison guide"),
     ).toBeNull();
-    expect(screen.queryByText("Noindex pages in the sitemap")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Pages hidden from Google (noindex) but listed in the sitemap",
+      ),
+    ).toBeNull();
   });
 
   it("renders content & seasonal moves with clickable page links and honors the content category", async () => {
@@ -547,7 +551,11 @@ describe("SeoActionsUnified", () => {
 
     // Other categories are hidden while the content category is active.
     expect(screen.queryByText("Add canonical tag on features")).toBeNull();
-    expect(screen.queryByText("Noindex pages in the sitemap")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Pages hidden from Google (noindex) but listed in the sitemap",
+      ),
+    ).toBeNull();
 
     // Switching back to All reveals other rows too.
     const categoryFilter = screen.getByTestId("seo-actions-category-filter");
@@ -747,7 +755,9 @@ describe("SeoActionsUnified", () => {
 
     const siteList = screen.getByRole("list", { name: "Actions" });
     expect(
-      within(siteList).getByText("Noindex pages in the sitemap"),
+      within(siteList).getByText(
+        "Pages hidden from Google (noindex) but listed in the sitemap",
+      ),
     ).toBeInTheDocument();
     // One short meta line in the order of every row: the sample pages, severity, the page count, the source last.
     expect(

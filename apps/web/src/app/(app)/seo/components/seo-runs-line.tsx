@@ -225,14 +225,14 @@ export function SeoRunsLine({
                   <span className="sr-only">{t("runs.inRange")}</span>
                 ) : null}
                 {stopMetricLabel && entry.actions !== null ? (
-                  // The count alone, and only on the picked day: a count on every stop crowds the line. The hover
-                  // preview and the name say what it counts.
+                  // Only on the picked day: a count on every stop crowds the line. A bare number would not say what
+                  // it counts.
                   <span className="text-muted-foreground group-aria-pressed:text-foreground text-xs font-normal tabular-nums">
                     <span
                       aria-hidden
-                      className="hidden group-aria-pressed:inline"
+                      className="hidden whitespace-nowrap group-aria-pressed:inline"
                     >
-                      {entry.actions}
+                      {stopMetricLabel}
                     </span>
                     <span className="sr-only">{stopMetricLabel}</span>
                   </span>

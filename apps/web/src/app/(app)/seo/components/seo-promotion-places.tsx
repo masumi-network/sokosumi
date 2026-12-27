@@ -148,17 +148,18 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
       title={t("actions.promotion.title")}
       // The plan's lead step for these places says what to do with them: it is the line under the title, not a card.
       description={
-        focusAction ? (
-          <span
-            data-testid="seo-promotion-strategy-focus"
-            lang="en"
-            className="break-words"
-          >
-            {focusAction.title}
-          </span>
-        ) : (
-          t("actions.promotion.description")
-        )
+        <>
+          {t("actions.promotion.description")}
+          {focusAction ? (
+            <span
+              data-testid="seo-promotion-strategy-focus"
+              lang="en"
+              className="mt-1 block break-words"
+            >
+              {focusAction.title}
+            </span>
+          ) : null}
+        </>
       }
     >
       {showFilter ? (
@@ -372,6 +373,12 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
                   .filter(Boolean)
                   .join(" · ")}
               </p>
+              {/* The audit reads the listing page, not its prices. */}
+              {selected.place.targetUrl !== null ? (
+                <p className="text-muted-foreground text-xs">
+                  {t("actions.promotion.costUnknown")}
+                </p>
+              ) : null}
             </div>
             <div className="overflow-y-auto px-2 py-3">
               <StrategyActionBody
