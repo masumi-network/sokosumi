@@ -545,7 +545,80 @@ const COUNTER_WRITES = new Set([
 ]);
 const PATH_SIBLINGS = new Set(["equals", "not", "lt", "lte", "gt", "gte"]);
 
-// `update: { calls: { increment: 1 } }` of an upsert.
+// The initializer of the closest declaration of a name. A parameter or a
+// destructured name hides an outer one and has no value to follow.
+function localValue(identifier) {
+  const name = identifier.text;
+  const binds = (node) =>
+    ts.isIdentifier(node)
+      ? node.text === name
+      : node.elements.some((element) => element.name && binds(element.name));
+  for (let scope = identifier.parent; scope; scope = scope.parent) {
+    if (
+      ts.isFunctionLike(scope) &&
+      scope.parameters.some((parameter) => binds(parameter.name))
+    ) {
+      return undefined;
+    }
+    for (const statement of scope.statements ?? []) {
+      if (!ts.isVariableStatement(statement)) continue;
+      const declaration = statement.declarationList.declarations.find((item) =>
+        binds(item.name),
+      );
+      if (declaration) {
+        return ts.isIdentifier(declaration.name)
+          ? declaration.initializer
+          : undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
+// The object literals a value can be: behind a local name, a condition, a cast
+// or a call's arguments (`Object.assign({}, data)`). A value from a parameter,
+// a helper's result or a later assignment is left to review.
+function objectLiterals(node, seen = new Set()) {
+  if (!node || seen.has(node)) return [];
+  seen.add(node);
+  if (ts.isObjectLiteralExpression(node)) return [node];
+  let parts = [];
+  if (ts.isIdentifier(node)) parts = [localValue(node)];
+  else if (ts.isConditionalExpression(node)) {
+    parts = [node.whenTrue, node.whenFalse];
+  } else if (ts.isBinaryExpression(node)) parts = [node.left, node.right];
+  else if (ts.isCallExpression(node)) parts = node.arguments;
+  else if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
+  ) {
+    parts = [node.expression];
+  }
+  return parts.flatMap((part) => objectLiterals(part, seen));
+}
+
+// `[key, value]` of an object literal, with its spreads opened.
+function objectEntries(literal, seen = new Set()) {
+  if (seen.has(literal)) return [];
+  seen.add(literal);
+  return literal.properties.flatMap((property) => {
+    if (ts.isSpreadAssignment(property)) {
+      return objectLiterals(property.expression).flatMap((spread) =>
+        objectEntries(spread, seen),
+      );
+    }
+    if (ts.isShorthandPropertyAssignment(property)) {
+      return [[property.name.text, property.name]];
+    }
+    return ts.isPropertyAssignment(property)
+      ? [[property.name.text, property.initializer]]
+      : [];
+  });
+}
+
+// `update: { calls: { increment: 1 } }` of an upsert, however it is composed.
 function isCounterUpsert(call) {
   if (
     !ts.isPropertyAccessExpression(call.expression) ||
@@ -553,15 +626,18 @@ function isCounterUpsert(call) {
   ) {
     return false;
   }
-  const [input] = call.arguments;
-  if (!input || !ts.isObjectLiteralExpression(input)) return false;
-  const update = input.properties.find(
-    (property) => property.name?.text === "update",
-  );
-  const counts = (node) =>
-    (ts.isPropertyAssignment(node) && COUNTER_WRITES.has(node.name.text)) ||
-    (ts.forEachChild(node, counts) ?? false);
-  return update !== undefined && counts(update);
+  const seen = new Set();
+  const counts = (value) =>
+    objectLiterals(value).some((literal) => {
+      if (seen.has(literal)) return false;
+      seen.add(literal);
+      return objectEntries(literal).some(
+        ([key, nested]) => COUNTER_WRITES.has(key) || counts(nested),
+      );
+    });
+  return objectLiterals(call.arguments[0])
+    .flatMap((input) => objectEntries(input))
+    .some(([key, value]) => key === "update" && counts(value));
 }
 
 function prisma8Forms(text) {
@@ -1065,6 +1141,71 @@ describe("repo conventions", () => {
       `),
       ["counterUpsert", "counterUpsert"],
     );
+    // One write each: a local variable, a spread, a shorthand, and mixtures.
+    for (const [counted, query] of [
+      [
+        1,
+        "const data = { n: { increment: 1 } }; tx.day.upsert({ where, create, update: data });",
+      ],
+      [
+        1,
+        "const data = { n: { increment: 1 } }; tx.day.upsert({ where, create, update: { name, ...data } });",
+      ],
+      [
+        1,
+        "const update = { n: { increment: 1 } }; tx.day.upsert({ where, create, update });",
+      ],
+      [
+        1,
+        "const n = { increment: 1 }; tx.day.upsert({ where, create, update: { n } });",
+      ],
+      [
+        1,
+        "const increment = 1; tx.day.upsert({ where, create, update: { n: { increment } } });",
+      ],
+      [
+        1,
+        "const write = { update: { n: { increment: 1 } } }; tx.day.upsert({ where, create, ...write });",
+      ],
+      [
+        1,
+        "const input = { where, create, update: { n: { increment: 1 } } }; tx.day.upsert(input);",
+      ],
+      [
+        1,
+        "const data = { n: { increment: 1 } }; for (;;) { try { tx.day.upsert({ where, create, update: data }); } catch {} }",
+      ],
+      [
+        1,
+        "const base = { n: { increment: 1 } }; const update = a ? { ...base } : {}; tx.day.upsert({ where, create, update });",
+      ],
+      [
+        0,
+        "const data = { n: 1 }; tx.day.upsert({ where, create: { n: { increment: 1 } }, update: { ...data } });",
+      ],
+      [
+        0,
+        "const data = { n: { increment: 1 } }; function save(data) { tx.day.upsert({ where, create, update: data }); }",
+      ],
+      [
+        0,
+        "const data = { n: { increment: 1 } }; { const data = {}; tx.day.upsert({ where, create, update: data }); }",
+      ],
+      [
+        0,
+        "const day = await tx.day.update({ where, data: { n: { increment: 1 } } }); tx.log.upsert({ where, create, update: { dayId: day.id, day } });",
+      ],
+      [
+        0,
+        "const update = { ...update }; tx.day.upsert({ where, create, update });",
+      ],
+    ]) {
+      assert.deepEqual(
+        prisma8Forms(query),
+        Array.from({ length: counted }, () => "counterUpsert"),
+        query,
+      );
+    }
     const schema = (text) =>
       prisma8SchemaForms([{ file: "a.prisma", text }]).map(({ form }) => form);
     assert.deepEqual(
@@ -1292,8 +1433,6 @@ describe("repo conventions", () => {
     }
     if (!previous.prisma8) return;
     for (const [form, byFile] of Object.entries(prisma8)) {
-      // A form the base did not count yet has nothing to shrink from.
-      if (!previous.prisma8[form]) continue;
       for (const [file, count] of Object.entries(byFile)) {
         assert.ok(
           count <= (previous.prisma8[form]?.[file] ?? 0),

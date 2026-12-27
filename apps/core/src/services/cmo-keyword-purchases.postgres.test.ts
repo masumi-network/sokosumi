@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import prisma from "@/lib/db/prisma";
-import { backendPid, untilBlockedBy } from "@/test/lock-wait";
+import { backendPid, untilAllWaitOn } from "@/test/lock-wait";
 import { CmoConflictError } from "./cmo-cuso.service";
 import {
   beginKeywordCharge,
@@ -34,6 +34,9 @@ const DAY = 86_400_000;
 const reserve = (key: string) =>
   reserveKeywordRun(projectId, key, NOW, DAY, () => true);
 
+const PROJECT_LOCK =
+  /^\s*SELECT "id" FROM \S*"project"\s+WHERE "id" = \$1::uuid\s+FOR UPDATE\s*$/;
+
 /** Both requests wait on the Project's row, then run one after the other. */
 async function together(...keys: string[]) {
   let results:
@@ -43,7 +46,7 @@ async function together(...keys: string[]) {
     async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM ${sharedTable("project")} WHERE "id" = ${projectId}::uuid FOR UPDATE`;
       results = Promise.allSettled(keys.map(reserve));
-      await untilBlockedBy(await backendPid(tx));
+      await untilAllWaitOn(await backendPid(tx), PROJECT_LOCK, keys.length);
     },
     { timeout: 20_000 },
   );

@@ -15,7 +15,7 @@ import { LIMITS } from "@/config/constants";
 import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { backendPid, untilBlockedBy } from "@/test/lock-wait";
+import { backendPid, untilAllWaitOn } from "@/test/lock-wait";
 import mountArchive from "./[id]/archive/post";
 import mountDelete from "./[id]/delete";
 import mountInvite from "./[id]/invitations/post";
@@ -124,9 +124,13 @@ async function roster(roomId: string) {
 const archivedAt = async (id: string) =>
   (await prisma.chatRoom.findUniqueOrThrow({ where: { id } })).archivedAt;
 
+const ROOM_LOCK =
+  /^\s*SELECT [^()]*\sFROM \S*"chat_room"\s+WHERE "id" = \$1::uuid\s+FOR UPDATE\s*$/;
+const MEMBER_LOCK = /^\s*SELECT "member"\."id"\s[^]*FOR SHARE OF "member"\s*$/;
+
 /**
- * Holds the room's row, starts `requests`, waits until one of them is blocked
- * on it, then applies `change` and commits: the requests decided to go ahead
+ * Holds the room's row, starts `requests`, waits until every one of them waits
+ * in its own lock on it, then applies `change` and commits: the requests decided to go ahead
  * before the change and must notice it under their own lock.
  */
 async function changedWhileWaiting(
@@ -139,7 +143,7 @@ async function changedWhileWaiting(
     async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM ${sharedTable("chat_room")} WHERE "id" = ${roomId}::uuid FOR UPDATE`;
       responses = Promise.all(requests.map((request) => request()));
-      await untilBlockedBy(await backendPid(tx));
+      await untilAllWaitOn(await backendPid(tx), ROOM_LOCK, requests.length);
       await change(tx);
     },
     { timeout: 20_000 },
@@ -452,7 +456,7 @@ describe.skipIf(!enabled)("Channel access under the room lock", () => {
           async (tx) => {
             await tx.member.delete({ where: { id: membership } });
             response = add(owner, id, leaver);
-            await untilBlockedBy(await backendPid(tx));
+            await untilAllWaitOn(await backendPid(tx), MEMBER_LOCK, 1);
           },
           { timeout: 20_000 },
         );

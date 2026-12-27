@@ -102,7 +102,7 @@ Prisma 8 drops some forms we can still write on Prisma 7, so their number only g
 - JSON path filters and list filters (`has`, `hasSome`, `hasEvery`; `isEmpty` is not checked, as ordinary objects use the name)
 - parallel writes on one transaction client (`Promise.all` over `tx`); await them in a loop. The check sees writes spelled inside the `Promise` call, not ones inside a helper that receives the client
 - `view` blocks and implicit many-to-many relations
-- `upsert` whose `update` counts (`increment`, `decrement`, `multiply`, `divide`): 8 takes only plain values there. Write `INSERT … ON CONFLICT DO UPDATE` in raw SQL; `update: {}` is fine
+- `upsert` whose `update` counts (`increment`, `decrement`, `multiply`, `divide`): 8 takes only plain values there. Write `INSERT … ON CONFLICT DO UPDATE` in raw SQL; `update: {}` is fine. The check follows local variables, spreads and shorthand, not a value from a parameter, a helper or a later assignment
 
 Existing uses are counted per file in `prisma8` in `scripts/ci/convention-baseline.json`; lower the count when you remove one. If nothing else works, or a use only moves to another file, add it to `prisma8Exceptions` there as `"<form>": { "<file>": { "count": 1, "reason": "…" } }`.
 
