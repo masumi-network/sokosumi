@@ -27,7 +27,7 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { expectCoreLog } from "@/test/core-log";
-import { backendPid, untilBlockedBy } from "@/test/lock-wait";
+import { backendPid, untilAllWaitOn, untilBlockedBy } from "@/test/lock-wait";
 import { drainWaitUntil } from "@/test/wait-until";
 import { createTaskScheduleTestApp } from "@/test-fixtures/task-schedule-app";
 import mountGetTask from "../get";
@@ -291,6 +291,7 @@ describe.skipIf(!enabled)("Coworker spend decisions", () => {
     const park = (taskId: string, idempotencyKey: string) =>
       parkTaskSpendApprovalCommitted({
         taskId,
+        observedStatus: TaskStatus.RUNNING,
         coworkerId,
         workspaceId,
         network: "mainnet",
@@ -360,42 +361,101 @@ describe.skipIf(!enabled)("Coworker spend decisions", () => {
       );
     });
 
+    const openRequest = async (taskId: string) => ({
+      taskId,
+      id: (
+        await prisma.taskSpendApproval.findFirstOrThrow({ where: { taskId } })
+      ).id,
+    });
+
+    it("leaves a held Task alone when its request is denied meanwhile", async () => {
+      const taskId = await taskWith(TaskStatus.RUNNING);
+      await prisma.$transaction(
+        async (tx) => {
+          // Only the Task's row: the denial writes an event, and its trigger
+          // needs the history row.
+          await tx.$queryRaw`SELECT "id" FROM ${sharedTable("task")} WHERE "id" = ${taskId} FOR NO KEY UPDATE`;
+          await park(taskId, "held");
+          const request = await openRequest(taskId);
+          expect((await decide(ownerId, request, "deny")).status).toBe(200);
+        },
+        { timeout: 20_000 },
+      );
+      expect(await drainWaitUntil()).toEqual([]);
+      expect(await stored(taskId)).toEqual({
+        task: TaskStatus.RUNNING,
+        approvals: [
+          { status: TaskSpendApprovalStatus.DENIED, approvedById: ownerId },
+        ],
+        events: 1,
+      });
+    });
+
+    // The history row is the last lock parking takes, so holding it stops the
+    // deferred park after it has read the open request. Which of the two
+    // finishes first is open; the Task must not wait for a decided request.
     it.each([
-      TaskSpendApprovalStatus.APPROVED,
-      TaskSpendApprovalStatus.CANCELED,
-    ])(
-      "leaves a held Task alone when its request is %s meanwhile",
-      async (status) => {
+      ["approve", TaskSpendApprovalStatus.APPROVED],
+      ["deny", TaskSpendApprovalStatus.DENIED],
+    ] as const)(
+      "does not strand the Task when %s crosses a deferred park",
+      async (decision, status) => {
+        const taskId = await taskWith(TaskStatus.RUNNING);
+        let response: Promise<Response> | undefined;
+        await prisma.$transaction(
+          async (tx) => {
+            await tx.$queryRaw`SELECT "id" FROM ${sharedTable("history")} WHERE "entityId" = ${taskId} FOR UPDATE`;
+            const holder = await backendPid(tx);
+            await park(taskId, "held");
+            const request = await openRequest(taskId);
+            await untilBlockedBy(holder);
+            response = decide(ownerId, request, decision);
+            await untilAllWaitOn(holder, /./, 2);
+          },
+          { timeout: 20_000 },
+        );
+        expect((await response)?.status).toBe(200);
+        expect(await drainWaitUntil()).toEqual([]);
+        const after = await stored(taskId);
+        expect(after.approvals).toEqual([{ status, approvedById: ownerId }]);
+        expect([TaskStatus.RUNNING, TaskStatus.READY]).toContain(after.task);
+      },
+    );
+
+    const MOVED = [
+      ["waits for something else", { status: TaskStatus.AWAITING_EXTERNAL }],
+      ["finishes", { status: TaskStatus.COMPLETED }],
+      ["is archived", { archivedAt: new Date() }],
+    ] as const;
+
+    it.each(MOVED)(
+      "leaves a held Task alone when it %s meanwhile",
+      async (_, data) => {
         const taskId = await taskWith(TaskStatus.RUNNING);
         await parkedWhileHeld(taskId, (tx) =>
-          tx.taskSpendApproval.updateMany({
-            where: { taskId },
-            data: { status },
-          }),
+          tx.task.update({ where: { id: taskId }, data }),
         );
         expect(await drainWaitUntil()).toEqual([]);
-        expect(await stored(taskId)).toMatchObject({
-          task: TaskStatus.RUNNING,
-          approvals: [{ status }],
-          events: 0,
+        expect(await stored(taskId)).toEqual({
+          ...PENDING,
+          task: "status" in data ? data.status : TaskStatus.RUNNING,
         });
       },
     );
 
-    it("leaves a held Task alone when it finishes meanwhile", async () => {
-      const taskId = await taskWith(TaskStatus.RUNNING);
-      await parkedWhileHeld(taskId, (tx) =>
-        tx.task.update({
-          where: { id: taskId },
-          data: { status: TaskStatus.COMPLETED },
-        }),
-      );
-      expect(await drainWaitUntil()).toEqual([]);
-      expect(await stored(taskId)).toMatchObject({
-        task: TaskStatus.COMPLETED,
-        events: 0,
-      });
-    });
+    it.each(MOVED)(
+      "leaves a Task alone when it %s before the request is saved",
+      async (_, data) => {
+        const taskId = await taskWith(TaskStatus.RUNNING);
+        await prisma.task.update({ where: { id: taskId }, data });
+        await park(taskId, "late");
+        expect(await drainWaitUntil()).toEqual([]);
+        expect(await stored(taskId)).toEqual({
+          ...PENDING,
+          task: "status" in data ? data.status : TaskStatus.RUNNING,
+        });
+      },
+    );
 
     it("reports a held Task it could not park", async () => {
       const taskId = await taskWith(TaskStatus.RUNNING);
@@ -405,9 +465,16 @@ describe.skipIf(!enabled)("Coworker spend decisions", () => {
       );
       await parkedWhileHeld(taskId, async (tx) => {
         const holder = await backendPid(tx);
-        await prisma.$queryRaw`
-          SELECT pg_terminate_backend("pid") FROM pg_stat_activity
-          WHERE ${holder}::int = ANY(pg_blocking_pids("pid"))`;
+        // Between two attempts nothing waits, so try until one is caught.
+        await vi.waitFor(
+          async () => {
+            const ended = await prisma.$queryRaw<unknown[]>`
+              SELECT pg_terminate_backend("pid") FROM pg_stat_activity
+              WHERE ${holder}::int = ANY(pg_blocking_pids("pid"))`;
+            expect(ended).toHaveLength(1);
+          },
+          { timeout: 5_000 },
+        );
       });
       expect(await drainWaitUntil()).toEqual([]);
       expect(errors).toHaveLength(1);

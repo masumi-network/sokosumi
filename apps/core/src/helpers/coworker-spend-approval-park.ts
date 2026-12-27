@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import {
   Channel,
   type Prisma,
@@ -10,7 +11,7 @@ import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violat
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { convertCentsToCredits } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
-import { CHARGEABLE_TASK_STATUSES } from "@/helpers/coworker-credit-safety";
+import { lockTaskSpendPolicy } from "@/helpers/coworker-grant-workspace";
 import { isPostgresLockNotAvailable } from "@/helpers/prisma";
 import { dispatchTaskNotification } from "@/helpers/task-notifications";
 import prisma from "@/lib/db/prisma";
@@ -18,16 +19,30 @@ import { recordCoreError, runAsBackgroundWork } from "@/lib/evlog";
 
 export const SPEND_APPROVAL_PENDING_TTL_MS = 72 * 60 * 60 * 1_000;
 
-/** How long a deferred park waits for the transaction that holds the Task. */
-const DEFERRED_PARK_TRANSACTION = { maxWait: 5_000, timeout: 30_000 };
+/** How long a deferred park keeps trying while others hold the Task. */
+const DEFERRED_PARK_DEADLINE_MS = 30_000;
+const DEFERRED_PARK_RETRY_MS = 250;
 
 type ParkParams = Parameters<typeof parkTaskSpendApprovalCommitted>[0];
 
-/** Sets the Task to APPROVAL_REQUIRED and writes the event that says why. */
+/**
+ * Sets the Task to APPROVAL_REQUIRED and writes the event that says why. A Task
+ * that was archived or left the status the charge was checked at stays as it
+ * is: null.
+ */
 async function parkTask(tx: Prisma.TransactionClient, params: ParkParams) {
-  const task = await tx.task.update({
-    where: { id: params.taskId },
+  const { count } = await tx.task.updateMany({
+    where: {
+      id: params.taskId,
+      status: params.observedStatus,
+      archivedAt: null,
+    },
     data: { status: TaskStatus.APPROVAL_REQUIRED },
+  });
+  if (count === 0) return null;
+
+  const task = await tx.task.findUniqueOrThrow({
+    where: { id: params.taskId },
     select: {
       id: true,
       ownerId: true,
@@ -63,7 +78,7 @@ async function parkTask(tx: Prisma.TransactionClient, params: ParkParams) {
 async function notifyParked({
   task,
   event,
-}: Awaited<ReturnType<typeof parkTask>>): Promise<void> {
+}: NonNullable<Awaited<ReturnType<typeof parkTask>>>): Promise<void> {
   await dispatchTaskNotification(
     task,
     event.id,
@@ -89,39 +104,45 @@ function reportParkFailure(
 }
 
 /**
- * Parks a Task another transaction held, once that one ends and only while the
- * request is still open. Locks the Task, then the request, as a decision does,
- * so one made during the wait wins and the Task is not stranded.
+ * Parks a Task another transaction held, only while the request is still open.
+ * Takes the Task's spend policy lock first, as approving and denying do, so a
+ * decision sees the Task either before the park or after it. No wait is longer
+ * than the lock timeout, so a held Task never keeps a decision waiting behind
+ * this lock; the attempt is repeated instead.
  */
 async function parkTaskWhenReleased(
   approvalId: string,
   params: ParkParams,
 ): Promise<void> {
+  const deadline = Date.now() + DEFERRED_PARK_DEADLINE_MS;
+  const attempt = () =>
+    prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SET LOCAL lock_timeout = '500ms'`;
+        await lockTaskSpendPolicy(params.taskId, tx);
+        // Revoking a grant and expiring a request do not take that lock.
+        const open = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM ${sharedTable("task_spend_approval")}
+          WHERE "id" = ${approvalId}::uuid AND "status" = 'PENDING'
+          FOR SHARE
+        `;
+        return open.length === 1 ? await parkTask(tx, params) : null;
+      },
+      { maxWait: 5_000 },
+    );
   try {
-    const parked = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`
-        SELECT "id" FROM ${sharedTable("task")}
-        WHERE "id" = ${params.taskId}
-        FOR NO KEY UPDATE
-      `;
-      const task = await tx.task.findFirst({
-        where: { id: params.taskId, archivedAt: null },
-        select: { status: true },
-      });
-      if (!task || !CHARGEABLE_TASK_STATUSES.has(task.status)) return null;
-
-      await tx.$queryRaw`
-        SELECT "id" FROM ${sharedTable("task_spend_approval")}
-        WHERE "id" = ${approvalId}::uuid
-        FOR SHARE
-      `;
-      const open = await tx.taskSpendApproval.findFirst({
-        where: { id: approvalId, status: TaskSpendApprovalStatus.PENDING },
-        select: { id: true },
-      });
-      return open ? await parkTask(tx, params) : null;
-    }, DEFERRED_PARK_TRANSACTION);
-    if (parked) await notifyParked(parked);
+    for (;;) {
+      try {
+        const parked = await attempt();
+        if (parked) await notifyParked(parked);
+        return;
+      } catch (error) {
+        if (!isPostgresLockNotAvailable(error) || Date.now() >= deadline) {
+          throw error;
+        }
+        await delay(DEFERRED_PARK_RETRY_MS);
+      }
+    }
   } catch (error) {
     reportParkFailure(params.taskId, approvalId, error);
   }
@@ -129,6 +150,8 @@ async function parkTaskWhenReleased(
 
 export async function parkTaskSpendApprovalCommitted(params: {
   taskId: string;
+  /** The Task's status when the charge was checked; only that one is parked. */
+  observedStatus: TaskStatus;
   coworkerId: string;
   workspaceId: string;
   network: string;
@@ -208,13 +231,13 @@ export async function parkTaskSpendApprovalCommitted(params: {
       try {
         const parked = await parkTask(tx, params);
         await tx.$executeRaw`RELEASE SAVEPOINT sp_park_task_status`;
-        return { approval, parked };
+        return { approval, parked, held: false };
       } catch (error) {
         await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_park_task_status`;
         if (!isPostgresLockNotAvailable(error)) {
           reportParkFailure(params.taskId, approval.id, error);
         }
-        return { approval, parked: null };
+        return { approval, parked: null, held: true };
       }
     });
 
@@ -222,7 +245,7 @@ export async function parkTaskSpendApprovalCommitted(params: {
 
     if (created.parked) {
       await notifyParked(created.parked);
-    } else {
+    } else if (created.held) {
       // Only after the request is committed, so a rolled-back one never parks
       // the Task.
       waitUntil(

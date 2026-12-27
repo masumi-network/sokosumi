@@ -73,6 +73,7 @@ function makeMainTx(overrides: Record<string, unknown> = {}) {
         ownerId: "user_1",
         organizationId: null,
         workspaceId: "ws_1",
+        status: TaskStatus.RUNNING,
         maxCents: null,
         autoApproveSpendWithinCap: false,
       }),
@@ -183,7 +184,8 @@ describe("enforceCoworkerSpendGuard", () => {
         }),
       },
       task: {
-        update: vi.fn().mockResolvedValueOnce({ id: "tsk_1" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: vi.fn().mockResolvedValueOnce({ id: "tsk_1" }),
       },
       taskEvent: {
         create: vi.fn().mockResolvedValueOnce({ id: "evt_1" }),
@@ -214,9 +216,9 @@ describe("enforceCoworkerSpendGuard", () => {
         extensions: { approvalId: "apr_1" },
       },
     });
-    expect(sideTx.task.update).toHaveBeenCalledWith(
+    expect(sideTx.task.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "tsk_1" },
+        where: { id: "tsk_1", status: TaskStatus.RUNNING, archivedAt: null },
         data: { status: TaskStatus.APPROVAL_REQUIRED },
       }),
     );
@@ -302,7 +304,8 @@ describe("enforceCoworkerSpendGuard", () => {
         }),
       },
       task: {
-        update: vi.fn().mockResolvedValueOnce({ id: "tsk_1" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: vi.fn().mockResolvedValueOnce({ id: "tsk_1" }),
       },
       taskEvent: {
         create: vi.fn().mockResolvedValueOnce({ id: "evt_uncapped" }),
@@ -565,7 +568,8 @@ describe("enforceCoworkerSpendGuard", () => {
               create: vi.fn().mockResolvedValue({ id: "apr_x402_preflight" }),
             },
             task: {
-              update: vi.fn().mockResolvedValue({
+              updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+              findUniqueOrThrow: vi.fn().mockResolvedValue({
                 id: "tsk_1",
                 ownerId: "user_1",
                 assigneeUserId: null,

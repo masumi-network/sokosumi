@@ -22,7 +22,7 @@ import {
   tryLockCoworkerGrantPolicy,
 } from "@/helpers/coworker-grants";
 import { parkTaskSpendApprovalCommitted } from "@/helpers/coworker-spend-approval-park";
-import { conflict, forbidden } from "@/helpers/error";
+import { conflict, forbidden, notFound } from "@/helpers/error";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { AuthenticationContext } from "@/middleware/auth";
@@ -487,8 +487,10 @@ export async function enforceCoworkerSpendGuard(params: {
       : TaskSpendApprovalReason.APPROVE_EACH;
     const overageCents = hasOverage ? maxOverageCents : null;
 
+    if (!task) throw notFound("Task not found");
     const parked = await parkTaskSpendApprovalCommitted({
       taskId: guard.taskId,
+      observedStatus: task.status,
       coworkerId,
       workspaceId: billingWorkspaceId,
       network: scope.network,
