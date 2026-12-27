@@ -13,6 +13,7 @@ import type {
   SpotCheckInput,
   SpotCheckResult,
 } from "@/schemas/cmo-spot-check.schema";
+import { spotCheckSource } from "@/schemas/cmo-spot-check.schema";
 import { approvedCmoAccount, currentCmoSearchProof } from "./cmo-audit-access";
 import type { Cuso } from "./cmo-cuso.service";
 import { pageText } from "./cmo-seo-page-text";
@@ -23,6 +24,8 @@ import {
 } from "./composio-integration-tools.service";
 import { readNativeSeoTool } from "./project-seo-statistics.service";
 import { requireSeoConnectionOwner } from "./seo-connections.service";
+import { documentProfile, type Profile } from "./seo-intent-comparison";
+import { digest } from "./seo-intent-sharing";
 
 type Source = NonNullable<SpotCheckInput["source"]>;
 type Match = (text: string) => boolean;
@@ -48,7 +51,7 @@ function linksTo(html: string, repository: string) {
   return found;
 }
 
-async function personalGithub(cuso: Cuso, userId: string) {
+async function personalGithub(cuso: Pick<Cuso, "workspaceId">, userId: string) {
   await requireSeoConnectionOwner({ workspaceId: cuso.workspaceId, userId });
   const accounts = await prisma.sokoBotIntegration.findMany({
     where: {
@@ -74,6 +77,45 @@ async function personalGithub(cuso: Cuso, userId: string) {
   return accounts.length === 1 ? accounts[0] : null;
 }
 
+export async function githubBinding(workspaceId: string, userId: string) {
+  const account = await personalGithub({ workspaceId }, userId);
+  return (
+    account &&
+    digest(
+      JSON.stringify([
+        account.id,
+        account.composioAccountId,
+        account.updatedAt,
+      ]),
+    )
+  );
+}
+
+export function linkedReadme(html: string) {
+  const found = new Map<string, Source>();
+  const parser = new Parser({
+    onopentag(name, attrs) {
+      if (name !== "a" || !attrs.href) return;
+      const link = URL.parse(attrs.href);
+      if (
+        link?.origin !== "https://github.com" ||
+        link.username ||
+        link.password
+      )
+        return;
+      const source = spotCheckSource.safeParse({
+        repository: link.pathname.slice(1).replace(/\/$/, ""),
+        access: "public",
+        file: "README.md",
+      });
+      if (source.success)
+        found.set(source.data.repository.toLowerCase(), source.data);
+    },
+  });
+  parser.end(html);
+  return found.size === 1 ? [...found.values()][0] : undefined;
+}
+
 const fileSchema = z.object({
   type: z.literal("file"),
   encoding: z.literal("base64"),
@@ -92,11 +134,12 @@ const fileSchema = z.object({
 // A one-time request from the signed-in member. Never store source, feed a model,
 // use a URL from a response, or retry a public request with credentials.
 export async function checkRepository(
-  cuso: Cuso,
+  cuso: Pick<Cuso, "workspaceId">,
   userId: string,
   source: Source,
   homepage: string | null,
   matches: Match,
+  capture?: (profile: Profile, account?: string) => void,
 ): Promise<
   SpotCheckResult["repository"] | (() => Promise<SpotCheckResult["repository"]>)
 > {
@@ -106,6 +149,7 @@ export async function checkRepository(
     "/contents/" +
     source.file;
   let data: unknown;
+  let binding: string | undefined;
   let recheck: (() => Promise<boolean>) | undefined;
   if (source.access === "public") {
     if (!homepage || !linksTo(homepage, source.repository)) return "unverified";
@@ -123,6 +167,13 @@ export async function checkRepository(
   } else {
     const account = await personalGithub(cuso, userId);
     if (!account?.composioAccountId) return "unavailable";
+    binding = digest(
+      JSON.stringify([
+        account.id,
+        account.composioAccountId,
+        account.updatedAt,
+      ]),
+    );
     const client = await requireComposio();
     const response = await client.tools.proxyExecute(
       {
@@ -150,6 +201,7 @@ export async function checkRepository(
   if (bytes.length !== parsed.data.size || bytes.includes(0))
     return "unavailable";
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (capture) capture(documentProfile(text), binding);
   const result =
     matches(text) ||
     matches(pageText(text.replaceAll("<", "&lt;"))) ||
@@ -181,6 +233,7 @@ export async function checkPageSearch(
   userId: string,
   page: string,
   matches: Match,
+  captureProof?: (proof: string) => void,
 ): Promise<null | (() => Promise<SpotCheckResult["search"]>)> {
   const actor = {
     userId,
@@ -190,6 +243,9 @@ export async function checkPageSearch(
   };
   const proof = await currentCmoSearchProof(actor);
   if (!proof || !gscPropertyCovers(proof.propertyId, [page])) return null;
+  captureProof?.(
+    digest(JSON.stringify([proof.propertyId, proof.connectionVersion])),
+  );
   const now = new Date();
   const to = searchConsoleSettledEnd(
     now.toISOString().slice(0, 10),

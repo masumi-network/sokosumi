@@ -35,6 +35,7 @@ import { SeoInlineChat, useSeoChatIdentity } from "./seo-chat-panel";
 import { SeoAgentOrb } from "./seo-chat-turn";
 import { SeoDate } from "./seo-date";
 import { SeoGettingStarted } from "./seo-getting-started";
+import { SeoIntentMismatches } from "./seo-intent-mismatches";
 import { SeoMarketOpportunityCard } from "./seo-markets";
 import { SeoAutomation } from "./seo-monitors";
 import { seoOverviewModel } from "./seo-overview-model";
@@ -575,6 +576,7 @@ function SeoAgentPanel({
                         <div className="min-w-0 flex-1 space-y-3">
                           {plan}
                           {card}
+                          <SeoIntentMismatches workspace={model.data} />
                           <SeoAgentGraphics model={model} />
                         </div>
                       </div>
@@ -589,8 +591,16 @@ function SeoAgentPanel({
           <>
             {plan}
             {card}
+            <SeoIntentMismatches workspace={model.data} />
           </>
         )}
+        {/* Under a written plan, in its column. */}
+        {message ? (
+          <SeoIntentMismatches
+            workspace={model.data}
+            className="sm:ps-12 sm:pe-12 lg:pe-20"
+          />
+        ) : null}
         {setup ? (
           <SeoSetupCard model={model} setup={setup} />
         ) : (

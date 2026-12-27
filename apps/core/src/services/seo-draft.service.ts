@@ -173,6 +173,7 @@ export async function readDrafts(
   auth: AuthenticationContext,
   taskId: string,
   input: z.infer<typeof draftRead>,
+  publication = false,
 ) {
   const coworker = requireCoworkerAuthContext(auth);
   const { expectedContext: expected, evidence, page } = input;
@@ -194,7 +195,10 @@ export async function readDrafts(
         expected,
         tx,
       );
-      if (task.status !== "RUNNING" || task.projectId !== record.projectId)
+      const allowed = publication
+        ? ["RUNNING", "CREDITS_TOPPED_UP", "COMPLETED"]
+        : ["RUNNING"];
+      if (!allowed.includes(task.status) || task.projectId !== record.projectId)
         unavailable();
       const grant = await getWorkspaceGrant(
         { vendorId: coworker.vendorId, workspaceId: task.workspaceId },

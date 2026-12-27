@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
-const source = z.strictObject({
+export const spotCheckSource = z.strictObject({
   repository: z
     .string()
     .max(140)
@@ -13,17 +13,27 @@ const source = z.strictObject({
     ),
   access: z.enum(["public", "authorize_once"]),
 });
+const sharing = {
+  shareWithNextAudit: z.literal(true).optional(),
+  withdrawAuditShare: z.literal(true).optional(),
+};
 const intent = z.enum(["learn", "compare", "buy", "support"]);
 const phrase = z.string().trim().min(2).max(140);
 export const spotCheckInput = z
   .discriminatedUnion("purpose", [
-    z.strictObject({ purpose: z.literal("brand"), phrase, source }),
     z.strictObject({
+      ...sharing,
+      purpose: z.literal("brand"),
+      phrase,
+      source: spotCheckSource.optional(),
+    }),
+    z.strictObject({
+      ...sharing,
       purpose: z.literal("seo"),
       phrase,
       intent: intent.optional(),
       page: z.string().url().max(2048),
-      source: source.optional(),
+      source: spotCheckSource.optional(),
       searchConsole: z.boolean(),
     }),
   ])
@@ -72,6 +82,8 @@ export const spotCheckResult = z
       })
       .nullable(),
     observations: z.array(z.string()),
+    sharedWithNextAudit: z.boolean().optional(),
+    auditShareWithdrawn: z.boolean().optional(),
   })
   .openapi("CmoSpotCheckResult");
 export type SpotCheckInput = z.infer<typeof spotCheckInput>;

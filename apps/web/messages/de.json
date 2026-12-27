@@ -18766,7 +18766,32 @@
         "show": "Anzeigen",
         "status": "Status"
       },
-      "pageOptions": "Seitendetails (optional)"
+      "pageOptions": "Seitendetails (optional)",
+      "intentMismatches": {
+        "title": "Abweichungen bei Marke und Absicht",
+        "note": "Schätzungen aus dem vollständigen Audit vom <date></date>. Prüfe jede, bevor du eine Seite änderst.",
+        "kind": {
+          "product": "Produkt",
+          "repository": "Repository und Inhalte",
+          "intent": "Besucherabsicht",
+          "search": "Suche",
+          "style": "Visueller Stil"
+        },
+        "severity": {
+          "high": "Schweregrad hoch",
+          "medium": "Schweregrad mittel",
+          "low": "Schweregrad niedrig"
+        },
+        "confidence": {
+          "high": "Sicherheit hoch",
+          "medium": "Sicherheit mittel",
+          "low": "Sicherheit niedrig"
+        },
+        "expected": "Erwartet",
+        "impact": "Wahrscheinliche Auswirkung",
+        "recommendation": "Empfohlene Maßnahme",
+        "showMore": "{count, plural, one {# weiteren Befund anzeigen} other {# weitere Befunde anzeigen}}"
+      }
     },
     "AdDataConsent": {
       "title": "Anzeigendaten",

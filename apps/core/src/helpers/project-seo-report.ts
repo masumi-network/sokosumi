@@ -17,6 +17,7 @@ import {
   seoResearchCoverage,
   storedSeoChecklist,
 } from "@/schemas/seo-audit-coverage.schema";
+import { intentMismatches } from "@/schemas/seo-intent.schema";
 import { seoPageSpeed } from "@/schemas/seo-page-speed.schema";
 import { seoSiteCrawlSchema } from "@/schemas/seo-site-crawl.schema";
 import { storedSiteSpeed } from "@/schemas/seo-site-speed.schema";
@@ -81,6 +82,14 @@ import {
 import { readSiteCrawl } from "./seo-site-crawl";
 import { readableStoredSiteSpeed, readSiteSpeed } from "./seo-site-speed";
 
+// Only the report root may supply findings. Child pages cannot inject a finding for a sibling.
+function reportMismatches(raw: unknown, urls: string[]) {
+  const rows = intentMismatches.safeParse(object(raw)?.intentMismatches).data;
+  return rows?.length && rows.every((row) => urls.includes(row.pageUrl))
+    ? rows
+    : undefined;
+}
+
 const publicSeoPayload = z.object({
   version: z.literal(1),
   kind: z.string().max(100),
@@ -102,6 +111,7 @@ const publicSeoPayload = z.object({
     .optional(),
   pageMarketEvidence: seoPageMarketEvidence.optional(),
   publicSitemaps: publicSitemapList.optional().catch(undefined),
+  intentMismatches: intentMismatches.optional().catch(undefined),
   pageSpeed: z.preprocess(readableStoredPageSpeed, seoPageSpeed.optional()),
   /** A site audit's speed table. A stored row Core cannot read is dropped and counted; an unreadable table goes, not the audit. */
   siteSpeed: z.preprocess(
@@ -399,6 +409,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       marketPageUrls: pages
         .filter(sameMarket)
         .flatMap((page) => page.marketPageUrls ?? page.pageUrls.slice(0, 1)),
+      intentMismatches: reportMismatches(raw, pageUrls),
       pageSpeed,
       siteSpeed: readSiteSpeed(raw, pageUrls, pageSpeed),
       siteCrawl: readSiteCrawl(raw),
@@ -588,6 +599,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
     requestId: null,
     pageUrls: [pageUrl],
     publicSitemaps: workerSitemaps(raw, result),
+    intentMismatches: reportMismatches(raw, [pageUrl]),
     pageSpeed: readPageSpeed(
       object(raw)?.speed,
       pageUrl,

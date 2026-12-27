@@ -76,6 +76,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         c.var.authContext,
         c.req.valid("param").id,
         c.req.valid("json"),
+        c.req.header("X-SEO-Draft-Publication") === "1",
       ),
     );
   });

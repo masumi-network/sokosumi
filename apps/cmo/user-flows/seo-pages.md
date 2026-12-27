@@ -34,3 +34,9 @@ After publishing a draft, open “Track a published article” and paste its fin
 **Check a page’s search intent**
 
 Choose an approved or live change, or enter a page and phrase. Pick the visitor’s goal. Optionally select one GitHub file and include the page’s Search Console results. Compare the source wording with the server HTML, page totals and leading searches. Missing access or missing observations never count as zero clicks. Results belong to the requester and stay out of chat and public reports.
+
+**Compare a full audit with the intended offer**
+
+The next full audit can compare the declared goal, initial HTML, settled browser view and the leading clicked search. An audited homepage with a single verified public GitHub repository link can also use its default README. Ambiguous evidence is left out. A missing section does not confirm that all sources agreed.
+
+The spot check stays private unless you choose to share a comparison. That choice lasts up to seven days for the same member, project and page. It replaces a previous selection. Withdraw it before the audit uses it. The comparison can flag a different product category, goal, wording or visual style. The saved audit, Markdown and PDF show the differences, likely impact and what to check next. Anyone with access to those reports can read the findings. Withdrawal does not recall earlier reports.

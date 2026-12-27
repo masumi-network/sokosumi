@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { seoAuditPlanSchema } from "./seo-audit-plan.schema";
+import { intentMismatches } from "./seo-intent.schema";
 import { seoIdSchema, seoUrlSchema } from "./seo-page.schema";
 import { seoPageSpeed } from "./seo-page-speed.schema";
 import {
@@ -132,6 +133,7 @@ export const seoObservationSchema = z
     /** Whether the audit chat audience can read this Task plan. */
     auditPlanChatAvailable: z.boolean().optional(),
     checklistBreakdown: seoChecklistBreakdown.optional(),
+    intentMismatches: intentMismatches.optional(),
     pageSpeed: seoPageSpeed.optional(),
     pageSpeedRecoveryFileId: seoIdSchema.optional(),
     siteCrawl: seoSiteCrawlSchema.optional(),

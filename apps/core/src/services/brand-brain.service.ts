@@ -32,6 +32,7 @@ import {
   sourceNotes,
   verifiedPoints,
   writerEvidence,
+  writerText,
 } from "./brand-evidence";
 
 /**
@@ -900,7 +901,7 @@ export function ownerAnsweredMap(brain: BrandBrain): {
     )
       continue;
     const point = answerFinding(question)?.point?.trim();
-    if (!point) continue;
+    if (!point || !writerText(point, new Set([point]))) continue;
     const list = answeredBySection.get(question.section) ?? [];
     if (!list.includes(point)) list.push(point);
     answeredBySection.set(question.section, list);
@@ -911,7 +912,9 @@ export function ownerAnsweredMap(brain: BrandBrain): {
     const points = new Set(
       brain.profile?.[key]?.findings.map((row) => row.point),
     );
-    const verified = marked.filter((point) => points.has(point));
+    const verified = marked.filter(
+      (point) => points.has(point) && writerText(point, new Set([point])),
+    );
     if (verified.length)
       answeredBySection.set(key, [
         ...new Set([...(answeredBySection.get(key) ?? []), ...verified]),
@@ -1219,6 +1222,7 @@ export function formatBrandBrainForWriter(
     options?.approvedProofPoints,
   );
   const { answeredBySection } = ownerAnsweredMap(brain);
+  const confirmed = new Set([...answeredBySection.values()].flat());
 
   const originalProof = brain.profile?.proof;
   brain = writerEvidence(brain, answeredBySection);
@@ -1259,7 +1263,7 @@ export function formatBrandBrainForWriter(
   const voiceExamples: string[] = [];
   const seenExamples = new Set<string>();
   const pushExample = (raw: string | undefined) => {
-    const clean = clipSentence(raw, 160);
+    const clean = clipSentence(raw ? writerText(raw, confirmed) : raw, 160);
     if (!clean) return;
     const key = normalizeFactKey(clean);
     if (seenExamples.has(key)) return;

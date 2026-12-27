@@ -209,10 +209,14 @@ describe.skipIf(!enabled)("Owner approval in a private data room", () => {
     auth: AuthenticationContext,
     action: "consent" | "context",
     body: unknown,
+    publication = false,
   ) {
+    const init = jsonRequest("POST", body);
+    const headers = new Headers(init.headers);
+    if (publication) headers.set("X-SEO-Draft-Publication", "1");
     return createTaskScheduleTestApp(mount, auth, null).request(
       `http://localhost/${taskId}/seo-drafts/${action}-v1`,
-      jsonRequest("POST", body),
+      { ...init, headers },
     );
   }
   async function share() {
@@ -343,6 +347,12 @@ describe.skipIf(!enabled)("Owner approval in a private data room", () => {
     });
     try {
       expect((await post(worker, "context", second)).status).toBe(404);
+      expect((await post(worker, "context", second, true)).status).toBe(200);
+      await post(owner, "consent", {
+        action: "withdraw",
+        evidence: second.evidence,
+      });
+      expect((await post(worker, "context", second, true)).status).toBe(404);
     } finally {
       await prisma.task.update({
         where: { id: taskId },

@@ -15796,6 +15796,7 @@ export type ProjectSeoObservation = {
             }>;
         }>;
     };
+    intentMismatches?: Array<SeoIntentMismatch>;
     pageSpeed?: Array<{
         pageUrl: string;
         testedUrl: string;
@@ -15966,6 +15967,17 @@ export type SeoAuditPlan = {
     };
     revisit?: string;
     source?: string;
+};
+
+export type SeoIntentMismatch = {
+    pageUrl: string;
+    kind: 'product' | 'repository' | 'intent' | 'search' | 'style';
+    severity: 'high' | 'medium' | 'low';
+    confidence: 'high' | 'medium' | 'low';
+    expected: string;
+    observed: string;
+    impact: string;
+    recommendation: string;
 };
 
 export type ProjectSeoSiteCrawl = {
@@ -22158,17 +22170,23 @@ export type CmoSpotCheckResult = {
         }>;
     } | null;
     observations: Array<string>;
+    sharedWithNextAudit?: boolean;
+    auditShareWithdrawn?: boolean;
 };
 
 export type CmoSpotCheckInput = {
+    shareWithNextAudit?: true;
+    withdrawAuditShare?: true;
     purpose: 'brand';
     phrase: string;
-    source: {
+    source?: {
         repository: string;
         file: string;
         access: 'public' | 'authorize_once';
     };
 } | {
+    shareWithNextAudit?: true;
+    withdrawAuditShare?: true;
     purpose: 'seo';
     phrase: string;
     intent?: 'learn' | 'compare' | 'buy' | 'support';
@@ -134165,6 +134183,140 @@ export type PostTasksByIdSeoDraftsContextV1Responses = {
 };
 
 export type PostTasksByIdSeoDraftsContextV1Response = PostTasksByIdSeoDraftsContextV1Responses[keyof PostTasksByIdSeoDraftsContextV1Responses];
+
+export type PostTasksByIdSeoIntentContextV1Data = {
+    body: {
+        expectedContext: TaskWorkerContext;
+        pages: Array<{
+            pageUrl: string;
+            html: {
+                title: string;
+                h1: string;
+                description: string;
+                style?: {
+                    fonts: Array<string>;
+                    colors: Array<string>;
+                };
+            } | null;
+            rendered: {
+                title: string;
+                h1: string;
+                description: string;
+                style?: {
+                    fonts: Array<string>;
+                    colors: Array<string>;
+                };
+            } | null;
+            goal?: string;
+            action?: string;
+            clicked?: 'learn' | 'buy' | 'compare' | 'support' | 'download';
+        }>;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/seo-intent/context-v1';
+};
+
+export type PostTasksByIdSeoIntentContextV1Errors = {
+    /**
+     * Bad request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdSeoIntentContextV1Error = PostTasksByIdSeoIntentContextV1Errors[keyof PostTasksByIdSeoIntentContextV1Errors];
+
+export type PostTasksByIdSeoIntentContextV1Responses = {
+    /**
+     * Report findings
+     */
+    200: {
+        data: {
+            taskId: string;
+            intentMismatches: Array<SeoIntentMismatch>;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdSeoIntentContextV1Response = PostTasksByIdSeoIntentContextV1Responses[keyof PostTasksByIdSeoIntentContextV1Responses];
 
 export type PostTasksByIdSeoPlanHistoryContextV1Data = {
     body: SeoTaskCorrectionsRequest;

@@ -233,6 +233,11 @@
       "mcp": false,
       "reason": "Assigned SEO worker runtime read of approved claims."
     },
+    "POST /tasks/{id}/seo-intent/context-v1": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Assigned worker only, scoped to approved full audit pages."
+    },
     "POST /tasks/{id}/seo-indexing/context-v1": {
       "cli": false,
       "mcp": false,

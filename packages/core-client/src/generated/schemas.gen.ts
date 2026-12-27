@@ -62529,6 +62529,13 @@ export const ProjectSeoObservationSchema = {
                 'research'
             ]
         },
+        intentMismatches: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SeoIntentMismatch'
+            },
+            maxItems: 40
+        },
         pageSpeed: {
             type: 'array',
             items: {
@@ -63632,6 +63639,78 @@ export const SeoAuditPlanSchema = {
     required: [
         'steps'
     ]
+} as const;
+
+export const SeoIntentMismatchSchema = {
+    type: 'object',
+    properties: {
+        pageUrl: {
+            type: 'string',
+            maxLength: 4096,
+            format: 'uri'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'product',
+                'repository',
+                'intent',
+                'search',
+                'style'
+            ]
+        },
+        severity: {
+            type: 'string',
+            enum: [
+                'high',
+                'medium',
+                'low'
+            ]
+        },
+        confidence: {
+            type: 'string',
+            enum: [
+                'high',
+                'medium',
+                'low'
+            ]
+        },
+        expected: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            pattern: '^[^<>\\p{Cc}]+$/u'
+        },
+        observed: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            pattern: '^[^<>\\p{Cc}]+$/u'
+        },
+        impact: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            pattern: '^[^<>\\p{Cc}]+$/u'
+        },
+        recommendation: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            pattern: '^[^<>\\p{Cc}]+$/u'
+        }
+    },
+    required: [
+        'pageUrl',
+        'kind',
+        'severity',
+        'confidence',
+        'expected',
+        'observed',
+        'impact',
+        'recommendation'
+    ],
+    additionalProperties: false
 } as const;
 
 export const ProjectSeoSiteCrawlSchema = {
@@ -93185,6 +93264,12 @@ export const CmoSpotCheckResultSchema = {
             items: {
                 type: 'string'
             }
+        },
+        sharedWithNextAudit: {
+            type: 'boolean'
+        },
+        auditShareWithdrawn: {
+            type: 'boolean'
         }
     },
     required: [
@@ -93202,6 +93287,18 @@ export const CmoSpotCheckInputSchema = {
         {
             type: 'object',
             properties: {
+                shareWithNextAudit: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                },
+                withdrawAuditShare: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                },
                 purpose: {
                     type: 'string',
                     enum: [
@@ -93244,14 +93341,25 @@ export const CmoSpotCheckInputSchema = {
             },
             required: [
                 'purpose',
-                'phrase',
-                'source'
+                'phrase'
             ],
             additionalProperties: false
         },
         {
             type: 'object',
             properties: {
+                shareWithNextAudit: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                },
+                withdrawAuditShare: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                },
                 purpose: {
                     type: 'string',
                     enum: [

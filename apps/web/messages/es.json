@@ -18766,7 +18766,32 @@
         "show": "Mostrar",
         "status": "Estado"
       },
-      "pageOptions": "Detalles de la página (opcional)"
+      "pageOptions": "Detalles de la página (opcional)",
+      "intentMismatches": {
+        "title": "Desajustes de marca e intención",
+        "note": "Estimaciones de la auditoría completa del <date></date>. Comprueba cada una antes de cambiar una página.",
+        "kind": {
+          "product": "Producto",
+          "repository": "Repositorio y contenido",
+          "intent": "Intención del visitante",
+          "search": "Búsqueda",
+          "style": "Estilo visual"
+        },
+        "severity": {
+          "high": "Gravedad alta",
+          "medium": "Gravedad media",
+          "low": "Gravedad baja"
+        },
+        "confidence": {
+          "high": "Confianza alta",
+          "medium": "Confianza media",
+          "low": "Confianza baja"
+        },
+        "expected": "Esperado",
+        "impact": "Efecto probable",
+        "recommendation": "Acción recomendada",
+        "showMore": "{count, plural, one {Mostrar # hallazgo más} other {Mostrar # hallazgos más}}"
+      }
     },
     "AdDataConsent": {
       "title": "Datos de anuncios",

@@ -4,6 +4,8 @@ import {
   spotCheckResult,
 } from "@/schemas/cmo-spot-check.schema";
 import { checkCmoEvidence } from "./cmo-spot-check";
+import { linkedReadme } from "./cmo-spot-check-sources";
+import { claimedComparison, visibleMatch } from "./seo-intent-sharing";
 
 const io = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -14,6 +16,45 @@ const io = vi.hoisted(() => ({
   proof: vi.fn(),
   cuso: vi.fn(),
   project: vi.fn(),
+}));
+const stored = vi.hoisted(() => new Map<string, string>());
+vi.mock("@/lib/redis", () => ({
+  getRedisClient: () => ({
+    get: async (k: string) => stored.get(k) ?? null,
+    set: async (
+      k: string,
+      v: string,
+      _unit: string,
+      _ttl: number,
+      nx?: string,
+    ) => {
+      if (nx === "NX" && stored.has(k)) return null;
+      stored.set(k, v);
+      return "OK";
+    },
+    eval: async (
+      script: string,
+      _n: number,
+      k: string,
+      revisionKey: string,
+      revision: string,
+      payload: string,
+    ) => {
+      if (script.includes("begin only")) {
+        if ((stored.get(k) ?? "") !== revisionKey) return 0;
+        stored.set(k, revision);
+        return 1;
+      }
+      if (script.includes("publish only")) {
+        if (stored.get(revisionKey) !== revision) return 0;
+        stored.set(k, payload);
+        return 1;
+      }
+      stored.set(revisionKey, revision);
+      return Number(stored.delete(k));
+    },
+    del: async (k: string) => Number(stored.delete(k)),
+  }),
 }));
 vi.mock("@sokosumi/net", async (original) => ({
   ...(await original<typeof import("@sokosumi/net")>()),
@@ -89,6 +130,7 @@ const owner = {
 };
 beforeEach(() => {
   vi.resetAllMocks();
+  stored.clear();
   io.cuso.mockResolvedValue(project);
   io.project.mockResolvedValue({ id: user.projectId });
   io.fetch.mockImplementation(async () =>
@@ -309,4 +351,185 @@ it.each([
   const result = await checkCmoEvidence(user, { ...input, source, phrase });
   expect(result.html?.inHeading).toBe(true);
   expect(result.repository).toBe("present");
+});
+
+it("uses the only exact linked public repository and ignores ambiguous links and inert text", () => {
+  const link = '<a href="https://github.com/acme/product">Code</a>';
+  expect(linkedReadme(link + link)).toEqual({
+    repository: "acme/product",
+    access: "public",
+    file: "README.md",
+  });
+  expect(
+    linkedReadme(link + '<a href="https://github.com/acme/second">2</a>'),
+  ).toBeUndefined();
+  expect(
+    linkedReadme(
+      "<script>" +
+        link +
+        '</script><a href="https://github.com/acme/product/issues">issues</a>',
+    ),
+  ).toBeUndefined();
+});
+it("only an explicit share can produce a single scoped audit snapshot, with no later access to the private file", async () => {
+  const scope = { ...user, workspaceId: project.workspaceId };
+  const page = {
+    pageUrl: input.page,
+    html: { title: "Team pricing", h1: "", description: "" },
+    rendered: null,
+  };
+  await checkCmoEvidence(user, { ...input, source });
+  expect(
+    [...stored.keys()].filter((k) => !k.startsWith("seo:intent:revision:")),
+  ).toHaveLength(0);
+  const shared = await checkCmoEvidence(user, {
+    ...input,
+    source,
+    shareWithNextAudit: true,
+  });
+  expect(shared.sharedWithNextAudit).toBe(true);
+  expect([...stored.values()].join(" ")).not.toMatch(
+    /team pricing|PRIVATETEXT|compare teams|attacker|page.tsx|mine/i,
+  );
+  const created = new Date();
+  for (const wrong of [
+    { ...scope, userId: "other" },
+    { ...scope, projectId: "other" },
+    { ...scope, workspaceId: "other" },
+  ])
+    expect(await claimedComparison(wrong, page, "a", created)).toBeUndefined();
+  expect(
+    await claimedComparison(
+      scope,
+      { ...page, pageUrl: websiteUrl },
+      "a",
+      created,
+    ),
+  ).toBeUndefined();
+  expect(
+    await claimedComparison(scope, page, "earlier", new Date(0)),
+  ).toBeUndefined();
+  const [first, second] = await Promise.all(
+    ["a", "b"].map((id) => claimedComparison(scope, page, id, created)),
+  );
+  expect([first, second].filter(Boolean)).toHaveLength(1);
+  const current = (first ?? second)!;
+  expect(current.signals).toMatchObject({
+    sourceMatch: true,
+    search: "compare",
+    goal: "buy",
+  });
+  expect(visibleMatch(current.signals, page)).toBe(true);
+  expect(await current.current()).toBe(true);
+  expect(
+    await claimedComparison(
+      scope,
+      { ...page, action: "buy" },
+      first ? "a" : "b",
+      created,
+    ),
+  ).toBeUndefined();
+  io.fetch.mockClear();
+  io.proxy.mockClear();
+  io.read.mockClear();
+  expect(
+    (
+      await checkCmoEvidence(user, {
+        ...input,
+        source,
+        withdrawAuditShare: true,
+      })
+    ).auditShareWithdrawn,
+  ).toBe(true);
+  expect(await current.current()).toBe(false);
+  expect(io.fetch).not.toHaveBeenCalled();
+  expect(io.proxy).not.toHaveBeenCalled();
+  expect(io.read).not.toHaveBeenCalled();
+});
+it("discarding access before release cannot save private evidence", async () => {
+  io.account.mockResolvedValueOnce([owner]).mockResolvedValue([]);
+  expect(
+    (
+      await checkCmoEvidence(user, {
+        ...input,
+        source,
+        shareWithNextAudit: true,
+      })
+    ).sharedWithNextAudit,
+  ).toBe(false);
+  expect(
+    [...stored.keys()].filter((k) => !k.startsWith("seo:intent:revision:")),
+  ).toHaveLength(0);
+});
+
+it("withdrawal invalidates an older share request still waiting for the page", async () => {
+  const sharing = {
+    ...input,
+    searchConsole: false,
+    shareWithNextAudit: true as const,
+  };
+  await checkCmoEvidence(user, sharing);
+  let release!: () => void;
+  let began!: () => void;
+  const started = new Promise<void>((resolve) => {
+    began = resolve;
+  });
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  io.fetch.mockImplementationOnce(async () => {
+    began();
+    await wait;
+    return html("<title>Team pricing</title>");
+  });
+  const pending = checkCmoEvidence(user, sharing);
+  await started;
+  expect(
+    (await checkCmoEvidence(user, { ...input, withdrawAuditShare: true }))
+      .auditShareWithdrawn,
+  ).toBe(true);
+  release();
+  expect((await pending).sharedWithNextAudit).toBe(false);
+  expect(
+    await claimedComparison(
+      { ...user, workspaceId: project.workspaceId },
+      { pageUrl: input.page, html: null, rendered: null },
+      "later",
+      new Date(),
+    ),
+  ).toBeUndefined();
+  // Withdrawal does not permanently block a new explicit approval.
+  expect((await checkCmoEvidence(user, sharing)).sharedWithNextAudit).toBe(
+    true,
+  );
+});
+
+it("withdrawal also invalidates an older check blocked in initial authorization", async () => {
+  const sharing = {
+    ...input,
+    searchConsole: false,
+    shareWithNextAudit: true as const,
+  };
+  await checkCmoEvidence(user, sharing);
+  let release!: () => void;
+  let began!: () => void;
+  const started = new Promise<void>((resolve) => {
+    began = resolve;
+  });
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  io.cuso.mockImplementationOnce(async () => {
+    began();
+    await wait;
+    return project;
+  });
+  const pending = checkCmoEvidence(user, sharing);
+  await started;
+  expect(
+    (await checkCmoEvidence(user, { ...input, withdrawAuditShare: true }))
+      .auditShareWithdrawn,
+  ).toBe(true);
+  release();
+  expect((await pending).sharedWithNextAudit).toBe(false);
 });

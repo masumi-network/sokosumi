@@ -15,7 +15,17 @@ import { pageElementTexts } from "./cmo-seo-verify.service";
 import { observations, searchIntent } from "./cmo-spot-check-intent";
 import { checkPageSearch, checkRepository } from "./cmo-spot-check-sources";
 
-async function readHtml(url: string) {
+import { documentProfile, type Profile } from "./seo-intent-comparison";
+import {
+  beginComparison,
+  comparisonRevision,
+  comparisonWords,
+  matchToken,
+  publishComparison,
+  withdrawComparison,
+} from "./seo-intent-sharing";
+
+export async function readHtml(url: string) {
   const response = await ssrfSafeFetch(url, {
     redirect: "manual",
     maxResponseBytes: 2_000_000,
@@ -51,6 +61,9 @@ export async function checkCmoEvidence(
   target: CusoTarget,
   input: SpotCheckInput,
 ): Promise<SpotCheckResult> {
+  const priorRevision = input.shareWithNextAudit
+    ? await comparisonRevision(target).catch(() => undefined)
+    : undefined;
   const cuso = await spotCheckProject(target);
   const site = URL.parse(cuso.websiteUrl);
   const url = input.purpose === "seo" ? URL.parse(input.page) : site;
@@ -68,21 +81,34 @@ export async function checkCmoEvidence(
   )
     throw new CmoConflictError("Choose a page on the project website.");
   const page = url.href;
-  // Allow boundaries beside scripts that do not separate words with spaces.
-  // Script_Extensions includes the shared Japanese prolonged sound mark.
-  const unspaced =
-    /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/gu;
-  const words = (value: string) =>
-    value
-      .normalize("NFC")
-      .toLowerCase()
-      .replace(unspaced, " $& ")
-      .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
-      .trim();
+  const scope = { ...target, workspaceId: cuso.workspaceId };
+  if (input.withdrawAuditShare) {
+    if (input.shareWithNextAudit)
+      throw new CmoConflictError("Choose only one sharing option.");
+    return {
+      page,
+      phrase: input.phrase,
+      repository: "not_requested",
+      search: null,
+      html: null,
+      observations: [],
+      auditShareWithdrawn: await withdrawComparison(scope, page),
+    };
+  }
+  if (input.purpose === "brand" && !input.source)
+    throw new CmoConflictError("Choose a repository file.");
+  let profile: Profile | undefined;
+  let binding: string | undefined;
+  let proof: string | undefined;
+  const words = comparisonWords;
   const phrase = words(input.phrase);
   if (!phrase) throw new CmoConflictError("Enter a phrase to compare.");
   const matches = (text: string) =>
     (" " + words(text) + " ").includes(" " + phrase + " ");
+  const revision =
+    priorRevision !== undefined
+      ? await beginComparison(target, priorRevision).catch(() => undefined)
+      : undefined;
   const crawl = readHtml(page).catch(() => null);
   const source = input.source;
   const homepage =
@@ -96,12 +122,26 @@ export async function checkCmoEvidence(
     source
       ? Promise.resolve(homepage)
           .then((home) =>
-            checkRepository(cuso, target.userId, source, home, matches),
+            checkRepository(
+              cuso,
+              target.userId,
+              source,
+              home,
+              matches,
+              input.shareWithNextAudit
+                ? (p, account) => {
+                    profile = p;
+                    binding = account;
+                  }
+                : undefined,
+            ),
           )
           .catch(() => "unavailable" as const)
       : ("not_requested" as const),
     input.purpose === "seo" && input.searchConsole
-      ? checkPageSearch(cuso, target.userId, page, matches).catch(() => null)
+      ? checkPageSearch(cuso, target.userId, page, matches, (value) => {
+          proof = value;
+        }).catch(() => null)
       : null,
   ]);
   // Recheck both grants after the slowest provider finishes. An earlier result
@@ -137,5 +177,41 @@ export async function checkCmoEvidence(
       }
     : null;
   const evidence = { page, phrase: input.phrase, repository, html, search };
-  return { ...evidence, observations: observations(input, evidence) };
+  const result = { ...evidence, observations: observations(input, evidence) };
+  if (!input.shareWithNextAudit) return result;
+  const ranked = search?.queries
+    .filter((q) => q.clicks > 0)
+    .sort((a, b) => b.clicks - a.clicks);
+  const top = ranked?.[0];
+  const clicked =
+    top &&
+    !ranked?.some((q) => q.clicks === top.clicks && q.intent !== top.intent)
+      ? top.intent
+      : undefined;
+  const fileOk = repository === "present" || repository === "absent";
+  const sharedWithNextAudit =
+    !!revision &&
+    (!source || fileOk) &&
+    !(input.purpose === "seo" && input.searchConsole && !search) &&
+    (await publishComparison(
+      scope,
+      page,
+      {
+        ...(fileOk
+          ? {
+              repository: profile,
+              sourceMatch: repository === "present",
+              bodyMatch: html?.inBody,
+            }
+          : {}),
+        ...matchToken(input.phrase),
+        goal: input.purpose === "seo" ? input.intent : undefined,
+        product: documentProfile(input.phrase).product,
+        search: clicked ?? undefined,
+      },
+      revision,
+      binding,
+      search ? proof : undefined,
+    ).catch(() => false));
+  return { ...result, sharedWithNextAudit };
 }
