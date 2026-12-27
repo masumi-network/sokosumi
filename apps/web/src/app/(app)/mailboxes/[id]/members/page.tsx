@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 
+import { PageHeader } from "@/components/page-header";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { userService } from "@/lib/services/user.service";
 import { MailboxRoster } from "./mailbox-roster.client";
@@ -57,9 +58,10 @@ export default async function MailboxMembersPage({
         >
           {t("backToMailboxes")}
         </Link>
-        <h1 className="text-2xl font-light tracking-tight [overflow-wrap:anywhere]">
-          <bdi>{mailbox.displayName}</bdi>
-        </h1>
+        <PageHeader
+          title={<bdi title={mailbox.displayName}>{mailbox.displayName}</bdi>}
+          className="pb-0"
+        />
         <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">
           <bdi>{mailbox.address}</bdi>
         </p>

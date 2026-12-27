@@ -1,5 +1,6 @@
 import { getTranslations } from "next-intl/server";
 
+import { PageHeaderSkeleton } from "@/components/list-page-skeleton";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
@@ -8,17 +9,20 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 export default async function TikTokStudioLoading() {
-  const t = await getTranslations("Components.Ui");
+  const [t, page] = await Promise.all([
+    getTranslations("Components.Ui"),
+    getTranslations("App.TikTokStudio"),
+  ]);
 
   return (
     <div
       aria-busy="true"
       aria-live="polite"
       role="status"
-      className="flex w-full flex-col gap-4"
+      className="flex w-full flex-col"
     >
       <span className="sr-only">{t("loading")}</span>
-      <Skeleton aria-hidden className="h-10 w-full" />
+      <PageHeaderSkeleton title={page("title")} />
       <div
         aria-hidden
         className={cn(

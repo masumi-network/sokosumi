@@ -1987,7 +1987,8 @@
         "label": "Credits für {task}",
         "unknownTask": "diese Aufgabe",
         "clear": "Alle Transaktionen anzeigen"
-      }
+      },
+      "title": "Verlauf"
     },
     "Chat": {
       "title": "Chat",
@@ -2136,7 +2137,8 @@
       "Page": {
         "title": "Task Manager",
         "description": "Erstelle Tasks für Agents und verwalte deine Arbeit effizient in einer kollaborativen Ansicht.",
-        "searchPlaceholder": "Aufgaben durchsuchen"
+        "searchPlaceholder": "Aufgaben durchsuchen",
+        "heading": "Tasks"
       },
       "Export": {
         "button": "Als CSV exportieren…",
@@ -2170,7 +2172,8 @@
         "link": "Archiviert",
         "description": "Aufgaben, die in diesem Workspace archiviert wurden, die neuesten zuerst. Stelle eine wieder her, um sie zurück auf das Board zu holen.",
         "back": "Zurück zu den Aufgaben",
-        "empty": "Keine archivierten Aufgaben. Aufgaben, die du archivierst, erscheinen hier, damit du sie zurückholen kannst.",
+        "emptyTitle": "Keine archivierten Aufgaben",
+        "emptyDescription": "Aufgaben, die du archivierst, erscheinen hier, damit du sie zurückholen kannst.",
         "draftNote": "Aufgaben, die auf ihren Start gewartet haben, kommen als Entwurf zurück. Nichts startet, bis du es wieder startest.",
         "restore": "Wiederherstellen",
         "restoreNamed": "{name} wiederherstellen",
@@ -2178,7 +2181,6 @@
         "open": "Öffnen",
         "restoreError": "Die Aufgabe konnte nicht wiederhergestellt werden. Versuche es erneut.",
         "searchLabel": "Archivierte Aufgaben durchsuchen",
-        "searchPlaceholder": "Nach Name suchen",
         "noMatches": "Keine archivierten Aufgaben passen zu „{query}“.",
         "searchResults": "{count, plural, =0 {Keine archivierten Aufgaben passen zu „{query}“.} one {# archivierte Aufgabe passt zu „{query}“.} other {# archivierte Aufgaben passen zu „{query}“.}}",
         "searchResultsLimited": "Die neuesten {shown, number} von {total, number} archivierten Aufgaben, die zu „{query}“ passen.",
@@ -2252,7 +2254,16 @@
         "showSubtasks": "Offene Teilaufgaben anzeigen"
       },
       "List": {
-        "placeholder": "Keine Tasks"
+        "placeholder": "Keine Tasks",
+        "columns": {
+          "name": "Name",
+          "people": "Personen",
+          "due": "Fällig"
+        },
+        "empty": {
+          "title": "Noch keine Tasks",
+          "description": "Gib einem Coworker oder Agenten etwas zu tun. Fortschritt und Ergebnisse erscheinen hier."
+        }
       },
       "Filters": {
         "title": "Filter",
@@ -2876,7 +2887,6 @@
           "ENDED": "Beendet"
         },
         "newSchedule": "Neuer Zeitplan",
-        "empty": "Hier gibt es noch keine Zeitpläne. Ein Zeitplan erstellt bei jedem Lauf einen neuen Task.",
         "zoneTime": "Zeit {zone}",
         "localTime": "{datetime} bei dir",
         "nextRunWithLocal": "Nächster Lauf {datetime} ({local} bei dir)",
@@ -3030,6 +3040,17 @@
         "Page": {
           "title": "Zeitpläne",
           "description": "Alle Zeitpläne in deinem Workspace. Jeder Lauf erstellt einen neuen Task."
+        },
+        "columns": {
+          "name": "Name",
+          "state": "Status",
+          "project": "Projekt",
+          "assignee": "Zuständig",
+          "nextRun": "Nächster Lauf"
+        },
+        "empty": {
+          "title": "Hier gibt es noch keine Zeitpläne",
+          "description": "Ein Zeitplan erstellt bei jedem Lauf einen neuen Task."
         }
       },
       "Priority": {
@@ -3170,7 +3191,8 @@
             "open": "Offene Projekte anzeigen",
             "hidden": "Ausgeblendete Projekte anzeigen",
             "closed": "Geschlossene Projekte anzeigen"
-          }
+          },
+          "noMatchesDescription": "Versuche ein anderes Wort oder lösche den Filter."
         },
         "lastActivity": "Letzte Aktivität",
         "created": "Erstellt",
@@ -3219,7 +3241,12 @@
           "failedBadge": "Schließen fehlgeschlagen",
           "remaining": "{count, plural, =0 {Wird abgeschlossen, dann unter „Geschlossen“} one {# geplante Ausführung offen, dann unter „Geschlossen“} other {# geplante Ausführungen offen, dann unter „Geschlossen“}}",
           "failed": "Öffne das Projekt, um das Schließen erneut zu versuchen."
-        }
+        },
+        "columns": {
+          "name": "Name"
+        },
+        "taskCount": "{count, plural, one {# Task} other {# Tasks}}",
+        "jobCount": "{count, plural, one {# Job} other {# Jobs}}"
       },
       "column": {
         "needsYou": {
@@ -3966,7 +3993,11 @@
           "cancelled": "Der zitierte Beitrag wurde abgesagt",
           "waiting": "Wartet auf den zitierten Beitrag"
         },
-        "plannedFor": "Geplant für {date}"
+        "plannedFor": "Geplant für {date}",
+        "filterEmpty": {
+          "description": "Hier gibt es keinen Beitrag auf dieser Plattform.",
+          "clear": "Alle Plattformen zeigen"
+        }
       },
       "Detail": {
         "back": "Zurück zu Projekten",
@@ -4148,7 +4179,8 @@
           "title": "Tabellen",
           "empty": "Noch keine Tabellen in diesem Projekt. Öffne eine Tabelle und wähle Projekt… in ihrem Menü.",
           "open": "Tabellen öffnen"
-        }
+        },
+        "viewAll": "Alle anzeigen"
       },
       "Newsletter": {
         "title": "Newsletter",
@@ -4333,7 +4365,8 @@
               "skippedNoEmail": "Ohne E-Mail-Adresse übersprungen",
               "pendingConfirmation": "Warten auf Bestätigung"
             }
-          }
+          },
+          "noMatchesHint": "Versuche eine andere Suche oder einen anderen Status."
         },
         "Calendar": {
           "title": "Kalender",
@@ -4609,7 +4642,11 @@
             "design": "Design",
             "designUnsaved": "Ungespeicherte Designänderungen",
             "saveDesignFirst": "Speichere oder verwirf die Designänderungen vor dem Versenden."
-          }
+          },
+          "when": "Datum",
+          "actions": "Aktionen",
+          "emptyPageTitle": "Keine Ausgaben auf dieser Seite",
+          "emptyPageDescription": "Geh zurück zur ersten Seite, um deine Ausgaben zu sehen."
         },
         "publicArchive": "Öffentliches Archiv",
         "SignupForm": {
@@ -6410,7 +6447,8 @@
         "review": "Prüfen",
         "open": "Öffnen",
         "actionFor": "{action}: Beitrag in {project}",
-        "more": "Die neuesten {count} werden angezeigt. Wähle ein Projekt, um alle seine Beiträge zu sehen."
+        "more": "Die neuesten {count} werden angezeigt. Wähle ein Projekt, um alle seine Beiträge zu sehen.",
+        "emptyHint": "Fehlgeschlagene, verpasste und nicht freigegebene Beiträge erscheinen hier."
       }
     },
     "Error": {
@@ -12299,14 +12337,9 @@
       "folderUploaded": "{count, plural, one {# Datei in {folder} hochgeladen} other {# Dateien in {folder} hochgeladen}}",
       "folderUploadSkipped": "{count, plural, one {# Datei wurde nicht hochgeladen. Dateien überspringt nicht unterstützte Typen, Dateien über 100 MB, Namen, die es im Ordner schon gibt, und alles über 500 Dateien.} other {# Dateien wurden nicht hochgeladen. Dateien überspringt nicht unterstützte Typen, Dateien über 100 MB, Namen, die es im Ordner schon gibt, und alles über 500 Dateien.}}",
       "folderUploadNothing": "Dieser Ordner enthält keine Dateien, die hochgeladen werden können.",
-      "emptyTitle": "Noch keine Dateien",
-      "emptyDescription": "Lade deine erste Datei hoch, um loszulegen",
       "searchPlaceholder": "Dateien suchen...",
       "tasksSearchPlaceholder": "Tasks suchen...",
-      "tasksNoMatchTitle": "Keine Task-Dateien gefunden",
-      "tasksNoMatchDescription": "Versuche eine andere Suchanfrage",
       "noMatchTitle": "Keine Dateien gefunden",
-      "noMatchDescription": "Versuche eine andere Suchanfrage",
       "pickerEmptyMessage": "Keine Dateien in diesem Ordner",
       "downloadAction": "Herunterladen",
       "renameAction": "Umbenennen",
@@ -12868,7 +12901,10 @@
         "lookupFailed": "Es konnte nicht geprüft werden, ob es ein Transkript dieser Aufnahme gibt.",
         "retry": "Erneut versuchen",
         "pendingHint": "Das dauert bis zu einer Minute. Du kannst weiter zuhören; der Text erscheint hier."
-      }
+      },
+      "title": "Dateien",
+      "loadErrorDescription": "Prüfe deine Verbindung und versuche es erneut.",
+      "recentsNoTagMatchDescription": "Keine aktuelle Datei hat die gewählten Tags."
     },
     "SokoBot": {
       "Metadata": {
@@ -14163,11 +14199,13 @@
         "pastedTitle": "Eingefügte Tabelle",
         "pasteEmpty": "Die Zwischenablage enthält nichts für eine Tabelle.",
         "pasteBlocked": "Erlaube den Zugriff auf die Zwischenablage, um eine Tabelle einzufügen.",
-        "showArchived": "Archivierte Tabellen anzeigen",
         "colName": "Name",
         "colColumns": "Spalten",
         "colUpdated": "Aktualisiert",
-        "empty": "Noch keine Tabellen. Füge aus einer Tabelle ein oder importiere eine Datei."
+        "loadError": "Tabellen wurden nicht geladen",
+        "archivedEmpty": "Keine archivierten Tabellen",
+        "archivedEmptyDescription": "Archivierte Tabellen erscheinen hier.",
+        "emptyDescription": "Füge Daten aus einer Tabellenkalkulation ein oder importiere eine Datei."
       },
       "project": {
         "menu": "Projekt…",
@@ -14201,7 +14239,23 @@
       "create": "Projekt erstellen",
       "closed": "Geschlossen",
       "current": "(aktuell)",
-      "searching": "Projekte werden gesucht..."
+      "searching": "Projekte werden gesucht...",
+      "picker": {
+        "title": "Projekt auswählen",
+        "new": "Neues Projekt",
+        "search": "Projekte suchen",
+        "none": "Noch keine Projekte",
+        "errorTitle": "Die Projekte wurden nicht geladen",
+        "errorBody": "Prüfe deine Verbindung und versuche es erneut.",
+        "why": {
+          "default": "Diese Seite arbeitet in einem Projekt. Erstelle eins, um zu starten.",
+          "ads": "Erstelle ein Projekt, um Werbekonten zu verbinden und Kampagnen zu starten.",
+          "competitors": "Erstelle ein Projekt, um seine Wettbewerber jede Woche zu beobachten.",
+          "newsletter": "Erstelle ein Projekt, um seinen Newsletter zu schreiben und die Liste auszubauen.",
+          "social": "Erstelle ein Projekt, um seine Konten zu verbinden und Beiträge zu planen.",
+          "tiktok": "Erstelle ein Projekt, um Videos in seinem eigenen Stil zu machen."
+        }
+      }
     },
     "Contacts": {
       "workspaceSwitch": {
@@ -14807,7 +14861,6 @@
         "emptyTitle": "Keine Firmen",
         "empty": "Firmen erscheinen hier, sobald deine Kontakte eine Organisation oder eine geschäftliche E-Mail haben.",
         "emptyList": "Diese Liste ist leer. Wähle Firmen unter Alle Firmen aus und füge sie hier hinzu.",
-        "noMatches": "Keine Firma passt zu deiner Suche.",
         "selectAll": "Alle Firmen auswählen",
         "select": "{name} auswählen",
         "selected": "{count} ausgewählt",
@@ -15147,7 +15200,8 @@
           "completeness": "{filled} von {total} Angaben, die ein Raum braucht",
           "missing": "Fehlt: {facts}",
           "sectionEmpty": "Noch nichts hier."
-        }
+        },
+        "title": "Unternehmensprofil"
       },
       "team": {
         "addPerson": "Jemanden ohne Konto hinzufügen",
@@ -15307,7 +15361,7 @@
       "ownerOnlyTitle": "Für Inhaber und Admins",
       "ownerOnly": "Diese Seite führen Inhaber und Admins deiner Organisation. Deine eigene Zeile und Abwesenheiten findest du unter Team und Abwesenheiten.",
       "overview": {
-        "title": "Übersicht",
+        "title": "Unternehmensübersicht",
         "team": "Team",
         "people": "{count, plural, one {# Person} other {# Personen}}",
         "nobodyAway": "Heute niemand abwesend",
@@ -15372,7 +15426,12 @@
         "newFolder": "Neuer Ordner in Dateien",
         "existingFolder": "Ein vorhandener Ordner",
         "name": "Name des Raums",
-        "newFolderHint": "Legt den Ordner „{folder}/…“ in Dateien an, benannt nach dem Raum, und macht ihn zum Raum."
+        "newFolderHint": "Legt den Ordner „{folder}/…“ in Dateien an, benannt nach dem Raum, und macht ihn zum Raum.",
+        "columns": {
+          "storage": "Speicher",
+          "created": "Erstellt",
+          "moving": "Dateien ziehen um"
+        }
       }
     },
     "Seo": {
@@ -17134,7 +17193,8 @@
           "body": "Beginne mit einer öffentlichen Seite und füge weitere Seiten später hinzu. Dein Agent verfolgt Rankings, findet Probleme auf Seiten und entwirft Korrekturen. Du gibst jede einzeln frei."
         },
         "emptyCursorTitle": "Keine Audits auf dieser Seite",
-        "emptyCursorBody": "Diese Ergebnisseite ist leer oder nicht mehr verfügbar. Kehre zum Anfang der Liste zurück."
+        "emptyCursorBody": "Diese Ergebnisseite ist leer oder nicht mehr verfügbar. Kehre zum Anfang der Liste zurück.",
+        "archivedEmptyHelp": "Archivierte Audits bleiben hier und können wiederhergestellt werden."
       },
       "chat": {
         "title": "SEO-Agent fragen",
@@ -18737,7 +18797,8 @@
       "issues": "Ausgaben durchsuchen",
       "posts": "Beiträge durchsuchen",
       "controlShortcut": "Strg+F",
-      "loadedResults": "{count, plural, =0 {Keine Treffer in den geladenen Einträgen} other {# Treffer in den geladenen Einträgen}}"
+      "loadedResults": "{count, plural, =0 {Keine Treffer in den geladenen Einträgen} other {# Treffer in den geladenen Einträgen}}",
+      "noMatchesDescription": "Nichts hier passt zu „{query}“."
     },
     "TeamStandup": {
       "title": "Tägliches Agenten-Stand-up",
@@ -19184,6 +19245,22 @@
           "keep": "Behalten",
           "confirm": "Verwerfen"
         }
+      },
+      "list": {
+        "mailbox": "Postfach",
+        "access": "Zugriff",
+        "empty": "Noch keine Postfächer",
+        "emptyDescription": "Postfächer, die du öffnen kannst, erscheinen hier."
+      },
+      "emptyHint": {
+        "open": "Neue E-Mails erscheinen hier.",
+        "mine": "Dir zugewiesene Verläufe erscheinen hier.",
+        "done": "Als erledigt markierte Verläufe landen hier.",
+        "sent": "Gesendete E-Mails warten hier auf eine Antwort.",
+        "drafts": "Noch nicht gesendete E-Mails werden hier aufbewahrt.",
+        "archive": "Archivierte Verläufe landen hier.",
+        "spam": "Als Spam gemeldete Verläufe landen hier.",
+        "trash": "Verläufe bleiben 30 Tage hier und werden dann gelöscht."
       }
     }
   },

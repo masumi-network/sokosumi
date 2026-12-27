@@ -1,12 +1,17 @@
 import { expectConsole } from "@sokosumi/utils/test-console";
-import { render, screen } from "@testing-library/react";
+import { render as renderBare, screen, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TASK_DETAIL_SHELL_CLASS } from "@/app/tasks/constants";
+import { PROJECTS_WORKSPACE_SHELL_CLASS } from "@/app/projects/constants";
+import messages from "@/messages/en.json";
 
 const {
   connectionMock,
   projectServiceMock,
   notificationServiceMock,
+  taskServiceMock,
+  taskScheduleServiceMock,
   workspaceColumnMock,
   notFoundMock,
 } = vi.hoisted(() => ({
@@ -20,6 +25,8 @@ const {
     listProjectTables: vi.fn(),
   },
   notificationServiceMock: { listNeedsYou: vi.fn() },
+  taskServiceMock: { listTasks: vi.fn() },
+  taskScheduleServiceMock: { listSchedules: vi.fn() },
   workspaceColumnMock: vi.fn(),
   notFoundMock: vi.fn(() => {
     throw new Error("NOT_FOUND");
@@ -49,6 +56,15 @@ vi.mock("next-intl/server", async () => {
 
 vi.mock("@/lib/services/project.service", () => ({
   projectService: projectServiceMock,
+}));
+vi.mock("@/lib/services/task.service", () => ({
+  taskService: taskServiceMock,
+}));
+vi.mock("@/lib/services/task-schedule.service", () => ({
+  taskScheduleService: taskScheduleServiceMock,
+}));
+vi.mock("@/app/tasks/utils/task-schedule-assignee-options", () => ({
+  loadTaskScheduleAssigneeOptions: async () => ({ displayOptions: [] }),
 }));
 vi.mock("@/lib/services/notification.service", () => ({
   notificationService: notificationServiceMock,
@@ -135,6 +151,15 @@ vi.mock("@/app/projects/components/project-brand-card", () => ({
   ),
 }));
 
+/** Find in the header is a client part, so it reads the client's messages. */
+function render(ui: ReactNode) {
+  return renderBare(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      {ui}
+    </NextIntlClientProvider>,
+  );
+}
+
 function buildProject() {
   return {
     id: "project-1",
@@ -182,6 +207,14 @@ describe("ProjectDetailPage", () => {
     projectServiceMock.getProjectsStats.mockResolvedValue(stats([]));
     projectServiceMock.listRecentActivity.mockResolvedValue([]);
     projectServiceMock.listProjectTables.mockResolvedValue([]);
+    taskServiceMock.listTasks.mockResolvedValue({
+      tasks: [],
+      pagination: null,
+    });
+    taskScheduleServiceMock.listSchedules.mockResolvedValue({
+      schedules: [],
+      nextCursor: null,
+    });
     notificationServiceMock.listNeedsYou.mockResolvedValue([]);
   });
 
@@ -262,7 +295,7 @@ describe("ProjectDetailPage", () => {
     expect(screen.getByText("Launch plan")).toBeInTheDocument();
   });
 
-  it("is one column of what the project is, beside its panels", async () => {
+  it("is one column of what the project is, above its panels", async () => {
     const project = buildProject();
     projectServiceMock.getProjectById.mockResolvedValue(project);
 
@@ -279,19 +312,19 @@ describe("ProjectDetailPage", () => {
     expect(notFoundMock).not.toHaveBeenCalled();
 
     const { container } = render(html);
-    // The task detail shell: same width and gutter as a task page.
-    const shell = container.firstChild as HTMLElement;
-    for (const cls of TASK_DETAIL_SHELL_CLASS.split(/\s+/)) {
-      expect(shell.classList).toContain(cls);
-    }
+    // The width and gutter of every page the sidebar opens.
+    expect(container.firstChild).toHaveClass(
+      ...PROJECTS_WORKSPACE_SHELL_CLASS.split(" "),
+    );
     expect(container.firstChild).not.toHaveClass("-mx-4");
     expect(
-      screen.getByRole("heading", { name: "Launch plan" }),
+      screen.getByRole("heading", { level: 1, name: "Launch plan" }),
     ).toBeInTheDocument();
-    // The rail from xl, the Properties line below it: both link the site.
-    for (const link of screen.getAllByRole("link", { name: /example.com/ })) {
-      expect(link).toHaveAttribute("href", "https://example.com/about");
-    }
+    expect(
+      within(
+        screen.getByLabelText("App.Projects.Detail.header.properties"),
+      ).getByRole("link", { name: /example.com/ }),
+    ).toHaveAttribute("href", "https://example.com/about");
     expect(
       screen.getByRole("heading", { name: "App.Projects.Detail.briefing" }),
     ).toBeInTheDocument();
@@ -321,38 +354,72 @@ describe("ProjectDetailPage", () => {
       expect(container.querySelector(`a[href="${href}"]`)).toBeNull();
     }
 
-    // The one aside is the Properties rail; the sections read top to bottom
-    // in one column that fills its track, so they end where the tabs do.
-    const asides = container.querySelectorAll("aside");
-    expect(asides).toHaveLength(1);
-    expect(
-      asides[0]?.contains(
-        screen.getByText("App.Projects.Detail.header.properties"),
-      ),
-    ).toBe(true);
+    // No rail: the sections read top to bottom in one column that fills its
+    // track, the briefing first, the brand last, the panels after it.
+    expect(container.querySelector("aside")).toBeNull();
     const column = screen.getByTestId("project-briefing").closest(".space-y-8");
     expect(column?.className).not.toContain("max-w-3xl");
-    expect(column?.contains(screen.getByTestId("brand-card"))).toBe(true);
-
-    // The strip opens the column; the panels follow it in the DOM, so a
-    // phone reaches the content first.
-    const strip = screen.getByTestId("project-status-strip");
-    expect(column?.firstElementChild).toBe(strip);
+    const sections = [
+      "project-status-strip",
+      "project-briefing",
+      "project-tasks",
+      "project-schedules",
+      "project-tables",
+      "brand-card",
+    ].map((testId) => screen.getByTestId(testId));
+    expect([...(column?.children ?? [])]).toEqual(sections);
     expect(
       screen
         .getByTestId("brand-card")
         .compareDocumentPosition(screen.getByTestId("workspace-column")) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
 
-    // Brand comes after the briefing: the briefing is what the project is for,
-    // the brand is how it should look.
+  it("reads the project's newest Tasks and Schedules, and says when there are none", async () => {
+    projectServiceMock.getProjectById.mockResolvedValue(buildProject());
+
+    const { default: ProjectDetailPage } = await import("./page");
+    render(
+      await ProjectDetailPage({
+        params: Promise.resolve({ projectId: "project-1" }),
+      }),
+    );
+
+    expect(taskServiceMock.listTasks).toHaveBeenCalledExactlyOnceWith({
+      projectId: "project-1",
+      scope: "workspace",
+      sort: "updatedAt",
+      limit: 5,
+    });
     expect(
-      screen
-        .getByTestId("project-briefing")
-        .compareDocumentPosition(screen.getByTestId("brand-card")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      taskScheduleServiceMock.listSchedules,
+    ).toHaveBeenCalledExactlyOnceWith({ projectId: "project-1", limit: 5 });
+    expect(screen.getByTestId("project-tasks")).toHaveTextContent(
+      "App.Tasks.List.empty.title",
+    );
+    expect(screen.getByTestId("project-schedules")).toHaveTextContent(
+      "App.Tasks.Schedules.empty.title",
+    );
+  });
+
+  it("leaves Tasks and Schedules out when they fail to load", async () => {
+    expectConsole("warn", "Project Overview tasks failed");
+    expectConsole("warn", "Project Overview schedules failed");
+    projectServiceMock.getProjectById.mockResolvedValue(buildProject());
+    taskServiceMock.listTasks.mockRejectedValue(new Error("down"));
+    taskScheduleServiceMock.listSchedules.mockRejectedValue(new Error("down"));
+
+    const { default: ProjectDetailPage } = await import("./page");
+    render(
+      await ProjectDetailPage({
+        params: Promise.resolve({ projectId: "project-1" }),
+      }),
+    );
+
+    expect(screen.queryByTestId("project-tasks")).toBeNull();
+    expect(screen.queryByTestId("project-schedules")).toBeNull();
+    expect(screen.getByTestId("project-briefing")).toBeInTheDocument();
   });
 
   it.each([

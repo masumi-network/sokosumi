@@ -312,12 +312,12 @@ export default async function MailboxThreadPage({
         </Link>
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
           {/* Mail text sits in <bdi> or dir="auto": a right-to-left override in it cannot reorder what follows. */}
-          <h1
+          <h2
             title={subject}
-            className="min-w-0 text-2xl font-light tracking-tight [overflow-wrap:anywhere] @4xl/mail:line-clamp-2"
+            className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere] @4xl/mail:line-clamp-2"
           >
             <bdi>{subject}</bdi>
-          </h1>
+          </h2>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {/* A Core deployed before this page sends neither. */}
             {thread.done === undefined ? null : (

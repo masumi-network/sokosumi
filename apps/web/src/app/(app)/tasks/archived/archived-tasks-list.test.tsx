@@ -122,12 +122,20 @@ describe("ArchivedTasksList", () => {
 
   it("explains the empty list", () => {
     render(<ArchivedTasksList tasks={[]} total={0} />);
-    expect(screen.getByText("empty")).toBeTruthy();
+    expect(screen.getByText("emptyTitle")).toBeTruthy();
   });
 
   it("names the search that matched nothing", () => {
+    localeRef.current = "en";
     render(<ArchivedTasksList tasks={[]} total={0} query="recap" />);
-    expect(screen.getByText("noMatches")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "No matches" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("No archived tasks match “recap”.", {
+        selector: "h2 + p",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("tells same-named rows apart and opens one read-only", () => {

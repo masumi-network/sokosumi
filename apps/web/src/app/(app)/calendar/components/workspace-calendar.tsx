@@ -13,14 +13,7 @@ import {
   type SocialPostCalendarItem,
   type WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  Plus,
-  Search,
-  X,
-} from "lucide-react";
+import { Loader2, Plus, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   type DateTimeFormatOptions,
@@ -85,6 +78,8 @@ import { ConfirmRemove } from "@/app/company/components/confirm-remove";
 import { useCalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
 import { useCreateTaskModal } from "@/app/tasks/components/create-task-modal";
 import { usePendingPathname } from "@/components/navigation-progress.client";
+import { PageHeader } from "@/components/page-header";
+import { PageSearchField } from "@/components/page-search-field";
 import {
   SearchResultsLoadingBar,
   searchResultsClass,
@@ -96,7 +91,6 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mobile-agenda-default";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
@@ -125,6 +119,11 @@ import { CalendarMonth } from "./calendar-month";
 import { CalendarRail } from "./calendar-rail";
 import { CalendarShow } from "./calendar-show";
 import { CalendarTeam } from "./calendar-team";
+import {
+  CalendarDateNav,
+  CalendarHeading,
+  CalendarViewTabs,
+} from "./calendar-toolbar";
 import { CalendarWeek } from "./calendar-week";
 import type { ChangeableBotRun } from "./changeable-bot-run";
 import { type ChangeableRun } from "./run-change";
@@ -163,6 +162,8 @@ export interface WorkspaceCalendarProps {
   lockedProjectId?: string;
   /** Social's tab and the Holidays embed: one layer, no rail. */
   preset?: CalendarEmbed;
+  /** What the host page's own header search holds; an embed given one draws no search itself. */
+  pageQuery?: string;
   /** What the person chose to see, from their cookie. */
   prefs?: CalendarPrefs;
   /** The view an embed opens on. */
@@ -171,7 +172,6 @@ export interface WorkspaceCalendarProps {
 }
 
 /** The views the toolbar switches between; Agenda is a switch in Show. */
-const DESKTOP_VIEWS = ["day", "week", "month", "team"] as const;
 
 const EMBED_TYPES: Record<CalendarEmbed, readonly CalendarType[]> = {
   social: ["social"],
@@ -261,6 +261,7 @@ function WorkspaceCalendarView({
   missingCalendars,
   lockedProjectId,
   preset: embed,
+  pageQuery,
   prefs = NO_PREFS,
   defaultView,
 }: WorkspaceCalendarProps) {
@@ -442,8 +443,8 @@ function WorkspaceCalendarView({
   const { moveBotRun, restoreBotRun, skipBotRun } = useBotRunChanges();
 
   // Typing stays instant; the filter catches up, and the field shows it is still working.
-  const deferredQuery = useDeferredValue(query);
-  const searching = query !== deferredQuery;
+  const deferredQuery = useDeferredValue(pageQuery ?? query);
+  const searching = (pageQuery ?? query) !== deferredQuery;
   const needle = deferredQuery.trim().toLowerCase();
   const entries = [
     ...shownItems,
@@ -540,6 +541,12 @@ function WorkspaceCalendarView({
               .replace(/\p{Zs}/gu, " ");
 
   function openSearch() {
+    if (!embed || pageQuery !== undefined) {
+      const field = activeSearchField();
+      field?.focus();
+      field?.select();
+      return;
+    }
     setSearchOpen(true);
     requestAnimationFrame(() => {
       searchRef.current?.focus();
@@ -1432,16 +1439,56 @@ function WorkspaceCalendarView({
     });
   }
 
+  const heading = {
+    title,
+    year: titleYear,
+    spansYears,
+    viewingAs: viewingAs
+      ? t("chips.viewingAs", { name: viewingAs.name })
+      : null,
+  };
+  const views = CALENDAR_VIEWS.filter(
+    (candidate) => embed !== "social" || candidate !== "team",
+  );
+  const dateNav =
+    view === "agenda" ? null : (
+      <CalendarDateNav
+        canForward={canForward}
+        // The page header sets its controls' height; padding would add to it.
+        className={embed ? undefined : "p-0"}
+        onNext={() => step(1)}
+        onPrevious={() => step(-1)}
+        onToday={() => {
+          // Already on today's week: glide to now instead of reloading it.
+          const grid = document.querySelector<HTMLElement>(
+            "[data-testid=calendar-week]",
+          );
+          if (
+            (view === "week" || view === "day") &&
+            grid &&
+            days.includes(todayKey)
+          ) {
+            const now = hourOf(new Date(), timeZone);
+            grid.scrollTo({
+              top: Math.max(0, now * HOUR_PX + 72 - grid.clientHeight / 3),
+              behavior: "smooth",
+            });
+            return;
+          }
+          go({ date: todayKey });
+        }}
+      />
+    );
+
   return (
     <div
       ref={root}
       className={cn(
-        "bg-background relative flex min-h-[560px] overflow-hidden",
-        // An embed is a card on its page; the tab fills the content area edge
-        // to edge, out of the app's single gutter, under the header.
+        "bg-background relative flex min-h-[560px]",
+        // An embed is a card on its page; the tab fills what the page has left.
         embed
-          ? "border-border h-[70dvh] w-full rounded-xl border"
-          : "-mx-4 -mb-4 h-[calc(100dvh-10rem-var(--app-strip-height,0px)-env(safe-area-inset-bottom))] md:-mt-4 md:h-[calc(100dvh-4rem-var(--app-strip-height,0px))]",
+          ? "border-border h-[70dvh] w-full overflow-hidden rounded-xl border"
+          : "min-w-0 flex-1 basis-0 flex-col",
       )}
       data-testid="workspace-calendar"
       data-view={view}
@@ -1488,167 +1535,53 @@ function WorkspaceCalendarView({
           )
         : null}
 
-      <section className="flex min-w-0 flex-1 flex-col">
-        {/* Narrower than the full row (tablet, or desktop beside the sidebar):
-            the title takes its own line instead of being cut by the controls. */}
-        <div className="@container/calendar-toolbar flex min-h-13 shrink-0 items-center gap-2 px-3 py-1 md:flex-wrap md:px-4">
-          <h1
-            className={cn(
-              "min-w-0 truncate text-lg font-semibold outline-none md:@max-3xl/calendar-toolbar:basis-full",
-              // Two years do not fit a phone's row: wrap instead of cutting one off.
-              spansYears && "max-md:text-base max-md:whitespace-normal",
-            )}
-            data-calendar-heading
-            tabIndex={-1}
-          >
-            {title}
-            {titleYear ? (
-              <span className="text-muted-foreground font-normal max-md:hidden">
-                {" "}
-                {titleYear}
-              </span>
-            ) : null}
-            {viewingAs ? (
-              <span className="text-muted-foreground ms-2 text-sm font-normal">
-                {t("chips.viewingAs", { name: viewingAs.name })}
-              </span>
-            ) : null}
-          </h1>
-          <div aria-hidden className="min-w-2 flex-1" />
-          {view !== "agenda" ? (
-            <div className="bg-muted flex items-center rounded-lg p-0.5">
-              <Button
-                aria-label={t("previous")}
-                onClick={() => step(-1)}
-                size="icon"
-                variant="ghost"
-              >
-                <ChevronLeft aria-hidden className="size-4" />
-              </Button>
-              <Button
-                className="h-7 px-2 text-sm max-md:h-10"
-                onClick={() => {
-                  // Already on today's week: glide to now instead of reloading it.
-                  const grid = document.querySelector<HTMLElement>(
-                    "[data-testid=calendar-week]",
-                  );
-                  if (
-                    (view === "week" || view === "day") &&
-                    grid &&
-                    days.includes(todayKey)
-                  ) {
-                    const now = hourOf(new Date(), timeZone);
-                    grid.scrollTo({
-                      top: Math.max(
-                        0,
-                        now * HOUR_PX + 72 - grid.clientHeight / 3,
-                      ),
-                      behavior: "smooth",
-                    });
-                    return;
-                  }
-                  go({ date: todayKey });
-                }}
-                size="sm"
-                variant="ghost"
-              >
-                {t("today")}
-              </Button>
-              <Button
-                aria-label={t("next")}
-                disabled={!canForward}
-                onClick={() => step(1)}
-                size="icon"
-                variant="ghost"
-              >
-                <ChevronRight aria-hidden className="size-4" />
-              </Button>
-            </div>
-          ) : null}
-          <ToggleGroup
-            aria-label={t("view.label")}
-            className="max-md:hidden"
-            data-testid="calendar-views"
-            onValueChange={(value) => {
-              const next = CALENDAR_VIEWS.find(
-                (candidate) => candidate === value,
-              );
-              if (next) setView(next);
-            }}
-            type="single"
-            value={view}
-          >
-            {(embed ? CALENDAR_VIEWS : DESKTOP_VIEWS)
-              .filter((candidate) => embed !== "social" || candidate !== "team")
-              .map((candidate) => (
-                <ToggleGroupItem key={candidate} value={candidate}>
-                  {t(`view.${candidate}`)}
-                </ToggleGroupItem>
-              ))}
-          </ToggleGroup>
-          {searchOpen ? (
-            <label className="bg-muted text-muted-foreground focus-within:ring-ring flex h-8 shrink-0 items-center gap-1.5 rounded-lg ps-2.5 pe-1 focus-within:ring-2 max-md:hidden">
-              {searching ? (
-                <Loader2
-                  aria-hidden
-                  className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
-                  data-testid="calendar-search-loading"
+      {embed ? null : (
+        <PageHeader
+          title={t("Metadata.title")}
+          actions={
+            <>
+              {!state.viewAs && currentUserId ? (
+                <CalendarCopyFreeTimes
+                  timeZone={timeZone}
+                  viewerId={currentUserId}
                 />
-              ) : (
-                <Search aria-hidden className="size-4 shrink-0" />
-              )}
-              <input
-                aria-busy={searching}
-                aria-label={t("toolbar.search")}
-                className="text-foreground w-36 min-w-0 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
-                onBlur={() => {
-                  if (!query) setSearchOpen(false);
-                }}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    setQuery("");
-                    setSearchOpen(false);
-                  }
-                }}
-                placeholder={t("toolbar.search")}
-                ref={searchRef}
-                value={query}
-              />
-              {query ? (
-                <button
-                  aria-label={t("toolbar.clearSearch")}
-                  className="hit-area hover:text-foreground rounded-sm p-1"
-                  onClick={() => {
-                    setQuery("");
-                    searchRef.current?.focus();
-                  }}
-                  type="button"
-                >
-                  <X aria-hidden className="size-3.5" />
-                </button>
               ) : null}
-            </label>
-          ) : (
-            <Button
-              aria-label={t("toolbar.search")}
-              className="max-md:hidden"
-              onClick={openSearch}
-              size="icon"
-              variant="ghost"
-            >
-              <Search aria-hidden className="size-4" />
-            </Button>
-          )}
-          {!embed && !state.viewAs && currentUserId ? (
-            <CalendarCopyFreeTimes
-              // A phone's date navigation leaves no room; Agenda has none.
-              className={view === "agenda" ? undefined : "max-md:hidden"}
-              timeZone={timeZone}
-              viewerId={currentUserId}
+              <Button
+                className="max-md:hidden"
+                data-testid="calendar-new-event"
+                onClick={(event) =>
+                  openForm(null, null, false, event.currentTarget)
+                }
+                size="sm"
+              >
+                {t("toolbar.newEvent")}
+              </Button>
+            </>
+          }
+          search={
+            <PageSearchField
+              inHeader
+              clearLabel={t("toolbar.clearSearch")}
+              loading={searching}
+              onValueChange={setQuery}
+              placeholder={t("toolbar.search")}
+              value={query}
             />
-          ) : null}
-          {!embed ? (
+          }
+          tabs={
+            <CalendarViewTabs
+              data-testid="calendar-views"
+              onViewChange={setView}
+              view={view}
+            />
+          }
+          filters={
+            <>
+              <CalendarHeading {...heading} className="text-sm" />
+              {dateNav}
+            </>
+          }
+          views={
             <CalendarShow
               agenda={view === "agenda"}
               availableTypes={availableTypes}
@@ -1666,22 +1599,101 @@ function WorkspaceCalendarView({
                   : undefined
               }
             />
-          ) : null}
-          {embed !== "social" ? (
-            <Button
-              aria-label={t("toolbar.newEvent")}
-              className="rounded-full max-md:hidden"
-              data-testid="calendar-new-event"
-              onClick={(event) =>
-                openForm(null, null, false, event.currentTarget)
-              }
-              size="icon"
-              variant="default"
-            >
-              <Plus aria-hidden className="size-4" />
-            </Button>
-          ) : null}
-        </div>
+          }
+        />
+      )}
+
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {embed ? (
+          // Narrower than the full row (tablet, or desktop beside the sidebar):
+          // the title takes its own line instead of being cut by the controls.
+          <div className="@container/calendar-toolbar flex min-h-13 shrink-0 items-center gap-2 px-3 py-1 md:flex-wrap md:px-4">
+            <CalendarHeading
+              {...heading}
+              className={cn(
+                "text-lg md:@max-3xl/calendar-toolbar:basis-full",
+                spansYears && "max-md:text-base",
+              )}
+            />
+            <div aria-hidden className="min-w-2 flex-1" />
+            {dateNav}
+            <CalendarViewTabs
+              className="max-md:hidden"
+              data-testid="calendar-views"
+              onViewChange={setView}
+              view={view}
+              views={views}
+            />
+            {pageQuery !== undefined ? null : searchOpen ? (
+              <label className="bg-muted text-muted-foreground focus-within:ring-ring flex h-8 shrink-0 items-center gap-1.5 rounded-lg ps-2.5 pe-1 focus-within:ring-2 max-md:hidden">
+                {searching ? (
+                  <Loader2
+                    aria-hidden
+                    className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                    data-testid="calendar-search-loading"
+                  />
+                ) : (
+                  <Search aria-hidden className="size-4 shrink-0" />
+                )}
+                <input
+                  aria-busy={searching}
+                  aria-label={t("toolbar.search")}
+                  className="text-foreground w-36 min-w-0 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
+                  onBlur={() => {
+                    if (!query) setSearchOpen(false);
+                  }}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setQuery("");
+                      setSearchOpen(false);
+                    }
+                  }}
+                  placeholder={t("toolbar.search")}
+                  ref={searchRef}
+                  value={query}
+                />
+                {query ? (
+                  <button
+                    aria-label={t("toolbar.clearSearch")}
+                    className="hit-area hover:text-foreground rounded-sm p-1"
+                    onClick={() => {
+                      setQuery("");
+                      searchRef.current?.focus();
+                    }}
+                    type="button"
+                  >
+                    <X aria-hidden className="size-3.5" />
+                  </button>
+                ) : null}
+              </label>
+            ) : (
+              <Button
+                aria-label={t("toolbar.search")}
+                className="max-md:hidden"
+                onClick={openSearch}
+                size="icon"
+                variant="ghost"
+              >
+                <Search aria-hidden className="size-4" />
+              </Button>
+            )}
+            {embed !== "social" ? (
+              <Button
+                aria-label={t("toolbar.newEvent")}
+                className="rounded-full max-md:hidden"
+                data-testid="calendar-new-event"
+                onClick={(event) =>
+                  openForm(null, null, false, event.currentTarget)
+                }
+                size="icon"
+                variant="default"
+              >
+                <Plus aria-hidden className="size-4" />
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {embed !== "social" && !panelNode ? (
           <Button
             aria-label={t("toolbar.newEvent")}
@@ -1694,32 +1706,17 @@ function WorkspaceCalendarView({
             <Plus aria-hidden className="size-6" />
           </Button>
         ) : null}
-        <div className="px-2 pb-2 md:hidden">
-          <ToggleGroup
-            aria-label={t("view.label")}
-            className="w-full"
-            onValueChange={(value) => {
-              const next = CALENDAR_VIEWS.find(
-                (candidate) => candidate === value,
-              );
-              if (next) setView(next);
-            }}
-            type="single"
-            value={view}
-          >
-            {CALENDAR_VIEWS.filter(
-              (candidate) => embed !== "social" || candidate !== "team",
-            ).map((candidate) => (
-              <ToggleGroupItem
-                className="flex-1"
-                key={candidate}
-                value={candidate}
-              >
-                {t(`view.${candidate}`)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
+        {embed ? (
+          <div className="px-2 pb-2 md:hidden">
+            <CalendarViewTabs
+              className="w-full"
+              itemClassName="flex-1"
+              onViewChange={setView}
+              view={view}
+              views={views}
+            />
+          </div>
+        ) : null}
         {embed === "social" ? (
           <div className="px-3 pb-2 md:px-4">
             <SocialStatusSummary
@@ -1731,7 +1728,12 @@ function WorkspaceCalendarView({
             />
           </div>
         ) : null}
-        <div className="border-border relative flex min-h-0 flex-1 flex-col border-t">
+        <div
+          className={cn(
+            "border-border relative flex min-h-0 flex-1 flex-col",
+            embed ? "border-t" : "overflow-hidden rounded-xl border",
+          )}
+        >
           {!online ? (
             <p
               className="bg-muted text-muted-foreground px-4 py-1.5 text-center text-xs"

@@ -46,16 +46,3 @@ export function WorkspaceColumnPanelSkeleton({ testId }: { testId: string }) {
     </div>
   );
 }
-
-/** Both panels, for the Instant shell. */
-export function WorkspaceColumnSkeleton() {
-  return (
-    <div
-      data-testid="workspace-column-loading"
-      className="flex min-w-0 flex-col gap-5"
-    >
-      <WorkspaceColumnPanelSkeleton testId="workspace-needs-you-loading" />
-      <WorkspaceColumnPanelSkeleton testId="workspace-activity-loading" />
-    </div>
-  );
-}

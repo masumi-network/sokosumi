@@ -2,10 +2,9 @@ import { PROJECTS_WORKSPACE_SHELL_CLASS } from "@/app/projects/constants";
 import { cn } from "@/lib/utils";
 
 /**
- * Top-level project-scoped destinations (Social, Ads, …) that open without a
- * visible page headline. The sidebar's active row and the project selector already name
- * the page; the `h1` is `sr-only` so the outline still starts at the page. A page whose content holds its own
- * `h1` passes no title: two would compete.
+ * The width and stacking every top-level destination shares. A page whose
+ * content holds its own `h1`, as every `PageHeader` does, passes no title: two
+ * would compete. A title given here is an `sr-only` `h1`.
  */
 export function WorkspacePageShell({
   children,
@@ -17,13 +16,7 @@ export function WorkspacePageShell({
   title?: string;
 }) {
   return (
-    <div
-      className={cn(
-        PROJECTS_WORKSPACE_SHELL_CLASS,
-        "min-w-0 pt-2 md:pt-3",
-        className,
-      )}
-    >
+    <div className={cn(PROJECTS_WORKSPACE_SHELL_CLASS, "min-w-0", className)}>
       {title ? <h1 className="sr-only">{title}</h1> : null}
       {children}
     </div>

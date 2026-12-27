@@ -37,10 +37,9 @@ import {
   driveItemMetaDesktopClass,
   driveItemMetaMobileClass,
   driveItemNameClass,
-  driveItemsPanelClass,
   driveRecentsDayItemsClass,
 } from "@/app/drive/components/drive-view-layout";
-import { PROJECTS_LIST_CARD_MIN_H_CLASS } from "@/app/projects/constants";
+import { PageEmpty } from "@/components/common/page-empty";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -73,6 +72,7 @@ function handleDownload(fileUrl: string, fileName: string) {
 interface DriveRecentsPanelProps {
   driveStore: DriveWorkspaceStore;
   searchQuery: string;
+  onClearSearch: () => void;
   /** Label ids. Only Drive files carrying any of them are listed. */
   tagLabelIds: string[];
   viewMode?: FilesViewMode;
@@ -118,6 +118,7 @@ function formatActivityAt(
 export function DriveRecentsPanel({
   driveStore,
   searchQuery,
+  onClearSearch,
   tagLabelIds,
   viewMode = "list",
   onOpenMoveDialog,
@@ -130,6 +131,7 @@ export function DriveRecentsPanel({
   onOpenWorkspace,
 }: DriveRecentsPanelProps): ReactElement {
   const t = useTranslations("App.Drive");
+  const tSearch = useTranslations("App.PageSearch");
   const formatter = useFormatter();
   const { locale } = useLocalizedDateTime();
   const [editingPathname, setEditingPathname] = useState<string | null>(null);
@@ -211,83 +213,85 @@ export function DriveRecentsPanel({
 
   if (isEmptyError) {
     return (
-      <div
-        className={cn(
-          "bg-card-background flex flex-col items-center justify-center overflow-hidden rounded-xl px-4 py-12 text-center text-sm",
-          PROJECTS_LIST_CARD_MIN_H_CLASS,
-        )}
-        role="alert"
-      >
-        <p>{t("loadRecentsError")}</p>
-        <Button
-          type="button"
-          className="mt-3"
-          variant="outline"
-          size="sm"
-          onClick={() => void recentsQuery.refetch()}
-        >
-          {t("Files.retry")}
-        </Button>
-      </div>
+      <PageEmpty
+        kind="error"
+        title={t("loadRecentsError")}
+        description={t("loadErrorDescription")}
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void recentsQuery.refetch()}
+          >
+            {t("Files.retry")}
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (items.length === 0 && isFiltered) {
+    return trimmedSearchQuery ? (
+      <PageEmpty
+        kind="none"
+        title={tSearch("noMatches")}
+        description={tSearch("noMatchesDescription", {
+          query: trimmedSearchQuery,
+        })}
+        action={
+          <Button type="button" variant="outline" onClick={onClearSearch}>
+            {tSearch("clear")}
+          </Button>
+        }
+      />
+    ) : (
+      <PageEmpty
+        kind="none"
+        title={t("noMatchTitle")}
+        description={t("recentsNoTagMatchDescription")}
+      />
     );
   }
 
   if (items.length === 0) {
     return (
-      <div
-        className={cn(
-          "bg-card-background flex flex-col items-center justify-center overflow-hidden rounded-xl px-4 py-12 text-center",
-          PROJECTS_LIST_CARD_MIN_H_CLASS,
-        )}
-      >
-        <div className="max-w-sm">
-          <h2 className="text-foreground text-lg font-semibold">
-            {isFiltered ? t("noMatchTitle") : t("recentsEmptyTitle")}
-          </h2>
-          <p className="text-muted-foreground mt-2 text-sm">
-            {isFiltered
-              ? t("noMatchDescription")
-              : t("recentsEmptyDescription")}
-          </p>
-          {/* A first visit has nothing here yet, and Upload lives on
-              Workspace, so the empty state offers both next steps. */}
-          {!isFiltered && (
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
+      <div data-files-first-use="">
+        <PageEmpty
+          kind="first"
+          icon={FolderOpen}
+          title={t("recentsEmptyTitle")}
+          description={t("recentsEmptyDescription")}
+          // A first visit has nothing here yet, and Upload lives on
+          // Workspace, so the empty state offers both next steps.
+          action={
+            <>
               <Button
                 type="button"
-                size="sm"
-                className="gap-1.5"
+                variant="primary"
                 disabled={uploading}
                 onClick={onUpload}
               >
-                <Upload className="size-4" aria-hidden />
+                <Upload aria-hidden />
                 {t("uploadButton")}
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="gap-1.5"
-                onClick={onOpenWorkspace}
-              >
-                <FolderOpen className="size-4" aria-hidden />
+              <Button type="button" variant="outline" onClick={onOpenWorkspace}>
+                <FolderOpen aria-hidden />
                 {t("recentsEmptyOpenWorkspace")}
               </Button>
-            </div>
-          )}
-        </div>
+            </>
+          }
+        />
       </div>
     );
   }
 
   return (
     <div
-      className={driveItemsPanelClass(viewMode, { fillsThePage: false })}
       data-testid={
         viewMode === "grid" ? "files-layout-grid" : "files-layout-list"
       }
     >
-      <div className={cn(viewMode === "grid" ? "py-1" : "py-2")}>
+      <div>
         {dayGroups.map((group) => (
           <section key={group.key} className="mb-4 last:mb-0">
             <div className="text-muted-foreground px-4 pb-2 text-xs font-medium capitalize">

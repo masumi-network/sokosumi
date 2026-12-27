@@ -60,6 +60,7 @@ export function NotificationDataRoomQuestions({
   const {
     data,
     isError,
+    isLoading,
     refetch,
     hasNextPage,
     fetchNextPage,
@@ -85,6 +86,7 @@ export function NotificationDataRoomQuestions({
     data?.pages.at(-1)?.nextCursor,
     isFetching,
     fetchNextPage,
+    isError || isLoading,
   );
 
   if (isError) {

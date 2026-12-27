@@ -62,6 +62,24 @@ async function fetchTalkingVideos(
   return response.json();
 }
 
+/** The newest page of a Project's videos. It polls while one is being made. */
+export function useRecentTalkingVideos(
+  projectId: string,
+  initialVideos: TalkingVideoPage,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ["talking-videos", projectId],
+    queryFn: ({ signal }) => fetchTalkingVideos(projectId, signal),
+    initialData: initialVideos,
+    enabled,
+    refetchInterval: (query) =>
+      query.state.data?.jobs.some((job) => ACTIVE_STATUSES.has(job.status))
+        ? POLL_MS
+        : false,
+  });
+}
+
 export function useTalkingVideoHistory(
   projectId: string,
   initialVideos: TalkingVideoPage,
@@ -69,15 +87,7 @@ export function useTalkingVideoHistory(
 ) {
   const queryClient = useQueryClient();
   const queryKey = ["talking-videos", projectId];
-  const { data: recent } = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => fetchTalkingVideos(projectId, signal),
-    initialData: initialVideos,
-    refetchInterval: (query) =>
-      query.state.data?.jobs.some((job) => ACTIVE_STATUSES.has(job.status))
-        ? POLL_MS
-        : false,
-  });
+  const { data: recent } = useRecentTalkingVideos(projectId, initialVideos);
 
   const term = usePageSearchQuery();
   const searching = Boolean(term);

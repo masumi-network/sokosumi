@@ -6,11 +6,6 @@ let searchParams = new URLSearchParams();
 vi.mock("next/navigation", () => ({
   useSearchParams: () => searchParams,
 }));
-vi.mock("next/form", () => ({
-  default: ({ children, ...props }: React.ComponentProps<"form">) => (
-    <form {...props}>{children}</form>
-  ),
-}));
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
@@ -57,6 +52,15 @@ describe("ArchivedTasksLoading", () => {
 
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("loading");
+    // Like the list's own line, it takes no room without a search.
+    expect(status).toHaveClass("sr-only");
+  });
+
+  it("holds the line a search's match count takes", () => {
+    searchParams = new URLSearchParams("q=spring");
+    render(<ArchivedTasksLoading />);
+
+    const status = screen.getByRole("status");
     // In flow like the list's own line, so the rows below do not move.
     expect(status).toHaveClass("-mt-2");
     expect(status).not.toHaveClass("sr-only");

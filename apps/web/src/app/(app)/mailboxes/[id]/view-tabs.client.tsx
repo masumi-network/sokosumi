@@ -25,7 +25,7 @@ export function ViewTabs({
       ref={strip}
       className={cn(
         SEGMENTED_TABS_LIST_CLASS_NAME,
-        "app-scrollbar min-w-0 flex-1 overflow-x-auto",
+        "app-scrollbar h-10 min-w-0 flex-1 overflow-x-auto p-0.5 md:h-8",
       )}
     >
       {children}

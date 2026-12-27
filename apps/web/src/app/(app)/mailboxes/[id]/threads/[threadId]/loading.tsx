@@ -1,1 +1,1 @@
-export { default } from "../../../loading";
+export { default } from "../../pane-loading";

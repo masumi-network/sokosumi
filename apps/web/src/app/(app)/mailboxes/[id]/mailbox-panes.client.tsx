@@ -11,9 +11,12 @@ import { cn } from "@/lib/utils";
  * the room only one shows. Containment starts at md, as in the jobs panes.
  */
 export function MailboxPanes({
+  title,
   list,
   children,
 }: {
+  /** The page's name where the list, which holds its title, is hidden. */
+  title: string;
   list: ReactNode;
   children: ReactNode;
 }) {
@@ -21,6 +24,9 @@ export function MailboxPanes({
   return (
     <div className="w-full md:@container/mail">
       <div className="flex w-full flex-col gap-4 @4xl/mail:flex-row @4xl/mail:items-start @4xl/mail:gap-6">
+        {segment !== null && segment !== "members" ? (
+          <h1 className="sr-only @4xl/mail:hidden">{title}</h1>
+        ) : null}
         <div
           className={cn(
             "app-scrollbar flex min-w-0 flex-col gap-4 @4xl/mail:sticky @4xl/mail:top-0 @4xl/mail:h-[calc(100dvh-6rem-var(--app-strip-height,0px))] @4xl/mail:w-80 @4xl/mail:flex-none @4xl/mail:overflow-y-auto @6xl/mail:w-96",

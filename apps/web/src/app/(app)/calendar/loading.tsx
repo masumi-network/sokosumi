@@ -1,5 +1,6 @@
 import { getTranslations } from "next-intl/server";
 
+import { PageHeaderSkeleton } from "@/components/list-page-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default async function CalendarLoading() {
@@ -10,11 +11,11 @@ export default async function CalendarLoading() {
       aria-busy="true"
       aria-live="polite"
       role="status"
-      className="space-y-3"
+      className="flex min-h-[560px] flex-1 flex-col"
     >
       <span className="sr-only">{t("loadingCalendar")}</span>
-      <Skeleton aria-hidden className="h-8 w-full" />
-      <Skeleton aria-hidden className="h-140 w-full" />
+      <PageHeaderSkeleton tabs search action />
+      <Skeleton aria-hidden className="min-h-0 w-full flex-1 rounded-xl" />
     </div>
   );
 }

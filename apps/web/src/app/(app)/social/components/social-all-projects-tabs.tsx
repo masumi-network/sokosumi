@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import {
   SOCIAL_TABS,
   type SocialTab,
@@ -8,12 +9,10 @@ import {
 import { SocialLoadError } from "@/app/projects/components/social-posts/social-load-error";
 import { SocialPostStatistics } from "@/app/projects/components/social-posts/social-post-statistics";
 import {
-  SOCIAL_TABS_LIST_CLASS_NAME,
-  SOCIAL_TABS_ROW_CLASS_NAME,
   SocialTabTrigger,
   useSocialTab,
 } from "@/app/projects/components/social-posts/social-tab-trigger";
-import { PageSearchActions } from "@/components/page-search-actions";
+import { PageHeader } from "@/components/page-header";
 import { SearchablePageContent } from "@/components/searchable-page-content";
 import {
   SEGMENTED_TABS_LIST_CLASS_NAME,
@@ -21,7 +20,6 @@ import {
   TabsContent,
   TabsList,
 } from "@/components/ui/tabs";
-import { cn } from "@/lib/utils";
 
 import { SocialAccountsProjectPrompt } from "./social-accounts-project-prompt";
 
@@ -30,7 +28,7 @@ function isSocialTab(value: string): value is SocialTab {
 }
 
 /**
- * Social's tab row on the all-projects view, the same row a project gets.
+ * Social's header and tabs on the all-projects view, the same a project gets.
  *
  * The calendar, Needs attention and Performance span every project. Drafts
  * and accounts belong to one project, so those tabs ask for one rather than disappear.
@@ -43,6 +41,7 @@ export function SocialAllProjectsTabs({
   calendar,
   notice,
   projectFailed = false,
+  title,
   workspaceId,
 }: {
   actions: React.ReactNode;
@@ -60,15 +59,19 @@ export function SocialAllProjectsTabs({
    * attention span every project.
    */
   projectFailed?: boolean;
+  title: string;
   workspaceId: string;
 }) {
   const t = useTranslations("App.Projects.SocialPosts");
   const [tabParam, setTabParam] = useSocialTab();
   const tab = tabParam ?? "calendar";
+  // The one header stays mounted across tabs, so a tab keeps its focus; the
+  // project list of Drafts and Accounts puts its controls in here.
+  const [pickerSlot, setPickerSlot] = useState<HTMLElement | null>(null);
 
   return (
     <Tabs
-      className="gap-4"
+      className="gap-0"
       data-testid="social-all-projects-tabs"
       value={tab}
       onValueChange={(value) => {
@@ -77,20 +80,12 @@ export function SocialAllProjectsTabs({
         void setTabParam(value === "calendar" ? null : value);
       }}
     >
-      <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-3 max-md:items-start">
-        <div
-          className={cn(
-            SOCIAL_TABS_ROW_CLASS_NAME,
-            "items-center gap-3 sm:basis-64",
-          )}
-        >
+      <PageHeader
+        title={title}
+        tabs={
           <TabsList
             aria-label={t("title")}
-            className={cn(
-              SEGMENTED_TABS_LIST_CLASS_NAME,
-              SOCIAL_TABS_LIST_CLASS_NAME,
-              "max-md:h-auto max-md:flex-wrap max-md:justify-start",
-            )}
+            className={SEGMENTED_TABS_LIST_CLASS_NAME}
           >
             {SOCIAL_TABS.map((candidate) => (
               <SocialTabTrigger
@@ -106,23 +101,25 @@ export function SocialAllProjectsTabs({
               />
             ))}
           </TabsList>
-        </div>
-        {tab === "calendar" || tab === "attention" ? (
-          <PageSearchActions>
-            {searchField}
-            {actions}
-          </PageSearchActions>
-        ) : (
-          actions
-        )}
-      </div>
+        }
+        actions={actions}
+        search={
+          tab === "calendar" || tab === "attention" ? (
+            searchField
+          ) : tab === "statistics" ? null : (
+            <div className="contents" ref={setPickerSlot} />
+          )
+        }
+      />
 
       {projectFailed && tab !== "statistics" && tab !== "attention" ? (
-        <SocialLoadError
-          data-testid="social-project-load-error"
-          kind="project"
-          variant="banner"
-        />
+        <div className="mb-4">
+          <SocialLoadError
+            data-testid="social-project-load-error"
+            kind="project"
+            variant="banner"
+          />
+        </div>
       ) : null}
 
       <TabsContent className="space-y-4" value="calendar">
@@ -131,14 +128,12 @@ export function SocialAllProjectsTabs({
             Not `notFound()` for a lost id: it came from a switchable scope,
             not from the path, so the repair is to pick another project. */}
         {notice ? (
-          <SocialAccountsProjectPrompt notice={notice} autoOpen={false} />
+          <SocialAccountsProjectPrompt compact notice={notice} />
         ) : null}
         {calendar}
       </TabsContent>
       <TabsContent value="drafts">
-        <SearchablePageContent>
-          <SocialAccountsProjectPrompt kind="drafts" />
-        </SearchablePageContent>
+        <SocialAccountsProjectPrompt kind="drafts" headerSlot={pickerSlot} />
       </TabsContent>
       <TabsContent value="attention">{attention}</TabsContent>
       <TabsContent value="statistics">
@@ -147,9 +142,7 @@ export function SocialAllProjectsTabs({
         </SearchablePageContent>
       </TabsContent>
       <TabsContent value="accounts">
-        <SearchablePageContent>
-          <SocialAccountsProjectPrompt notice={notice} />
-        </SearchablePageContent>
+        <SocialAccountsProjectPrompt notice={notice} headerSlot={pickerSlot} />
       </TabsContent>
     </Tabs>
   );

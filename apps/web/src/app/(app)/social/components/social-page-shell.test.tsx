@@ -1,18 +1,22 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
+
 import { SocialPageShell } from "./social-page-shell";
 
 describe("SocialPageShell", () => {
-  it("keeps a hidden page name so the outline still starts at Social", () => {
-    render(
-      <SocialPageShell title="Social">
+  it("clears the mobile create button and leaves the title to the page header", () => {
+    const { container } = render(
+      <SocialPageShell>
         <p>Calendar</p>
       </SocialPageShell>,
     );
 
-    const heading = screen.getByRole("heading", { level: 1, name: "Social" });
-    expect(heading).toHaveClass("sr-only");
+    expect(container.firstElementChild).toHaveClass(
+      ...LIST_MOBILE_CREATE_FAB_CLEARANCE.split(" "),
+    );
+    expect(screen.queryByRole("heading")).toBeNull();
     expect(screen.getByText("Calendar")).toBeInTheDocument();
   });
 });

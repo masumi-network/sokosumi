@@ -209,6 +209,7 @@ export function NotificationCenterList({
     showOlderBoundary ? oldest.id : null,
     olderStatus !== "idle",
     loadOlder,
+    visibleNotifications.length === 0 && (isLoading || hasFetchError),
   );
 
   if (visibleNotifications.length === 0) {

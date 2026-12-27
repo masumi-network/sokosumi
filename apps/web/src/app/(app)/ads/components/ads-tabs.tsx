@@ -2,12 +2,13 @@
 
 import type { ProjectAdAccount } from "@sokosumi/core-client";
 import { META_ADS_OFFERED } from "@sokosumi/utils";
+import { Megaphone } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
 
 import { ADS_TABS, adsSearchParams } from "@/app/ads/ads-query";
-import { EmptyState } from "@/components/common/empty-state";
-import { PageSearchActions } from "@/components/page-search-actions";
+import { PageEmpty } from "@/components/common/page-empty";
+import { PageHeader } from "@/components/page-header";
 import { SearchablePageContent } from "@/components/searchable-page-content";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +19,6 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import { cn } from "@/lib/utils";
 
 import { AdsAccounts } from "./ads-accounts";
 import { AdsCampaignRowsSkeleton, AdsRowsSkeleton } from "./ads-skeleton";
@@ -32,7 +32,9 @@ interface AdsTabsProps {
   campaigns: React.ReactNode;
   /** The server-rendered Market tab, present only while the URL is on it. */
   market: React.ReactNode;
+  /** Campaigns' filters: the account and the days. */
   toolbar: React.ReactNode;
+  newCampaign: React.ReactNode;
   projectId: string;
   /** A CMO Project: CMO runs its ads, so they are only read (ADR 0066). */
   readOnly?: boolean;
@@ -49,6 +51,7 @@ export function AdsTabs({
   market,
   projectId,
   toolbar,
+  newCampaign,
   readOnly = false,
 }: AdsTabsProps) {
   const t = useTranslations("App.Ads");
@@ -59,7 +62,7 @@ export function AdsTabs({
 
   return (
     <Tabs
-      className="gap-6"
+      className="gap-0"
       value={tab}
       onValueChange={(value) => {
         const next = ADS_TABS.find((candidate) => candidate === value);
@@ -69,36 +72,36 @@ export function AdsTabs({
       <SearchablePageContent
         key={projectId}
         renderHeader={(search) => (
-          <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-3">
-            <TabsList
-              aria-label={t("tabsLabel")}
-              className={cn(
-                SEGMENTED_TABS_LIST_CLASS_NAME,
-                "app-scrollbar w-fit min-w-0 max-w-full overflow-x-auto",
-              )}
-            >
-              {ADS_TABS.map((candidate) => (
-                <TabsTrigger
-                  key={candidate}
-                  className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
-                  value={candidate}
-                >
-                  {t(`tabs.${candidate}`)}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            <PageSearchActions>
-              {search}
-              {tab === "campaigns" ? toolbar : null}
-            </PageSearchActions>
-          </div>
+          <PageHeader
+            title={t("title")}
+            tabs={
+              <TabsList
+                aria-label={t("tabsLabel")}
+                className={SEGMENTED_TABS_LIST_CLASS_NAME}
+              >
+                {ADS_TABS.map((candidate) => (
+                  <TabsTrigger
+                    key={candidate}
+                    className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
+                    value={candidate}
+                  >
+                    {t(`tabs.${candidate}`)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            }
+            actions={tab === "campaigns" ? newCampaign : null}
+            // Campaigns and Accounts have nothing to find before an account.
+            search={tab === "market" || accounts.length > 0 ? search : null}
+            filters={tab === "campaigns" ? toolbar : null}
+          />
         )}
       >
         <TabsContent value="campaigns">
           {accounts.length === 0 ? (
-            <EmptyState
-              // The empty tab sits on a panel like the rest of the page (DESIGN.md, Page surfaces).
-              className="bg-card-background rounded-xl p-8"
+            <PageEmpty
+              kind="first"
+              icon={Megaphone}
               action={
                 readOnly ? undefined : (
                   <Button onClick={() => void setTab("accounts")} type="button">

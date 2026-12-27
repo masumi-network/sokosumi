@@ -185,8 +185,8 @@ function ScheduleRow({
       aria-current={focused || undefined}
       className={cn(
         "space-y-1.5 px-3 py-3 outline-none",
-        // The list sits on the gray holder, so the row turns white and
-        // takes the outline a focused connector card has.
+        // The list sits in a white box, so the row takes the outline a
+        // focused connector card has.
         focused && "bg-background ring-foreground rounded-md ring-2 ring-inset",
       )}
     >

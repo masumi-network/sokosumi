@@ -425,16 +425,12 @@ describe("WorkspaceCalendar", () => {
     expect(
       fireEvent.keyDown(document, { key: "f", altKey: true, metaKey: true }),
     ).toBe(true);
-    expect(
-      screen.queryByRole("textbox", { name: "toolbar.search" }),
-    ).toBeNull();
+    const field = screen.getByRole("searchbox", { name: "toolbar.search" });
+    expect(field).not.toHaveFocus();
 
     expect(fireEvent.keyDown(document, { key: "f", ctrlKey: true })).toBe(
       false,
     );
-    const field = await screen.findByRole("textbox", {
-      name: "toolbar.search",
-    });
     await waitFor(() => expect(field).toHaveFocus());
 
     fireEvent.change(field, { target: { value: "standup" } });
@@ -445,12 +441,35 @@ describe("WorkspaceCalendar", () => {
     await waitFor(() => expect(field).toHaveFocus());
   });
 
+  it("filters an embed by the host page's search and draws no second one", () => {
+    const url = "?view=week&timezone=UTC&date=2026-12-02";
+    const entries = () => screen.queryAllByTestId("calendar-away").length;
+    const own = renderCalendar(url, { preset: "leave" });
+    expect(
+      screen.getByRole("button", { name: "toolbar.search" }),
+    ).toBeInTheDocument();
+    own.unmount();
+
+    const matching = renderCalendar(url, {
+      preset: "leave",
+      pageQuery: "albina",
+    });
+    expect(
+      screen.queryByRole("button", { name: "toolbar.search" }),
+    ).not.toBeInTheDocument();
+    expect(entries()).toBeGreaterThan(0);
+    matching.unmount();
+
+    renderCalendar(url, { preset: "leave", pageQuery: "nobody" });
+    expect(entries()).toBe(0);
+  });
+
   it("draws one column in Day view", () => {
     const { container } = renderCalendar(
       "?view=day&timezone=UTC&date=2026-12-01",
     );
     expect(container.querySelectorAll("[data-grid]")).toHaveLength(1);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
       "Tuesday",
     );
   });
@@ -490,10 +509,11 @@ describe("WorkspaceCalendar", () => {
     // 24 hours of 44px, then at most the padding class (pb-2 = 8px).
     expect(grid).toHaveClass("pb-2");
     expect(week.querySelector("[data-grid]")).toHaveStyle({ height: "1056px" });
-    // The phone's calendar stops above the floating tab bar, not behind it.
-    expect(screen.getByTestId("workspace-calendar").className).toContain(
-      "env(safe-area-inset-bottom)",
-    );
+    // The phone's calendar stops above the floating tab bar, not behind it: it
+    // fills only what the app shell leaves, and the shell reserves the bar.
+    const calendar = screen.getByTestId("workspace-calendar");
+    expect(calendar).toHaveClass("flex-1", "basis-0");
+    expect(calendar.className).not.toContain("100dvh");
   });
 
   it("scrolls the 24-hour grid with no Earlier or Later buttons", () => {
@@ -824,7 +844,7 @@ describe("WorkspaceCalendar", () => {
 
   // Exact text: Node's Intl pads the dash with thin spaces and browsers may
   // not, so anything but plain spaces would break hydration.
-  const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
+  const heading = () => screen.getByRole("heading", { level: 2 }).textContent;
 
   it.each([
     ["en-US", "2026-12-16", "Dec 14 – 20 2026"],
@@ -988,7 +1008,7 @@ describe("WorkspaceCalendar", () => {
     renderCalendar("?view=week&timezone=UTC&date=2026-12-30");
     expect(heading()).toBe("Dec 30, 2026 – Jan 1, 2027");
     // Wraps, so the phone's narrow row cannot cut the end year off.
-    expect(screen.getByRole("heading", { level: 1 })).toHaveClass(
+    expect(screen.getByRole("heading", { level: 2 })).toHaveClass(
       "max-md:whitespace-normal",
     );
   });

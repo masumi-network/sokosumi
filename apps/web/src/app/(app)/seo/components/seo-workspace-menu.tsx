@@ -215,7 +215,7 @@ export function SeoWorkspaceMenu({
               control is 40 px below md. */}
           <Button
             ref={manageTrigger}
-            variant="outline"
+            variant="ghost"
             size="sm"
             title={t("manage")}
             className="max-md:min-h-10 max-md:min-w-10"

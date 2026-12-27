@@ -19,7 +19,13 @@ import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
+import {
+  type ListColumn,
+  ListRow,
+  ListRowDetails,
+  ListTable,
+} from "@/components/list-table";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -56,7 +62,12 @@ import { ConfirmRemove } from "./confirm-remove";
 import { Field } from "./field";
 
 const STATUSES: CompanyRoundStatus[] = ["PLANNED", "OPEN", "CLOSED"];
-const ROW = "flex min-h-14 items-center gap-3 px-3 py-2";
+type RoundColumn =
+  | "target"
+  | "preMoney"
+  | "instrument"
+  | "status"
+  | "closeDate";
 /** The room folder the Fundraising page shows and uploads into. */
 const ROOM_DOCUMENTS_FOLDER = "Documents";
 
@@ -80,9 +91,9 @@ function PanelHeading({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 px-1 pt-1">
+    <div className="flex flex-wrap items-center gap-2">
       <div className="min-w-0 flex-1">
-        <h3 className="text-sm font-semibold">{title}</h3>
+        <h2 className="text-sm font-semibold">{title}</h2>
         {detail ? (
           <p className="text-muted-foreground text-xs">{detail}</p>
         ) : null}
@@ -119,9 +130,33 @@ export function FundraisingPanel({
       ? undefined
       : t("committedLine", { amount: usd(format, company.committedUsd) ?? "" });
 
+  const columns: ListColumn<RoundColumn>[] = [
+    {
+      id: "target",
+      label: t("columns.target"),
+      className: "hidden w-32 @xl/list:table-cell",
+    },
+    {
+      id: "preMoney",
+      label: t("columns.preMoney"),
+      className: "hidden w-32 @3xl/list:table-cell",
+    },
+    {
+      id: "instrument",
+      label: t("columns.instrument"),
+      className: "hidden w-36 @4xl/list:table-cell",
+    },
+    { id: "status", label: t("columns.status"), className: "w-24" },
+    {
+      id: "closeDate",
+      label: t("columns.closeDate"),
+      className: "hidden w-32 @3xl/list:table-cell",
+    },
+  ];
+
   return (
     <CompanyPage title={tc("tabs.fundraising")}>
-      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+      <section className="flex min-w-0 flex-col gap-2">
         <PanelHeading
           title={t("roundsTitle")}
           detail={
@@ -149,73 +184,95 @@ export function FundraisingPanel({
           }
         />
         {company.rounds.length === 0 ? (
-          <EmptyState
+          <PageEmpty
+            kind="first"
             icon={Landmark}
             title={t("emptyRoundsTitle")}
             description={t("emptyRounds")}
-            className="py-8"
           />
         ) : (
-          <ul className="flex flex-col gap-2">
-            {company.rounds.map((round) => (
-              <li key={round.id} className={cn(HOLDER_ITEM_CLASS, ROW)}>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium">
-                    {round.name}
-                  </span>
-                  <span className="text-muted-foreground truncate text-xs">
-                    {[
-                      t(`statuses.${round.status}`),
-                      round.instrument,
-                      round.closeDate
-                        ? t("closes", { date: date(round.closeDate) ?? "" })
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </span>
-                <span className="flex shrink-0 flex-col items-end text-xs tabular-nums">
-                  {round.targetUsd !== null ? (
-                    <span>
-                      {t("targetLine", {
-                        amount: usd(format, round.targetUsd) ?? "",
-                      })}
-                    </span>
-                  ) : null}
-                  {round.preMoneyUsd !== null ? (
-                    <span className="text-muted-foreground">
-                      {t("preMoneyLine", {
-                        amount: usd(format, round.preMoneyUsd) ?? "",
-                      })}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="flex shrink-0">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={t("editRound")}
-                    onClick={() => setRoundDialog({ kind: "edit", round })}
-                  >
-                    <Pencil aria-hidden className="size-4" />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={t("removeRoundTitle", { name: round.name })}
-                    onClick={() => setRemoveRound(round)}
-                  >
-                    <Trash2 aria-hidden className="size-4" />
-                  </Button>
-                </span>
-              </li>
-            ))}
-          </ul>
+          <ListTable
+            label={t("roundsTitle")}
+            title={t("columns.round")}
+            columns={columns}
+            actionsLabel={t("editRound")}
+            actionsClassName="w-24"
+          >
+            {company.rounds.map((round) => {
+              const target = usd(format, round.targetUsd);
+              const preMoney = usd(format, round.preMoneyUsd);
+              const closes = date(round.closeDate);
+              return (
+                <ListRow
+                  key={round.id}
+                  columns={columns}
+                  title={round.name}
+                  // The columns a narrow list has no room for.
+                  below={
+                    <ListRowDetails
+                      items={[
+                        {
+                          id: "target",
+                          value: target
+                            ? t("targetLine", { amount: target })
+                            : null,
+                          className: "@xl/list:hidden",
+                        },
+                        {
+                          id: "preMoney",
+                          value: preMoney
+                            ? t("preMoneyLine", { amount: preMoney })
+                            : null,
+                          className: "@3xl/list:hidden",
+                        },
+                        {
+                          id: "closeDate",
+                          value: closes ? t("closes", { date: closes }) : null,
+                          className: "@3xl/list:hidden",
+                        },
+                        {
+                          id: "instrument",
+                          value: round.instrument,
+                          className: "@4xl/list:hidden",
+                        },
+                      ]}
+                    />
+                  }
+                  cells={{
+                    target,
+                    preMoney,
+                    instrument: round.instrument,
+                    status: t(`statuses.${round.status}`),
+                    closeDate: closes,
+                  }}
+                  actions={
+                    <>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={t("editRound")}
+                        onClick={() => setRoundDialog({ kind: "edit", round })}
+                      >
+                        <Pencil aria-hidden className="size-4" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={t("removeRoundTitle", { name: round.name })}
+                        onClick={() => setRemoveRound(round)}
+                      >
+                        <Trash2 aria-hidden className="size-4" />
+                      </Button>
+                    </>
+                  }
+                />
+              );
+            })}
+          </ListTable>
         )}
-      </div>
+      </section>
 
-      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+      <section className="flex min-w-0 flex-col gap-2">
         <PanelHeading
           title={t("rooms.roomsTitle")}
           detail={t("rooms.roomsHint")}
@@ -229,20 +286,20 @@ export function FundraisingPanel({
           }
         />
         {company.rooms.length === 0 ? (
-          <EmptyState
+          <PageEmpty
+            kind="first"
             icon={LockKeyhole}
             title={t("rooms.noRoomsTitle")}
             description={t("rooms.noRooms")}
-            className="py-8"
           />
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
             {company.rooms.map((room) => (
               <RoomDocuments key={room.id} room={room} />
             ))}
           </ul>
         )}
-      </div>
+      </section>
 
       {roundDialog ? (
         <RoundDialog

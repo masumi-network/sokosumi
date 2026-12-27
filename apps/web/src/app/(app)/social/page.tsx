@@ -64,11 +64,12 @@ export default async function SocialPage({ searchParams }: SocialPageProps) {
   if (data.kind === "workspace") {
     const { calendar, sokoBot, attention, projectLoadFailed } = data;
     return (
-      <SocialPageShell title={t("title")}>
+      <SocialPageShell>
         <RefreshPrefetchedPage />
         <SocialCalendarPreviewProvider>
           <SocialComposeProvider>
             <SocialAllProjectsTabs
+              title={t("title")}
               searchField={field}
               actions={
                 <SocialNewPostMenu
@@ -162,7 +163,7 @@ export default async function SocialPage({ searchParams }: SocialPageProps) {
     : listedPosts;
 
   return (
-    <SocialPageShell title={t("title")}>
+    <SocialPageShell>
       <RefreshPrefetchedPage />
       {project.cmo ? (
         <CmoProjectBanner className="mb-4" projectId={project.id} />
@@ -170,6 +171,7 @@ export default async function SocialPage({ searchParams }: SocialPageProps) {
       <SocialCalendarPreviewProvider>
         <SocialComposeProvider>
           <ProjectSocialPosts
+            title={t("title")}
             searchField={field}
             searchQuery={term}
             sectionCounts={
@@ -255,6 +257,7 @@ export default async function SocialPage({ searchParams }: SocialPageProps) {
 
 function SocialCalendar({
   calendar,
+  query,
   lockedProjectId,
 }: {
   calendar: LoadedWorkspaceCalendarPage;
@@ -273,6 +276,7 @@ function SocialCalendar({
       items={calendar.items}
       latestDate={calendar.latestDate}
       lockedProjectId={lockedProjectId}
+      pageQuery={query}
       people={calendar.people}
       preset="social"
       renderedTimezone={calendar.renderedTimezone}

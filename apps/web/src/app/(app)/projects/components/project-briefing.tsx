@@ -27,7 +27,7 @@ export function ProjectBriefing({
 
   return (
     <section className="space-y-2" data-testid="project-briefing">
-      <h2 className="text-muted-foreground text-xs font-medium">{title}</h2>
+      <h2 className="text-sm font-semibold">{title}</h2>
       {content ? (
         <CollapsibleSectionMarkdown
           id="project-briefing-content"

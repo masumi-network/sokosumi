@@ -3,14 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import {
-  PROJECTS_BROWSE_CARD_CLASS,
-  PROJECTS_BROWSE_HEADER_ROW_CLASS,
-  PROJECTS_BROWSE_LIST_CLASS,
-  PROJECTS_CARD_LAYOUT_CLASS,
-  PROJECTS_LIST_CARD_MIN_H_CLASS,
-  PROJECTS_PAGE_SHELL_CLASS,
-} from "@/app/projects/constants";
+import { PROJECTS_PAGE_SHELL_CLASS } from "@/app/projects/constants";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = join(here, "../..");
@@ -81,11 +74,11 @@ describe("projects Instant Nav skeleton contract", () => {
 });
 
 /**
- * Live list must share the same CLS footprint constants as the Instant skeleton
- * so reverting only projects-view / list-item cannot silently reintroduce swap jank.
+ * The skeleton must be drawn from the parts the live list has, so reverting
+ * only one of the two cannot silently reintroduce swap jank.
  */
 describe("projects list CLS layout pairing", () => {
-  it("skeleton, live list, and empty state use PROJECTS_LIST_CARD_MIN_H_CLASS", () => {
+  it("skeleton and live view pair the shared header and table", () => {
     const loading = stripComments(
       readApp("projects/components/projects-loading-view.tsx"),
     );
@@ -93,63 +86,10 @@ describe("projects list CLS layout pairing", () => {
       readApp("projects/components/projects-view.tsx"),
     );
 
-    expect(loading).toMatch(/PROJECTS_LIST_CARD_MIN_H_CLASS/);
-    expect(view).toMatch(/PROJECTS_LIST_CARD_MIN_H_CLASS/);
-    // Empty states and the grid share one panel, so one call site holds the
-    // height for every empty view; projects-view.test.tsx checks the DOM.
-    expect(PROJECTS_LIST_CARD_MIN_H_CLASS).toBe("min-h-[320px]");
-  });
-
-  it("skeleton and live ProjectListItem use PROJECTS_CARD_LAYOUT_CLASS", () => {
-    const loading = stripComments(
-      readApp("projects/components/projects-loading-view.tsx"),
-    );
-    const item = stripComments(
-      readApp("projects/components/project-list-item.tsx"),
-    );
-
-    expect(loading).toMatch(/PROJECTS_CARD_LAYOUT_CLASS/);
-    expect(item).toMatch(/PROJECTS_CARD_LAYOUT_CLASS/);
-    expect(loading).not.toMatch(/PROJECTS_ITEM_LAYOUT_CLASS/);
-    expect(item).not.toMatch(/PROJECTS_ITEM_LAYOUT_CLASS/);
-    expect(loading).toMatch(/PROJECTS_CARD_CLASS/);
-    expect(item).toMatch(/PROJECTS_CARD_CLASS/);
-    expect(PROJECTS_CARD_LAYOUT_CLASS).toBe(
-      "[content-visibility:auto] [contain-intrinsic-size:auto_136px]",
-    );
-  });
-
-  it("skeleton and live browse share a borderless grey content group", () => {
-    const loading = stripComments(
-      readApp("projects/components/projects-loading-view.tsx"),
-    );
-    const view = stripComments(
-      readApp("projects/components/projects-view.tsx"),
-    );
-
-    expect(loading).toMatch(/PROJECTS_BROWSE_CARD_CLASS/);
-    expect(view).toMatch(/PROJECTS_BROWSE_CARD_CLASS/);
-    expect(PROJECTS_BROWSE_CARD_CLASS).toBe(
-      "bg-card-background @container overflow-hidden rounded-xl p-2",
-    );
-    expect(loading).toMatch(/PROJECTS_BROWSE_LIST_CLASS/);
-    expect(view).toMatch(/PROJECTS_BROWSE_LIST_CLASS/);
-    expect(PROJECTS_BROWSE_LIST_CLASS).toBe(
-      "grid grid-cols-1 gap-2 @xl:grid-cols-2 @4xl:grid-cols-3",
-    );
-  });
-
-  it("skeleton and live browse share PROJECTS_BROWSE_HEADER_ROW_CLASS", () => {
-    const loading = stripComments(
-      readApp("projects/components/projects-loading-view.tsx"),
-    );
-    const view = stripComments(
-      readApp("projects/components/projects-view.tsx"),
-    );
-
-    expect(loading).toMatch(/PROJECTS_BROWSE_HEADER_ROW_CLASS/);
-    expect(view).toMatch(/PROJECTS_BROWSE_HEADER_ROW_CLASS/);
-    expect(PROJECTS_BROWSE_HEADER_ROW_CLASS).not.toContain("border");
+    expect(loading).toMatch(/<PageHeaderSkeleton\b/);
+    expect(view).toMatch(/<PageHeader\b/);
+    expect(loading).toMatch(/<ListTableSkeleton\b/);
+    expect(view).toMatch(/<ListTable\b/);
   });
 
   it("page and Instant shell share PROJECTS_PAGE_SHELL_CLASS", () => {

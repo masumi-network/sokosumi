@@ -703,6 +703,20 @@ describe("Notification Center, both frames", () => {
     expect(screen.getByText("back")).toBeTruthy();
   });
 
+  it("keeps the retry in view while a search has nothing to look through", async () => {
+    expectConsole("error", "Failed to fetch notifications");
+    getNotificationsMock.mockRejectedValue(new Error("offline"));
+
+    await renderPage();
+    await userEvent.setup().type(screen.getByRole("searchbox"), "zzz");
+    await settle();
+
+    expect(
+      screen.getByRole("button", { name: "retry" }).closest(".hidden"),
+    ).toBeNull();
+    expect(screen.queryByText("noMatches")).toBeNull();
+  });
+
   it("opens the panel without putting focus in its first row", async () => {
     getNotificationsMock.mockResolvedValue(
       page([

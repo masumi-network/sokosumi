@@ -426,7 +426,7 @@ export function NotificationKinds({
             `overflow-hidden` on both: an open fold at the bottom of the first
             and the head at the top of the second each carry a fill that would
             stand outside the border's curve. `bg-background` makes each a
-            white block on the page's gray panel. */}
+            white block on the page. */}
         {folding.length > 0 ? (
           <div className="bg-background divide-y overflow-hidden rounded-lg border">
             {folding.map((group) => (

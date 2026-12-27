@@ -393,9 +393,7 @@ export function ProjectBrandCard({
         data-testid="project-brand-card"
       >
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-muted-foreground text-xs font-medium">
-            {t("brand")}
-          </h2>
+          <h2 className="text-sm font-semibold">{t("brand")}</h2>
           {/* Without a DESIGN.md the actions are buttons below, not a menu. */}
           {designMd ? (
             // Half the menu button's negative margin: the row grows 4px, so a

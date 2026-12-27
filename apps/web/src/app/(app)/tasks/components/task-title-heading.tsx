@@ -26,7 +26,8 @@ function isFreshTaskPageLoad(): boolean {
   return entry ? TASK_PAGE_PATH.test(new URL(entry.name).pathname) : false;
 }
 
-function focusHeadingOnMount(node: HTMLHeadingElement | null): void {
+/** Ref of a Tasks page's h1: moves focus to it once, on arrival. */
+export function focusHeadingOnMount(node: HTMLHeadingElement | null): void {
   if (!node) return;
   if (isFreshTaskPageLoad()) return;
   if (document.activeElement?.closest(KEEP_FOCUS_SELECTOR)) return;

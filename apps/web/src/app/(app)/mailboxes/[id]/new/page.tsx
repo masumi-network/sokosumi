@@ -62,7 +62,7 @@ export default async function NewMailboxEmailPage({
 
   return (
     <>
-      <h1 className="text-2xl font-light tracking-tight">{t("newEmail")}</h1>
+      <h2 className="text-lg font-semibold">{t("newEmail")}</h2>
       {mailbox.composePause ? (
         <ComposePause pause={mailbox.composePause} />
       ) : null}

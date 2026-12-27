@@ -3,8 +3,7 @@
 import Form from "next/form";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { SearchFieldIcon } from "@/components/search-field-icon";
-import { Input } from "@/components/ui/input";
+import { PageSearchField } from "@/components/page-search-field";
 import { SEARCH_PARAM } from "@/lib/analytics/mailbox-search";
 import { listHref, listQuery } from "./list-query";
 
@@ -38,34 +37,36 @@ export function MailboxSearchForm({
     if (submitted !== search) setValue(search);
   }
 
+  function go(words: string) {
+    setSubmitted(words);
+    startTransition(() =>
+      router.push(listHref(mailboxId, listQuery("open", undefined, words))),
+    );
+  }
+
   return (
     <Form
       action={listHref(mailboxId, "")}
       role="search"
-      className="relative shrink-0"
+      // The field itself is the header's item.
+      className="contents"
       onSubmit={(event) => {
         event.preventDefault();
-        const words = value.trim();
-        setSubmitted(words);
-        startTransition(() =>
-          router.push(listHref(mailboxId, listQuery("open", undefined, words))),
-        );
+        go(value.trim());
       }}
     >
-      <SearchFieldIcon
-        loading={loading}
-        className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
-      />
-      <Input
-        type="search"
+      <PageSearchField
+        inHeader
         name={SEARCH_PARAM}
         value={value}
-        onChange={(event) => setValue(event.target.value)}
+        onValueChange={(next) => {
+          setValue(next);
+          // Emptied, the field closes: no search may stay on behind it.
+          if (!next && search) go("");
+        }}
         maxLength={MAX_LENGTH}
         placeholder={label}
-        aria-label={label}
-        aria-busy={loading || undefined}
-        className="pl-9"
+        loading={loading}
       />
     </Form>
   );

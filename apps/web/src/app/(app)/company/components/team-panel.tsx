@@ -1,8 +1,17 @@
 "use client";
 import type { Company } from "@sokosumi/core-client";
-import { ChevronRight, UserPlus } from "lucide-react";
+import { UserPlus } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import {
+  type ListColumn,
+  ListRow,
+  ListRowDetails,
+  ListTable,
+} from "@/components/list-table";
+import { usePageListSearch } from "@/components/page-list-search";
+import { PageListSearchField } from "@/components/page-list-search-field";
+import { PageSearchNoMatches } from "@/components/page-search-no-matches";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -15,18 +24,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  HOLDER_CLASS,
-  HOLDER_ITEM_CLASS,
-  HOLDER_ITEM_HOVER_CLASS,
-} from "@/components/ui/holder-surface";
 import { companyService } from "@/lib/services/company.client";
-import { cn } from "@/lib/utils";
 import { personKey, personNameOf } from "../company-view";
 import { useCompany, useCompanyWrite } from "../use-company";
 import { CompanyPage } from "./company-page";
 import { Field } from "./field";
 import { PersonSheet } from "./person-sheet";
+
+type TeamColumn = "role" | "location" | "manager" | "start" | "holidays";
 
 /**
  * Every organization member is on the team; the row opens their details
@@ -50,13 +55,45 @@ export function TeamPanel({
   const [adding, setAdding] = useState(false);
   // The account, not the row id: a member's row appears on their first write.
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const opener = useRef<HTMLElement | null>(null);
+  // The open row, so closing the sheet puts the focus back on it.
+  const openedRow = useRef<HTMLSpanElement | null>(null);
   const open =
     company.people.find((person) => personKey(person) === openKey) ?? null;
-  const manager = (id: string | null) => {
-    const name = personNameOf(company.people, id);
-    return name ? t("reportsTo", { name }) : null;
-  };
+  const people = usePageListSearch(company.people, (person) => ({
+    primary: [person.name],
+    secondary: [
+      person.roleTitle,
+      person.location,
+      personNameOf(company.people, person.managerId),
+    ],
+  }));
+  const columns: ListColumn<TeamColumn>[] = [
+    {
+      id: "role",
+      label: t("columns.role"),
+      className: "hidden w-44 @xl/list:table-cell",
+    },
+    {
+      id: "location",
+      label: t("columns.location"),
+      className: "hidden w-36 @4xl/list:table-cell",
+    },
+    {
+      id: "manager",
+      label: t("columns.manager"),
+      className: "hidden w-40 @4xl/list:table-cell",
+    },
+    {
+      id: "start",
+      label: t("columns.start"),
+      className: "hidden w-32 @3xl/list:table-cell",
+    },
+    {
+      id: "holidays",
+      label: t("columns.holidays"),
+      className: "w-32",
+    },
+  ];
   const initials = (name: string) =>
     name
       .split(/\s+/)
@@ -75,75 +112,99 @@ export function TeamPanel({
           </Button>
         ) : undefined
       }
+      search={<PageListSearchField />}
     >
-      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
-        <ul className="flex flex-col gap-2">
-          {company.people.map((person) => (
-            <li key={personKey(person)}>
-              <button
-                type="button"
-                className={cn(
-                  HOLDER_ITEM_CLASS,
-                  HOLDER_ITEM_HOVER_CLASS,
-                  "focus-visible:ring-ring flex min-h-14 w-full items-center gap-3 px-3 py-2 text-start outline-none focus-visible:ring-2",
-                  openKey === personKey(person) && "bg-accent",
-                )}
-                onClick={(event) => {
-                  opener.current = event.currentTarget;
-                  setOpenKey(personKey(person));
-                }}
-              >
-                <Avatar className="size-9 shrink-0">
-                  {person.image ? (
-                    <AvatarImage src={person.image} alt="" />
-                  ) : null}
-                  <AvatarFallback className="bg-quinary text-muted-foreground text-xs font-medium">
-                    {initials(person.name)}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                    <span className="truncate">{person.name}</span>
-                    {person.userId === viewerUserId ? (
-                      <Badge variant="muted">{t("you")}</Badge>
+      {people.length > 0 ? (
+        <ListTable
+          label={tc("tabs.team")}
+          title={t("columns.name")}
+          columns={columns}
+        >
+          {people.map((person) => {
+            const key = personKey(person);
+            const manager = personNameOf(company.people, person.managerId);
+            const startDate = person.startDate
+              ? format.dateTime(new Date(`${person.startDate}T00:00:00Z`), {
+                  dateStyle: "medium",
+                  timeZone: "UTC",
+                })
+              : null;
+            return (
+              <ListRow
+                key={key}
+                columns={columns}
+                className={openKey === key ? "bg-accent" : undefined}
+                lead={
+                  <Avatar className="size-5">
+                    {person.image ? (
+                      <AvatarImage src={person.image} alt="" />
                     ) : null}
+                    <AvatarFallback className="bg-quinary text-muted-foreground text-2xs font-medium">
+                      {initials(person.name)}
+                    </AvatarFallback>
+                  </Avatar>
+                }
+                title={
+                  <span ref={openKey === key ? openedRow : undefined}>
+                    {person.name}
                   </span>
-                  <span className="text-muted-foreground truncate text-xs">
-                    {[
-                      person.roleTitle,
-                      person.location,
-                      manager(person.managerId),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ") || t("noDetailsYet")}
-                  </span>
-                </span>
-                <span className="text-muted-foreground hidden shrink-0 flex-col items-end text-xs tabular-nums sm:flex">
-                  {person.startDate ? (
-                    <span>
-                      {t("since", {
-                        date: format.dateTime(
-                          new Date(`${person.startDate}T00:00:00Z`),
-                          { dateStyle: "medium", timeZone: "UTC" },
-                        ),
-                      })}
-                    </span>
-                  ) : null}
-                  <span>
-                    {person.remainingDays === null
+                }
+                meta={
+                  person.userId === viewerUserId ? (
+                    <Badge variant="muted">{t("you")}</Badge>
+                  ) : null
+                }
+                // The columns a narrow list has no room for.
+                below={
+                  <ListRowDetails
+                    className="ps-7.5"
+                    items={[
+                      {
+                        id: "role",
+                        value: person.roleTitle,
+                        className: "@xl/list:hidden",
+                      },
+                      {
+                        id: "start",
+                        value: startDate
+                          ? t("since", { date: startDate })
+                          : null,
+                        className: "@3xl/list:hidden",
+                      },
+                      {
+                        id: "location",
+                        value: person.location,
+                        className: "@4xl/list:hidden",
+                      },
+                      {
+                        id: "manager",
+                        value: manager
+                          ? t("reportsTo", { name: manager })
+                          : null,
+                        className: "@4xl/list:hidden",
+                      },
+                    ]}
+                  />
+                }
+                onOpen={() => setOpenKey(key)}
+                cells={{
+                  role: person.roleTitle,
+                  location: person.location,
+                  manager,
+                  start: startDate,
+                  holidays:
+                    person.remainingDays === null
                       ? t("noAllowance")
-                      : t("daysLeftShort", { count: person.remainingDays })}
-                  </span>
-                </span>
-                <ChevronRight
-                  aria-hidden
-                  className="text-muted-foreground size-4 shrink-0"
-                />
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
+                      : t("daysLeft", { count: person.remainingDays }),
+                }}
+              />
+            );
+          })}
+        </ListTable>
+      ) : (
+        // The accounts below answer the same search.
+        <PageSearchNoMatches />
+      )}
       {accounts}
       {adding ? <AddPersonDialog onClose={() => setAdding(false)} /> : null}
       <PersonSheet
@@ -151,7 +212,7 @@ export function TeamPanel({
         company={company}
         viewerUserId={viewerUserId}
         onClose={() => setOpenKey(null)}
-        onCloseAutoFocus={() => opener.current?.focus()}
+        onCloseAutoFocus={() => openedRow.current?.closest("button")?.focus()}
       />
     </CompanyPage>
   );

@@ -326,12 +326,8 @@ export function DriveFileFilters({
           <PopoverTrigger asChild>
             <Button
               size="sm"
-              variant={activeCount > 0 ? "secondary" : "ghost"}
-              className={
-                activeCount > 0
-                  ? "gap-1.5 text-xs"
-                  : "text-muted-foreground hover:text-foreground gap-1.5 text-xs"
-              }
+              variant={activeCount > 0 ? "secondary" : "outline"}
+              className="gap-1.5"
             >
               <ListFilter className="size-4" />
               {activeCount > 0

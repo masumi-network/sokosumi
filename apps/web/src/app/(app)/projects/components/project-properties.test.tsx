@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { ProjectProperties } from "@/app/projects/components/project-properties";
+import { ProjectPropertiesLine } from "@/app/projects/components/project-properties";
 
 const LABELS = {
   title: "Properties",
@@ -11,25 +11,24 @@ const LABELS = {
   created: "Created",
 };
 
-describe("ProjectProperties", () => {
+describe("ProjectPropertiesLine", () => {
   it("pairs each value with its label as a term, label first", () => {
     render(
-      <ProjectProperties
+      <ProjectPropertiesLine
         labels={LABELS}
         identifier="SOK"
         websiteUrl="https://www.example.com/about"
         updatedAt="Today"
+        updatedTitle="Today, 9:00 AM"
         createdAt="Yesterday"
+        createdTitle="Yesterday, 11:56 PM"
       />,
     );
 
-    expect(
-      screen.getByRole("heading", { level: 2, name: "Properties" }),
-    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Properties").tagName).toBe("DL");
     const terms = screen.getAllByRole("term").map((term) => term.textContent);
     expect(terms).toEqual(["Identifier", "Website", "Updated", "Created"]);
 
-    // The label is read before the value, even though it is drawn after it.
     for (const term of screen.getAllByRole("term")) {
       const row = term.parentElement as HTMLElement;
       expect(row.firstElementChild).toBe(term);
@@ -38,7 +37,6 @@ describe("ProjectProperties", () => {
         "DT",
         "DD",
       ]);
-      expect(term.className).toContain("order-last");
       expect(within(row).getByRole("definition")).toBeInTheDocument();
     }
 
@@ -49,13 +47,20 @@ describe("ProjectProperties", () => {
     // Truncation is recoverable: the full URL is on hover.
     expect(link).toHaveAttribute("title", "https://www.example.com/about");
     expect(screen.getByText("SOK")).toBeInTheDocument();
-    expect(screen.getByText("Today")).toBeInTheDocument();
-    expect(screen.getByText("Yesterday")).toBeInTheDocument();
+    // The dates leave the time to their titles.
+    expect(screen.getByText("Today")).toHaveAttribute(
+      "title",
+      "Today, 9:00 AM",
+    );
+    expect(screen.getByText("Yesterday")).toHaveAttribute(
+      "title",
+      "Yesterday, 11:56 PM",
+    );
   });
 
   it("drops the identifier row when the project has none", () => {
     render(
-      <ProjectProperties
+      <ProjectPropertiesLine
         labels={LABELS}
         identifier={null}
         websiteUrl="https://www.example.com/about"
@@ -72,7 +77,7 @@ describe("ProjectProperties", () => {
 
   it("drops the website row when the project has none", () => {
     render(
-      <ProjectProperties
+      <ProjectPropertiesLine
         labels={LABELS}
         websiteUrl={null}
         updatedAt="Today"

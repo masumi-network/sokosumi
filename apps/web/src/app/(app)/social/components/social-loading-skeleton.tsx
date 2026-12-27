@@ -34,7 +34,7 @@ export function SocialLoadingSkeleton({ label }: { label: string }) {
   );
 }
 
-/** Tab row only, used while `useSearchParams` is still resolving. */
+/** No pane yet, used while `useSearchParams` is still resolving. */
 export function SocialLoadingFallback({ label }: { label: string }) {
   return <SocialLoadingChrome label={label} />;
 }
@@ -52,18 +52,12 @@ function SocialLoadingChrome({
     <div
       aria-busy="true"
       aria-live="polite"
-      className="space-y-8"
       data-loading-tab={tab}
       data-testid="social-loading"
       role="status"
     >
       <span className="sr-only">{label}</span>
       <section aria-hidden className="space-y-2">
-        {/* Same row as Tasks: content-sized tab pill, action on the right. */}
-        <div className="flex flex-row items-center justify-between gap-3">
-          <Skeleton className="h-9 w-64 min-w-0 sm:w-72" />
-          <Skeleton className="h-8 w-14 shrink-0 sm:h-10 sm:w-32" />
-        </div>
         {children}
       </section>
     </div>

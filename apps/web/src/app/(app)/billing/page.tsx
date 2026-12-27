@@ -180,7 +180,7 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
     if (!isOwnerOrAdmin) {
       return (
         <div className="min-h-full w-full">
-          <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+          <div className={cn(HOLDER_CLASS, "space-y-6")}>
             {personalPlanNotice}
             <Card>
               <CardHeader>
@@ -289,7 +289,7 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
           generalMessage={t("Errors.general")}
           unauthorizedMessage={t("Errors.unauthorized")}
         />
-        <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+        <div className={cn(HOLDER_CLASS, "space-y-6")}>
           {personalPlanNotice}
           {enterpriseContractSummary ? (
             <EnterpriseContractSummary summary={enterpriseContractSummary} />
@@ -411,7 +411,7 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
         generalMessage={t("Errors.general")}
         unauthorizedMessage={t("Errors.unauthorized")}
       />
-      <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+      <div className={cn(HOLDER_CLASS, "space-y-6")}>
         <BalanceSection
           title={t("balanceTitle")}
           description={t("balanceDescriptionPersonal")}

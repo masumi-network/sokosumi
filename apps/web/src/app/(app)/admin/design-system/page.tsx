@@ -64,14 +64,14 @@ function Section({ title, lead, children }: SectionProps) {
   );
 }
 
-/** The guide's middle layer: a borderless gray group holding components. */
+/** A group holding components, with no look of its own (DESIGN.md, Page surfaces). */
 interface PanelProps {
   className?: string;
   children: ReactNode;
 }
 
 function Panel({ className, children }: PanelProps) {
-  return <div className={cn(HOLDER_CLASS, "p-3", className)}>{children}</div>;
+  return <div className={cn(HOLDER_CLASS, className)}>{children}</div>;
 }
 
 interface SwatchTileProps {

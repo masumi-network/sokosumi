@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
 import { Button } from "@/components/ui/button";
 
 import type { AdsLoadError } from "@/lib/ads/ads-load-error";
@@ -30,7 +30,8 @@ export function AdsErrorState({
 
   if (kind === "unavailable") {
     return (
-      <EmptyState
+      <PageEmpty
+        kind="error"
         description={t("unavailableDescription")}
         title={unavailableTitle}
       />
@@ -38,7 +39,8 @@ export function AdsErrorState({
   }
 
   return (
-    <EmptyState
+    <PageEmpty
+      kind="error"
       action={
         <Button type="button" onClick={() => router.refresh()}>
           {t("retry")}

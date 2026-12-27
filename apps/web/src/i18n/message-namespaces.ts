@@ -277,7 +277,10 @@ export const ROUTE_MESSAGE_PATHS = {
     "App.Projects.Detail",
     "App.Projects.createProjectFab",
     "App.Projects.list",
+    "App.Projects.title",
     "App.SokoBots",
+    "App.Tasks.Detail.noAssignee",
+    "App.Tasks.Detail.privateBadge",
   ],
   schedules: [
     "App.Seo.analysis.coverage",

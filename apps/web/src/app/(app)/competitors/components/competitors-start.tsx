@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { HOLDER_CLASS } from "@/components/ui/holder-surface";
+import { HOLDER_CLASS, LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 
 import { CompetitorDialog } from "./competitor-dialog";
@@ -34,7 +34,7 @@ export function CompetitorsStart({
     <section
       aria-labelledby="competitors-start"
       className={cn(
-        HOLDER_CLASS,
+        LIST_BOX_CLASS,
         "grid items-center gap-6 p-4 md:p-8 lg:grid-cols-2 lg:gap-12",
       )}
     >
@@ -67,8 +67,8 @@ export function CompetitorsStart({
           {t("start.price", { credits: creditsPerCompetitor })}
         </p>
       </div>
-      <div className="flex flex-col gap-2">
-        <p className="text-muted-foreground px-2 text-xs font-medium">
+      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+        <p className="text-muted-foreground text-xs font-medium">
           {t("example.label")}
         </p>
         <CompetitorsExample />

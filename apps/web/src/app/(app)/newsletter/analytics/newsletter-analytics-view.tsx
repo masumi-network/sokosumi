@@ -7,7 +7,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { parseAsString, useQueryStates } from "nuqs";
 import { useState, useTransition } from "react";
 import { newsletterHref } from "@/app/newsletter/newsletter-tabs";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
 import { DailyBarChart } from "@/components/performance/daily-bar-chart";
 import { Button } from "@/components/ui/button";
 import {
@@ -120,29 +120,25 @@ export function NewsletterAnalyticsView({
       ) : (
         <>
           {noSends ? (
-            <div className={HOLDER_CLASS}>
-              <EmptyState
-                className="py-8"
-                icon={BarChart2}
-                title={t("emptyTitle")}
-                description={t("emptyDescription")}
-                action={
-                  <Button asChild variant="outline">
-                    <Link
-                      href={newsletterHref("/newsletter/issues", projectId)}
-                    >
-                      {t("viewIssues")}
-                    </Link>
-                  </Button>
-                }
-              />
-            </div>
+            <PageEmpty
+              kind="first"
+              icon={BarChart2}
+              title={t("emptyTitle")}
+              description={t("emptyDescription")}
+              action={
+                <Button asChild variant="outline">
+                  <Link href={newsletterHref("/newsletter/issues", projectId)}>
+                    {t("viewIssues")}
+                  </Link>
+                </Button>
+              }
+            />
           ) : null}
           <NewsletterMetrics totals={analytics.totals} quiet={noSends} />
           <div
             className={cn(
               HOLDER_CLASS,
-              "grid min-w-0 gap-3 p-3",
+              "grid min-w-0 gap-3",
               showEngagement && "xl:grid-cols-2",
             )}
           >

@@ -57,11 +57,13 @@ export function HistoryListItem({
   // decimals ("14,568.25 credits"); narrower, it wraps onto a second line and
   // gives every row a ragged right edge.
   const rowClassName = cn(
-    "group grid grid-cols-[auto_minmax(0,1fr)] bg-background gap-x-3 gap-y-2 rounded-lg border border-border px-4 py-3 transition-colors",
+    "group grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-3 transition-colors",
     showOwner
       ? "sm:grid-cols-[100px_minmax(0,1fr)_32px_110px_130px] sm:items-center sm:gap-4"
       : "sm:grid-cols-[100px_minmax(0,1fr)_110px_130px] sm:items-center sm:gap-4",
-    href ? "hover:bg-accent press content-in" : "cursor-default",
+    href
+      ? "hover:bg-accent focus-visible:ring-ring outline-none focus-visible:ring-2 focus-visible:ring-inset"
+      : "cursor-default",
   );
   const content = (
     <HistoryListItemContent

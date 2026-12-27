@@ -8,6 +8,7 @@ import { CoreApiRequestError } from "@/lib/clients/core.client";
 import { newsletterService } from "@/lib/services/newsletter.service";
 
 import { NewsletterPageShell } from "../components/newsletter-page-shell";
+import { NewsletterTabs } from "../components/newsletter-tabs";
 import {
   loadNewsletterProject,
   newsletterWorkspacePage,
@@ -33,10 +34,7 @@ export default async function NewsletterIssuesPage({
 
   const scope = await loadNewsletterProject(searchParams);
   if (!scope.project) {
-    return newsletterWorkspacePage({
-      unavailable: scope.unavailable,
-      showSearch: true,
-    });
+    return newsletterWorkspacePage({ unavailable: scope.unavailable });
   }
   const { project } = scope;
   const newsletter = await newsletterService.getSettings(project.id);
@@ -68,11 +66,16 @@ export default async function NewsletterIssuesPage({
   return (
     <NewsletterPageShell
       cmoProjectId={project.cmo ? project.id : undefined}
-      navigationLabel={t("navigation")}
-      tabs={getNewsletterTabs(project.id, true, t, project.cmo)}
-      title={page("title")}
+      ownHeader
     >
       <Issues
+        title={page("title")}
+        tabs={
+          <NewsletterTabs
+            ariaLabel={t("navigation")}
+            tabs={getNewsletterTabs(project.id, true, t, project.cmo)}
+          />
+        }
         projectId={project.id}
         issues={response.data}
         pagination={response.meta.pagination}

@@ -267,6 +267,7 @@ function renderRecents(
     onOpenDeleteDialog: vi.fn(),
     onRenameFile: vi.fn().mockResolvedValue(undefined),
     onOpenCopyDialog: vi.fn(),
+    onClearSearch: vi.fn(),
     onUpload: vi.fn(),
     uploading: false,
     onOpenWorkspace: vi.fn(),

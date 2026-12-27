@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import {
   Tooltip,
   TooltipContent,
@@ -149,7 +150,7 @@ export function DriveFolderNav({
       </div>
 
       {rows.length > 0 ? (
-        <div className="bg-card-background rounded-xl p-1.5">
+        <div className={cn(LIST_BOX_CLASS, "p-1.5")}>
           <ul
             className="grid grid-cols-1 gap-1 @lg:grid-cols-2 @3xl:grid-cols-3"
             data-testid="drive-folder-children"
@@ -160,7 +161,7 @@ export function DriveFolderNav({
               const button = (
                 <button
                   type="button"
-                  className="group hover:bg-background focus-visible:ring-ring flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
+                  className="group hover:bg-card-background-hover focus-visible:ring-ring flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
                   title={isRoom ? undefined : row.label}
                   onClick={row.onOpen}
                 >

@@ -131,22 +131,19 @@ export function AboutList({
 export function AgentProfileSkeleton() {
   return (
     <div className={AGENTS_PAGE_CLASS}>
-      <div className="flex flex-col gap-4 px-1">
+      <div className="flex flex-col gap-4">
         <Skeleton className="h-5 w-24" />
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2">
             <Skeleton className="size-12 rounded-full" />
-            <div className="flex flex-col gap-2">
-              <Skeleton className="h-8 w-48" />
-              <Skeleton className="h-4 w-32" />
-            </div>
+            <Skeleton className="h-5 w-48" />
           </div>
           <Skeleton className="h-8 w-32" />
         </div>
       </div>
       {Array.from({ length: 2 }, (_, index) => (
-        <div key={index} className="flex flex-col gap-4">
-          <Skeleton className="mx-1 h-6 w-32" />
+        <div key={index} className="flex flex-col gap-3">
+          <Skeleton className="h-6 w-32" />
           <div className={HOLDER_CLASS}>
             <Skeleton className="h-24 w-full rounded-lg" />
           </div>

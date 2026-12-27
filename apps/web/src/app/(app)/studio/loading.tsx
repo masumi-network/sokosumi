@@ -1,37 +1,27 @@
 import { getTranslations } from "next-intl/server";
 
-import {
-  HOLDER_CLASS,
-  HOLDER_ITEM_CLASS,
-} from "@/components/ui/holder-surface";
+import { PageHeaderSkeleton } from "@/components/list-page-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
 
 export default async function StudioLoading() {
-  const t = await getTranslations("Components.Ui");
+  const [t, tStudio] = await Promise.all([
+    getTranslations("Components.Ui"),
+    getTranslations("App.Studio"),
+  ]);
 
   return (
     <div
       aria-busy="true"
       aria-live="polite"
       role="status"
-      className="flex w-full flex-col gap-4"
+      className="flex w-full flex-1 flex-col"
     >
       <span className="sr-only">{t("loading")}</span>
-      <Skeleton aria-hidden className="h-10 w-full" />
-      <div
+      <PageHeaderSkeleton title={tStudio("title")} />
+      <Skeleton
         aria-hidden
-        className={cn(
-          HOLDER_CLASS,
-          "grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3",
-        )}
-      >
-        {Array.from({ length: 3 }, (_, index) => (
-          <div key={index} className={cn(HOLDER_ITEM_CLASS, "p-3")}>
-            <Skeleton className="aspect-square w-full" />
-          </div>
-        ))}
-      </div>
+        className="-mb-4 min-h-96 flex-1 rounded-t-xl rounded-b-none"
+      />
     </div>
   );
 }

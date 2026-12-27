@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
 import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
+import { PageHeader } from "@/components/page-header";
 import { PageQuerySearchField } from "@/components/page-query-search-field";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
 import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
@@ -42,7 +43,8 @@ export default async function SeoPage({
   const t = await getTranslations("App.Seo");
   if ((await getRequestNetwork()).network === PREPROD) {
     return (
-      <WorkspacePageShell title={t("title")}>
+      <WorkspacePageShell>
+        <PageHeader title={t("title")} />
         <MainnetOnlyNotice />
       </WorkspacePageShell>
     );
@@ -52,7 +54,8 @@ export default async function SeoPage({
   if (!parsed.success) {
     const scope = seoPageQuerySchema.shape.projectId.safeParse(raw.projectId);
     return (
-      <WorkspacePageShell title={t("title")}>
+      <WorkspacePageShell>
+        <PageHeader title={t("title")} />
         <SeoPageError
           invalidFilters
           resetHref={seoIndexHref(scope.data ?? null)}
@@ -97,7 +100,7 @@ export default async function SeoPage({
           }
         : await loadSeoAuditIndex({ ...filters, cursor });
       return (
-        <WorkspacePageShell title={t("title")}>
+        <WorkspacePageShell>
           <RefreshPrefetchedPage />
           <SeoAuditIndex
             key={JSON.stringify([projectId, cursor, archived])}
@@ -150,12 +153,14 @@ export default async function SeoPage({
     const auditSwitch = await seoAuditSwitchFor(owner, status);
     if (auditSwitch)
       return (
-        <WorkspacePageShell title={t("title")}>
+        <WorkspacePageShell>
+          <PageHeader title={t("title")} />
           <SeoWorkspaceSwitchDialog {...auditSwitch} />
         </WorkspacePageShell>
       );
     return (
-      <WorkspacePageShell title={t("title")}>
+      <WorkspacePageShell>
+        <PageHeader title={t("title")} />
         <SeoPageError
           resetHref={seoIndexHref(projectId ?? null)}
           listProjectId={projectId}

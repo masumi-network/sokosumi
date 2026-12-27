@@ -126,9 +126,7 @@ export default async function ProjectDesignPage({
               className="space-y-2"
               data-testid="project-design-document"
             >
-              <h2 className="text-muted-foreground text-xs font-medium">
-                {t("design.document")}
-              </h2>
+              <h2 className="text-sm font-semibold">{t("design.document")}</h2>
               {"markdown" in loaded ? (
                 <DesignMdDocument
                   markdown={loaded.markdown}

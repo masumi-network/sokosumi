@@ -2,32 +2,27 @@ import { Building2, ShieldCheck } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
+import { PageHeader } from "@/components/page-header";
 
 /**
- * One Company page: its panels, content first, like Tasks and Contacts. The
- * sidebar names the page, so the `h1` is the shell's and read only by screen
- * readers. Actions sit in a toolbar row above the panels.
+ * One Company page: the header every list page has, then its panels.
  */
 export function CompanyPage({
   title,
   actions,
+  search,
   children,
 }: {
   title: string;
   actions?: ReactNode;
+  search?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <WorkspacePageShell title={title}>
-      <div className="flex min-w-0 flex-col gap-3">
-        {actions ? (
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-            {actions}
-          </div>
-        ) : null}
-        {children}
-      </div>
+    <WorkspacePageShell>
+      <PageHeader title={title} actions={actions} search={search} />
+      <div className="flex min-w-0 flex-col gap-3">{children}</div>
     </WorkspacePageShell>
   );
 }
@@ -37,7 +32,8 @@ export async function PersonalWorkspaceNotice({ title }: { title: string }) {
   const t = await getTranslations("App.Company");
   return (
     <CompanyPage title={title}>
-      <EmptyState
+      <PageEmpty
+        kind="first"
         icon={Building2}
         title={t("personalWorkspaceTitle")}
         description={t("personalWorkspace")}
@@ -51,7 +47,8 @@ export async function OwnerOnlyNotice({ title }: { title: string }) {
   const t = await getTranslations("App.Company");
   return (
     <CompanyPage title={title}>
-      <EmptyState
+      <PageEmpty
+        kind="first"
         icon={ShieldCheck}
         title={t("ownerOnlyTitle")}
         description={t("ownerOnly")}

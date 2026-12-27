@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
 import { RefreshOnNewMail } from "../refresh-on-new-mail.client";
@@ -16,11 +17,16 @@ export default async function MailboxLayout({
   list: ReactNode;
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
+  const [{ id }, t] = await Promise.all([
+    params,
+    getTranslations("App.Mailboxes"),
+  ]);
   return (
     <>
       <RefreshOnNewMail mailboxId={id} />
-      <MailboxPanes list={list}>{children}</MailboxPanes>
+      <MailboxPanes title={t("title")} list={list}>
+        {children}
+      </MailboxPanes>
     </>
   );
 }

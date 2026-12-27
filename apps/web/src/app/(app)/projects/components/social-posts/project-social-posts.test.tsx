@@ -28,6 +28,7 @@ import {
   useSocialCompose,
 } from "@/app/social/components/social-compose-context";
 import { SOCIAL_POST_PROVIDERS } from "@/components/social-platform-filter";
+import { SEGMENTED_TABS_LIST_CLASS_NAME } from "@/components/ui/tabs";
 import { SocialProviderAvailabilityProvider } from "@/contexts/social-provider-availability-context";
 import { completeComposioAuthCallbackAction } from "@/lib/actions/composio/action";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
@@ -1991,7 +1992,7 @@ describe("ProjectSocialPosts", () => {
     expect(refreshMock).toHaveBeenCalledOnce();
   });
 
-  it("sizes the tab row like Tasks: content-width pills, action on the right", () => {
+  it("puts the shared switch and the action in the page header, under one title", () => {
     render(
       <ProjectSocialPosts
         accounts={<p>Accounts panel</p>}
@@ -2000,28 +2001,20 @@ describe("ProjectSocialPosts", () => {
         connections={[buildConnection()]}
         posts={[FAILED_POST]}
         projectId={PROJECT_ID}
+        title="Social"
       />,
     );
 
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    const header = screen
+      .getByRole("heading", { level: 1, name: "Social" })
+      .closest("header");
     const tablist = screen.getByRole("tablist");
-    expect(tablist).toHaveClass(
-      "w-fit",
-      "bg-card-background",
-      "@max-[42rem]:w-full",
+    expect(tablist).toHaveClass(...SEGMENTED_TABS_LIST_CLASS_NAME.split(" "));
+    expect(header).toContainElement(tablist);
+    expect(header).toContainElement(
+      screen.getByRole("button", { name: "Page action" }),
     );
-    // A narrow row fits every tab as an icon instead of scrolling sideways.
-    expect(tablist).not.toHaveClass("max-sm:overflow-x-auto");
-    expect(tablist).not.toHaveClass("min-h-11", "flex-1");
-    expect(tablist.parentElement).toHaveClass(
-      "@container",
-      "min-w-0",
-      "flex-1",
-    );
-    expect(tablist.parentElement?.parentElement).toHaveClass("justify-between");
-    for (const tab of screen.getAllByRole("tab")) {
-      expect(tab).not.toHaveClass("min-h-11");
-    }
-    expect(screen.getByRole("button", { name: "Page action" })).toBeVisible();
   });
 
   it("opens a linked draft preview without changing the calendar tab", async () => {

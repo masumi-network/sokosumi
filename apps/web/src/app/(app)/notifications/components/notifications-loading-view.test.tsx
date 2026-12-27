@@ -31,7 +31,7 @@ describe("NotificationsPageSkeleton", () => {
     const inCard = card?.querySelectorAll('[data-slot="skeleton"]').length ?? 0;
 
     expect(card).not.toBeNull();
-    expect(all - inCard).toBe(2);
+    expect(all - inCard).toBe(3);
   });
 });
 
@@ -50,7 +50,7 @@ describe("NotificationsListSkeleton", () => {
       expect(row.querySelectorAll('[data-slot="skeleton"]').length).toBe(3);
     }
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(
-      18,
+      15,
     );
   });
 
@@ -76,12 +76,4 @@ describe("NotificationsListSkeleton", () => {
 
   // The live card grows a view strip the moment the list mounts. Without
   // bones for it, every row below steps down by the strip's height.
-  it("keeps the view strip above the rows", () => {
-    render(<NotificationsListSkeleton />);
-    const list = screen.getByTestId("notifications-loading-list");
-    const strip = list.previousElementSibling;
-
-    expect(strip).not.toBeNull();
-    expect(strip?.querySelectorAll('[data-slot="skeleton"]').length).toBe(3);
-  });
 });

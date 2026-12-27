@@ -1,8 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { DisclosureContent, DisclosureTrigger } from "@/components/disclosure";
+import { usePageSearchQuery } from "@/components/page-list-search";
 import { Collapsible } from "@/components/ui/collapsible";
 
 /** Archived bots, folded under one quiet row at the end of the section. */
@@ -15,8 +16,11 @@ export function ArchivedFold({
   count: string;
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
+  // A closed fold would hide what the page's search found in it.
+  const searching = usePageSearchQuery() !== "";
   return (
-    <Collapsible>
+    <Collapsible open={open || searching} onOpenChange={setOpen}>
       <DisclosureTrigger className="text-muted-foreground hover:text-foreground mx-1 mt-1 text-xs font-medium">
         {label}
         <span className="tabular-nums">{count}</span>

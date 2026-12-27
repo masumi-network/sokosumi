@@ -166,9 +166,9 @@ The guide's shared neutrals (White, Neutral 50 to 950, Black) behind the role ra
 `globals.css`. Three steps leave the guide's role table to stay AA: light
 `--muted-foreground` is Neutral 600 (Neutral 500 is 4.35:1 on the panel), `--input` is
 Neutral 500 in both themes (the guide's field border is under 3:1), and dark
-`--quaternary`/`--quinary` sit one step deeper so muted text clears 4.5:1 on them. Pages stack three surfaces (see **Page surfaces** under Layout):
-white `--background`, the light-gray `--card-background` panel, and white components with a
-`--border` hairline on top of it. Default border = `--border`; `--input` is a separate, stronger
+`--quaternary`/`--quinary` sit one step deeper so muted text clears 4.5:1 on them. Pages are white
+`--background` and hold white boxes with a `--border` hairline (see **Page surfaces** under
+Layout); the light-gray `--card-background` stays for board columns, tracks and chips. Default border = `--border`; `--input` is a separate, stronger
 boundary for fields (input, textarea, select, checkbox, radio). Labelled controls (outline
 buttons, toggles, triggers, option cards) take the soft `--control-border`. The base layer applies `border-border` + `outline-ring` to all elements.
 
@@ -258,30 +258,70 @@ never hardcoded hex, never an opacity modifier on a colour utility.
   forms/content `sm:grid-cols-2`.
 ### Page surfaces
 
-Every app page uses the same three layers. The Tasks board is the reference.
+Every app page is white, and what it lists stands in white boxes with a thin line. The
+classes live in `components/ui/holder-surface.ts`, the joining rules in
+`app/page-surfaces.css`.
 
 1. **Page:** white `bg-background`. Only the sidebar and the top bar differ.
-2. **Panel:** `bg-card-background rounded-xl`, **no border**. Panels hold the page's main
-   content: a board column, a list, a group of settings. Use `HOLDER_CLASS`
-   (`components/ui/holder-surface.ts`), padding `p-2` (lists) or `p-3` (settings).
-3. **Component:** white again, with a light-gray border: `HOLDER_ITEM_CLASS`
-   (`bg-background rounded-lg border border-border`; hover `HOLDER_ITEM_HOVER_CLASS`) for
-   list rows and Task cards, or the `Card` component (`bg-card rounded-xl border`) for a form
-   or settings block.
+2. **Box:** `LIST_BOX_CLASS` (`border-border overflow-clip rounded-xl border`), no fill. It
+   holds a list, a table or an empty state. Records with fields to compare are a `ListTable`
+   of `ListRow`s (`components/list-table.tsx`): a 32px head, hairlines between rows, rows of
+   48px (36px compact). The title link covers its row; the row's actions sit above it.
+   Columns drop out as the list narrows, so a row must read well with only its title.
+3. **Items:** `HOLDER_CLASS` around `HOLDER_ITEM_CLASS` items, for rows and cards that are not
+   a table. The holder has no look of its own. Stacked items (`flex flex-col`, or a `ul`)
+   join into one box with hairlines; in a grid each item keeps its own box. Items that open
+   something take `HOLDER_ITEM_HOVER_CLASS`. A form or settings block is a `Card`.
 
-Never put a component straight on the white page (white on white with only a border), and
-never give a panel a border. A section label sits inside the panel, above its components, in
-`text-muted-foreground text-xs font-medium`.
+Do not put a gray panel behind a list, and do not put a box inside a box. A section label sits
+above its box, in `text-muted-foreground text-xs font-medium`.
+
+The one exception is the Tasks board: its columns are borderless `bg-card-background
+rounded-xl` panels, because a column is a place to drop a card, also when it is empty. The
+cards on it are white with a line.
 
 ```tsx
-// The pattern, as the Tasks board, Files, Schedules and Projects draw it.
-<div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>   {/* layer 2: light gray, no border */}
-  <h2 className="text-muted-foreground px-2 pt-1 text-xs font-medium">Yesterday</h2>
-  <Link className={cn(HOLDER_ITEM_CLASS, HOLDER_ITEM_HOVER_CLASS, "px-4 py-3")}>
-    {/* layer 3: white, bordered */}
-  </Link>
+<ListTable label={t("title")} title={t("columns.name")} columns={columns}>
+  {projects.map((project) => (
+    <ListRow key={project.id} columns={columns} href={href} title={project.name} cells={cells} />
+  ))}
+</ListTable>
+
+// Not a table: the items join into one box by themselves.
+<div className={cn(HOLDER_CLASS, "flex flex-col")}>
+  <Link className={cn(HOLDER_ITEM_CLASS, HOLDER_ITEM_HOVER_CLASS, "px-4 py-3")} />
 </div>
 ```
+
+**Nothing to list** is a `PageEmpty` (`components/common/page-empty.tsx`) in the same box,
+where the list would stand. `kind="first"`: nothing exists yet, with the button that makes the
+first one. `kind="none"`: nothing matches, with the button that clears the search or filter.
+`kind="error"`: it did not load, with a retry.
+
+While a page loads, `PageHeaderSkeleton` and `ListTableSkeleton`
+(`components/list-page-skeleton.tsx`) keep the sizes of the loaded page, so nothing moves.
+
+### Page header
+
+Every page the sidebar opens starts with a `PageHeader` (`components/page-header.tsx`). Each
+kind of control has one place, so nothing moves from page to page.
+
+- **Row 1:** the title at the left, with an optional mark before it and a badge or count after
+  it. At the right end, always in this order: buttons (the primary one last), search, the ⋯
+  menu.
+- **Row 2:** tabs at the left; filters, then views (list, grid, calendar, map) at the right. A
+  page without any of them has no second row.
+- **Heights:** every control is 40px on a phone and 32px from `md`. `page-surfaces.css` sets
+  this on `[data-page-header]`, so pass no height classes. From `md` the header takes 92px, or
+  48px with one row.
+- **Search:** one `PageSearchField inHeader`. It is the field itself drawn as an icon: it opens
+  on a click or on Ctrl/⌘F, and stays open while it holds a query. On a phone the open field
+  takes a row of its own under the title. Escape clears it, then closes it. A page where
+  search could only find text on the page gets no field; the browser's own find does that.
+- **Leave out what cannot work yet.** A page with nothing in it passes no search, filters or
+  views, and no tabs when nothing exists at all. When only the open tab is empty, the tabs
+  stay. The header drops its create button while the empty state holds that button.
+- **One `h1`:** the header draws it. Page content starts at `h2`.
 
 ### Fill the width
 
@@ -579,8 +619,8 @@ primary on a neutral background. Brand names are always lowercase.
   colours (charts, status) appear only when they communicate.
 - Use Inter (all weights), sentence case, the alignment rules above, the Tailwind type scale.
 - Separate sections with full-bleed segmented lines; lean on borders, not glow or blur.
-- Build pages from the three layers: white page, borderless light-gray panel, white bordered
-  components. Fill the width of `main`.
+- Build pages from a `PageHeader` and white boxes with a thin line on the white page. Fill the
+  width of `main`.
 - Reuse the documented focus rings; give every icon-only control an `aria-label`.
 - Reference semantic tokens; edit values in `globals.css` (no JS config).
 
@@ -599,4 +639,4 @@ primary on a neutral background. Brand names are always lowercase.
 - Glow or `backdrop-blur` on product chrome (guide 5.5).
 - Going above `z-50` outside the two listed surfaces, or hardcoding hex / px radii.
 - A centred `mx-auto max-w-*` page column (outside the entry page and chat room exceptions in
-  **Fill the width**), a bordered panel, or a white component sitting directly on the white page.
+  **Fill the width**), a gray panel behind a list, or a box inside a box.

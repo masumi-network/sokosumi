@@ -5,6 +5,8 @@ import { ProjectScopeRequired } from "@/app/components/project-scope/project-sco
 import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
 import { CmoProjectBanner } from "@/components/cmo-project-banner";
 import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
+import { PageHeader } from "@/components/page-header";
+import { PageListSearchField } from "@/components/page-list-search-field";
 import { PREPROD } from "@/lib/network/network-choice";
 import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { loadCompetitorsPage } from "./competitors-page-data";
@@ -44,7 +46,8 @@ export default async function CompetitorsPage({
   const t = await getTranslations("App.Competitors");
   if ((await getRequestNetwork()).network === PREPROD) {
     return (
-      <WorkspacePageShell title={t("title")}>
+      <WorkspacePageShell>
+        <PageHeader title={t("title")} />
         <MainnetOnlyNotice />
       </WorkspacePageShell>
     );
@@ -55,11 +58,12 @@ export default async function CompetitorsPage({
 
   if (!page) {
     return (
-      <WorkspacePageShell title={t("title")}>
+      <WorkspacePageShell>
         <ProjectScopeRequired
           body={projectId ? t("pickUnavailable") : t("pickBody")}
+          page="competitors"
+          pageTitle={t("title")}
           testId="competitors-no-project"
-          title={t("pickTitle")}
         />
       </WorkspacePageShell>
     );
@@ -80,36 +84,49 @@ export default async function CompetitorsPage({
   );
 
   return (
-    <WorkspacePageShell title={t("title")}>
-      <div className="flex flex-col gap-4">
-        {readOnly ? <CmoProjectBanner projectId={project.id} /> : null}
-        {competitors.competitors.length === 0 && !readOnly ? (
+    <WorkspacePageShell>
+      {competitors.competitors.length === 0 && !readOnly ? (
+        <>
+          <PageHeader title={t("title")} />
           <CompetitorsStart
             creditsPerCompetitor={competitors.check.creditsPerCompetitor}
             limit={competitors.limit}
             projectId={project.id}
             projectName={project.name}
           />
-        ) : (
-          <>
-            <CompetitorsCheckBar
-              check={competitors.check}
-              competitorCount={competitors.competitors.length}
-              projectId={project.id}
-              readOnly={readOnly}
-            />
-            <div className="grid items-start gap-4 xl:grid-cols-3">
-              {watchingFirst ? watchList : null}
-              <div className="flex min-w-0 flex-col gap-4 xl:col-span-2">
-                <CompetitorsThisWeek data={competitors} />
-                <CompetitorsFindings data={competitors} />
-                <CompetitorsScoreboard data={competitors} />
+        </>
+      ) : (
+        <>
+          <CompetitorsCheckBar
+            check={competitors.check}
+            competitorCount={competitors.competitors.length}
+            projectId={project.id}
+            readOnly={readOnly}
+            search={
+              competitors.competitors.length > 0 ||
+              competitors.signals.length > 0 ||
+              competitors.feed?.items.length ? (
+                <PageListSearchField />
+              ) : null
+            }
+          >
+            {readOnly ? (
+              <div className="pb-4">
+                <CmoProjectBanner projectId={project.id} />
               </div>
-              {watchingFirst ? null : watchList}
+            ) : null}
+          </CompetitorsCheckBar>
+          <div className="grid items-start gap-4 xl:grid-cols-3">
+            {watchingFirst ? watchList : null}
+            <div className="flex min-w-0 flex-col gap-4 xl:col-span-2">
+              <CompetitorsThisWeek data={competitors} />
+              <CompetitorsFindings data={competitors} />
+              <CompetitorsScoreboard data={competitors} />
             </div>
-          </>
-        )}
-      </div>
+            {watchingFirst ? null : watchList}
+          </div>
+        </>
+      )}
     </WorkspacePageShell>
   );
 }
