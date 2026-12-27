@@ -176,19 +176,20 @@ jobs:
 
   # Advisory pilot: the Playwright journeys a pull request adds or changes,
   # on the nightly's stack, capped at 10 minutes. A change to shared page
-  # chrome (`page-chrome`) runs the whole suite in the nightly's four shards.
+  # chrome (`page-chrome`) runs the whole suite in the nightly's four shards,
+  # as does an empty output: only an explicit 'false' narrows the run.
   # Not required; promote it in the ruleset after a clean week. Pull requests
   # only: the selection diffs the merge commit against its base parent.
   web-e2e:
     name: Web journeys (changed)
     needs: changes
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && (needs.changes.outputs.e2e != 'false' || needs.changes.outputs.page-chrome == 'true') }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && (needs.changes.outputs.e2e != 'false' || needs.changes.outputs.page-chrome != 'false') }}
     uses: ./.github/workflows/web-e2e-journeys.yml
     with:
-      changed-only: ${{ needs.changes.outputs.page-chrome != 'true' }}
-      shards: ${{ needs.changes.outputs.page-chrome == 'true' && '[1, 2, 3, 4]' || '[1]' }}
+      changed-only: ${{ needs.changes.outputs.page-chrome == 'false' }}
+      shards: ${{ needs.changes.outputs.page-chrome != 'false' && '[1, 2, 3, 4]' || '[1]' }}
       advisory: true
-      timeout-minutes: ${{ needs.changes.outputs.page-chrome == 'true' && 30 || 10 }}
+      timeout-minutes: ${{ needs.changes.outputs.page-chrome != 'false' && 30 || 10 }}
 
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on

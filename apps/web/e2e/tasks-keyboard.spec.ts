@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-
+import { openFirstTask } from "./first-task.ts";
 import { collectPageErrors, test, touchBelowDesktop } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
@@ -17,17 +17,14 @@ test.use({
 
 test("Tab reaches the details, Create and Edit put focus to work", async ({
   signedInPage: page,
-}) => {
+}, testInfo) => {
+  const size = testInfo.project.name;
   const errors = collectPageErrors(page);
 
   await page.goto("/tasks");
   await rejectNonEssentialCookies(page);
 
-  // A new workspace has no Tasks: the page holds its own New task button.
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: "New task" })
-    .click();
+  await openFirstTask(page, size);
   const dialog = page.getByRole("dialog", { name: "New task" });
   await expect(
     dialog.getByRole("textbox", { name: "Task name" }),

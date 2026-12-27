@@ -82,4 +82,15 @@ describe("CI path filters", () => {
       assert.ok(matches(filters.e2e, file), file);
     }
   });
+
+  it("narrows Web journeys only when page-chrome is explicitly false", () => {
+    const workflow = readFileSync(
+      path.join(repoRoot, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    const reads = workflow.match(/outputs\.page-chrome [!=]= '\w+'/g);
+
+    assert.equal(reads?.length, 4);
+    for (const read of reads) assert.match(read, /'false'$/);
+  });
 });

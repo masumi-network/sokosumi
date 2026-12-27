@@ -268,9 +268,12 @@ describe("useAgentsSectionNav", () => {
     // The page header still sits above the bar, which has not stuck yet.
     page.nav.getBoundingClientRect = () => ({ bottom: 156 }) as DOMRect;
     Object.defineProperty(page.nav, "offsetHeight", { value: 100 });
+    // Stuck, it sits below the scroller's padding and its own `top` offset.
+    page.main.style.paddingTop = "12.4px";
+    page.nav.style.top = "8px";
     const { unmount } = renderHook(() => useAgentsSectionNav(page.nav, IDS));
 
-    expect(page.main.style.scrollPaddingTop).toBe("100px");
+    expect(page.main.style.scrollPaddingTop).toBe("120px");
 
     unmount();
     expect(page.main.style.scrollPaddingTop).toBe("");

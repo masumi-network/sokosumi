@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-
+import { openFirstTask } from "./first-task.ts";
 import {
   collectPageErrors,
   expectNoSidewaysScroll,
@@ -82,10 +82,7 @@ test("a new user finds a tag and its Tasks in search", async ({
     page.getByRole("heading", { name: "No tasks yet" }),
   ).toBeVisible();
 
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: "New task" })
-    .click();
+  await openFirstTask(page, size);
   const newTask = page.getByRole("dialog", { name: "New task" });
   await newTask.getByRole("combobox", { name: /^Assignee:/ }).click();
   await page.keyboard.type("E2E Tester");

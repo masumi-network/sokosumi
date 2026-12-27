@@ -19,6 +19,7 @@ const {
   toast,
   update,
   quietCount,
+  refetching,
   getContact,
   saveContact,
   savedWrite,
@@ -38,6 +39,7 @@ const {
   ),
   savedWrite: vi.fn(),
   quietCount: { current: 0 },
+  refetching: { current: false },
   getContact: vi.fn(),
   saveContact: vi.fn(),
   setStage: vi.fn(),
@@ -180,6 +182,8 @@ vi.mock("./use-contacts-data", () => ({
     isPending: false,
     isPlaceholderData: false,
     error: null,
+    isFetching: refetching.current,
+    isFetchedAfterMount: !refetching.current,
     hasNextPage: false,
     isFetchingNextPage: false,
     fetchNextPage: vi.fn(),
@@ -204,6 +208,7 @@ beforeEach(() => {
   getContact.mockReset();
   saveContact.mockReset();
   quietCount.current = 0;
+  refetching.current = false;
 });
 
 function renderSmartList(searchParams = "?list=list-leads") {
@@ -283,6 +288,26 @@ describe("search with a bulk selection", () => {
       );
     },
   );
+});
+
+describe("cached empty list", () => {
+  it("shows loading, not a second add button, while it is refetched", () => {
+    rows.current = [];
+    refetching.current = true;
+    renderSmartList("");
+
+    expect(screen.getByRole("status")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "toolbar.add" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "addByHand" })).toBeNull();
+  });
+
+  it("leaves adding to the empty state once the answer is in", () => {
+    rows.current = [];
+    renderSmartList("");
+
+    expect(screen.getByRole("button", { name: "addByHand" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "toolbar.add" })).toBeNull();
+  });
 });
 
 describe("ContactsWorkspace bulk relationship", () => {
