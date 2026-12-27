@@ -14,6 +14,7 @@ import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { Network } from "@/lib/network";
+import { DAILY_LIMIT_PAUSE_COMMENT } from "@/lib/soko-bot/daily-credit-cap";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { TASK_X402_MAX_SIGN_DISPATCH_DELAY_MS } from "@/services/task-x402-payment.replay";
 import { createX402DemandFingerprint } from "@/services/task-x402-payment.replay-demand";
@@ -506,7 +507,12 @@ function signedNodePayment(overrides: Partial<Record<string, unknown>> = {}) {
 function createTxMock(): TxMock {
   return {
     // VERIFIED replay takes FOR UPDATE before returning the stored header.
-    $queryRaw: vi.fn().mockResolvedValue([{ "?column?": 1 }]),
+    // No bot with a daily limit created or assigned the Task.
+    $queryRaw: vi.fn(async (sql: readonly string[]) =>
+      sql.join("").includes(`"dailyCreditCap" IS NOT NULL`)
+        ? []
+        : [{ "?column?": 1 }],
+    ),
     $executeRaw: vi.fn().mockResolvedValue(1),
     projectSeoAnalysis: { findUnique: vi.fn().mockResolvedValue(null) },
     taskX402Payment: {
@@ -3899,6 +3905,33 @@ describe("POST /{id}/x402-payments", () => {
         }),
       );
       expect(publishTaskEventDataMock).toHaveBeenCalled();
+    });
+
+    it("pauses the task over its bot's daily limit before the debit, and says so", async () => {
+      const app = createApp(COWORKER_AGENT_CONTEXT);
+      tx.$queryRaw.mockResolvedValue([
+        { id: "bot_1", workspaceId: "ws_1", dailyCreditCap: 0, cents: 0n },
+      ]);
+      tx.taskEvent.create.mockResolvedValue({
+        id: "evt_pause",
+        taskId: TASK_ID,
+        createdAt: new Date(),
+      });
+
+      const response = await postPayment(app, validBody());
+
+      expect(response.status).toBe(422);
+      expect(await response.json()).toMatchObject({
+        kind: CORE_API_ERROR_KINDS.INSUFFICIENT_BALANCE,
+        message: DAILY_LIMIT_PAUSE_COMMENT,
+        attemptedCredits: 0.5,
+      });
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+      expect(tx.taskEvent.create).toHaveBeenLastCalledWith({
+        data: expect.objectContaining({ comment: DAILY_LIMIT_PAUSE_COMMENT }),
+      });
+      expect(tx.taskX402Payment.create).not.toHaveBeenCalled();
+      expect(payX402Mock).not.toHaveBeenCalled();
     });
 
     it.each([

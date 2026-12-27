@@ -39,6 +39,7 @@ import { created, unprocessableWithData } from "@/helpers/response";
 import { resolveTaskEventActorFields } from "@/helpers/task-event-actor";
 import {
   applyGuardedTaskStatusUpdate,
+  explainDailyLimitPause,
   linkTaskEventCharge,
 } from "@/helpers/task-event-charge";
 import { recordTaskCommentMentions } from "@/helpers/task-event-mentions";
@@ -75,6 +76,10 @@ import {
   crawlStepAlreadyCharged,
   prepareAuditSettlement,
 } from "@/lib/seo/audit-settlement";
+import {
+  DAILY_LIMIT_PAUSE_COMMENT,
+  isPausedByDailyLimit,
+} from "@/lib/soko-bot/daily-credit-cap";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
 import {
   isAgentAuthContext,
@@ -146,6 +151,10 @@ function mountTaskEventRoute(
             "expectedContext" in payload ? payload.expectedContext : undefined,
           );
 
+    /** The Task's status at the first attempt: a conflict runs `writeEvent` again. */
+    let firstStatus: TaskStatus | undefined;
+    /** Stays true once an attempt read a limit pause, even if a newer pause replaced it. */
+    let resumesCharge = false;
     const writeEvent = async (
       tx: Prisma.TransactionClient,
       checkedStart?: string,
@@ -250,6 +259,15 @@ function mountTaskEventRoute(
       }
 
       requireExpectedTaskStatus(task.status, body.expectedStatus);
+      firstStatus ??= task.status;
+      // Someone else, or a credit grant, resumed the paused Task meanwhile: a
+      // READY on top would start its work over.
+      if (
+        !isAgent &&
+        status === TaskStatus.READY &&
+        firstStatus === TaskStatus.OUT_OF_CREDITS
+      )
+        requireExpectedTaskStatus(task.status, firstStatus);
       if (status !== undefined)
         comment = requireAllowedStatusChange({
           task,
@@ -290,8 +308,21 @@ function mountTaskEventRoute(
       let eventStatus: TaskStatus | null = crawlStepCharged
         ? TaskStatus.FAILED
         : (status ?? null);
+      // A person sends a Task on that a bot's daily limit paused. Its work may
+      // be done, so the Coworker retries the charge, as after a top-up: READY
+      // would start the work, and an SEO audit's costs, a second time.
+      if (
+        !isAgent &&
+        status === TaskStatus.READY &&
+        task.status === TaskStatus.OUT_OF_CREDITS &&
+        task.assigneeId !== null
+      ) {
+        resumesCharge ||= await isPausedByDailyLimit(tx, taskId);
+        if (resumesCharge) eventStatus = TaskStatus.CREDITS_TOPPED_UP;
+      }
       let chargedMasumiPayment = false;
       let pausedForInsufficientBalance = false;
+      let overDailyLimit: true | undefined;
       let chargedScope: NetworkScope | undefined;
       /** Preprod's generation at admission: the claim's fence. */
       let preprodGeneration: number | undefined;
@@ -372,6 +403,7 @@ function mountTaskEventRoute(
           eventStatus = settled.eventStatus;
           pausedForInsufficientBalance =
             settled.eventStatus === TaskStatus.OUT_OF_CREDITS;
+          overDailyLimit = settled.overDailyLimit;
         }
       }
 
@@ -403,6 +435,7 @@ function mountTaskEventRoute(
           ...(agentName !== undefined && { agentName }),
         },
       });
+      if (overDailyLimit) await explainDailyLimitPause(tx, createdEvent);
       if (transactionId && chargedScope) {
         await linkTaskEventCharge({
           scope: chargedScope,
@@ -530,6 +563,7 @@ function mountTaskEventRoute(
         masumiPayment: payment,
         taskPaymentClaimId,
         pausedForInsufficientBalance,
+        overDailyLimit,
         chargedScope,
         preprodGeneration,
         approvedAuditCompletion,
@@ -870,7 +904,9 @@ function mountTaskEventRoute(
     // requester asked to create, so 422 with the pause event in `data`.
     if (pausedForInsufficientBalance) {
       return unprocessableWithData(c, parsedEvent, {
-        message: "Insufficient balance",
+        message: transactionResult.overDailyLimit
+          ? DAILY_LIMIT_PAUSE_COMMENT
+          : "Insufficient balance",
         kind: CORE_API_ERROR_KINDS.INSUFFICIENT_BALANCE,
         attemptedCredits: parsedEvent.credits ?? undefined,
         requestedStatus: body.status ?? null,

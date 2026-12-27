@@ -15,7 +15,10 @@ import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireDailyCredits } from "@/lib/soko-bot/daily-credit-cap";
+import {
+  requireDailyCredits,
+  requireTaskDailyCredits,
+} from "@/lib/soko-bot/daily-credit-cap";
 import { isCoworkerAuthContext, isSokoBotAuthContext } from "@/middleware/auth";
 import { jobSummarySchema } from "@/schemas/job.schema";
 import { createTaskJobRequestSchema } from "@/schemas/task.schema";
@@ -91,16 +94,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       c.req.valid("json");
 
     // A Soko Bot's daily limit, before the seller starts and again with the
-    // debit. Preprod hires charge no credits.
+    // debit: a Coworker's hire counts for the bot that gave it the Task.
+    // Preprod hires charge no credits.
     const requireWithinLimit = async (
       tx: Pick<Prisma.TransactionClient, "$queryRaw">,
       cents: bigint,
     ) => {
-      if (
-        isSokoBotAuthContext(authContext) &&
-        c.var.networkScope.network === "mainnet"
-      )
+      if (c.var.networkScope.network !== "mainnet") return;
+      if (isSokoBotAuthContext(authContext))
         await requireDailyCredits(tx, authContext.sokoBotId, cents);
+      else await requireTaskDailyCredits(tx, taskId, cents);
     };
 
     const job = await createAgentJobForUser({

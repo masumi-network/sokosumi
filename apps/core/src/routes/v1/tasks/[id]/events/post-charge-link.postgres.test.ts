@@ -536,9 +536,10 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
       expect(createHash("sha256").update(bodyBytes).digest("hex")).toBe(
         baseBodies[kind],
       );
+      // A charge reads once for the Soko Bots whose daily limit covers the Task.
       const base = onSplitLayout
-        ? { comment: 17, pause: 20, paid: 24, settlement: 37 }
-        : { comment: 17, pause: 21, paid: 25, settlement: 37 };
+        ? { comment: 17, pause: 21, paid: 25, settlement: 38 }
+        : { comment: 17, pause: 22, paid: 26, settlement: 38 };
       const paid = kind === "paid" || kind === "settlement";
       // Today's paid response loads the link in place of the debit's amount.
       const added = kind === "settlement" || (paid && onSplitLayout);

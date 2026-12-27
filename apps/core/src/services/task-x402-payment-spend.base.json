@@ -10669,6 +10669,10 @@
             "values": ["<paying person's Task>", "1", "0"]
           },
           {
+            "sql": "SELECT b.\"id\" FROM \"shared\".\"soko_bot\" b WHERE b.\"dailyCreditCap\" IS NOT NULL AND b.\"archivedAt\" IS NULL AND b.\"id\" IN ( SELECT k.\"creatorSokoBotId\" FROM \"shared\".\"task\" k WHERE k.\"id\" = $1 UNION SELECT t.\"sokoBotId\" FROM \"shared\".\"soko_bot_delegation\" d JOIN \"shared\".\"soko_bot_turn\" t ON t.\"id\" = d.\"turnId\" WHERE d.\"taskId\" = $2 AND d.\"action\" = 'assign_task') ORDER BY b.\"id\"",
+            "values": ["<paying person's Task>", "<paying person's Task>"]
+          },
+          {
             "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<paying person>", "<time>", "<time>", "20000000000"]
           },
@@ -11296,6 +11300,10 @@
             ]
           },
           {
+            "sql": "SELECT b.\"id\" FROM \"shared\".\"soko_bot\" b WHERE b.\"dailyCreditCap\" IS NOT NULL AND b.\"archivedAt\" IS NULL AND b.\"id\" IN ( SELECT k.\"creatorSokoBotId\" FROM \"shared\".\"task\" k WHERE k.\"id\" = $1 UNION SELECT t.\"sokoBotId\" FROM \"shared\".\"soko_bot_delegation\" d JOIN \"shared\".\"soko_bot_turn\" t ON t.\"id\" = d.\"turnId\" WHERE d.\"taskId\" = $2 AND d.\"action\" = 'assign_task') ORDER BY b.\"id\"",
+            "values": ["<Organization Task>", "<Organization Task>"]
+          },
+          {
             "sql": "SELECT \"shared\".\"enterprise_contract\".\"id\", \"shared\".\"enterprise_contract\".\"createdAt\", \"shared\".\"enterprise_contract\".\"updatedAt\", \"shared\".\"enterprise_contract\".\"organizationId\", \"shared\".\"enterprise_contract\".\"status\"::text, \"shared\".\"enterprise_contract\".\"periodCount\", \"shared\".\"enterprise_contract\".\"activatedAt\", \"shared\".\"enterprise_contract\".\"canceledAt\", \"shared\".\"enterprise_contract\".\"seats\", \"shared\".\"enterprise_contract\".\"centsPerMonth\", \"shared\".\"enterprise_contract\".\"oneTimeCents\", \"shared\".\"enterprise_contract\".\"oneTimeExpiresAt\", \"shared\".\"enterprise_contract\".\"paymentReference\", \"shared\".\"enterprise_contract\".\"notes\", \"shared\".\"enterprise_contract\".\"externalReference\" FROM \"shared\".\"enterprise_contract\" WHERE (\"shared\".\"enterprise_contract\".\"organizationId\" = $1 AND \"shared\".\"enterprise_contract\".\"status\" = CAST($2::text AS \"shared\".\"EnterpriseContractStatus\") AND \"shared\".\"enterprise_contract\".\"activatedAt\" IS NOT NULL) ORDER BY \"shared\".\"enterprise_contract\".\"updatedAt\" DESC LIMIT $3 OFFSET $4",
             "values": ["<Owner's Organization>", "active", "1", "0"]
           },
@@ -11746,6 +11754,10 @@
           {
             "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<pending person's Task>", "1", "0"]
+          },
+          {
+            "sql": "SELECT b.\"id\" FROM \"shared\".\"soko_bot\" b WHERE b.\"dailyCreditCap\" IS NOT NULL AND b.\"archivedAt\" IS NULL AND b.\"id\" IN ( SELECT k.\"creatorSokoBotId\" FROM \"shared\".\"task\" k WHERE k.\"id\" = $1 UNION SELECT t.\"sokoBotId\" FROM \"shared\".\"soko_bot_delegation\" d JOIN \"shared\".\"soko_bot_turn\" t ON t.\"id\" = d.\"turnId\" WHERE d.\"taskId\" = $2 AND d.\"action\" = 'assign_task') ORDER BY b.\"id\"",
+            "values": ["<pending person's Task>", "<pending person's Task>"]
           },
           {
             "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
@@ -12625,6 +12637,10 @@
             "values": ["<refused person's Task>", "1", "0"]
           },
           {
+            "sql": "SELECT b.\"id\" FROM \"shared\".\"soko_bot\" b WHERE b.\"dailyCreditCap\" IS NOT NULL AND b.\"archivedAt\" IS NULL AND b.\"id\" IN ( SELECT k.\"creatorSokoBotId\" FROM \"shared\".\"task\" k WHERE k.\"id\" = $1 UNION SELECT t.\"sokoBotId\" FROM \"shared\".\"soko_bot_delegation\" d JOIN \"shared\".\"soko_bot_turn\" t ON t.\"id\" = d.\"turnId\" WHERE d.\"taskId\" = $2 AND d.\"action\" = 'assign_task') ORDER BY b.\"id\"",
+            "values": ["<refused person's Task>", "<refused person's Task>"]
+          },
+          {
             "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<refused person>", "<time>", "<time>", "20000000000"]
           },
@@ -13321,6 +13337,13 @@
             "values": ["<rolled back person's Task>", "1", "0"]
           },
           {
+            "sql": "SELECT b.\"id\" FROM \"shared\".\"soko_bot\" b WHERE b.\"dailyCreditCap\" IS NOT NULL AND b.\"archivedAt\" IS NULL AND b.\"id\" IN ( SELECT k.\"creatorSokoBotId\" FROM \"shared\".\"task\" k WHERE k.\"id\" = $1 UNION SELECT t.\"sokoBotId\" FROM \"shared\".\"soko_bot_delegation\" d JOIN \"shared\".\"soko_bot_turn\" t ON t.\"id\" = d.\"turnId\" WHERE d.\"taskId\" = $2 AND d.\"action\" = 'assign_task') ORDER BY b.\"id\"",
+            "values": [
+              "<rolled back person's Task>",
+              "<rolled back person's Task>"
+            ]
+          },
+          {
             "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<rolled back person>",
@@ -13568,6 +13591,13 @@
           {
             "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<rolled back person's Task>", "1", "0"]
+          },
+          {
+            "sql": "SELECT b.\"id\" FROM \"shared\".\"soko_bot\" b WHERE b.\"dailyCreditCap\" IS NOT NULL AND b.\"archivedAt\" IS NULL AND b.\"id\" IN ( SELECT k.\"creatorSokoBotId\" FROM \"shared\".\"task\" k WHERE k.\"id\" = $1 UNION SELECT t.\"sokoBotId\" FROM \"shared\".\"soko_bot_delegation\" d JOIN \"shared\".\"soko_bot_turn\" t ON t.\"id\" = d.\"turnId\" WHERE d.\"taskId\" = $2 AND d.\"action\" = 'assign_task') ORDER BY b.\"id\"",
+            "values": [
+              "<rolled back person's Task>",
+              "<rolled back person's Task>"
+            ]
           },
           {
             "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
@@ -14410,6 +14440,10 @@
           {
             "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
             "values": ["<short person's Task>", "1", "0"]
+          },
+          {
+            "sql": "SELECT b.\"id\" FROM \"shared\".\"soko_bot\" b WHERE b.\"dailyCreditCap\" IS NOT NULL AND b.\"archivedAt\" IS NULL AND b.\"id\" IN ( SELECT k.\"creatorSokoBotId\" FROM \"shared\".\"task\" k WHERE k.\"id\" = $1 UNION SELECT t.\"sokoBotId\" FROM \"shared\".\"soko_bot_delegation\" d JOIN \"shared\".\"soko_bot_turn\" t ON t.\"id\" = d.\"turnId\" WHERE d.\"taskId\" = $2 AND d.\"action\" = 'assign_task') ORDER BY b.\"id\"",
+            "values": ["<short person's Task>", "<short person's Task>"]
           },
           {
             "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",

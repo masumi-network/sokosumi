@@ -12,7 +12,10 @@ import { forbidden } from "@/helpers/error";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireDailyCredits } from "@/lib/soko-bot/daily-credit-cap";
+import {
+  requireDailyCredits,
+  requireTaskDailyCredits,
+} from "@/lib/soko-bot/daily-credit-cap";
 import {
   isCoworkerAuthContext,
   isSharedSokoBotAuthContext,
@@ -113,6 +116,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         requireTaskStatusChargeable(now.status);
         if (isSokoBotAuthContext(authContext))
           await requireDailyCredits(tx, authContext.sokoBotId, cents);
+        else await requireTaskDailyCredits(tx, taskId, cents);
         return {
           ownerId: now.ownerId,
           organizationId: now.organizationId,

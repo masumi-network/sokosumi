@@ -12,12 +12,15 @@ import { afterAll, describe, expect, it } from "vitest";
 import { linkTaskEventCharge } from "@/helpers/task-event-charge";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import {
   botCreditsSpentSince,
+  botRefusingTaskCharge,
   DAILY_CREDIT_CAP_WINDOW_MS,
   dailyCreditCapRefusal,
   dailyCreditCapRefusalNow,
   dailyCreditCentsLeft,
+  requireTaskDailyCredits,
 } from "@/lib/soko-bot/daily-credit-cap";
 import { backendPid } from "@/test/lock-wait";
 
@@ -32,6 +35,7 @@ const userIds: string[] = [];
 const workspaceIds: string[] = [];
 const botIds: string[] = [];
 const agentIds: string[] = [];
+const vendorIds: string[] = [];
 
 async function createBot(dailyCreditCap: number | null) {
   const userId = randomUUID();
@@ -101,7 +105,12 @@ async function createAgent() {
 async function addJob(
   bot: Bot,
   amount: bigint,
-  options: { createdAt?: Date; refunded?: boolean } = {},
+  options: {
+    createdAt?: Date;
+    refunded?: boolean;
+    /** A Coworker's hire on this Task instead of the bot's own. */
+    hire?: { taskId: string; coworkerId: string };
+  } = {},
 ) {
   const transaction = await scope.networkDb.transaction.create({
     data: { amount, userId: bot.userId },
@@ -125,7 +134,12 @@ async function addJob(
       unlockTime: new Date(),
       externalDisputeUnlockTime: new Date(),
       workspaceId: bot.workspaceId,
-      creatorSokoBotId: bot.id,
+      ...(options.hire
+        ? {
+            creatorCoworkerId: options.hire.coworkerId,
+            taskId: options.hire.taskId,
+          }
+        : { creatorSokoBotId: bot.id }),
       transactionId: transaction.id,
       refundedTransactionId: refund?.id ?? null,
     },
@@ -200,6 +214,104 @@ async function addTaskCharge(
       status: "REFUNDED",
       refundKind: "OPERATOR_GOODWILL",
       signAttemptCount: 1,
+    },
+  });
+}
+
+async function createCoworker() {
+  const slug = randomUUID();
+  const vendor = await prisma.vendor.create({
+    data: { name: "Daily cap fixture", slug },
+  });
+  vendorIds.push(vendor.id);
+  const coworker = await prisma.coworker.create({
+    data: { name: "Daily cap fixture", slug, vendorId: vendor.id },
+  });
+  return coworker.id;
+}
+
+/** A running Coworker Task in the bot's workspace, created by `creator`. */
+async function addCoworkerTask(
+  bot: Bot,
+  coworkerId: string,
+  creator: "bot" | "person",
+  createdAt = new Date(),
+) {
+  const task = await prisma.task.create({
+    data: {
+      ownerId: bot.userId,
+      ...(creator === "bot"
+        ? { creatorSokoBotId: bot.id }
+        : { creatorUserId: bot.userId }),
+      workspaceId: bot.workspaceId,
+      assigneeId: coworkerId,
+      name: "Daily cap fixture",
+      status: "RUNNING",
+      createdAt,
+    },
+  });
+  return task.id;
+}
+
+/** The record of a bot's action on a Task, as `assignTask` writes it. */
+async function delegate(
+  bot: Bot,
+  taskId: string,
+  action: string,
+  createdAt = new Date(),
+) {
+  const turn = await addTurn(bot);
+  await prisma.sokoBotDelegation.create({
+    data: {
+      turnId: turn.id,
+      toolCallId: randomUUID(),
+      kind: "TASK",
+      action,
+      taskId,
+      createdAt,
+    },
+  });
+}
+
+/** What a Coworker charged on a Task: its event, debit and link. */
+async function addCoworkerCharge(
+  bot: Bot,
+  taskId: string,
+  coworkerId: string,
+  cents: bigint,
+  options: { createdAt?: Date; refunded?: boolean } = {},
+) {
+  const event = await prisma.taskEvent.create({
+    data: {
+      taskId,
+      coworkerId,
+      cents,
+      network: "mainnet",
+      createdAt: options.createdAt ?? new Date(),
+    },
+  });
+  const debit = await scope.networkDb.transaction.create({
+    data: { amount: -cents, userId: bot.userId },
+  });
+  await linkTaskEventCharge({
+    scope,
+    tx: prisma,
+    taskEventId: event.id,
+    transactionId: debit.id,
+  });
+  if (!options.refunded) return;
+  const refund = await scope.networkDb.transaction.create({
+    data: { amount: cents, userId: bot.userId },
+  });
+  await scope.networkDb.taskPaymentClaim.create({
+    data: {
+      taskEventId: event.id,
+      transactionId: debit.id,
+      refundTransactionId: refund.id,
+      network: "Mainnet",
+      blockchainIdentifier: randomUUID(),
+      purchasePayload: {},
+      status: "REFUNDED",
     },
   });
 }
@@ -286,7 +398,7 @@ describe.skipIf(!enabled)("the daily credit limit (PostgreSQL)", () => {
   afterAll(async () => {
     const inBots = { in: botIds };
     await scope.networkDb.job.deleteMany({
-      where: { creatorSokoBotId: inBots },
+      where: { workspaceId: { in: workspaceIds } },
     });
     await scope.networkDb.sokoBotUsage.deleteMany({
       where: { sokoBotId: inBots },
@@ -313,6 +425,9 @@ describe.skipIf(!enabled)("the daily credit limit (PostgreSQL)", () => {
     });
     await prisma.workspace.deleteMany({ where: { id: { in: workspaceIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    const inVendors = { vendorId: { in: vendorIds } };
+    await prisma.coworker.deleteMany({ where: inVendors });
+    await prisma.vendor.deleteMany({ where: { id: inVendors.vendorId } });
   });
 
   it("allows a spend up to the limit exactly and refuses one cent more", async () => {
@@ -491,5 +606,152 @@ describe.skipIf(!enabled)("the daily credit limit (PostgreSQL)", () => {
     const rows = await spendRows(bot);
     expect(rows.usage).toHaveLength(1);
     expect(rows.transactions).toHaveLength(1);
+  });
+
+  it("counts what Coworkers charge and hire on Tasks the bot created, or assigned from then on", async () => {
+    const bot = await createBot(100);
+    const other = await createBot(100);
+    const coworkerId = await createCoworker();
+    const now = Date.now();
+    const since = new Date(now - DAILY_CREDIT_CAP_WINDOW_MS);
+    const before = new Date(since.getTime() - 60_000);
+    const assignedAt = new Date(now - 60_000);
+
+    const made = await addCoworkerTask(bot, coworkerId, "bot", before);
+    const assigned = await addCoworkerTask(bot, coworkerId, "person", before);
+    await delegate(bot, assigned, "assign_task", assignedAt);
+    // Assigned twice, and created and assigned: each charge still counts once.
+    await delegate(bot, assigned, "assign_task");
+    await delegate(bot, made, "assign_task");
+
+    // Counted.
+    await addCoworkerCharge(bot, made, coworkerId, 1n, { createdAt: since });
+    await addCoworkerCharge(bot, assigned, coworkerId, 10n, {
+      createdAt: assignedAt,
+    });
+    await addJob(bot, -100n, { hire: { taskId: made, coworkerId } });
+    await addJob(bot, -1_000n, { hire: { taskId: assigned, coworkerId } });
+
+    // Not counted: too old, before the assignment, or given back.
+    await addCoworkerCharge(bot, made, coworkerId, 7n, { createdAt: before });
+    const early = { createdAt: new Date(assignedAt.getTime() - 1) };
+    await addCoworkerCharge(bot, assigned, coworkerId, 7n, early);
+    await addJob(bot, -7n, {
+      ...early,
+      hire: { taskId: assigned, coworkerId },
+    });
+    await addCoworkerCharge(bot, made, coworkerId, 7n, { refunded: true });
+    await addJob(bot, -7n, {
+      refunded: true,
+      hire: { taskId: made, coworkerId },
+    });
+    // Nor what the bot only followed or a person or another bot handed over.
+    const followed = await addCoworkerTask(bot, coworkerId, "person");
+    await delegate(bot, followed, "follow_subtask");
+    await addCoworkerCharge(bot, followed, coworkerId, 7n);
+    const others = await addCoworkerTask(other, coworkerId, "bot");
+    await addCoworkerCharge(other, others, coworkerId, 7n);
+
+    expect(await botCreditsSpentSince(prisma, bot, since)).toBe(1_111n);
+    expect(await botCreditsSpentSince(prisma, other, since)).toBe(7n);
+  });
+
+  it("refuses a Task's Coworker charge for each bot that handed the Task over", async () => {
+    const creator = await createBot(null);
+    const assigner = await createBot(10);
+    const coworkerId = await createCoworker();
+    const taskId = await addCoworkerTask(creator, coworkerId, "bot");
+    const refusing = (cents: bigint) =>
+      botRefusingTaskCharge(prisma, taskId, cents);
+    expect(await refusing(credits(1_000))).toBeNull();
+
+    await delegate(assigner, taskId, "assign_task");
+    expect(await refusing(credits(10))).toBeNull();
+    expect(await refusing(credits(10) + 1n)).toBe(assigner.id);
+    // A Coworker learns that the limit refused it, not what the bot spends.
+    await expect(
+      requireTaskDailyCredits(prisma, taskId, credits(11)),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: expect.not.stringMatching(/\d/),
+    });
+
+    // A removed bot has no owner who could raise its limit.
+    await prisma.sokoBot.update({
+      where: { id: assigner.id },
+      data: { archivedAt: new Date() },
+    });
+    expect(await refusing(credits(11))).toBeNull();
+  });
+
+  it("holds a Task that several bots assigned to each bot's limit, in any order", async () => {
+    const roomy = await createBot(100);
+    const tight = await createBot(10);
+    const coworkerId = await createCoworker();
+    for (const [first, later] of [
+      [roomy, tight],
+      [tight, roomy],
+    ] as const) {
+      const taskId = await addCoworkerTask(roomy, coworkerId, "person");
+      const assignedAt = new Date(Date.now() - 60_000);
+      await delegate(first, taskId, "assign_task", assignedAt);
+      await delegate(later, taskId, "assign_task", assignedAt);
+      expect(await botRefusingTaskCharge(prisma, taskId, credits(11))).toBe(
+        tight.id,
+      );
+      await addCoworkerCharge(roomy, taskId, coworkerId, credits(3));
+    }
+    const since = new Date(Date.now() - DAILY_CREDIT_CAP_WINDOW_MS);
+    for (const bot of [roomy, tight])
+      expect(await botCreditsSpentSince(prisma, bot, since)).toBe(credits(6));
+  });
+
+  it("lets only one of two Coworker charges on two Tasks of the bot fit under the limit", async () => {
+    const bot = await createBot(10);
+    const coworkerId = await createCoworker();
+    const tasks = [
+      await addCoworkerTask(bot, coworkerId, "bot"),
+      await addCoworkerTask(bot, coworkerId, "person"),
+    ] as const;
+    await delegate(bot, tasks[1], "assign_task");
+    const pids: number[] = [];
+    let attempts = 0;
+    let release: () => void = () => undefined;
+    const bothChecked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const charge = (taskId: string) =>
+      serializableTransaction(async (tx) => {
+        const pid = await backendPid(tx);
+        const refused = await botRefusingTaskCharge(tx, taskId, credits(6));
+        attempts += 1;
+        if (attempts <= 2) {
+          pids.push(pid);
+          if (attempts === 2) release();
+          await bothChecked;
+        }
+        if (refused) return false;
+        const event = await tx.taskEvent.create({
+          data: { taskId, coworkerId, cents: credits(6), network: "mainnet" },
+        });
+        const id = randomUUID();
+        await tx.$executeRaw`INSERT INTO ${scope.networkTable("Transaction")}
+          ("id", "amount", "userId", "updatedAt")
+          VALUES (${id}, ${-credits(6)}, ${bot.userId}, NOW())`;
+        await linkTaskEventCharge({
+          scope,
+          tx,
+          taskEventId: event.id,
+          transactionId: id,
+        });
+        return true;
+      }, "Daily cap fixture conflict");
+    const results = await Promise.all(tasks.map(charge));
+
+    expect(new Set(pids).size).toBe(2);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(attempts).toBeGreaterThan(2);
+    const since = new Date(Date.now() - DAILY_CREDIT_CAP_WINDOW_MS);
+    expect(await botCreditsSpentSince(prisma, bot, since)).toBe(credits(6));
   });
 });

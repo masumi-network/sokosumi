@@ -341,6 +341,7 @@ export async function requestProjectSeoAnalysisBatch(
         userId: actor.userId,
         organizationId: actor.organizationId,
         projectId,
+        sokoBotId: actor.sokoBotId,
       },
       children.reduce(
         (sum, child) =>

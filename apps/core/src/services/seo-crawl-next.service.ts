@@ -238,6 +238,7 @@ export async function requestSeoCrawlNext(
         userId: actor.userId,
         organizationId: actor.organizationId,
         projectId: owner.projectId,
+        sokoBotId: actor.sokoBotId,
       },
       input.price.minimumCredits,
     );

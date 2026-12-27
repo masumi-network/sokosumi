@@ -13050,7 +13050,7 @@
           "limitDescription": "Eigenständig gestartete Turns pro Tag.",
           "limitUsage": "{used} von {limit} eigenständigen Turns heute genutzt.",
           "creditCapTitle": "Tägliches Credit-Limit",
-          "creditCapDescription": "Hat dieser Bot in 24 Stunden so viele Credits ausgegeben, beginnt er keine neuen Ausgaben für Modellnutzung, x402-Aufrufe, Beauftragungen, Abfragen oder Medien. Bereits laufende Turns, auch geplante und eigenständig gestartete, können noch fertig werden und darüber liegen. Was Coworker für Tasks berechnen, die er erstellt oder zuweist (auch SEO-Checks), verbraucht Credits, zählt aber nicht mit. Leer: kein Limit.",
+          "creditCapDescription": "Hat dieser Bot in 24 Stunden so viele Credits ausgegeben, beginnt er keine neuen Ausgaben für Modellnutzung, x402-Aufrufe, Beauftragungen, Abfragen oder Medien. Was Coworker für Tasks berechnen, die er erstellt oder zuweist (auch SEO-Checks), zählt mit: Passt ein Betrag nicht mehr ins Limit, pausiert der Task. Setzt ihn jemand wieder auf Bereit oder kommen neue Credits hinzu, folgt ein neuer Versuch, für den das Limit weiterhin gilt. Eine abgelehnte Beauftragung ändert den Status des Tasks nicht. Bereits laufende Turns, auch geplante und eigenständig gestartete, können noch fertig werden und darüber liegen. Leer: kein Limit.",
           "creditCapPlaceholder": "Kein Limit",
           "timezoneTitle": "Zeitzone",
           "timezoneDescription": "Für Stand-up, Wochenrückblick und \"heute\" in Briefings.",

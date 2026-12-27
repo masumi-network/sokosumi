@@ -177,6 +177,7 @@ async function prepareSeoAnalysis(
       userId: actor.userId,
       organizationId: actor.organizationId,
       projectId,
+      sokoBotId: actor.sokoBotId,
     },
     seoAnalysisAdmissionCredits(input, pageUrls.length),
   );

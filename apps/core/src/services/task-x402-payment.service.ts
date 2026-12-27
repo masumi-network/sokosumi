@@ -39,6 +39,7 @@ import { isIdempotencyKeyUniqueConstraintError } from "@/helpers/prisma";
 import {
   applyGuardedTaskStatusUpdate,
   chargeTaskCreditsOrMarkOutOfCredits,
+  explainDailyLimitPause,
   linkTaskEventCharge,
 } from "@/helpers/task-event-charge";
 import { buildX402AgentPricingListing } from "@/helpers/x402-agent-listing";
@@ -133,7 +134,11 @@ export interface PayTaskX402Input {
 
 export type PayTaskX402Result =
   | { outcome: "signed"; payment: TaskX402PaymentSigned }
-  | { outcome: "out_of_credits"; attemptedCredits: number };
+  | {
+      outcome: "out_of_credits";
+      attemptedCredits: number;
+      overDailyLimit?: true;
+    };
 
 interface TaskEventAgentAttribution {
   coworkerId?: string;
@@ -571,9 +576,11 @@ async function runX402ChargePhase(
           expectedStatus: task.status,
           eventStatus: charge.eventStatus,
         });
+        if (charge.overDailyLimit) await explainDailyLimitPause(tx, pauseEvent);
         return {
           kind: "out_of_credits",
           attemptedCredits: convertCentsToCredits(cents),
+          overDailyLimit: charge.overDailyLimit,
           taskOwnerId: task.ownerId,
           taskEventId: pauseEvent.id,
         };
@@ -789,6 +796,7 @@ export async function payTaskX402(
     return {
       outcome: "out_of_credits",
       attemptedCredits: outcome.attemptedCredits,
+      overDailyLimit: outcome.overDailyLimit,
     };
   }
 
