@@ -3,11 +3,11 @@
     "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"Agent\".\"id\" FROM \"public\".\"Agent\" LEFT JOIN \"public\".\"AgentMetadataOverride\" AS \"j0\" ON (\"j0\".\"agentId\") = (\"public\".\"Agent\".\"id\") WHERE (\"public\".\"Agent\".\"name\" ILIKE ('%' || $1 || '%') OR \"public\".\"Agent\".\"blockchainIdentifier\" ILIKE ('%' || $2 || '%') OR (\"j0\".\"name\" ILIKE ('%' || $3 || '%') AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $4) AS \"sub\"",
     "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"image\", \"public\".\"AgentMetadataOverride\".\"agentId\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1,$2,$3) OFFSET $4",
     "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1,$2,$3) OFFSET $4",
+    "SELECT \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\" FROM \"public\".\"apikey\" WHERE \"public\".\"apikey\".\"id\" = $1 LIMIT $2 OFFSET $3",
     "SELECT \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\" FROM \"public\".\"apikey\" WHERE \"public\".\"apikey\".\"key\" = $1 LIMIT $2 OFFSET $3",
     "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE (\"public\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
     "SELECT a.id FROM \"public\".\"Agent\" a LEFT JOIN \"public\".\"AgentMetadataOverride\" o ON o.\"agentId\" = a.id WHERE ( $1::text IS NULL OR a.name ILIKE $2 ESCAPE '\\' OR a.\"blockchainIdentifier\" ILIKE $3 ESCAPE '\\' OR o.name ILIKE $4 ESCAPE '\\' ) AND ($5::\"public\".\"AgentStatus\" IS NULL OR a.status = $6::\"public\".\"AgentStatus\") ORDER BY COALESCE(o.name, a.name) ASC, a.id ASC LIMIT $7",
-    "UPDATE \"public\".\"apikey\" SET \"lastRequest\" = $1 WHERE (\"public\".\"apikey\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
-    "UPDATE \"public\".\"apikey\" SET \"updatedAt\" = $1 WHERE (\"public\".\"apikey\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
+    "UPDATE \"public\".\"apikey\" SET \"lastRequest\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"apikey\".\"id\" = $3 AND (\"public\".\"apikey\".\"rateLimitEnabled\" = $4 AND \"public\".\"apikey\".\"rateLimitMax\" = $5 AND \"public\".\"apikey\".\"rateLimitTimeWindow\" = $6 AND \"public\".\"apikey\".\"remaining\" IS NULL)) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
     "WITH ordered AS ( SELECT a.id, ROW_NUMBER() OVER ( ORDER BY COALESCE(o.name, a.name) ASC, a.id ASC ) AS rn FROM \"public\".\"Agent\" a LEFT JOIN \"public\".\"AgentMetadataOverride\" o ON o.\"agentId\" = a.id WHERE ( $1::text IS NULL OR a.name ILIKE $2 ESCAPE '\\' OR a.\"blockchainIdentifier\" ILIKE $3 ESCAPE '\\' OR o.name ILIKE $4 ESCAPE '\\' ) AND ($5::\"public\".\"AgentStatus\" IS NULL OR a.status = $6::\"public\".\"AgentStatus\") ) SELECT id FROM ordered WHERE rn > (SELECT rn FROM ordered WHERE id = $7) ORDER BY rn LIMIT $8",
     "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"image\", \"public\".\"AgentMetadataOverride\".\"agentId\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2",
     "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1) OFFSET $2",
@@ -89,6 +89,8 @@
     "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
     "SELECT \"public\".\"AgentPaymentSourceAmount\".\"id\", \"public\".\"AgentPaymentSourceAmount\".\"createdAt\", \"public\".\"AgentPaymentSourceAmount\".\"updatedAt\", \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\", \"public\".\"AgentPaymentSourceAmount\".\"unit\", \"public\".\"AgentPaymentSourceAmount\".\"amount\", \"public\".\"AgentPaymentSourceAmount\".\"decimals\" FROM \"public\".\"AgentPaymentSourceAmount\" WHERE \"public\".\"AgentPaymentSourceAmount\".\"paymentSourceId\" IN (NULL) OFFSET $1",
     "SELECT \"public\".\"AgentPaymentSource\".\"id\", \"public\".\"AgentPaymentSource\".\"createdAt\", \"public\".\"AgentPaymentSource\".\"updatedAt\", \"public\".\"AgentPaymentSource\".\"agentId\", \"public\".\"AgentPaymentSource\".\"sourceIndex\", \"public\".\"AgentPaymentSource\".\"chain\", \"public\".\"AgentPaymentSource\".\"network\", \"public\".\"AgentPaymentSource\".\"paymentSourceType\", \"public\".\"AgentPaymentSource\".\"address\", \"public\".\"AgentPaymentSource\".\"payTo\", \"public\".\"AgentPaymentSource\".\"scheme\", \"public\".\"AgentPaymentSource\".\"resource\", \"public\".\"AgentPaymentSource\".\"pricingType\"::text FROM \"public\".\"AgentPaymentSource\" WHERE ((\"public\".\"AgentPaymentSource\".\"chain\" = $1 AND \"public\".\"AgentPaymentSource\".\"network\" = $2 AND \"public\".\"AgentPaymentSource\".\"paymentSourceType\" = $3) AND \"public\".\"AgentPaymentSource\".\"agentId\" IN (NULL)) ORDER BY \"public\".\"AgentPaymentSource\".\"sourceIndex\" ASC OFFSET $4",
+    "UPDATE \"public\".\"apikey\" SET \"lastRequest\" = $1 WHERE (\"public\".\"apikey\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
+    "UPDATE \"public\".\"apikey\" SET \"updatedAt\" = $1 WHERE (\"public\".\"apikey\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
     "SELECT \"public\".\"CreditCost\".\"id\", \"public\".\"CreditCost\".\"createdAt\", \"public\".\"CreditCost\".\"updatedAt\", \"public\".\"CreditCost\".\"unit\", \"public\".\"CreditCost\".\"centsPerUnit\" FROM \"public\".\"CreditCost\" WHERE (\"public\".\"CreditCost\".\"unit\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
     "INSERT INTO \"public\".\"CreditCost\" (\"id\",\"createdAt\",\"updatedAt\",\"unit\",\"centsPerUnit\") VALUES ($1,$2,$3,$4,$5) RETURNING \"public\".\"CreditCost\".\"id\", \"public\".\"CreditCost\".\"createdAt\", \"public\".\"CreditCost\".\"updatedAt\", \"public\".\"CreditCost\".\"unit\", \"public\".\"CreditCost\".\"centsPerUnit\"",
     "ROLLBACK",
@@ -116,11 +118,21 @@
         [0, ["adm", "adm", "adm", "0"]],
         [1, ["adm-a", "adm-b", "adm-d", "0"]],
         [2, ["adm-a", "adm-d", "adm-b", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [5, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, 3]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [6, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, 3]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -132,10 +144,20 @@
         [0, ["adm", "adm", "adm", "0"]],
         [1, ["adm-b", "adm-c", "adm-e", "0"]],
         [2, ["adm-b", "adm-c", "adm-e", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ],
         [8, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, "adm-d", 3]]
       ]
     },
@@ -148,10 +170,20 @@
         [0, ["adm", "adm", "adm", "0"]],
         [9, ["adm-e", "0"]],
         [10, ["adm-e", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ],
         [8, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, "adm-c", 3]]
       ]
     },
@@ -164,11 +196,21 @@
         [0, ["adm", "adm", "adm", "0"]],
         [1, ["adm-b", "adm-c", "adm-e", "0"]],
         [2, ["adm-e", "adm-c", "adm-b", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [11, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, 3]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -180,10 +222,20 @@
         [0, ["adm", "adm", "adm", "0"]],
         [1, ["adm-a", "adm-b", "adm-d", "0"]],
         [2, ["adm-b", "adm-d", "adm-a", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ],
         [12, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, "adm-c", 3]]
       ]
     },
@@ -196,10 +248,20 @@
         [0, ["adm", "adm", "adm", "0"]],
         [9, ["adm-a", "0"]],
         [10, ["adm-a", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ],
         [12, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, "adm-d", 3]]
       ]
     },
@@ -217,10 +279,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -237,10 +309,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -257,10 +339,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -277,10 +369,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -297,10 +399,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -317,10 +429,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -337,10 +459,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -357,10 +489,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -377,10 +519,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -397,10 +549,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -417,10 +579,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -437,10 +609,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -457,10 +639,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -477,10 +669,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -497,10 +699,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -517,10 +729,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -537,10 +759,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -557,10 +789,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -577,10 +819,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -597,10 +849,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -617,10 +879,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -637,10 +909,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -652,11 +934,21 @@
         [32, ["adm", "adm", "adm", "ONLINE", "0"]],
         [1, ["adm-a", "adm-b", "adm-e", "0"]],
         [2, ["adm-a", "adm-b", "adm-e", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [5, ["%adm%", "%adm%", "%adm%", "%adm%", "ONLINE", "ONLINE", 21]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [6, ["%adm%", "%adm%", "%adm%", "%adm%", "ONLINE", "ONLINE", 21]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -673,10 +965,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -688,10 +990,11 @@
         [0, ["adm Delta", "adm Delta", "adm Delta", "0"]],
         [9, ["adm-c", "0"]],
         [10, ["adm-c", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [
-          5,
+          6,
           [
             "%adm Delta%",
             "%adm Delta%",
@@ -702,8 +1005,17 @@
             21
           ]
         ],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -713,10 +1025,20 @@
       "transactions": [],
       "outside": [
         [0, ["adm", "adm", "adm", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ],
         [8, ["%adm%", "%adm%", "%adm%", "%adm%", null, null, "adm-none", 21]]
       ]
     },
@@ -732,10 +1054,20 @@
         [38, ["adm-a-override", "0"]],
         [39, ["adm-a", "0"]],
         [40, ["adm-a-override", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -745,10 +1077,20 @@
       "transactions": [],
       "outside": [
         [36, ["adm-none", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -844,10 +1186,20 @@
         [38, ["<id 1>", "0"]],
         [39, ["adm-b", "0"]],
         [40, ["<id 1>", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -936,10 +1288,20 @@
         [38, ["<id 1>", "0"]],
         [39, ["adm-b", "0"]],
         [40, ["<id 1>", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -975,10 +1337,20 @@
         [38, ["<id 1>", "0"]],
         [39, ["adm-b", "0"]],
         [40, ["<id 1>", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1016,10 +1388,20 @@
         [70, ["0"]],
         [39, ["adm-b", "0"]],
         [71, ["0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1029,10 +1411,20 @@
       "transactions": [],
       "outside": [
         [58, ["adm-none", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1049,10 +1441,20 @@
         [70, ["0"]],
         [39, ["adm-a", "0"]],
         [71, ["0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1062,10 +1464,20 @@
       "transactions": [],
       "outside": [
         [58, ["adm-none", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1075,10 +1487,20 @@
       "transactions": [],
       "outside": [
         [73, ["adm-none", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1123,13 +1545,23 @@
         [81, ["0"]],
         [82, ["0"]],
         [83, ["0"]],
-        [3, ["<api key hash>", "1", "0"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
         [84, ["cardano-v2-rail-readiness", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [85, ["<id 11>", "<workspace>", "1", "0"]],
         [86, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1174,12 +1606,22 @@
         [81, ["0"]],
         [82, ["0"]],
         [83, ["0"]],
-        [3, ["<api key hash>", "1", "0"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
         [84, ["cardano-v2-rail-readiness", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [86, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1221,12 +1663,12 @@
         ],
         [79, ["0"]],
         [83, ["0"]],
-        [3, ["<api key hash>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
         [84, ["cardano-v2-rail-readiness", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [86, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [89, ["2026-11-27 12:00:00", "<api key>"]],
+        [90, ["2026-11-27 12:00:00", "<api key>"]]
       ]
     },
     {
@@ -1236,9 +1678,9 @@
       "transactions": [
         [
           [13, []],
-          [89, ["admunit", "1", "0"]],
+          [91, ["admunit", "1", "0"]],
           [
-            90,
+            92,
             [
               "<id 12>",
               "2026-11-27 12:00:00",
@@ -1251,10 +1693,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     "admunit",
@@ -1262,12 +1714,22 @@
       "status": 409,
       "body": "{\"error\":\"Conflict\",\"message\":\"Unit already exists\",\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"admin-catalog-request\",\"path\":\"/v1/credit-costs\",\"method\":\"POST\"}}",
       "count": 7,
-      "transactions": [[[13, []], [89, ["admunit", "1", "0"]], [91, []]]],
+      "transactions": [[[13, []], [91, ["admunit", "1", "0"]], [93, []]]],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1277,10 +1739,20 @@
       "transactions": [],
       "outside": [
         [73, ["<id 12>", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1290,10 +1762,20 @@
       "transactions": [],
       "outside": [
         [79, ["0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1302,13 +1784,13 @@
       "count": 19,
       "transactions": [],
       "outside": [
-        [92, ["adm-a", "2026-08-29 12:00:00"]],
-        [93, ["adm-a", false, "0"]],
-        [94, ["adm-a-fixed", "0"]],
-        [95, ["adm-a", "0"]],
-        [96, ["adm-a-pricing", "0"]],
+        [94, ["adm-a", "2026-08-29 12:00:00"]],
+        [95, ["adm-a", false, "0"]],
+        [96, ["adm-a-fixed", "0"]],
+        [97, ["adm-a", "0"]],
+        [98, ["adm-a-pricing", "0"]],
         [
-          97,
+          99,
           [
             "adm-a",
             "ONLINE",
@@ -1335,19 +1817,29 @@
             "0"
           ]
         ],
-        [98, ["adm-a", "0"]],
-        [79, ["0"]],
-        [99, ["adm-a", "0"]],
-        [70, ["0"]],
         [100, ["adm-a", "0"]],
+        [79, ["0"]],
+        [101, ["adm-a", "0"]],
+        [70, ["0"]],
+        [102, ["adm-a", "0"]],
         [82, ["0"]],
-        [101, ["adm-a-fixed", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
+        [103, ["adm-a-fixed", "0"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
         [84, ["cardano-v2-rail-readiness", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [86, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1356,13 +1848,13 @@
       "count": 19,
       "transactions": [],
       "outside": [
-        [92, ["adm-b", "2026-08-29 12:00:00"]],
-        [93, ["adm-b", false, "0"]],
-        [94, ["adm-b-fixed", "0"]],
-        [95, ["adm-b", "0"]],
-        [96, ["adm-b-pricing", "0"]],
+        [94, ["adm-b", "2026-08-29 12:00:00"]],
+        [95, ["adm-b", false, "0"]],
+        [96, ["adm-b-fixed", "0"]],
+        [97, ["adm-b", "0"]],
+        [98, ["adm-b-pricing", "0"]],
         [
-          97,
+          99,
           [
             "adm-b",
             "ONLINE",
@@ -1389,19 +1881,29 @@
             "0"
           ]
         ],
-        [98, ["adm-b", "0"]],
-        [79, ["0"]],
-        [99, ["adm-b", "0"]],
-        [70, ["0"]],
         [100, ["adm-b", "0"]],
+        [79, ["0"]],
+        [101, ["adm-b", "0"]],
+        [70, ["0"]],
+        [102, ["adm-b", "0"]],
         [82, ["0"]],
-        [101, ["adm-b-fixed", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
+        [103, ["adm-b-fixed", "0"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
         [84, ["cardano-v2-rail-readiness", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [86, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1410,13 +1912,13 @@
       "count": 14,
       "transactions": [],
       "outside": [
-        [94, ["adm-a-fixed", "0"]],
-        [95, ["adm-a", "0"]],
+        [96, ["adm-a-fixed", "0"]],
+        [97, ["adm-a", "0"]],
         [87, ["0"]],
-        [102, ["Cardano", "Mainnet", "Web3CardanoV2", "adm-a", "0"]],
-        [96, ["adm-a-pricing", "0"]],
+        [104, ["Cardano", "Mainnet", "Web3CardanoV2", "adm-a", "0"]],
+        [98, ["adm-a-pricing", "0"]],
         [
-          97,
+          99,
           [
             "adm-a",
             "ONLINE",
@@ -1444,13 +1946,13 @@
           ]
         ],
         [79, ["0"]],
-        [101, ["adm-a-fixed", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
+        [103, ["adm-a-fixed", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
         [84, ["cardano-v2-rail-readiness", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [86, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [89, ["2026-11-27 12:00:00", "<api key>"]],
+        [90, ["2026-11-27 12:00:00", "<api key>"]]
       ]
     },
     {
@@ -1460,11 +1962,21 @@
       "transactions": [],
       "outside": [
         [73, ["<id 12>", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [103, ["500000", "2026-11-27 12:00:00", "<id 12>"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [105, ["500000", "2026-11-27 12:00:00", "<id 12>"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1473,13 +1985,13 @@
       "count": 19,
       "transactions": [],
       "outside": [
-        [92, ["adm-a", "2026-08-29 12:00:00"]],
-        [93, ["adm-a", false, "0"]],
-        [94, ["adm-a-fixed", "0"]],
-        [95, ["adm-a", "0"]],
-        [96, ["adm-a-pricing", "0"]],
+        [94, ["adm-a", "2026-08-29 12:00:00"]],
+        [95, ["adm-a", false, "0"]],
+        [96, ["adm-a-fixed", "0"]],
+        [97, ["adm-a", "0"]],
+        [98, ["adm-a-pricing", "0"]],
         [
-          97,
+          99,
           [
             "adm-a",
             "ONLINE",
@@ -1506,19 +2018,29 @@
             "0"
           ]
         ],
-        [98, ["adm-a", "0"]],
-        [79, ["0"]],
-        [99, ["adm-a", "0"]],
-        [70, ["0"]],
         [100, ["adm-a", "0"]],
+        [79, ["0"]],
+        [101, ["adm-a", "0"]],
+        [70, ["0"]],
+        [102, ["adm-a", "0"]],
         [82, ["0"]],
-        [101, ["adm-a-fixed", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
+        [103, ["adm-a-fixed", "0"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
         [84, ["cardano-v2-rail-readiness", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [86, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1527,13 +2049,13 @@
       "count": 19,
       "transactions": [],
       "outside": [
-        [92, ["adm-b", "2026-08-29 12:00:00"]],
-        [93, ["adm-b", false, "0"]],
-        [94, ["adm-b-fixed", "0"]],
-        [95, ["adm-b", "0"]],
-        [96, ["adm-b-pricing", "0"]],
+        [94, ["adm-b", "2026-08-29 12:00:00"]],
+        [95, ["adm-b", false, "0"]],
+        [96, ["adm-b-fixed", "0"]],
+        [97, ["adm-b", "0"]],
+        [98, ["adm-b-pricing", "0"]],
         [
-          97,
+          99,
           [
             "adm-b",
             "ONLINE",
@@ -1560,19 +2082,29 @@
             "0"
           ]
         ],
-        [98, ["adm-b", "0"]],
-        [79, ["0"]],
-        [99, ["adm-b", "0"]],
-        [70, ["0"]],
         [100, ["adm-b", "0"]],
+        [79, ["0"]],
+        [101, ["adm-b", "0"]],
+        [70, ["0"]],
+        [102, ["adm-b", "0"]],
         [82, ["0"]],
-        [101, ["adm-b-fixed", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
+        [103, ["adm-b-fixed", "0"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
         [84, ["cardano-v2-rail-readiness", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [86, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1582,10 +2114,20 @@
       "transactions": [],
       "outside": [
         [73, ["adm-none", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1594,11 +2136,21 @@
       "count": 5,
       "transactions": [],
       "outside": [
-        [104, ["<id 12>"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [106, ["<id 12>"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1607,11 +2159,21 @@
       "count": 5,
       "transactions": [],
       "outside": [
-        [104, ["<id 12>"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [106, ["<id 12>"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1621,10 +2183,20 @@
       "transactions": [],
       "outside": [
         [73, ["<id 12>", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1634,10 +2206,20 @@
       "transactions": [],
       "outside": [
         [79, ["0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1682,12 +2264,22 @@
         [81, ["0"]],
         [82, ["0"]],
         [83, ["0"]],
-        [3, ["<api key hash>", "1", "0"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
         [84, ["cardano-v2-rail-readiness", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
         [86, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1697,9 +2289,9 @@
       "transactions": [
         [
           [13, []],
-          [89, ["admunit", "1", "0"]],
+          [91, ["admunit", "1", "0"]],
           [
-            90,
+            92,
             [
               "<id 11>",
               "2026-11-27 12:00:00",
@@ -1712,10 +2304,20 @@
         ]
       ],
       "outside": [
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1725,10 +2327,20 @@
       "transactions": [],
       "outside": [
         [73, ["<id 11>", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1738,10 +2350,20 @@
       "transactions": [],
       "outside": [
         [79, ["0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1751,11 +2373,21 @@
       "transactions": [],
       "outside": [
         [73, ["<id 11>", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [103, ["500000", "2026-11-27 12:00:00", "<id 11>"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [105, ["500000", "2026-11-27 12:00:00", "<id 11>"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1764,11 +2396,21 @@
       "count": 5,
       "transactions": [],
       "outside": [
-        [104, ["<id 11>"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [106, ["<id 11>"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1777,11 +2419,21 @@
       "count": 5,
       "transactions": [],
       "outside": [
-        [104, ["<id 11>"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [106, ["<id 11>"]],
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1791,10 +2443,20 @@
       "transactions": [],
       "outside": [
         [73, ["<id 11>", "1", "0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     },
     {
@@ -1804,10 +2466,20 @@
       "transactions": [],
       "outside": [
         [79, ["0"]],
-        [3, ["<api key hash>", "1", "0"]],
-        [4, ["<admin>", "1", "0"]],
-        [6, ["2026-11-27 12:00:00", "<api key>"]],
-        [7, ["2026-11-27 12:00:00", "<api key>"]]
+        [3, ["<api key>", "1", "0"]],
+        [4, ["<api key hash>", "1", "0"]],
+        [5, ["<admin>", "1", "0"]],
+        [
+          7,
+          [
+            "2026-11-27 12:00:00",
+            "2026-11-27 12:00:00",
+            "<api key>",
+            false,
+            100,
+            60000
+          ]
+        ]
       ]
     }
   ],
