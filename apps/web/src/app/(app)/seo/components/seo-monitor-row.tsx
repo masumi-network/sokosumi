@@ -40,6 +40,12 @@ export function SeoMonitorRow({
   const tooltips = useTranslations("App.Seo.tooltips");
   const scheduleT = useTranslations("App.Tasks.Schedules");
   const planText = useSeoMonitorPlanText();
+  const savedPages = monitor.pageIds.map(
+    (id) =>
+      model.data.pages.find((page) => page.id === id)?.url ??
+      t("pageUnavailable"),
+  );
+  const plan = planText(monitor);
   const row = useSeoMonitor(model, monitor);
   const canEdit = model.data.availableActions.canEdit;
   const ended = monitor.state === "ENDED";
@@ -61,7 +67,12 @@ export function SeoMonitorRow({
       id={`seo-monitor-${monitor.id}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-        <p className="min-w-0 max-w-prose text-sm">{planText(monitor)}</p>
+        <div className="min-w-0 max-w-prose space-y-0.5 text-sm wrap-anywhere">
+          <p>{plan}</p>
+          <p className="text-muted-foreground text-xs">
+            {savedPages.join(" · ")}
+          </p>
+        </div>
         <SeoState tooltip={stateTooltip}>
           {scheduleT.has(`state.${monitor.state}`)
             ? scheduleT(`state.${monitor.state}`)
@@ -248,11 +259,17 @@ export function SeoMonitorRow({
                     {t("end")}
                   </Button>
                 </AlertDialogTrigger>
-                <AlertDialogContent>
+                <AlertDialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain">
                   <AlertDialogHeader className="text-start">
                     <AlertDialogTitle>{t("endTitle")}</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      {t("endBody")}
+                    <AlertDialogDescription asChild>
+                      <div className="space-y-2 wrap-anywhere">
+                        <p>{plan}</p>
+                        <p className="max-h-[25dvh] overflow-y-auto overscroll-contain">
+                          {savedPages.join(" · ")}
+                        </p>
+                        <p className="text-foreground">{t("endBody")}</p>
+                      </div>
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

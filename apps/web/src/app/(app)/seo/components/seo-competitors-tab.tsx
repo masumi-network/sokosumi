@@ -96,11 +96,11 @@ export function SeoCompetitorsTab({ model }: { model: SeoWorkspaceModel }) {
               data-state={section === id ? "on" : "off"}
               className={cn(
                 SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                "max-sm:h-10 max-sm:gap-1 max-sm:px-2 sm:flex-none sm:px-4",
+                "max-sm:h-auto max-sm:min-h-10 max-sm:gap-1 max-sm:px-2 max-sm:whitespace-normal sm:flex-none sm:px-4",
               )}
               onClick={() => setSection(id)}
             >
-              <span>{label}</span>
+              <span className="min-w-0 wrap-anywhere">{label}</span>
               {count > 0 ? (
                 <span
                   aria-hidden

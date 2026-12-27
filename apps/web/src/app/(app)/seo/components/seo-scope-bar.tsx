@@ -135,7 +135,10 @@ export function SeoPagePicker({ model }: { model: SeoWorkspaceModel }) {
       >
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent
+        collisionPadding={8}
+        className="max-w-(--radix-select-content-available-width) wrap-anywhere"
+      >
         <SelectItem value="all">
           {t("allPagesCount", { count: data.pages.length })}
         </SelectItem>

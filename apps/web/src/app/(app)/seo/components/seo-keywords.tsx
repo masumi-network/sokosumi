@@ -1,7 +1,7 @@
 "use client";
 
 import { RotateCcw } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -18,11 +18,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDate } from "./seo-date";
 import { seoDaySpan } from "./seo-day-span";
@@ -67,6 +62,7 @@ import {
   normalizeQuery,
   searchConsoleIndex,
 } from "./seo-search-model";
+import { SeoSearchNotes } from "./seo-search-notes";
 import {
   SEO_COMPACT_ROWS_CLASS,
   SEO_SEARCH_MIN_ROWS,
@@ -103,8 +99,8 @@ export function SeoKeywords({
   onArticleIdeas?: () => void;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
+  const locale = useLocale();
   const sortId = useId();
   const dayOf = (value: string | Date | null) =>
     value ? format.dateTime(new Date(value), { dateStyle: "medium" }) : "";
@@ -197,7 +193,7 @@ export function SeoKeywords({
         summary.newest?.observedAt,
       )
     : 0;
-  const hidden = [shown.volume ? null : result("keywords.volume")].filter(
+  const hidden = [shown.volume ? null : t("keywords.volume")].filter(
     (label): label is string => label !== null,
   );
   const paidOff = model.data.availableActions.canUsePaidSearchData !== true;
@@ -322,7 +318,7 @@ export function SeoKeywords({
           title={
             // Out of every tracked keyword, as the Tracked tab and the All chip count; the meta line names the unread ones.
             summary.read
-              ? result("keywords.summary", {
+              ? t("keywords.summary", {
                   found: summary.found,
                   read: all.checked.length,
                 })
@@ -361,7 +357,7 @@ export function SeoKeywords({
                 [
                   "notChecked",
                   all.checked.length > summary.read
-                    ? result("keywords.notCheckedYet", {
+                    ? t("keywords.notCheckedYet", {
                         count: all.checked.length - summary.read,
                       })
                     : null,
@@ -369,14 +365,14 @@ export function SeoKeywords({
                 [
                   "firstPage",
                   summary.found
-                    ? result("keywords.firstPage", { count: summary.firstPage })
+                    ? t("keywords.firstPage", { count: summary.firstPage })
                     : null,
                 ],
                 [
                   "market",
                   !shown.market && first
                     ? seoMarketName(
-                        SEO_RESULT_LOCALE,
+                        locale,
                         first.countryCode,
                         first.languageCode,
                       )
@@ -391,17 +387,13 @@ export function SeoKeywords({
                       named={Boolean(namedDays)}
                     >
                       {namedDays ? (
-                        result("keywords.checks", { count: namedDays })
+                        t("keywords.checks", { count: namedDays })
                       ) : checkDays ? (
-                        result("competitors.checkedBetween", checkDays)
+                        t("competitors.checkedBetween", checkDays)
                       ) : (
                         <>
-                          {result("keywords.readOn")}{" "}
-                          <SeoDate
-                            report
-                            day
-                            value={summary.newest.observedAt}
-                          />
+                          {t("keywords.readOn")}{" "}
+                          <SeoDate day value={summary.newest.observedAt} />
                         </>
                       )}
                     </SeoSource>
@@ -410,6 +402,7 @@ export function SeoKeywords({
               ]}
             />
           ) : null}
+          {summary.read ? <SeoSearchNotes /> : null}
           {fixes ? (
             <SeoNextStepRow
               onClick={() => {
@@ -432,7 +425,7 @@ export function SeoKeywords({
                     className={cn(
                       SEGMENTED_CONTROL_CLASS_NAME,
                       SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
-                      "scroll-edge-x max-w-full min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
+                      "max-w-full min-w-0 flex-wrap max-sm:flex max-sm:w-full",
                     )}
                   >
                     <legend className="sr-only">
@@ -446,7 +439,7 @@ export function SeoKeywords({
                         data-state={effectiveStatus === key ? "on" : "off"}
                         className={cn(
                           SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                          "flex-none max-sm:h-10",
+                          "h-auto min-h-8 max-w-full flex-none whitespace-normal wrap-anywhere max-sm:min-h-10",
                         )}
                         onClick={() => {
                           void model.setFilters({
@@ -608,7 +601,7 @@ export function SeoKeywords({
                 {shown.conversion ? <SeoConversionNote /> : null}
                 {hidden.length && !paidOff ? (
                   <p className="text-muted-foreground border-t px-4 py-2 text-xs">
-                    {result("unmeasuredColumns", {
+                    {t("unmeasuredColumns", {
                       columns: format.list(hidden),
                     })}
                   </p>

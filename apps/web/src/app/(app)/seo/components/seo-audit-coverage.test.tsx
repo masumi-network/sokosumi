@@ -79,7 +79,7 @@ it("opens the verdict evidence on the SEO page and keeps research outside the ru
     </NextIntlClientProvider>,
   );
   const tile = screen.getByTestId("seo-summary-tests");
-  expect(screen.getByText("Checklist verdicts")).toBeVisible();
+  expect(screen.getByText("Checks with a result")).toBeVisible();
   expect(tile).toHaveTextContent("3 of 5");
   const open = within(tile).getByText("View results");
   expect(open.closest("a")).toBeNull();

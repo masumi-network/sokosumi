@@ -68,6 +68,11 @@ export function SeoAuditForm({
           // Read-only keeps keyboard focus in the field; disabled drops it.
           readOnly={form.pending}
         />
+        {form.error ? (
+          <p id={errorId} role="alert" className="text-destructive text-sm">
+            {form.error}
+          </p>
+        ) : null}
       </SeoField>
       <SeoField
         id="seo-audit-name"
@@ -82,11 +87,6 @@ export function SeoAuditForm({
           readOnly={form.pending}
         />
       </SeoField>
-      {form.error ? (
-        <p id={errorId} role="alert" className="text-destructive text-sm">
-          {form.error}
-        </p>
-      ) : null}
       <Label className="flex items-center gap-2">
         <Checkbox name="includePageCheck" disabled={form.pending} />
         {t("audits.optionalCheck")}

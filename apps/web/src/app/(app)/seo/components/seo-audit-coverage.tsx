@@ -1,5 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { useTranslations } from "next-intl";
 import { SeoDate } from "./seo-date";
 import { SeoPageListPopover } from "./seo-page-list-popover";
 import { SeoResearchDetails } from "./seo-research-details";
@@ -10,10 +10,10 @@ type Breakdown = NonNullable<
 >;
 
 export function SeoChecklistDetails({ data }: { data?: Breakdown | null }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   if (!data || data.passed === null || data.flagged === null)
     return (
-      <details lang="en" className="mt-1">
+      <details className="mt-1">
         <SeoFoldSummary>{t("timeline.viewResults")}</SeoFoldSummary>
         <p className="mt-2">{t("summary.totalsOnly")}</p>
       </details>
@@ -27,7 +27,7 @@ export function SeoChecklistDetails({ data }: { data?: Breakdown | null }) {
     }),
   );
   return (
-    <details lang="en" className="mt-1">
+    <details className="mt-1">
       <SeoFoldSummary>{t("timeline.viewResults")}</SeoFoldSummary>
       <p className="mt-2">
         {t("summary.verdictCounts", {
@@ -55,17 +55,13 @@ export function SeoResearchStatus({
   data: Breakdown["research"];
   observedAt: ProjectSeoWorkspace["observations"][number]["observedAt"];
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   if (!data.length) return null;
   const showScope = data.length > 1;
   return (
-    <section
-      lang="en"
-      aria-label={t("research.checks")}
-      className="min-w-0 space-y-3"
-    >
+    <section aria-label={t("research.checks")} className="min-w-0 space-y-3">
       <p className="text-xs text-muted-foreground">
-        <SeoDate report day value={observedAt} />
+        <SeoDate day value={observedAt} />
       </p>
       {data.map(({ scope, pageUrl, stages, firstScreen, trends }) => (
         <div key={scope + pageUrl}>

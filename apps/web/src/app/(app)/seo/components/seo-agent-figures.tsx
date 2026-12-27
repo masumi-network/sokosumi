@@ -7,12 +7,8 @@ import {
   Search,
   TrendingUp,
 } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import type { SeoTab } from "../seo-query";
 import { SeoPeriod } from "./seo-date";
@@ -110,8 +106,7 @@ export function SeoAgentFigures({
   layout?: "row" | "tiles";
 }) {
   const t = useTranslations("App.Seo");
-  const report = useSeoResultTranslations("App.Seo");
-  const reportFormat = useSeoResultFormatter();
+  const reportFormat = useFormatter();
   const locale = useLocale();
   const { keywords, searches } = seoSummary(model.data);
   if (!keywords && !searches && !traffic) return null;
@@ -137,7 +132,7 @@ export function SeoAgentFigures({
     : "none";
   const rankingsTitle =
     keywords && keywords.found > 0 && rankingsDepth !== "none"
-      ? report("agent.figures.rankingsDepth", {
+      ? t("agent.figures.rankingsDepth", {
           depth: rankingsDepth,
           min: keywords.depth?.min ?? 0,
           max: keywords.depth?.max ?? 0,
@@ -145,9 +140,9 @@ export function SeoAgentFigures({
       : undefined;
   return (
     <ul
-      lang="en"
+      lang={locale}
       role="list"
-      aria-label={report("agent.figures.label")}
+      aria-label={t("agent.figures.label")}
       className={cn(
         layout === "tiles"
           ? "grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]"
@@ -174,11 +169,11 @@ export function SeoAgentFigures({
           {/* "0 of 8" is no "not in Google": the count holds for the results the check read, so it names them. */}
           {/* The same pair as the Keywords tab title, which it opens. */}
           {keywords.found > 0
-            ? report("keywords.summary", {
+            ? t("keywords.summary", {
                 found: keywords.tracked.found,
                 read: keywords.tracked.of,
               })
-            : report("agent.figures.rankings", {
+            : t("agent.figures.rankings", {
                 found: reportFormat.number(keywords.found),
                 read: reportFormat.number(keywords.read),
                 // The plural reads the number itself: "1.000" in German would count as one.
@@ -202,7 +197,7 @@ export function SeoAgentFigures({
             keywordStatus: "all",
           })}
         >
-          {report("agent.figures.searches", {
+          {t("agent.figures.searches", {
             // The message formats the numbers itself, so its plural reads the number.
             total: searches.total,
             // Not every checked keyword has a number of searches: the figure says for how many.
@@ -223,7 +218,7 @@ export function SeoAgentFigures({
         >
           {trafficLead
             ? null
-            : report("agent.figures.traffic", {
+            : t("agent.figures.traffic", {
                 clicks: traffic.clicks,
                 impressions: traffic.impressions,
               })}
@@ -235,13 +230,9 @@ export function SeoAgentFigures({
               className="sr-only"
             >{`${t("tabs.traffic")}: `}</span>
           ) : null}
-          <span id={periodId} className={cn(!trafficLead && "sr-only")}>
-            {trafficLead ? null : ", "}
-            <SeoPeriod
-              report
-              from={traffic.period.from}
-              to={traffic.period.to}
-            />
+          <span id={periodId} className="text-muted-foreground">
+            {trafficLead ? null : " · "}
+            <SeoPeriod from={traffic.period.from} to={traffic.period.to} />
           </span>
         </Figure>
       ) : null}

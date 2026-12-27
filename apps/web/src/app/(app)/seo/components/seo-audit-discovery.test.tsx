@@ -56,10 +56,13 @@ it("shows Google processing errors, the scoped inspection sample and its source 
   );
   expect(screen.getByText("Inspected URLs in this audit (1)")).toBeDefined();
   expect(
+    screen.getByText("Google: Crawled - currently not indexed"),
+  ).toHaveAttribute("lang", "");
+  expect(
     screen.getByText("Page URLs reported in this sitemap: 41."),
   ).toBeDefined();
   expect(
-    screen.getByText("Google returned 1 sitemap records on Nov 20, 2026."),
+    screen.getByText("Google returned 1 sitemap record on Nov 20, 2026."),
   ).toBeDefined();
   expect(
     screen.getByText("Last downloaded by Google: Nov 20, 2026."),

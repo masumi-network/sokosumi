@@ -1,12 +1,8 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import {
   type SeoShareRow,
   seoShareOfVoiceCard,
@@ -29,8 +25,7 @@ export function SeoShareOfVoice({
 }) {
   const t = useTranslations("App.Seo.shareOfVoice");
   const tRoot = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo.shareOfVoice");
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
   const card = seoShareOfVoiceCard(shareOfVoice);
   if (!card) return null;
   const week = (value: string) =>
@@ -41,16 +36,16 @@ export function SeoShareOfVoice({
   const percent = (share: number) =>
     format.number(share, { style: "percent", maximumFractionDigits: 1 });
   const name = (row: SeoShareRow) =>
-    row.kind === "competitor" ? (row.domain ?? "") : result(row.kind);
+    row.kind === "competitor" ? (row.domain ?? "") : t(row.kind);
   return (
     <SeoSection
       title={t("title")}
-      description={result("description", {
+      description={t("description", {
         week: week(card.weekStart),
         count: card.reads,
       })}
     >
-      <ul lang="en" className="space-y-2 px-2">
+      <ul className="space-y-2 px-2">
         {card.rows.map((row) => (
           <li
             key={`${row.kind}:${row.domain ?? ""}`}
@@ -75,7 +70,7 @@ export function SeoShareOfVoice({
                     variant="outline"
                     className="text-xs font-normal"
                   >
-                    {result("productBadge")}
+                    {t("productBadge")}
                   </Badge>
                 </SeoTooltip>
               ) : null}
@@ -85,7 +80,7 @@ export function SeoShareOfVoice({
               {row.change !== null && card.previousWeek ? (
                 <SeoTooltip content={tRoot("tooltips.shareChangePoints")}>
                   <span className="text-muted-foreground ms-2 cursor-default text-xs">
-                    {result("change", {
+                    {t("change", {
                       points: format.number(row.change * 100, {
                         maximumFractionDigits: 1,
                         signDisplay: "exceptZero",
@@ -113,11 +108,11 @@ export function SeoShareOfVoice({
           </li>
         ))}
       </ul>
-      <p lang="en" className="text-muted-foreground px-2 text-xs">
+      <p className="text-muted-foreground px-2 text-xs">
         {card.previousWeek
-          ? `${result("changeNote", { week: week(card.previousWeek) })} `
+          ? `${t("changeNote", { week: week(card.previousWeek) })} `
           : null}
-        {result("method")}
+        {t("method")}
       </p>
       {card.siteWeeks.length > 1 ? (
         <details className="px-2 text-sm">

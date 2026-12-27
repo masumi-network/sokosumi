@@ -790,7 +790,7 @@ describe("SEO report file versions", () => {
     expect(getTaskById).toHaveBeenLastCalledWith("newer", { archived: "true" });
   });
 
-  it("names both Tasks when the check and time labels match, and keeps English on the portaled options", async () => {
+  it("names both Tasks when the check and time labels match, and keeps the workspace language on portaled options", async () => {
     getTaskById.mockResolvedValue(task("newer", []));
     const user = openRuns(true);
     await user.click(screen.getByRole("button", { name: "Report files" }));

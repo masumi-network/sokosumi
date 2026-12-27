@@ -223,8 +223,8 @@ describe("crawl of the next pages", () => {
     const deepAudit = within(fold)
       .getByRole("heading", { name: next.audited })
       .closest("section")!;
-    expect(within(deepAudit).getAllByText("High impact")).toHaveLength(1);
-    expect(within(deepAudit).queryByText("Low impact")).toBeNull();
+    expect(within(deepAudit).getAllByText("High severity")).toHaveLength(1);
+    expect(within(deepAudit).queryByText("Low severity")).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: next.button }));
     await userEvent.click(screen.getByRole("button", { name: next.confirm }));
@@ -269,8 +269,8 @@ describe("agent instructions for a crawl check", () => {
         `${copy.checks.brokenLinks}: 3`,
         copy.copy.fix.brokenLinks,
         `- ${SITE}/old (Status 404, Linking pages: 2)\n  ${copy.from}: https://EXAMPLE.com:443/, ${SITE}/blog`,
-        "The crawl lists 1 of 3.",
-        "Links not judged: 4",
+        "This report lists 1 of 3 affected items.",
+        "Links the crawl could not evaluate: 4",
       ].join("\n\n"),
     );
   });

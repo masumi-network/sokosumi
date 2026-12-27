@@ -481,10 +481,12 @@ describe("SEO monitor card", () => {
 
   it("ends a monitor only after the reader confirms", async () => {
     const user = userEvent.setup();
-    const card = renderCard(withMonitors(monitor()));
+    const workspace = withMonitors(monitor());
+    const card = renderCard(workspace);
     await user.click(within(card).getByRole("button", { name: t.end }));
     expect(mutate).not.toHaveBeenCalled();
     const confirm = await screen.findByRole("alertdialog");
+    expect(within(confirm).getByText(workspace.pages[0].url)).toBeVisible();
     await user.click(
       within(confirm).getByRole("button", { name: t.endConfirm }),
     );

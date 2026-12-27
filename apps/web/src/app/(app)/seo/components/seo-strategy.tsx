@@ -2,15 +2,11 @@
 
 import type { ProjectSeoStrategy } from "@sokosumi/core-client";
 import { Check, Copy } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useClipboard } from "@/hooks/use-clipboard";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoAgentButton } from "./seo-agent-button";
 import { SeoActionCardHead } from "./seo-card-head";
@@ -34,7 +30,7 @@ import { SeoStrategyPurpose } from "./seo-strategy-purpose";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 function useStrategyLabels() {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   return {
     verdict: (word: string) => {
       const key = seoStrategyKey(SEO_STRATEGY_VERDICTS, word);
@@ -73,7 +69,7 @@ export function SeoStrategyLine({
 }: {
   strategy: ProjectSeoStrategy | null | undefined;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const labels = useStrategyLabels();
   if (
     !strategy ||
@@ -81,7 +77,7 @@ export function SeoStrategyLine({
   )
     return null;
   return (
-    <p lang="en" className="text-sm" data-testid="seo-agent-strategy">
+    <p className="text-sm" data-testid="seo-agent-strategy">
       <span className="text-muted-foreground">{t("strategy.title")}: </span>
       {labels.verdict(strategy.verdict)}
     </p>
@@ -105,7 +101,7 @@ export function SeoStrategyFold({
   /** The reach folds of the same audit: inside the strategy, so the list ends on one closed line. */
   children?: ReactNode;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const labels = useStrategyLabels();
   const strategy = model.data.strategy;
   if (!strategy) return null;
@@ -118,7 +114,7 @@ export function SeoStrategyFold({
   return (
     <details className="px-2 text-sm">
       <SeoFoldSummary className="py-2.5">
-        <span lang="en" className="min-w-0 break-words">
+        <span className="min-w-0 break-words">
           <span className="text-muted-foreground">{t("strategy.title")}: </span>
           <span className="font-medium" data-testid="seo-strategy-verdict">
             {labels.verdict(strategy.verdict)}
@@ -128,7 +124,7 @@ export function SeoStrategyFold({
       <div className="max-w-prose space-y-2 pb-2">
         <SeoStrategyPurpose strategy={strategy} />
         {counts.reaches.length || reason.moving.length ? (
-          <ul lang="en" role="list" className="space-y-1.5">
+          <ul role="list" className="space-y-1.5">
             {counts.reaches.map(({ reach, count }, index) => {
               const key = seoStrategyKey(SEO_STRATEGY_REACHES, reach);
               return (
@@ -184,8 +180,7 @@ export function SeoStrategyFold({
               observationId={strategy.observationId}
               workspace={model.data}
             >
-              {t("strategy.from")}{" "}
-              <SeoDate day report value={strategy.observedAt} />
+              {t("strategy.from")} <SeoDate day value={strategy.observedAt} />
             </SeoSource>
           </p>
         )}
@@ -220,7 +215,7 @@ export function SeoKeywordDemand({
   group: SeoStrategyGroup | undefined;
   keyword: string;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const labels = useStrategyLabels();
   const demand = seoKeywordDemand(group, keyword);
   if (!demand) return null;
@@ -229,9 +224,7 @@ export function SeoKeywordDemand({
     demand.trend ? t(`strategy.trend.${demand.trend}`) : null,
   ].filter((part): part is string => part !== null);
   return (
-    <p lang="en" className="text-muted-foreground mt-1 text-xs">
-      {parts.join(" · ")}
-    </p>
+    <p className="text-muted-foreground mt-1 text-xs">{parts.join(" · ")}</p>
   );
 }
 
@@ -299,7 +292,7 @@ export function StrategyActionCard({
   /** The first line of the open card. */
   note?: string;
 }) {
-  const result = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   // Every card has the same button name; the card's title tells them apart.
   const titleId = useId();
   const bodyId = useId();
@@ -334,7 +327,7 @@ export function StrategyActionCard({
                 list of labels, and the title already says what kind of action it is. */}
             <span className="text-muted-foreground block text-xs font-normal whitespace-nowrap max-sm:mt-0.5">
               {meta ??
-                `${result("actions.effort")}: ${result(`priority.${action.effort}`)}`}
+                `${t("actions.effort")}: ${t(`actions.effortLevel.${action.effort}`)}`}
             </span>
           </span>
         </SeoActionCardHead>
@@ -370,8 +363,7 @@ export function StrategyActionBody({
   note?: string;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
   const [dismissing, setDismissing] = useState(false);
   const placeForm = action.place
     ? seoStrategyKey(SEO_STRATEGY_PLACE_FORMS, action.place.form)
@@ -379,7 +371,7 @@ export function StrategyActionBody({
   // The name is the bot's word, so the site the link opens shows beside it.
   const placeNotes = action.place
     ? [
-        placeForm ? result(`strategy.placeForm.${placeForm}`) : null,
+        placeForm ? t(`strategy.placeForm.${placeForm}`) : null,
         seoStrategyPlaceHost(action.place),
       ].filter((note): note is string => note !== null)
     : [];
@@ -425,9 +417,9 @@ export function StrategyActionBody({
             const keys = seoStrategyTargetNotes(target);
             const notes = [
               keys.type && !oneType
-                ? result(`strategy.targetType.${keys.type}`)
+                ? t(`strategy.targetType.${keys.type}`)
                 : null,
-              keys.state ? result(`strategy.targetState.${keys.state}`) : null,
+              keys.state ? t(`strategy.targetState.${keys.state}`) : null,
             ].filter((note): note is string => note !== null);
             return (
               <li
@@ -447,9 +439,7 @@ export function StrategyActionBody({
       ) : null}
       <dl className="max-w-prose space-y-2 text-sm">
         <div>
-          <dt lang="en" className="font-medium">
-            {result("actions.effect")}
-          </dt>
+          <dt className="font-medium">{t("actions.effect")}</dt>
           <dd lang="en" className="text-muted-foreground break-words">
             {action.expectedEffect}
           </dd>
@@ -457,9 +447,7 @@ export function StrategyActionBody({
         {action.limit ? (
           // The limit is part of the advice: the action is only right inside it.
           <div>
-            <dt lang="en" className="font-medium">
-              {result("strategy.actions.limit")}
-            </dt>
+            <dt className="font-medium">{t("strategy.actions.limit")}</dt>
             <dd lang="en" className="text-muted-foreground break-words">
               {action.limit}
             </dd>

@@ -9,7 +9,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import type { SeoPlanPriority } from "./seo-plan-message-model";
 
@@ -108,14 +107,15 @@ export function SeoSeverity({
   labelled?: boolean;
   nested?: boolean;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
+  const locale = useLocale();
   const hint = t(`severityHint.${severity}`);
   return (
-    <SeoTooltip content={hint} lang="en" nested={nested}>
+    <SeoTooltip content={hint} lang={locale} nested={nested}>
       <span
-        lang="en"
+        lang={locale}
         className={cn(
-          "inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap",
+          "inline-flex max-w-full items-center gap-1.5 text-xs whitespace-normal wrap-anywhere",
           severity === "critical"
             ? "text-foreground font-medium"
             : "text-muted-foreground",
@@ -124,7 +124,7 @@ export function SeoSeverity({
         <span
           aria-hidden
           className={cn(
-            "size-1.5 rounded-full",
+            "size-1.5 shrink-0 rounded-full",
             SEO_SEVERITY_MARK_CLASS[severity],
           )}
         />

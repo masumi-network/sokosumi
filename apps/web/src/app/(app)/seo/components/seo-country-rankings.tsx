@@ -1,5 +1,6 @@
 "use client";
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   Table,
   TableBody,
@@ -8,10 +9,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { SeoPeriod } from "./seo-date";
 import {
   countryName,
@@ -30,12 +27,13 @@ export function CountryRankings({
   >[number];
   market: ReturnType<typeof seoMarketEvidence>;
 }) {
-  const t = useSeoResultTranslations("App.Seo.markets");
-  const format = useSeoResultFormatter();
+  const locale = useLocale();
+  const t = useTranslations("App.Seo.markets");
+  const format = useFormatter();
   const { countryCode, languageCode, rows, visibility, targeting } = result;
-  const country = countryName(countryCode);
+  const country = countryName(countryCode, locale);
   const heading = t("rankingTitle", {
-    market: marketName(countryCode, languageCode),
+    market: marketName(countryCode, languageCode, locale),
   });
   const summary = [
     visibility?.top10 != null &&
@@ -75,7 +73,6 @@ export function CountryRankings({
           <p className="text-muted-foreground text-xs">
             {t("rankingGoogle")} ·{" "}
             <SeoPeriod
-              report
               from={new Date(google.from).toISOString().slice(0, 10)}
               to={new Date(google.to).toISOString().slice(0, 10)}
             />
@@ -207,7 +204,7 @@ export function CountryRankings({
                         {primary && (
                           <p>
                             {t("rankingSame", {
-                              country: countryName(primary.countryCode),
+                              country: countryName(primary.countryCode, locale),
                               rank: format.number(primary.position),
                             })}
                             {primary.volume != null && (

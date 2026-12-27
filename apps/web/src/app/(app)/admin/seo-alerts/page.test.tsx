@@ -280,7 +280,9 @@ it("shows the hub counts and distinguishes a failed read from zero alerts", asyn
   });
   read.mockRejectedValueOnce(new Error("unavailable"));
   render(await SeoAlertSummary());
-  expect(screen.getByText("Alert counts are unavailable.")).toBeInTheDocument();
+  expect(
+    screen.getByText(/Alert counts are unavailable\./),
+  ).toBeInTheDocument();
   expect(screen.getByText("Audit payments to check: 1")).toBeInTheDocument();
 });
 

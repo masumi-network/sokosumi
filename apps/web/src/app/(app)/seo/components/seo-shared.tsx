@@ -3,7 +3,7 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ArrowUpRight, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,6 @@ import {
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useSeoResultFormatter } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 
 /** A column header names its column: it is quiet and in the weight of body text, so the rows lead. */
@@ -472,10 +471,11 @@ const SEO_BAR_MIN_PERCENT = 4;
  * phone the label of its cell, so the count carries no unit; the bar goes below the sm breakpoint.
  */
 export function SeoBarNumber({ value, max }: { value: number; max: number }) {
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
+  const locale = useLocale();
   return (
     <span
-      lang="en"
+      lang={locale}
       className="inline-flex flex-col items-end gap-1 tabular-nums max-sm:items-start"
     >
       {format.number(value)}

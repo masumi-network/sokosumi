@@ -380,9 +380,10 @@ describe("SEO check defaults", () => {
     expectMarket(dialog, "United States", "English");
     // Both devices are the default and go unsaid.
     expect(summary).not.toHaveTextContent("Mobile");
-    await user.click(
-      within(dialog).getByRole("button", { name: "Change options" }),
-    );
+    expect(
+      within(dialog).getByLabelText("Keywords, one per line"),
+    ).toBeVisible();
+    await user.click(optionsOf(dialog));
     await user.click(within(dialog).getByLabelText("Mobile"));
     expect(optionsOf(dialog)).toHaveAttribute("aria-expanded", "true");
     expect(
@@ -393,13 +394,11 @@ describe("SEO check defaults", () => {
     // No keyword means no paid request yet, so no price in credits.
     expect(within(dialog).queryByText(/credits/)).toBeNull();
     // Keyword positions need a keyword: the request is not sent.
-    await user.click(
+    expect(
       within(dialog).getByRole("button", {
         name: "Start keyword positions check",
       }),
-    );
-    await waitFor(() => expect(toastError).toHaveBeenCalled());
-    expect(toastError).toHaveBeenCalledWith(messages.App.Seo.analysis.invalid);
+    ).toBeDisabled();
     expect(mutate).not.toHaveBeenCalled();
   });
 });
@@ -714,7 +713,7 @@ describe("full-audit price terms", () => {
     ).toBeVisible();
     expect(
       within(dialog).getByTestId("seo-analysis-summary"),
-    ).toHaveTextContent(/^All pages/);
+    ).toHaveTextContent(workspace().pages[0].url);
     expect(within(dialog).getByRole("radio", { name: "Weekly" })).toBeChecked();
     // The check and the end of the schedule change what runs and what it costs: both are in view from the start.
     expect(
@@ -1186,7 +1185,7 @@ describe("SEO check market selection", () => {
       ).toBeVisible();
       expect(
         within(dialog).getByTestId("seo-analysis-summary"),
-      ).toHaveTextContent(/^All pages/);
+      ).toHaveTextContent(monitor ? data.pages[0].url : /^All pages/);
       expect(
         within(dialog).getByText(
           monitor ? "4 runs · Free, 0 credits per run" : "Free, 0 credits",
@@ -1314,11 +1313,23 @@ describe("SEO custom check", () => {
     const user = userEvent.setup(),
       dialog = showDialog(data, false, "audit_lite");
     await user.click(moduleBox(dialog, "Keyword positions"));
-    await user.click(
-      within(dialog).getByRole("button", { name: "Start custom check" }),
+    const start = within(dialog).getByRole("button", {
+      name: "Start custom check",
+    });
+    expect(start).toBeDisabled();
+    expect(
+      within(dialog).getByText(messages.App.Seo.analysis.priceNeedsKeywords),
+    ).toBeVisible();
+    await user.click(moduleBox(dialog, "Backlink overview"));
+    expect(start).toBeDisabled();
+    expect(
+      within(dialog).getByText(messages.App.Seo.analysis.priceNeedsKeywords),
+    ).toBeVisible();
+    await user.type(
+      within(dialog).getByLabelText("Keywords, one per line"),
+      "travel",
     );
-    await waitFor(() => expect(toastError).toHaveBeenCalled());
-    expect(toastError).toHaveBeenCalledWith(messages.App.Seo.analysis.invalid);
+    expect(start).toBeEnabled();
     expect(mutate).not.toHaveBeenCalled();
   });
 });

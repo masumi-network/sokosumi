@@ -74,6 +74,13 @@ export function seoTrafficOverview(data: ProjectSeoWorkspace) {
     .sort(
       (a, b) => b.sessions - a.sessions || a.source.localeCompare(b.source),
     );
+  const countries = data.searchBreakdown?.countries?.rows ?? [];
+  const mostClicks = countries.reduce(
+    (max, row) => Math.max(max, row.clicks),
+    0,
+  );
+  // A tie or no clicks cannot identify a single leading country.
+  const leaders = countries.filter((row) => row.clicks === mostClicks);
   const devices = data.searchBreakdown?.devices?.rows ?? [];
   // Shares of clicks; a split with no click yet still says where it was seen.
   const byClicks = devices.some((row) => row.clicks > 0);
@@ -97,13 +104,15 @@ export function seoTrafficOverview(data: ProjectSeoWorkspace) {
       : null,
     devices: {
       byClicks,
+      total: deviceTotal,
       shares: deviceTotal
         ? devices.map((row) => ({
             key: row.key,
+            count: byClicks ? row.clicks : row.impressions,
             share: (byClicks ? row.clicks : row.impressions) / deviceTotal,
           }))
         : [],
     },
-    topCountry: data.searchBreakdown?.countries?.rows[0]?.key ?? null,
+    topCountry: mostClicks > 0 && leaders.length === 1 ? leaders[0].key : null,
   };
 }

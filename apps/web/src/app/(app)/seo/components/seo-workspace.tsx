@@ -14,7 +14,7 @@ import {
   RotateCw,
   Settings2,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -41,7 +41,7 @@ import { seoIndexHref } from "../seo-href";
 import { useSeoFixesQueue } from "./seo-action-counts";
 import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import { SeoAgentHome } from "./seo-agent-home";
-import { SEO_ASK_BUTTON_CLEARANCE_CLASS, SeoAskButton } from "./seo-ask-button";
+import { SeoAskButton } from "./seo-ask-button";
 import { SeoChatPanel } from "./seo-chat-panel";
 import { SeoPageError } from "./seo-page-error";
 import { seoReportVersions } from "./seo-report-files-model";
@@ -110,6 +110,7 @@ export function SeoWorkspace({
   listProjectId?: string | null;
   workspace: ProjectSeoWorkspace;
 }) {
+  const locale = useLocale();
   const t = useTranslations("App.Seo");
   const tError = useTranslations("Components.DefaultErrorBoundary");
   const model = useSeoWorkspace(workspace);
@@ -160,6 +161,8 @@ export function SeoWorkspace({
     setHealthJump(target);
     void model.setFilters({ tab: "health" });
   };
+  // Menu items live in a portal and unmount before the check dialog closes.
+  const runOpener = useRef<HTMLElement | null>(null);
   // The tab bar scrolls sideways on a phone; keep the open tab in view.
   const tabBar = useRef<HTMLDivElement>(null);
   const activeTab = model.filters.tab;
@@ -285,15 +288,25 @@ export function SeoWorkspace({
     !(model.filters.tab === "agent" && setup);
   return (
     // Phone buttons and fields are at least 40 px tall; the tab row keeps its 36 px bar.
-    // The space under the last row keeps it clear of the floating button.
     // Reaching for any control warms the dialog chunks.
     <div
+      onFocusCapture={(event) => {
+        if (event.currentTarget.contains(event.target))
+          runOpener.current = event.target;
+      }}
+      onPointerDownCapture={(event) => {
+        if (
+          event.target instanceof Element &&
+          event.currentTarget.contains(event.target)
+        ) {
+          runOpener.current = event.target.closest("button");
+        }
+      }}
       onPointerOver={preloadOnControlIntent}
       onTouchStart={preloadOnControlIntent}
       onFocus={preloadOnControlIntent}
       className={cn(
         "space-y-6 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10",
-        !inlineChatActive && SEO_ASK_BUTTON_CLEARANCE_CLASS,
       )}
     >
       {model.addedId && !model.setupGoalPageId && model.setupGoalSuggestion && (
@@ -375,7 +388,6 @@ export function SeoWorkspace({
           }
         />
         <div
-          ref={tabBar}
           data-seo-sticky-tabs
           // On a phone the tabs fill the row; a fifth tab still scrolls, without a scroll track: the edges fade
           // where a tab is cut. Under the checks card the tab gap and this room make 20 px, the room over the card;
@@ -384,56 +396,66 @@ export function SeoWorkspace({
           // A desktop docks it 1rem higher too, and its own 1rem of top padding (cancelled by the margin in the flow)
           // fills the strip of `main` padding above it: no text shows through over the tabs while it scrolls.
           className={cn(
-            "app-scrollbar bg-background sticky -top-4 z-20 w-full overflow-x-auto max-sm:[scrollbar-width:none] max-sm:scroll-edge-x md:pt-4",
+            "bg-background sticky -top-4 z-20 flex w-full items-center gap-2 md:pt-4",
             checksCard ? "sm:mt-1 md:-mt-3" : "md:-mt-4",
           )}
         >
-          <TabsList
-            className={cn(
-              SEGMENTED_TABS_LIST_CLASS_NAME,
-              // Phone triggers are taller than the default list; a fixed list height would clip their focus ring.
-              "w-max max-sm:h-auto max-sm:min-w-full",
-            )}
+          <div
+            ref={tabBar}
+            className="app-scrollbar min-w-0 flex-1 overflow-x-auto max-sm:[scrollbar-width:none] max-sm:scroll-edge-x"
           >
-            {SEO_TABS.map((tab) => (
-              <TabsTrigger
-                key={tab}
-                value={tab}
-                aria-describedby={
-                  tab === "actions" && !unavailable && actionsBadgeCount > 0
-                    ? actionsBadgeId
-                    : undefined
-                }
-                // Warm the tab's chunk on the way to a click or a key press.
-                onPointerEnter={() => preloadSeoTab(tab)}
-                onTouchStart={() => preloadSeoTab(tab)}
-                onFocus={() => preloadSeoTab(tab)}
-                className={cn(
-                  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-                  "gap-1.5 max-sm:min-h-9 max-sm:flex-1 max-sm:px-1.5",
-                )}
-              >
-                <TabIcon tab={tab} />
-                {t(`tabs.${tab}`)}
-                {tab === "actions" && !unavailable && actionsBadgeCount > 0 ? (
-                  <SeoTooltip
-                    nested
-                    content={t("tooltips.actionsTabBadge", {
-                      count: actionsBadgeCount,
-                    })}
-                  >
-                    <span
-                      aria-hidden="true"
-                      data-testid="seo-actions-tab-count"
-                      className="bg-border text-foreground rounded-full px-1.5 text-2xs font-medium tabular-nums"
+            <TabsList
+              className={cn(
+                SEGMENTED_TABS_LIST_CLASS_NAME,
+                // Phone triggers are taller than the default list; a fixed list height would clip their focus ring.
+                "w-max max-sm:h-auto max-sm:min-w-full",
+              )}
+            >
+              {SEO_TABS.map((tab) => (
+                <TabsTrigger
+                  key={tab}
+                  value={tab}
+                  aria-describedby={
+                    tab === "actions" && !unavailable && actionsBadgeCount > 0
+                      ? actionsBadgeId
+                      : undefined
+                  }
+                  // Warm the tab's chunk on the way to a click or a key press.
+                  onPointerEnter={() => preloadSeoTab(tab)}
+                  onTouchStart={() => preloadSeoTab(tab)}
+                  onFocus={() => preloadSeoTab(tab)}
+                  className={cn(
+                    SEGMENTED_TAB_TRIGGER_CLASS_NAME,
+                    "gap-1.5 max-sm:min-h-9 max-sm:flex-1 max-sm:px-1.5",
+                  )}
+                >
+                  <TabIcon tab={tab} />
+                  {t(`tabs.${tab}`)}
+                  {tab === "actions" &&
+                  !unavailable &&
+                  actionsBadgeCount > 0 ? (
+                    <SeoTooltip
+                      nested
+                      content={t("tooltips.actionsTabBadge", {
+                        count: actionsBadgeCount,
+                      })}
                     >
-                      {actionsBadgeCount}
-                    </span>
-                  </SeoTooltip>
-                ) : null}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+                      <span
+                        aria-hidden="true"
+                        data-testid="seo-actions-tab-count"
+                        className="bg-border text-foreground rounded-full px-1.5 text-2xs font-medium tabular-nums"
+                      >
+                        {actionsBadgeCount}
+                      </span>
+                    </SeoTooltip>
+                  ) : null}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+          {model.data.auditId && !inlineChatActive ? (
+            <SeoAskButton model={model} />
+          ) : null}
           {/* The tab keeps its name; a screen reader reads the count as its description. Outside the tab, so its
               text is no part of the tab's own. */}
           {!unavailable && actionsBadgeCount > 0 ? (
@@ -444,6 +466,11 @@ export function SeoWorkspace({
             </span>
           ) : null}
         </div>
+        {locale !== "en" &&
+        !unavailable &&
+        model.data.observations.length > 0 ? (
+          <p className="text-muted-foreground text-xs">{t("reportLanguage")}</p>
+        ) : null}
         {/* Filters sit under the tabs, so the tab row stays put when a tab has none. */}
         {foldFilters ? (
           <Button
@@ -577,10 +604,7 @@ export function SeoWorkspace({
         )}
       </Tabs>
       {model.data.auditId && !inlineChatActive ? (
-        <>
-          <SeoAskButton model={model} />
-          <SeoChatPanel model={model} />
-        </>
+        <SeoChatPanel model={model} />
       ) : null}
       {!unavailable ? (
         // A dialog opens once its chunk is in; the page around it stays as it is. A dialog that fails (its chunk
@@ -605,6 +629,17 @@ export function SeoWorkspace({
               key={`${dialogKey}:${model.setupScopeKey}`}
               model={model}
               monitor={model.dialog === "monitor"}
+              onCloseAutoFocus={(event) => {
+                if (
+                  !runOpener.current?.isConnected ||
+                  document.querySelector(
+                    '[data-slot="dialog-content"][data-state="open"]',
+                  )
+                )
+                  return;
+                event.preventDefault();
+                runOpener.current.focus();
+              }}
             />
           ) : null}
           {model.dialog === "page_change" ? (

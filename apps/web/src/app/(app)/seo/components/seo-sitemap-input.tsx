@@ -149,6 +149,11 @@ export function SeoSitemapInput({
             autoCorrect="off"
             // While the address is still being typed nothing is wrong with it yet.
             onBlur={() => setLinkLeft(true)}
+            onInvalid={(event) => {
+              if (!linkInvalid) return;
+              event.preventDefault();
+              setLinkLeft(true);
+            }}
             aria-invalid={(linkInvalid && linkLeft) || undefined}
             aria-describedby={
               linkInvalid && linkLeft
@@ -160,7 +165,7 @@ export function SeoSitemapInput({
             <p
               id="seo-custom-sitemap-error"
               role="alert"
-              className="text-destructive text-sm font-medium"
+              className="text-destructive text-sm font-medium wrap-anywhere"
             >
               {t("sitemapLinkInvalid")}
             </p>
@@ -193,7 +198,7 @@ export function SeoSitemapInput({
             <p
               id="seo-import-sitemap-error"
               role="alert"
-              className="text-destructive text-sm font-medium"
+              className="text-destructive text-sm font-medium wrap-anywhere"
             >
               {t(invalid)}
             </p>

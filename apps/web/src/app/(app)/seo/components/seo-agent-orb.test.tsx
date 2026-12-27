@@ -59,12 +59,12 @@ describe("SeoAgentOrb", () => {
 
     fireEvent.click(orb);
     expect(screen.getByTestId("seo-agent-orb-quip")).toHaveTextContent(
-      "Eyes on #1",
+      "Ask me about a page",
     );
 
     fireEvent.click(orb);
     expect(screen.getByTestId("seo-agent-orb-quip")).toHaveTextContent(
-      "Spotted a quick win",
+      "Want a second look?",
     );
   });
 

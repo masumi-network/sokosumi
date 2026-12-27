@@ -2,7 +2,7 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ChevronDown } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
@@ -13,10 +13,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDate } from "./seo-date";
 import { seoFoldCount } from "./seo-list-model";
@@ -46,21 +42,22 @@ export function SeoSiteSpeed({
 }: {
   workspace: ProjectSeoWorkspace;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const locale = useLocale();
+  const t = useTranslations("App.Seo");
   const tooltips = useTranslations("App.Seo.tooltips");
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
   const id = useId();
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const speed = workspace.siteSpeed;
   if (!speed) return null;
   const header = {
-    lang: "en",
+    lang: locale,
     title: t("siteSpeed.title"),
     description: t("siteSpeed.description"),
     actions: (
       <span className="text-muted-foreground text-xs">
-        {t("pageSpeed.date")} <SeoDate report day value={speed.observedAt} />
+        {t("pageSpeed.date")} <SeoDate day value={speed.observedAt} />
       </span>
     ),
   };
@@ -213,7 +210,11 @@ export function SeoSiteSpeed({
                           <SeoTooltip content={tooltips("lcp")}>
                             <span className="text-muted-foreground ms-1.5 text-xs whitespace-nowrap tabular-nums">
                               {t("siteSpeed.lcpReadout", {
-                                value: seoSpeedValue("lcp", verdict.worstLcp),
+                                value: seoSpeedValue(
+                                  "lcp",
+                                  verdict.worstLcp,
+                                  locale,
+                                ),
                               })}
                             </span>
                           </SeoTooltip>

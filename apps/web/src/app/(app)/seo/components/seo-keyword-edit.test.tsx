@@ -915,7 +915,7 @@ describe("Keywords after a check", () => {
       source: "owner" as const,
       keyword: "compare pricing",
       reach: "ranks" as const,
-      heading: "Review the buyer search “compare pricing”",
+      heading: "Review the search “compare pricing”",
       why: /appeared in a featured snippet/,
       provenance: /owner selected/,
       measure: /how often visitors complete/,
@@ -927,7 +927,7 @@ describe("Keywords after a check", () => {
       keyword: "how it works",
       reach: "in reach" as const,
       heading: "Review the informational search “how it works”",
-      why: /referring-domain comparison/,
+      why: /sites linking to each page/,
       provenance: /audit inferred/,
       measure: /clicks from the informational searches/,
       url: "https://example.com/",
@@ -979,7 +979,7 @@ describe("Keywords after a check", () => {
       );
       expect(intent.getByText(example.measure)).toBeVisible();
       expect(
-        intent.getByText("Research and purchase searches").parentElement,
+        intent.getByText("Comparing or buying").parentElement,
       ).toHaveTextContent("At least 90 · 1 group without an estimate");
       expect(
         intent.getByText("Informational searches").parentElement,
@@ -1274,7 +1274,7 @@ describe("Keywords after a check", () => {
     expect(screen.queryByText(/Results read per keyword/)).toBeNull();
     // A keyword of a check is tracked from the start: its list asks for nothing and explains no button.
     // What a click on "Track" gives stands on the Ideas list alone, where the rows carry the button.
-    expect(screen.getAllByText(/Track one to see/)).toHaveLength(1);
+    expect(screen.getAllByText(/Tracking is free/)).toHaveLength(1);
     // The market shows once, in the result line, not once per row.
     expect(screen.getAllByText(/^United States · English/)).toHaveLength(1);
     expect(
@@ -1826,10 +1826,10 @@ describe("Search Console queries", () => {
     ).toHaveLength(1);
   });
 
-  it("names the queries' sync only when it differs from the saved Search Console totals", () => {
-    // Same sync as the Search Console totals: their card above names the period and sync.
+  it("names the query sync on its own tab even when the totals came from the same read", () => {
+    // The totals are on Overview. The Queries tab needs its own period and sync.
     const view = renderWorkspace(searchQueryWorkspace());
-    expect(screen.queryByText(/Last synced/)).toBeNull();
+    expect(screen.getByText(/Last synced/)).toBeVisible();
     view.unmount();
     // Queries from an older sync say when they were read.
     const older = searchQueryWorkspace();
@@ -1979,7 +1979,7 @@ describe("Search Console queries", () => {
     workspace.keywords = [];
     renderWorkspace(workspace);
     expect(screen.getByRole("heading", { name: "Keywords" })).toBeVisible();
-    expect(screen.queryByText(/Track one to see/)).toBeNull();
+    expect(screen.queryByText(/Tracking is free/)).toBeNull();
     cleanup();
     // It names the next position check too: it has no place where no position check can run.
     // The Ideas list follows the same rule.
@@ -2000,7 +2000,7 @@ describe("Search Console queries", () => {
     };
     renderWorkspace(workspace);
     expect(screen.getByText("battery app")).toBeVisible();
-    expect(screen.queryByText(/Track one to see/)).toBeNull();
+    expect(screen.queryByText(/Tracking is free/)).toBeNull();
     cleanup();
     // A reader who cannot edit has no Track button, so no sentence about it.
     workspace.availableActions = {
@@ -2010,7 +2010,7 @@ describe("Search Console queries", () => {
     };
     renderWorkspace(workspace);
     expect(screen.getByText("battery app")).toBeVisible();
-    expect(screen.queryByText(/Track one to see/)).toBeNull();
+    expect(screen.queryByText(/Tracking is free/)).toBeNull();
   });
 
   it("opens the paid check positions and SERP marks of a keyword", async () => {
@@ -2063,7 +2063,7 @@ describe("Search Console queries", () => {
     await user.click(screen.getByRole("button", { name: "History" }));
     expect(
       screen.getByRole("group", {
-        name: "Desktop: position in paid checks for “battery app”",
+        name: "Desktop: search position for “battery app” in checks using credits",
       }),
     ).toBeVisible();
     // A read that did not ask for an AI Overview never says there was none.
@@ -2202,7 +2202,7 @@ describe("Search Console queries", () => {
     await user.click(screen.getByRole("button", { name: "History" }));
     expect(
       screen.getByRole("group", {
-        name: "Desktop: position in paid checks for “battery app”",
+        name: "Desktop: search position for “battery app” in checks using credits",
       }),
     ).toBeVisible();
     const marks = screen

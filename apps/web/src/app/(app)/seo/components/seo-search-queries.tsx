@@ -63,19 +63,6 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
   const [sort, setSort] = useState(SEO_DEFAULT_QUERY_SORT);
   const source = model.data.searchQueries;
   const saved = savedSeoStatistics(model.data.metrics, "search_console");
-  // Performance above names the period and sync when Search Console is its only source and this read is from that sync and window.
-  const sameSync = Boolean(
-    source &&
-      saved &&
-      model.data.metrics.every(
-        (metric) => metric.source === "search_console",
-      ) &&
-      saved.propertyId === source.propertyId &&
-      saved.from === source.from &&
-      saved.to === source.to &&
-      new Date(saved.observedAt).getTime() ===
-        new Date(source.observedAt).getTime(),
-  );
   const canSync = model.data.availableActions.canSyncMetrics;
   // Only the empty card asks: a connected account with nothing synced is not "not connected".
   const hasQueries = seoSearchTypeHasQueries(model.filters.searchType);
@@ -143,16 +130,12 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
         ) : undefined
       }
     >
-      {source && (!sameSync || source.truncated) ? (
+      {source ? (
         <p className="text-muted-foreground px-2 pb-3 text-xs">
-          {sameSync ? null : (
-            <>
-              <SeoPeriod {...seoQueryPeriod(source, model.data.metrics)} /> ·{" "}
-              {t("queries.lastSynced")} <SeoDate value={source.observedAt} />
-            </>
-          )}
+          <SeoPeriod {...seoQueryPeriod(source, model.data.metrics)} /> ·{" "}
+          {t("queries.lastSynced")} <SeoDate value={source.observedAt} />
           {source.truncated
-            ? `${sameSync ? "" : " · "}${t("queries.truncated", { count: source.rowLimit })}`
+            ? ` · ${t("queries.truncated", { count: source.rowLimit })}`
             : ""}
         </p>
       ) : null}

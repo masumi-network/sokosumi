@@ -9,7 +9,7 @@ import { SeoBarNumber, SeoPriority, SeoSeverity } from "./seo-shared";
 
 afterEach(cleanup);
 
-it("uses English for an audit row's impact and search count in a German workspace", async () => {
+it("formats the severity, its explanation and search count in the workspace language", async () => {
   const user = userEvent.setup();
   render(
     <NextIntlClientProvider locale="de" messages={german} timeZone="UTC">
@@ -19,20 +19,20 @@ it("uses English for an audit row's impact and search count in a German workspac
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );
-  const severity = screen.getByText(english.App.Seo.severity.major);
-  expect(severity).toHaveAttribute("lang", "en");
+  const severity = screen.getByText(german.App.Seo.severity.major);
+  expect(severity).toHaveAttribute("lang", "de");
   await user.hover(severity);
   const tooltip = await screen.findByRole("tooltip");
-  expect(tooltip).toHaveTextContent(english.App.Seo.severityHint.major);
+  expect(tooltip).toHaveTextContent(german.App.Seo.severityHint.major);
   expect(tooltip.closest("[data-slot=tooltip-content]")).toHaveAttribute(
     "lang",
-    "en",
+    "de",
   );
   // The count carries no unit: its column head, or on a phone the label of its cell, names it.
-  expect(screen.getByText("1,234")).toHaveAttribute("lang", "en");
+  expect(screen.getByText("1.234")).toHaveAttribute("lang", "de");
 });
 
-it("names the severity of an issue in English and the plan's rating in the reader's language", async () => {
+it("names severity and plan priority in the same language", async () => {
   const user = userEvent.setup();
   render(
     <NextIntlClientProvider locale="de" messages={german} timeZone="UTC">
@@ -42,10 +42,9 @@ it("names the severity of an issue in English and the plan's rating in the reade
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );
-  // The severity is a result of the check; the rating is a label of the app over the plan.
-  expect(screen.getByText("Issue severity: High")).toHaveAttribute(
+  expect(screen.getByText("Schwere des Problems: Hoch")).toHaveAttribute(
     "lang",
-    "en",
+    "de",
   );
   const priority = screen.getByText(
     `${german.App.Seo.planMessage.priorityName}: Hoch`,

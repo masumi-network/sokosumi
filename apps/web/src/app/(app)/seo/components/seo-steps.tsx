@@ -56,7 +56,7 @@ export function SeoStep({
       {last ? null : (
         <span
           aria-hidden
-          className="bg-border absolute start-4 top-10 bottom-2 w-px"
+          className="bg-border absolute start-4 top-10 bottom-2 w-px max-sm:hidden"
         />
       )}
       <span

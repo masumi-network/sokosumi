@@ -1,6 +1,6 @@
 import { Check, type LucideIcon, Minus, TriangleAlert, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import type {
   SeoDeviceVerdict,
@@ -37,7 +37,7 @@ export function SeoSpeedMark({
   /** Prepends the English status name for a screen reader; turn off when localized children already state it. */
   announceStatus?: boolean;
 }) {
-  const t = useSeoResultTranslations("App.Seo.pageSpeed");
+  const t = useTranslations("App.Seo.pageSpeed");
   const { icon: Icon, disc } = MARKS[status];
   return (
     <span className="inline-flex items-start gap-1.5">
@@ -72,7 +72,7 @@ export function SeoSpeedMark({
 /** A verdict in words; one over a limit names the Core Web Vitals that are over it. A pass is one word: the
  * measured value beside it says how fast. */
 export function seoSpeedVerdictText(
-  t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
+  t: ReturnType<typeof useTranslations<"App.Seo">>,
   {
     verdict,
     over,

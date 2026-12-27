@@ -280,7 +280,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
       ) : null}
       {active ? (
         <div className={cn(HOLDER_ITEM_CLASS, "space-y-5 p-4 sm:p-5")}>
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2 lg:grid-cols-4">
             {visible.map((metric) => {
               const week =
                 quietWeeks || (tooFew && isRate(metric.key))
@@ -306,7 +306,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
                   )}
                   onClick={() => setMetric(metric.id)}
                 >
-                  <span className="text-muted-foreground flex items-center gap-2 text-xs font-normal max-sm:min-h-[2lh] max-sm:items-start">
+                  <span className="text-muted-foreground flex max-w-full items-center gap-2 text-xs font-normal wrap-anywhere max-sm:min-h-[2lh] max-sm:items-start">
                     {/* Every tile carries the line marker, so each one reads as a chart choice. */}
                     <span
                       aria-hidden
@@ -389,6 +389,13 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
               <p className="text-sm font-medium">
                 {t("overview.perDay", { metric: label(active) })}
               </p>
+              {active.points.length === 1 &&
+              (active.from !== active.points[0]?.date ||
+                (reported?.to ?? active.to) !== active.points[0]?.date) ? (
+                <p className="text-muted-foreground text-xs">
+                  {t("overview.singleDay")}
+                </p>
+              ) : null}
               {seoCoverageIsNews(active) ? (
                 <SeoState
                   tooltip={

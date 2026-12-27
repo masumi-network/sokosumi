@@ -264,7 +264,7 @@ export function SeoActionImpactList({
     );
   return (
     <Table
-      containerClassName="scroll-edge-x focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+      containerClassName="@container scroll-edge-x focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
       containerProps={{
         role: "region",
         "aria-label": t("impactTab"),

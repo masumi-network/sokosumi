@@ -1,7 +1,7 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { useFormatter, useTranslations } from "next-intl";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
-import { seoResultFormat } from "@/i18n/seo-result-messages";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+
 import { cn } from "@/lib/utils";
 import { seoArticleHistory } from "./seo-article-dates-model";
 import {
@@ -11,18 +11,15 @@ import {
   seoSiteUrl,
 } from "./seo-shared";
 
-const day = (value: Date) =>
-  seoResultFormat.dateTime(new Date(value), {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  });
-
 export function SeoArticleDates({
   workspace,
 }: {
   workspace: ProjectSeoWorkspace;
 }) {
-  const t = useSeoResultTranslations("App.Seo.actions");
+  const format = useFormatter();
+  const day = (value: Date) =>
+    format.dateTime(new Date(value), { dateStyle: "medium", timeZone: "UTC" });
+  const t = useTranslations("App.Seo.actions");
   const { groups, singles, ageAtAudit } = seoArticleHistory(workspace);
   if (!groups.size && !singles.length) return null;
   const link = (url: string) => (
@@ -51,14 +48,10 @@ export function SeoArticleDates({
   };
   return (
     <SeoSection
-      lang="en"
       title={t("articleDatesTitle")}
       description={t("publicationSource")}
     >
-      <div
-        lang="en"
-        className={cn(HOLDER_ITEM_CLASS, "divide-border divide-y text-sm")}
-      >
+      <div className={cn(HOLDER_ITEM_CLASS, "divide-border divide-y text-sm")}>
         {[...groups].map(([key, cohorts]) => (
           <section key={key} className="space-y-2 p-4">
             <h3 className="font-medium">

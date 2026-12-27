@@ -8,7 +8,6 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDate } from "./seo-date";
 import { SeoDismissalReason } from "./seo-dismissal-reason";
@@ -65,7 +64,7 @@ export function SeoFindingRow({
   /** Rows of one group open one at a time. */
   group?: string;
 }) {
-  const result = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const { data } = model;
   const affectedUrl = finding.relatedPageUrl ?? finding.pageUrl;
   return (
@@ -96,7 +95,7 @@ export function SeoFindingRow({
               {rail ? (
                 <span lang="en">{checkName(finding.title)}</span>
               ) : (
-                result.rich("overview.failedCheck", {
+                t.rich("overview.failedCheck", {
                   name: checkName(finding.title),
                   prefix: quietPrefix,
                 })
@@ -117,11 +116,7 @@ export function SeoFindingRow({
                   hideOpen: true,
                   node:
                     seoPageLabel(data, affectedUrl) ??
-                    seoPageName(
-                      affectedUrl,
-                      seoSiteUrl(data),
-                      result("pages.home"),
-                    ),
+                    seoPageName(affectedUrl, seoSiteUrl(data), t("pages.home")),
                 },
                 {
                   key: "severity",
@@ -131,7 +126,7 @@ export function SeoFindingRow({
                 finding.devices.length === 1
                   ? {
                       key: "device",
-                      node: result(`analysis.${finding.devices[0]}`),
+                      node: t(`analysis.${finding.devices[0]}`),
                     }
                   : null,
                 badgeLabel ? { key: "badge", node: badgeLabel } : null,
@@ -215,7 +210,6 @@ export function SeoFindingBody({
   context?: "row" | "action";
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const dismissHelpId = useId();
   const { data } = model;
   const reviewDismissals = seoReviewDismissals(data);
@@ -243,20 +237,22 @@ export function SeoFindingBody({
       ) : null}
       {finding.relatedPageUrl ? (
         <div className="space-y-1">
-          <p className="text-xs">{result("overview.relatedFindingPage")}</p>
+          <p className="text-xs">{t("overview.relatedFindingPage")}</p>
           <SeoPageLink url={finding.relatedPageUrl} />
         </div>
       ) : null}
       {finding.visibility === "PRIVATE" ? (
-        <p className="text-xs">{result("overview.privateFinding")}</p>
+        <p className="text-xs">{t("overview.privateFinding")}</p>
       ) : null}
       {context === "row" ? <SeoFindingEvidence finding={finding} /> : null}
       {finding.suggestedFix ? (
         <div className="space-y-1">
           <p className="text-foreground font-medium">
-            {result("overview.suggestedFix")}
+            {t("overview.suggestedFix")}
           </p>
-          <p className="break-words">{finding.suggestedFix}</p>
+          <p lang="en" className="break-words">
+            {finding.suggestedFix}
+          </p>
         </div>
       ) : null}
       {/* The tests tile at the top of the tab dates the last check: a finding of that day repeats no date
@@ -265,13 +261,12 @@ export function SeoFindingBody({
       {context === "action" || sameDayAsTile(checkedAt) ? null : (
         <p className="text-xs">
           <SeoSource observationId={finding.observationId} workspace={data}>
-            {result("overview.checkedOn")}{" "}
-            <SeoDate report value={checkedAt} day />
+            {t("overview.checkedOn")} <SeoDate value={checkedAt} day />
           </SeoSource>
         </p>
       )}
       {isDismissed ? (
-        <p className="text-xs">{result("actions.dismissed.chip")}</p>
+        <p className="text-xs">{t("actions.dismissed.chip")}</p>
       ) : null}
       {isDismissed ? (
         <SeoDismissalReason
@@ -282,7 +277,7 @@ export function SeoFindingBody({
             model.setReviewDismissed(
               findingReviewTargets(finding),
               true,
-              result("actions.dismissed.reasonSaved"),
+              t("actions.dismissed.reasonSaved"),
               nextReason,
             )
           }

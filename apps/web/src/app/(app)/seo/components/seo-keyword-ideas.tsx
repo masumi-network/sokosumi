@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpRight, ChevronDown, RotateCcw } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -20,8 +20,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoKeywordIdeasExport } from "./seo-export-model";
@@ -143,7 +141,6 @@ export function SeoKeywordIdeas({
   showSearch?: boolean;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const [expanded, setExpanded] = useState(false);
   const [localFilter, setLocalFilter] = useState<SeoIdeaFilter | null>(null);
   const now = useSeasonalClock(Boolean(model.data.seasonalIdeas?.length));
@@ -284,13 +281,17 @@ export function SeoKeywordIdeas({
                   variant="outline"
                   className="cursor-default align-text-bottom"
                 >
-                  {result("keywords.shortlist.badge")}
+                  {t(
+                    view.unmeasured
+                      ? "keywords.shortlist.missingEstimate"
+                      : "keywords.shortlist.badge",
+                  )}
                 </Badge>
               </SeoTooltip>{" "}
             </>
           ) : null}
           {seoShortlistSentence(
-            result,
+            t,
             view.priorityCount,
             view.cause,
             view.unmeasured,
@@ -329,7 +330,7 @@ export function SeoKeywordIdeas({
                   className={cn(
                     SEGMENTED_CONTROL_CLASS_NAME,
                     SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
-                    "scroll-edge-x max-w-full min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
+                    "max-w-full min-w-0 flex-wrap max-sm:flex max-sm:w-full",
                   )}
                 >
                   <legend className="sr-only">
@@ -343,7 +344,7 @@ export function SeoKeywordIdeas({
                       data-state={view.filter === key ? "on" : "off"}
                       className={cn(
                         SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                        "flex-none max-sm:h-10",
+                        "h-auto min-h-8 max-w-full flex-none whitespace-normal wrap-anywhere max-sm:min-h-10",
                       )}
                       onClick={() => {
                         if (key === view.filter) return;
@@ -506,7 +507,7 @@ export function SeoKeywordIdeas({
       {model.data.availableActions.canEdit &&
         model.data.availableActions.canUsePaidSearchData && (
           <p className="text-muted-foreground px-2 text-xs">
-            {result("keywords.help")}
+            {t("keywords.help")}
           </p>
         )}
       {view.listed.length > view.visible && !model.keywordSearch ? (
@@ -549,8 +550,8 @@ function SeoIdeaRow({
   seasonalStatus: ActiveSeasonalStatus | null;
   onOpenContentMoves: () => void;
 }) {
+  const locale = useLocale();
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -604,8 +605,8 @@ function SeoIdeaRow({
               </button>
               {assessment.reason === "priority" && <SeoRecommendedBadge />}
               {group.guidance && (
-                <span lang="en" className="text-muted-foreground text-xs">
-                  {result(`keywords.guidance.${group.guidance}`)}
+                <span className="text-muted-foreground text-xs">
+                  {t(`keywords.guidance.${group.guidance}`)}
                 </span>
               )}
               {seoIdeaRowMovePills(hasContentMove, seasonalStatus).map(
@@ -631,11 +632,7 @@ function SeoIdeaRow({
             </div>
             {manyMarkets ? (
               <p className="text-muted-foreground text-xs">
-                {seoMarketName(
-                  SEO_RESULT_LOCALE,
-                  lead.countryCode,
-                  lead.languageCode,
-                )}
+                {seoMarketName(locale, lead.countryCode, lead.languageCode)}
               </p>
             ) : null}
             {manyPages && lead.pageUrl ? (
@@ -654,7 +651,7 @@ function SeoIdeaRow({
             data-label={t("keywords.volume")}
           >
             {volume === null ? (
-              <span className="text-muted-foreground">{result("none")}</span>
+              <span className="text-muted-foreground">{t("none")}</span>
             ) : (
               <SeoBarNumber value={volume} max={mostSearched} />
             )}
@@ -674,13 +671,13 @@ function SeoIdeaRow({
             {assessment.extra !== null ? (
               <SeoTooltip content={t("tooltips.estimatedGain")}>
                 <span className="cursor-default">
-                  {result("keywords.shortlist.clicks", {
+                  {t("keywords.shortlist.clicks", {
                     count: assessment.extra,
                   })}
                 </span>
               </SeoTooltip>
             ) : (
-              result("none")
+              t("none")
             )}
           </TableCell>
         ) : null}
@@ -735,7 +732,7 @@ function SeoIdeaRow({
 }
 
 function seoShortlistSentence(
-  result: ReturnType<typeof useSeoResultTranslations>,
+  result: ReturnType<typeof useTranslations<"App.Seo">>,
   count: number,
   cause: ShortlistCause | null,
   unmeasured: boolean,

@@ -61,7 +61,10 @@ export function SeoAlertsDetailRow({
       </TableRow>
       <TableRow id={id} hidden={!open} className="hover:bg-transparent">
         <TableCell colSpan={columns} className="p-0 whitespace-normal">
-          <div className="bg-muted p-4">{detail}</div>
+          {/* The trigger is in the last column. Keep the detail inside the visible part of a scrolled table. */}
+          <div className="bg-muted sticky start-0 w-[100cqw] max-w-full p-4 wrap-anywhere">
+            {detail}
+          </div>
         </TableCell>
       </TableRow>
     </>

@@ -5,7 +5,6 @@ import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { useSeoFixesQueue } from "./seo-action-counts";
 import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
@@ -45,7 +44,6 @@ export function SeoActions({
   const queue = useSeoFixesQueue(model, selectedPlan.report);
   const { overview, planMessage, hasFirstWave, evidence, searchResult } = queue;
   const stepLeverByActionKey = seoStepLeverMap(planMessage);
-  const result = useSeoResultTranslations("App.Seo");
   const searchLoaded = model.data.searchQueries !== null;
   // The recheck rule matters only once a Task exists for an action.
   const tracked = overview.actions.some((action) => Boolean(action.taskId));
@@ -54,7 +52,7 @@ export function SeoActions({
     model.data,
     searchResult,
     overview.actions,
-    result,
+    t,
     dismissals,
     { includePlaces: false },
   );
@@ -170,11 +168,11 @@ export function SeoActions({
               data-state={activeSection === id ? "on" : "off"}
               className={cn(
                 SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                "max-sm:h-10 max-sm:gap-1 max-sm:px-2 sm:flex-none sm:px-4",
+                "max-sm:h-auto max-sm:min-h-10 max-sm:gap-1 max-sm:px-2 max-sm:whitespace-normal sm:flex-none sm:px-4",
               )}
               onClick={() => selectSection(id)}
             >
-              <span>{label}</span>
+              <span className="min-w-0 wrap-anywhere">{label}</span>
               {count > 0 ? (
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {count}

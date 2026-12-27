@@ -82,7 +82,7 @@ it("shows the headline phrase, older article and private query evidence within t
   ).toBeVisible();
   expect(
     screen.getByText(
-      /Your private Search Console data recorded “Kamera-Reparatur Objektiv” for 2 of these pages/,
+      /Search Console recorded “Kamera-Reparatur Objektiv” for 2 of these pages/,
     ),
   ).toBeVisible();
   expect(

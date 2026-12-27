@@ -2,12 +2,10 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { PencilLine } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useOptionalNewTaskWizard } from "@/app/components/new-task-wizard-provider";
 import { Button } from "@/components/ui/button";
-import { SEO_RESULT_LOCALE, seoResultFormat } from "@/i18n/seo-result-messages";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoActionTaskButton } from "./seo-action-finding";
 import { WORKLIST_RAIL } from "./seo-action-worklist-rows";
@@ -143,26 +141,14 @@ const metaLine = (parts: (string | null | false | undefined)[]) =>
 /** The words and formats both kinds of content row read. */
 function useRowHelpers(model: SeoWorkspaceModel) {
   const ui = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   return {
     ui,
-    result,
+    locale: useLocale(),
+    format: useFormatter(),
     site: seoSiteUrl(model.data),
     homeLabel: ui("pages.home"),
   };
 }
-
-const month = (period: string) =>
-  seoResultFormat.dateTime(new Date(`${period}-01T12:00:00Z`), {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-const day = (value: Date | string) =>
-  seoResultFormat.dateTime(new Date(value), {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  });
 
 /**
  * One content idea of the Fixes & actions list: a competitor gap or a related search, with its page link, its
@@ -175,7 +161,7 @@ export function SeoContentPlanRow({
   model: SeoWorkspaceModel;
   plan: ContentPlan;
 }) {
-  const { ui, result, site, homeLabel } = useRowHelpers(model);
+  const { ui, locale, format, site, homeLabel } = useRowHelpers(model);
   const wizard = useOptionalNewTaskWizard();
   const { brief, question } = keywordPromptKeys(idea.keyword);
   const band = seoDifficultyBand(idea.difficulty);
@@ -183,15 +169,9 @@ export function SeoContentPlanRow({
     measured: idea.volume !== null && band ? "yes" : "no",
     keyword: idea.keyword,
     volume: idea.volume ?? "",
-    market: seoMarketName(
-      SEO_RESULT_LOCALE,
-      idea.countryCode,
-      idea.languageCode,
-    ),
+    market: seoMarketName(locale, idea.countryCode, idea.languageCode),
     difficulty: band
-      ? result(`keywords.difficulty.${band}`).toLocaleLowerCase(
-          SEO_RESULT_LOCALE,
-        )
+      ? ui(`keywords.difficulty.${band}`).toLocaleLowerCase(locale)
       : "",
     value: idea.difficulty === null ? "" : Math.round(idea.difficulty),
     site: seoKeywordBriefSite(idea.pageUrl, model.data),
@@ -199,13 +179,13 @@ export function SeoContentPlanRow({
   };
   const title =
     idea.editorial?.angle?.nextStep ??
-    result(gap ? "keywords.planning.gap" : "keywords.planning.idea", {
+    ui(gap ? "keywords.planning.gap" : "keywords.planning.idea", {
       keyword: idea.keyword,
       feature: idea.feature!,
     });
 
   return (
-    <li key={`plan:${idea.id}`} lang="en">
+    <li key={`plan:${idea.id}`} lang={locale}>
       <SeoQueueRowFold
         rail={WORKLIST_RAIL[seoQueueRowBucket.contentPlan(gap)]}
         title={title}
@@ -221,7 +201,7 @@ export function SeoContentPlanRow({
         {/* The demand behind the idea is a sentence: it opens with the row, the line above stays short. */}
         {idea.volume !== null ? (
           <p className="text-muted-foreground">
-            {result("keywords.planning.basis", {
+            {ui("keywords.planning.basis", {
               volume: idea.volume,
               market: facts.market,
             })}
@@ -234,7 +214,7 @@ export function SeoContentPlanRow({
               size="sm"
               onClick={() => {
                 wizard.openNewTaskWizard({
-                  prompt: result(brief, facts),
+                  prompt: ui(brief, facts),
                   projectId: model.data.projectId ?? null,
                 });
               }}
@@ -245,7 +225,7 @@ export function SeoContentPlanRow({
           ) : null}
           <SeoAgentButton
             onClick={() => {
-              model.openChat(result(question, facts));
+              model.openChat(ui(question, facts));
             }}
           >
             {ui("keywords.map.ask")}
@@ -274,8 +254,8 @@ export function SeoContentPlanRow({
         </div>
         {related.length > 0 ? (
           <p className="text-muted-foreground">
-            {result("keywords.planning.related", {
-              queries: seoResultFormat.list(related),
+            {ui("keywords.planning.related", {
+              queries: format.list(related),
             })}
           </p>
         ) : null}
@@ -294,17 +274,29 @@ export function SeoSeasonalRow({
   idea: SeasonalIdea;
   now: Date;
 }) {
-  const { site, homeLabel } = useRowHelpers(model);
+  const { site, homeLabel, locale, format } = useRowHelpers(model);
+  const month = (period: string) =>
+    format.dateTime(new Date(`${period}-01T12:00:00Z`), {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  const day = (value: Date | string) =>
+    format.dateTime(new Date(value), {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    });
+
   const tActions = useTranslations("App.Seo.actions");
   const display = useTranslations("App.Seo.keywords.seasonal");
-  const seasonalT = useSeoResultTranslations("App.Seo.keywords.seasonal");
+
   const comparison = idea.comparison;
   const counts = [comparison?.leadMonth, comparison?.eventMonth].flatMap(
     (row) =>
       row?.volume == null
         ? []
         : [
-            seasonalT("count", {
+            display("count", {
               month: month(row.period),
               volume: row.volume,
             }),
@@ -364,16 +356,16 @@ export function SeoSeasonalRow({
       >
         {/* When to start is a sentence with its months: it opens with the row, the line above stays short. */}
         {timing.upcoming.length > 0 || timing.passed ? (
-          <p lang="en" className="text-muted-foreground">
+          <p lang={locale} className="text-muted-foreground">
             {timing.upcoming.length > 0
-              ? seasonalT(isPrepareNow ? "prepareNow" : "prepareFor", {
+              ? display(isPrepareNow ? "prepareNow" : "prepareFor", {
                   start: month(timing.prepareFrom),
-                  months: seoResultFormat.list(timing.upcoming.map(month)),
+                  months: format.list(timing.upcoming.map(month)),
                 })
-              : seasonalT("passed", {
+              : display("passed", {
                   timing: idea.event
                     ? day(idea.event.date)
-                    : seoResultFormat.list(timing.passedMonths.map(month)),
+                    : format.list(timing.passedMonths.map(month)),
                 })}
           </p>
         ) : null}
@@ -381,7 +373,7 @@ export function SeoSeasonalRow({
           <SeoActionTaskButton action={action} model={model} />
         ) : null}
         <div
-          lang="en"
+          lang={locale}
           className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1"
         >
           <SeoPageLink
@@ -391,25 +383,21 @@ export function SeoSeasonalRow({
             quiet
           />
           <span>
-            {seasonalT("audit", {
-              market: seoMarketName(
-                SEO_RESULT_LOCALE,
-                idea.country,
-                idea.language,
-              ),
+            {display("audit", {
+              market: seoMarketName(locale, idea.country, idea.language),
               date: day(idea.asOf),
             })}
           </span>
         </div>
         {!timing.passed ? (
-          <p lang="en" className="text-muted-foreground">
+          <p lang={locale} className="text-muted-foreground">
             {plan
-              ? `${seasonalT(plan.disposition, { task: plan.readerTask })} ${plan.nextStep}`
+              ? `${display(plan.disposition, { task: plan.readerTask })} ${plan.nextStep}`
               : action && idea.action === "improve_existing_page"
-                ? seasonalT("improve_existing_page", {
+                ? display("improve_existing_page", {
                     audience: idea.audience,
                   })
-                : seasonalT(signal ? "draft" : "inspectIntent", {
+                : display(signal ? "draft" : "inspectIntent", {
                     keyword: idea.keyword,
                   })}
           </p>
@@ -422,12 +410,12 @@ export function SeoSeasonalRow({
             <p className="text-muted-foreground font-medium">
               {display("whyThisPage")}
             </p>
-            <div lang="en" className="space-y-2">
-              {idea.marketBasis ? <p>{seasonalT("marketScenario")}</p> : null}
+            <div lang={locale} className="space-y-2">
+              {idea.marketBasis ? <p>{display("marketScenario")}</p> : null}
               {idea.event ? (
                 <div>
                   <p className="font-medium">
-                    {seasonalT("datedEvent", {
+                    {display("datedEvent", {
                       event: idea.event.name,
                       date: day(idea.event.date),
                     })}
@@ -440,20 +428,20 @@ export function SeoSeasonalRow({
               </blockquote>
               {queryIdeas.length > 0 ? (
                 <p className="text-muted-foreground">
-                  {seasonalT("keywordTest", {
-                    queries: seoResultFormat.list(queryIdeas),
+                  {display("keywordTest", {
+                    queries: format.list(queryIdeas),
                   })}
                 </p>
               ) : null}
               {plan?.experiment ? (
                 <ul className="text-muted-foreground list-disc space-y-1 ps-4">
                   <li>
-                    {seasonalT("hypothesis", {
+                    {display("hypothesis", {
                       reason: plan.experiment.hypothesis,
                     })}
                   </li>
                   <li>
-                    {seasonalT("checkOutcome", {
+                    {display("checkOutcome", {
                       check: plan.experiment.successCheck,
                     })}
                   </li>
@@ -462,7 +450,7 @@ export function SeoSeasonalRow({
               {!timing.passed && checks.length > 0 ? (
                 <ul className="text-muted-foreground list-disc space-y-0.5 ps-4">
                   {checks.map((check) => (
-                    <li key={check}>{seasonalT(check)}</li>
+                    <li key={check}>{display(check)}</li>
                   ))}
                 </ul>
               ) : null}
@@ -473,10 +461,10 @@ export function SeoSeasonalRow({
             <p className="text-muted-foreground font-medium">
               {display("lastYearsDemand")}
             </p>
-            <div lang="en" className="space-y-2">
+            <div lang={locale} className="space-y-2">
               {firstWindow ? (
                 <p className="text-foreground font-medium tabular-nums">
-                  {seasonalT("peakVsTypical", {
+                  {display("peakVsTypical", {
                     peak: firstWindow.historicalVolume,
                     typical: firstWindow.baselineMedian,
                   })}
@@ -491,7 +479,7 @@ export function SeoSeasonalRow({
                   {bars.map((bar) => (
                     <span
                       key={bar.period}
-                      title={seasonalT("count", {
+                      title={display("count", {
                         month: month(bar.period),
                         volume: bar.volume,
                       })}
@@ -507,8 +495,8 @@ export function SeoSeasonalRow({
               ) : null}
               {signal ? (
                 <p className="text-muted-foreground">
-                  {seasonalT(signal.key, {
-                    month: seoResultFormat.list(signal.months.map(month)),
+                  {display(signal.key, {
+                    month: format.list(signal.months.map(month)),
                     count: signal.count,
                     rise: signal.rise ?? 0,
                   })}
@@ -516,42 +504,39 @@ export function SeoSeasonalRow({
               ) : null}
               {signal?.trends.map((row) => (
                 <p key={row.historicalPeriod} className="text-muted-foreground">
-                  {seasonalT(row.peak ? "trendsAgree" : "trendsDiffer", {
+                  {display(row.peak ? "trendsAgree" : "trendsDiffer", {
                     month: month(row.historicalPeriod),
                   })}
                 </p>
               ))}
               {hasComparison || noWindowRise ? (
                 <p className="text-muted-foreground">
-                  {seasonalT(hasComparison ? status : "noWindowRise")}
+                  {display(hasComparison ? status : "noWindowRise")}
                 </p>
               ) : null}
               {!timing.passed && !hasComparison && !idea.windows.length ? (
                 <p className="text-muted-foreground">
-                  {seasonalT("verifyDemand")}
+                  {display("verifyDemand")}
                 </p>
               ) : null}
               {idea.windows.map((window) => (
                 <p key={window.targetPeriod}>
-                  {seasonalT(
-                    window.referenceMonths ? "windowOther" : "window",
-                    {
-                      months: seoResultFormat.list(
-                        (window.referenceMonths ?? []).map(month),
-                      ),
-                      target: month(window.targetPeriod),
-                      prior: month(window.historicalPeriod),
-                      volume: window.historicalVolume,
-                      baseline: window.baselineMedian,
-                    },
-                  )}
+                  {display(window.referenceMonths ? "windowOther" : "window", {
+                    months: format.list(
+                      (window.referenceMonths ?? []).map(month),
+                    ),
+                    target: month(window.targetPeriod),
+                    prior: month(window.historicalPeriod),
+                    volume: window.historicalVolume,
+                    baseline: window.baselineMedian,
+                  })}
                 </p>
               ))}
               {idea.windows.flatMap((w) =>
                 w.earlierCycle
                   ? [
                       <p key={w.earlierCycle.historicalPeriod}>
-                        {seasonalT("earlierWindow", {
+                        {display("earlierWindow", {
                           month: month(w.earlierCycle.historicalPeriod),
                           volume: w.earlierCycle.historicalVolume,
                           baseline: w.earlierCycle.baselineMedian,
@@ -562,10 +547,10 @@ export function SeoSeasonalRow({
               )}
               {comparison?.earlierEdition ? (
                 <p>
-                  {seasonalT("earlierEvent", {
+                  {display("earlierEvent", {
                     date: day(comparison.earlierEdition.previousEventDate),
                     baseline: comparison.earlierEdition.baselineMedian,
-                    counts: seoResultFormat.list(
+                    counts: format.list(
                       [
                         comparison.earlierEdition.leadMonth,
                         comparison.earlierEdition.eventMonth,
@@ -573,7 +558,7 @@ export function SeoSeasonalRow({
                         r.volume === null
                           ? []
                           : [
-                              seasonalT("count", {
+                              display("count", {
                                 month: month(r.period),
                                 volume: r.volume,
                               }),
@@ -585,17 +570,17 @@ export function SeoSeasonalRow({
               ) : null}
               {counts.length > 0 && !hasComparison ? (
                 <p>
-                  {seasonalT("incompleteComparison", {
-                    counts: seoResultFormat.list(counts),
+                  {display("incompleteComparison", {
+                    counts: format.list(counts),
                   })}
                 </p>
               ) : null}
               {timing.observed.length > 0 ? (
                 <p>
-                  {seasonalT("observed", {
-                    counts: seoResultFormat.list(
+                  {display("observed", {
+                    counts: format.list(
                       timing.observed.map((row) =>
-                        seasonalT("count", {
+                        display("count", {
                           month: month(row.period),
                           volume: row.volume,
                         }),
@@ -606,8 +591,8 @@ export function SeoSeasonalRow({
               ) : null}
               {hasComparison && comparison?.baselineMedian != null ? (
                 <p>
-                  {seasonalT("comparison", {
-                    counts: seoResultFormat.list(counts),
+                  {display("comparison", {
+                    counts: format.list(counts),
                     baseline: comparison.baselineMedian,
                   })}
                 </p>

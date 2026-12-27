@@ -324,7 +324,7 @@ describe("native SEO audit entry", () => {
     expect(m.push).toHaveBeenCalledWith(`/seo?auditId=${SEO_TEST_AUDIT}`);
   });
 
-  it("loads a German SEO workspace with English audit results and German tabs", async () => {
+  it("shows German instructions while preserving the original French search term", async () => {
     const workspace = seoTestWorkspace();
     workspace.auditId = SEO_TEST_AUDIT;
     workspace.seasonalIdeas = [
@@ -362,9 +362,7 @@ describe("native SEO audit entry", () => {
     expect(screen.getByText("Pièces détachées")).toBeVisible();
     await user.click(screen.getByText("Pièces détachées"));
     expect(
-      screen.getByText(
-        /Outline the reader’s question behind “Pièces détachées”/,
-      ),
+      screen.getByText(/Die Frage hinter „Pièces détachées“/),
     ).toBeVisible();
   });
 

@@ -98,15 +98,15 @@ function SeoGoogleAccountsCard({ onSettings }: GoogleAccountsProps) {
   const name = (provider: SeoConnectionProvider) => t(`statistics.${provider}`);
   return (
     <div
-      className="content-rise bg-background overflow-hidden rounded-lg border"
+      className="content-rise bg-background @container w-full min-w-0 max-w-full overflow-hidden rounded-lg border"
       data-testid="seo-google-accounts"
     >
       {/* The rows rise one after the other: the account first, then each source. */}
       <div className="stagger divide-y [--stagger-step:50ms]">
-        <div className="flex items-center gap-3 p-3">
+        <div className="flex flex-wrap items-center gap-3 p-3">
           <SeoGoogleAvatar account={account} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">
+          <div className="min-w-0 flex-1 @max-[15rem]:order-last @max-[15rem]:basis-full">
+            <p className="wrap-anywhere text-sm font-medium">
               {account?.name ??
                 account?.email ??
                 t(
@@ -117,7 +117,7 @@ function SeoGoogleAccountsCard({ onSettings }: GoogleAccountsProps) {
             </p>
             {/* A name has the email under it. Without an account there is nothing more to say. */}
             {account?.name ? (
-              <p className="text-muted-foreground truncate text-sm">
+              <p className="text-muted-foreground wrap-anywhere text-sm">
                 {account.email}
               </p>
             ) : null}
@@ -137,7 +137,7 @@ function SeoGoogleAccountsCard({ onSettings }: GoogleAccountsProps) {
                   loading={busy}
                   aria-label={t("connections.options")}
                   title={t("connections.options")}
-                  className="max-md:min-h-10 max-md:min-w-10"
+                  className="ms-auto max-md:min-h-10 max-md:min-w-10"
                 >
                   <MoreHorizontal />
                 </Button>

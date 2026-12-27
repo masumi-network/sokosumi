@@ -997,6 +997,11 @@ describe("SEO audit first run", () => {
     ).toBeVisible();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: copy.runMenu.label }),
+      ).toHaveFocus(),
+    );
     await user.click(headerRun as HTMLElement);
     expect(await screen.findByRole("dialog")).toBeVisible();
   });
