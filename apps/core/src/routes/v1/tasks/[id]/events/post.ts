@@ -39,6 +39,7 @@ import { created, unprocessableWithData } from "@/helpers/response";
 import { resolveTaskEventActorFields } from "@/helpers/task-event-actor";
 import {
   applyGuardedTaskStatusUpdate,
+  explainDailyLimitPause,
   linkTaskEventCharge,
 } from "@/helpers/task-event-charge";
 import { recordTaskCommentMentions } from "@/helpers/task-event-mentions";
@@ -75,6 +76,7 @@ import {
   crawlStepAlreadyCharged,
   prepareAuditSettlement,
 } from "@/lib/seo/audit-settlement";
+import { DAILY_LIMIT_PAUSE_COMMENT } from "@/lib/soko-bot/daily-credit-cap";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
 import {
   isAgentAuthContext,
@@ -292,6 +294,7 @@ function mountTaskEventRoute(
         : (status ?? null);
       let chargedMasumiPayment = false;
       let pausedForInsufficientBalance = false;
+      let overDailyLimit: true | undefined;
       let chargedScope: NetworkScope | undefined;
       /** Preprod's generation at admission: the claim's fence. */
       let preprodGeneration: number | undefined;
@@ -372,6 +375,7 @@ function mountTaskEventRoute(
           eventStatus = settled.eventStatus;
           pausedForInsufficientBalance =
             settled.eventStatus === TaskStatus.OUT_OF_CREDITS;
+          overDailyLimit = settled.overDailyLimit;
         }
       }
 
@@ -403,6 +407,7 @@ function mountTaskEventRoute(
           ...(agentName !== undefined && { agentName }),
         },
       });
+      if (overDailyLimit) await explainDailyLimitPause(tx, createdEvent);
       if (transactionId && chargedScope) {
         await linkTaskEventCharge({
           scope: chargedScope,
@@ -530,6 +535,7 @@ function mountTaskEventRoute(
         masumiPayment: payment,
         taskPaymentClaimId,
         pausedForInsufficientBalance,
+        overDailyLimit,
         chargedScope,
         preprodGeneration,
         approvedAuditCompletion,
@@ -870,7 +876,9 @@ function mountTaskEventRoute(
     // requester asked to create, so 422 with the pause event in `data`.
     if (pausedForInsufficientBalance) {
       return unprocessableWithData(c, parsedEvent, {
-        message: "Insufficient balance",
+        message: transactionResult.overDailyLimit
+          ? DAILY_LIMIT_PAUSE_COMMENT
+          : "Insufficient balance",
         kind: CORE_API_ERROR_KINDS.INSUFFICIENT_BALANCE,
         attemptedCredits: parsedEvent.credits ?? undefined,
         requestedStatus: body.status ?? null,

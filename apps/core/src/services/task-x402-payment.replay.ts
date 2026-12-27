@@ -208,6 +208,7 @@ export type ChargePhaseOutcome =
   | {
       kind: "out_of_credits";
       attemptedCredits: number;
+      overDailyLimit?: true;
       /** Who the live update and the notification reach; null for nobody. */
       taskOwnerId: string | null;
       taskEventId: string;

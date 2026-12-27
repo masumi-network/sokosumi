@@ -3,7 +3,12 @@ import { TaskStatus } from "@sokosumi/database";
 import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import { chargesCredits } from "@/lib/credits/policy";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
-import { requireDailyCredits } from "@/lib/soko-bot/daily-credit-cap";
+import {
+  botRefusingTaskCharge,
+  coworkerOverLimit,
+  DAILY_LIMIT_PAUSE_COMMENT,
+  requireDailyCredits,
+} from "@/lib/soko-bot/daily-credit-cap";
 import {
   requireSeoTaskReactivation,
   reviveSeoAnalysisOfReopenedTask,
@@ -80,7 +85,9 @@ export async function applyGuardedTaskStatusUpdate(params: {
  * Owner, charged to the Organization pool with no member. The Task's Project
  * credits are spent first (ADR 0067). `sokoBotId`: the bot that asked for the
  * charge; over its daily credit limit it is refused with a 422 and the Task
- * keeps its status.
+ * keeps its status. A Coworker's charge (`attribution`) over the limit of the
+ * bot that created or assigned the Task pauses it like a short balance: its
+ * work may be done, so the Task must neither fail nor hide the open charge.
  */
 export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
   userId: string | null;
@@ -101,7 +108,21 @@ export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
   transactionId: string | null;
   /** When set, the billed status was rejected for balance and replaced. */
   eventStatus: TaskStatus | null;
+  /** Set when a bot's daily limit, not the balance, paused the Task. */
+  overDailyLimit?: true;
 }> {
+  const { coworkerId, taskId } = params.attribution ?? {};
+  if (coworkerId && taskId && networkChargesCredits(params.scope)) {
+    if (await botRefusingTaskCharge(params.tx, taskId, params.cents)) {
+      if (!OUT_OF_CREDITS_PAUSE_STATUSES.has(params.currentStatus))
+        throw coworkerOverLimit();
+      return {
+        transactionId: null,
+        eventStatus: TaskStatus.OUT_OF_CREDITS,
+        overDailyLimit: true,
+      };
+    }
+  }
   try {
     const transactionId = await createTaskEventTransaction({
       userId: params.userId,
@@ -133,6 +154,34 @@ export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
     // outcome — the billed action did not land).
     return { transactionId: null, eventStatus: TaskStatus.OUT_OF_CREDITS };
   }
+}
+
+/** False for a refused Network too: the debit answers for that one. */
+function networkChargesCredits(scope: NetworkScope): boolean {
+  try {
+    return chargesCredits(scope.network);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Says in the Task's activity that the bot's daily limit, not the balance,
+ * paused it. An event of its own, because the pause event keeps the
+ * Coworker's comment, and dated after it, so readers see it last. It names no
+ * author: one by the bot would keep the events sync from waking that bot.
+ */
+export async function explainDailyLimitPause(
+  tx: Prisma.TransactionClient,
+  pause: { taskId: string; createdAt: Date },
+): Promise<void> {
+  await tx.taskEvent.create({
+    data: {
+      taskId: pause.taskId,
+      comment: DAILY_LIMIT_PAUSE_COMMENT,
+      createdAt: new Date(pause.createdAt.getTime() + 1),
+    },
+  });
 }
 
 /**

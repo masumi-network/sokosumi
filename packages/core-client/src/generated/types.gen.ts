@@ -136394,7 +136394,7 @@ export type PostTasksByIdEventsErrors = {
         };
     };
     /**
-     * Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall pauses the task to OUT_OF_CREDITS; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).
+     * Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall, or a charge over the daily credit limit of the Soko Bot that created or assigned the task, pauses the task to OUT_OF_CREDITS; `message` says which; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).
      */
     422: {
         error: string;
@@ -136579,7 +136579,7 @@ export type PostTasksByIdEventsContextV1Errors = {
         };
     };
     /**
-     * Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall pauses the task to OUT_OF_CREDITS; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).
+     * Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall, or a charge over the daily credit limit of the Soko Bot that created or assigned the task, pauses the task to OUT_OF_CREDITS; `message` says which; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).
      */
     422: {
         error: string;
@@ -137116,7 +137116,7 @@ export type PostTasksByIdEventsSeoSettlementV1Errors = {
         };
     };
     /**
-     * Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall pauses the task to OUT_OF_CREDITS; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).
+     * Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall, or a charge over the daily credit limit of the Soko Bot that created or assigned the task, pauses the task to OUT_OF_CREDITS; `message` says which; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).
      */
     422: {
         error: string;
@@ -138817,7 +138817,7 @@ export type PostTasksByIdX402PaymentsErrors = {
         };
     };
     /**
-     * Unprocessable Entity. Branch on `kind`: absent (verification failed before any charge — nothing charged, key not consumed), insufficient_balance (mid-run balance shortfall paused the task to OUT_OF_CREDITS; nothing charged), or x402_pay_refused (the node deterministically rejected the forwarded 402 with status 400 AFTER the charge — the charge was refunded and the idempotencyKey is consumed; re-fetch the 402 and use a NEW key).
+     * Unprocessable Entity. Branch on `kind`: absent (verification failed before any charge — nothing charged, key not consumed), insufficient_balance (mid-run balance shortfall, or a charge over the daily credit limit of the Soko Bot that created or assigned the task, paused the task to OUT_OF_CREDITS; `message` says which; nothing charged), or x402_pay_refused (the node deterministically rejected the forwarded 402 with status 400 AFTER the charge — the charge was refunded and the idempotencyKey is consumed; re-fetch the 402 and use a NEW key).
      */
     422: {
         error: string;

@@ -55,51 +55,57 @@ export async function markOutOfCreditsTasksAsToppedUp(
     },
   });
 
-  for (const task of tasks) {
-    try {
-      requireWrittenRow(
-        await params.tx.task.update({
-          where: {
-            id: task.id,
-            status: TaskStatus.OUT_OF_CREDITS,
-          },
-          data: {
-            status: TaskStatus.CREDITS_TOPPED_UP,
-            events: {
-              create: {
-                status: TaskStatus.CREDITS_TOPPED_UP,
-                channel: Channel.SOKOSUMI,
-                userId: params.userId,
-                coworkerId: null,
-              },
+  for (const task of tasks)
+    await markTaskAsToppedUp(params.tx, task.id, { userId: params.userId });
+}
+
+/** One paused Task goes on. False when it is no longer OUT_OF_CREDITS. */
+export async function markTaskAsToppedUp(
+  tx: Prisma.TransactionClient,
+  taskId: string,
+  event: { userId: string | null; comment?: string },
+): Promise<boolean> {
+  try {
+    requireWrittenRow(
+      await tx.task.update({
+        where: {
+          id: taskId,
+          status: TaskStatus.OUT_OF_CREDITS,
+        },
+        data: {
+          status: TaskStatus.CREDITS_TOPPED_UP,
+          events: {
+            create: {
+              status: TaskStatus.CREDITS_TOPPED_UP,
+              channel: Channel.SOKOSUMI,
+              coworkerId: null,
+              ...event,
             },
           },
-        }),
-      );
-    } catch (error) {
-      if (isPrismaRecordNotFoundError(error)) {
-        continue;
-      }
-
-      throw error;
-    }
-
-    // Keep the credit request and task status consistent within the grant.
-    const cleared = await params.tx.notification.updateManyAndReturn({
-      where: {
-        kind: NotificationKind.TASK,
-        referenceId: task.id,
-        messageKey: "Notifications.Task.outOfCredits",
-        isRead: false,
-      },
-      data: { isRead: true, readAt: new Date() },
-      select: EMAILED_NOTIFICATION_COLUMNS,
-    });
-
-    // The credits are back, so the email saying they ran out is taken back.
-    // Scheduled from inside the grant, so a grant that rolls back after this
-    // has cancelled one email for a row that stays; the follow-up sync
-    // reminds that reader a day later.
-    waitUntil(cancelNotificationEmails(cleared));
+        },
+      }),
+    );
+  } catch (error) {
+    if (isPrismaRecordNotFoundError(error)) return false;
+    throw error;
   }
+
+  // Keep the credit request and task status consistent within the grant.
+  const cleared = await tx.notification.updateManyAndReturn({
+    where: {
+      kind: NotificationKind.TASK,
+      referenceId: taskId,
+      messageKey: "Notifications.Task.outOfCredits",
+      isRead: false,
+    },
+    data: { isRead: true, readAt: new Date() },
+    select: EMAILED_NOTIFICATION_COLUMNS,
+  });
+
+  // The credits are back, so the email saying they ran out is taken back.
+  // Scheduled from inside the grant, so a grant that rolls back after this
+  // has cancelled one email for a row that stays; the follow-up sync
+  // reminds that reader a day later.
+  waitUntil(cancelNotificationEmails(cleared));
+  return true;
 }

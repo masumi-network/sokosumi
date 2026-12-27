@@ -45,6 +45,8 @@ interface SettleTaskEventChargeResult {
   transactionId: string | null;
   /** When set, charge failed for balance and status was replaced. */
   eventStatus: TaskStatus | null;
+  /** Set when a bot's daily limit, not the balance, paused the Task. */
+  overDailyLimit?: true;
   chargedMasumiPayment: boolean;
 }
 
@@ -131,6 +133,7 @@ export async function settleTaskEventCharge({
         cents,
         transactionId: null,
         eventStatus: charge.eventStatus,
+        overDailyLimit: charge.overDailyLimit,
         chargedMasumiPayment: false,
       };
     }
@@ -166,6 +169,7 @@ export async function settleTaskEventCharge({
         cents,
         transactionId: null,
         eventStatus: charge.eventStatus,
+        overDailyLimit: charge.overDailyLimit,
         chargedMasumiPayment: false,
       };
     }

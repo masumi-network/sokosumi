@@ -262,6 +262,39 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     expect(analysis.taskId).not.toBeNull();
   });
 
+  it("refuses a Soko Bot's check over its daily limit and writes nothing", async () => {
+    await setBalance(1_000n);
+    const { id: sokoBotId } = await prisma.sokoBot.create({
+      data: { userId, workspaceId, dailyCreditCap: 149 },
+    });
+    try {
+      const before = await counts();
+      const request = () =>
+        requestProjectSeoAnalysis({ ...actor, sokoBotId }, rankings());
+      await expect(request()).rejects.toMatchObject({
+        status: 422,
+        message: expect.stringContaining("daily credit limit is 149 credits"),
+      });
+      expect(await counts()).toEqual(before);
+      await prisma.sokoBot.update({
+        where: { id: sokoBotId },
+        data: { dailyCreditCap: 150 },
+      });
+      const { taskId } = await request();
+      // Its charge is traced to the bot through the Task's creator.
+      expect(
+        await prisma.task.findUniqueOrThrow({
+          where: { id: taskId! },
+          select: { creatorSokoBotId: true },
+        }),
+      ).toEqual({ creatorSokoBotId: sokoBotId });
+    } finally {
+      await prisma.projectSeoAnalysis.deleteMany({ where: { auditId } });
+      await prisma.task.deleteMany({ where: { workspaceId } });
+      await prisma.sokoBot.delete({ where: { id: sokoBotId } });
+    }
+  });
+
   it("refuses unapproved full audit Tasks only in the scoped paid executor's own context", async () => {
     const executor = env.SEO_ANALYSIS_EXECUTOR!;
     if ("mode" in executor) throw new Error("Expected a scoped executor");

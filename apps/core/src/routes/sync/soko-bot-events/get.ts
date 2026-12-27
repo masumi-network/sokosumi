@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 
+import { resumeTasksPausedByLimit } from "@/services/soko-bot-daily-limit-resume.service";
 import { sokoBotEventsSyncService } from "@/services/soko-bot-events-sync.service";
 import { adoptCoworkerSpawnedTasks } from "@/services/soko-bot-spawned-task-adoption.service";
 import { sokoBotTaskboardSyncService } from "@/services/soko-bot-taskboard-sync.service";
@@ -21,6 +22,8 @@ export default function mount(app: Hono) {
         // The tick's own minute, not the minute the Task interest step
         // reaches: its overdue sweep runs on quarter-hour ticks.
         const tickStartedAt = new Date();
+        const resumed = await resumeTasksPausedByLimit(context.shouldContinue);
+        context.log.set({ result: { resumed } });
         const adopted = await adoptCoworkerSpawnedTasks(
           tickStartedAt,
           context.shouldContinue,

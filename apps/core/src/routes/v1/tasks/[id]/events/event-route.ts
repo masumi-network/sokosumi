@@ -96,7 +96,7 @@ export function createTaskEventRoute(mode: TaskEventRouteMode) {
             )
           : {
               description:
-                "Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall pauses the task to OUT_OF_CREDITS; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).",
+                "Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall, or a charge over the daily credit limit of the Soko Bot that created or assigned the task, pauses the task to OUT_OF_CREDITS; `message` says which; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).",
               content: {
                 "application/json": {
                   schema: errorResponseWithExtensionsSchema({

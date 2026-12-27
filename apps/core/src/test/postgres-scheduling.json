@@ -55,6 +55,7 @@
     "src/routes/v1/jobs/network-dto.postgres.test.ts",
     "src/routes/v1/jobs/writes.postgres.test.ts",
     "src/routes/v1/mainnet-only-feature.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/events/daily-limit.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-charge-link.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-claim-ids.postgres.test.ts",
     "src/routes/v1/tasks/[id]/events/post-expected-status-races.postgres.test.ts",

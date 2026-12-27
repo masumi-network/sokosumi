@@ -18,6 +18,7 @@ import { z } from "zod";
 import { conflict, unprocessableEntity } from "@/helpers/error";
 import { getBalance } from "@/lib/credits/balance";
 import { createNetworkScope } from "@/lib/db/network-scope";
+import { requireDailyCredits } from "@/lib/soko-bot/daily-credit-cap";
 import type { RequestSeoAnalysis } from "@/schemas/project-seo.schema";
 import {
   seoCrawlNextPriceSchema,
@@ -103,7 +104,8 @@ export function requireSeoFullAuditPriceApproval(
  * Refuses a check when the payer cannot cover its starting balance requirement. The check service
  * charges the Task's Owner at completion, Project credits first (ADR 0067), so
  * the balance is read the same way. A check reserves nothing: two checks
- * started together can still end with one paused for credits.
+ * started together can still end with one paused for credits. A check a Soko
+ * Bot starts must also fit its daily limit, which counts the charge later.
  */
 export async function requireSeoAnalysisBalance(
   tx: Prisma.TransactionClient,
@@ -111,10 +113,16 @@ export async function requireSeoAnalysisBalance(
     userId: string;
     organizationId: string | null;
     projectId: string | null;
+    sokoBotId?: string | null;
   },
   maxCredits: number,
 ): Promise<void> {
   if (maxCredits <= 0) return;
+  await requireDailyCredits(
+    tx,
+    payer.sokoBotId,
+    convertCreditsToCents(maxCredits),
+  );
   const balance = await getBalance(
     createNetworkScope("mainnet"),
     payer.userId,
