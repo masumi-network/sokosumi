@@ -19,7 +19,7 @@ const {
   toast,
   update,
   quietCount,
-  refetching,
+  fetch,
   getContact,
   saveContact,
   savedWrite,
@@ -39,7 +39,7 @@ const {
   ),
   savedWrite: vi.fn(),
   quietCount: { current: 0 },
-  refetching: { current: false },
+  fetch: { isFetching: false, isFetchedAfterMount: true },
   getContact: vi.fn(),
   saveContact: vi.fn(),
   setStage: vi.fn(),
@@ -182,8 +182,7 @@ vi.mock("./use-contacts-data", () => ({
     isPending: false,
     isPlaceholderData: false,
     error: null,
-    isFetching: refetching.current,
-    isFetchedAfterMount: !refetching.current,
+    ...fetch,
     hasNextPage: false,
     isFetchingNextPage: false,
     fetchNextPage: vi.fn(),
@@ -208,7 +207,8 @@ beforeEach(() => {
   getContact.mockReset();
   saveContact.mockReset();
   quietCount.current = 0;
-  refetching.current = false;
+  fetch.isFetching = false;
+  fetch.isFetchedAfterMount = true;
 });
 
 function renderSmartList(searchParams = "?list=list-leads") {
@@ -291,9 +291,10 @@ describe("search with a bulk selection", () => {
 });
 
 describe("cached empty list", () => {
-  it("shows loading, not a second add button, while it is refetched", () => {
+  it("shows loading, not a second add button, while it is first refetched", () => {
     rows.current = [];
-    refetching.current = true;
+    fetch.isFetching = true;
+    fetch.isFetchedAfterMount = false;
     renderSmartList("");
 
     expect(screen.getByRole("status")).toBeTruthy();
@@ -301,12 +302,26 @@ describe("cached empty list", () => {
     expect(screen.queryByRole("button", { name: "addByHand" })).toBeNull();
   });
 
-  it("leaves adding to the empty state once the answer is in", () => {
+  it.each([
+    { case: "no fetch is running", isFetching: false, after: false },
+    { case: "a later refetch runs", isFetching: true, after: true },
+  ])("leaves adding to the empty state when $case", (state) => {
     rows.current = [];
+    fetch.isFetching = state.isFetching;
+    fetch.isFetchedAfterMount = state.after;
     renderSmartList("");
 
     expect(screen.getByRole("button", { name: "addByHand" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "toolbar.add" })).toBeNull();
+  });
+
+  it("keeps cached people on screen while they are first refetched", () => {
+    fetch.isFetching = true;
+    fetch.isFetchedAfterMount = false;
+    renderSmartList("");
+
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "select all" })).toBeTruthy();
   });
 });
 

@@ -88,9 +88,17 @@ describe("CI path filters", () => {
       path.join(repoRoot, ".github/workflows/ci.yml"),
       "utf8",
     );
-    const reads = workflow.match(/outputs\.page-chrome [!=]= '\w+'/g);
+    const reads = [
+      ...workflow.matchAll(
+        /^ *([\w-]+): .*outputs\.page-chrome ([!=]= '\w+')/gm,
+      ),
+    ].map(([, field, comparison]) => `${field} ${comparison}`);
 
-    assert.equal(reads?.length, 4);
-    for (const read of reads) assert.match(read, /'false'$/);
+    assert.deepEqual(reads, [
+      "if != 'false'",
+      "changed-only == 'false'",
+      "shards != 'false'",
+      "timeout-minutes != 'false'",
+    ]);
   });
 });
