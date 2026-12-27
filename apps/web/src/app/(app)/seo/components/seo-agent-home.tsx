@@ -528,6 +528,7 @@ function SeoAgentPanel({
               <SeoAgentFigures
                 model={model}
                 traffic={figureTraffic}
+                propertyTotal={Boolean(auditReport)}
                 periodId={periodId}
                 trafficLead={false}
                 layout="tiles"

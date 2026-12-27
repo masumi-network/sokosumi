@@ -76,7 +76,7 @@ import { SeoTrafficPageFilter } from "./seo-traffic-page-filter";
 import { useSeoSiteTraffic } from "./use-seo-site-traffic";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-const trafficScopes = ["site", "selected"] as const;
+const trafficScopes = ["site", "selected", "audit"] as const;
 
 export function SeoTraffic({ model }: { model: SeoWorkspaceModel }) {
   const storageKey = JSON.stringify([
@@ -104,10 +104,12 @@ function SeoTrafficContent({
     parseAsStringLiteral(trafficScopes).withOptions({ history: "push" }),
   );
   const scope =
-    choice ??
-    (model.filters.pageId || model.filters.scopeId || model.filters.channel
+    choice === "audit"
       ? "selected"
-      : "site");
+      : (choice ??
+        (model.filters.pageId || model.filters.scopeId || model.filters.channel
+          ? "selected"
+          : "site"));
   const [viewChoice, setViewChoice] = useQueryState(
     "trafficView",
     // Links from before the split name the old Breakdown tab, which is Markets now.
@@ -126,6 +128,7 @@ function SeoTrafficContent({
     [client, storageKey],
   );
   function applyPages(pages: string[]) {
+    if (choice === "audit") void setChoice("selected");
     setUrls(pages);
     saveTrafficPages(storageKey, pages);
   }
@@ -134,7 +137,8 @@ function SeoTrafficContent({
     model.data,
     seoSiteUrl(model.data),
     whole.query.data?.pages ?? [],
-    urls ?? previous,
+    // A shortcut to the audited pages should not open a different saved selection.
+    urls ?? (choice === "audit" ? undefined : previous),
   );
   const selection = useSeoSiteTraffic(
     model,

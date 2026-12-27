@@ -59,7 +59,11 @@ vi.mock("@/lib/auth/auth.client", () => ({
 const copy = messages.App.Seo;
 const clients: QueryClient[] = [];
 
-function page(content: React.ReactNode, searchParams = "") {
+function page(
+  content: React.ReactNode,
+  searchParams = "",
+  onUrlUpdate?: (event: { searchParams: URLSearchParams }) => void,
+) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
@@ -75,7 +79,11 @@ function page(content: React.ReactNode, searchParams = "") {
         formats={createFormats()}
         messages={messages}
       >
-        <NuqsTestingAdapter searchParams={searchParams} hasMemory>
+        <NuqsTestingAdapter
+          searchParams={searchParams}
+          onUrlUpdate={onUrlUpdate}
+          hasMemory
+        >
           {content}
         </NuqsTestingAdapter>
       </NextIntlClientProvider>
@@ -1702,7 +1710,18 @@ describe("SEO audit first run", () => {
       },
     ];
     network(workspace);
-    await renderWorkspace(workspace, `?pageId=${workspace.scope.pageIds[0]}`);
+    const user = userEvent.setup();
+    let params = new URLSearchParams();
+    render(
+      page(
+        <SeoWorkspace workspace={workspace} />,
+        `?pageId=${workspace.scope.pageIds[0]}&trafficScope=site&to=2026-01-03`,
+        (event) => {
+          params = event.searchParams;
+        },
+      ),
+    );
+    await screen.findByTestId("seo-agent-traffic");
     // No check can run: the headline is what is known, and the figure under it names the period only.
     expect(screen.getByTestId("seo-agent-verdict")).toHaveTextContent(
       /^Google search on this page: 2 clicks, 35 impressions$/,
@@ -1714,7 +1733,7 @@ describe("SEO audit first run", () => {
     // One notice above the tabs; no second line about schedules under the chat.
     expect(screen.getByText(copy.dispatchPaused)).toBeVisible();
     expect(screen.queryByTestId("seo-automation")).toBeNull();
-    await userEvent.setup().click(screen.getByTestId("seo-agent-traffic"));
+    await user.click(screen.getByTestId("seo-agent-traffic"));
     await waitFor(() => {
       expect(
         vi.mocked(fetch).mock.calls.some(([url]) => {
@@ -1727,6 +1746,12 @@ describe("SEO audit first run", () => {
         }),
       ).toBe(true);
     });
+    expect(params.get("trafficScope")).toBe("audit");
+    await user.click(screen.getByRole("tab", { name: "Agent" }));
+    await waitFor(() => expect(params.has("trafficTo")).toBe(false));
+    expect(params.has("trafficScope")).toBe(false);
+    expect(params.get("from")).toBeNull();
+    expect(params.get("to")).toBe("2026-01-03");
   });
 
   it("offers the first check in a filtered view, which has no setup card", async () => {

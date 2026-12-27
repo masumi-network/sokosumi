@@ -92,11 +92,13 @@ function Figure({
 export function SeoAgentFigures({
   model,
   traffic,
+  propertyTotal = false,
   periodId,
   trafficLead,
   layout = "row",
 }: {
   model: SeoWorkspaceModel;
+  propertyTotal?: boolean;
   traffic: ReturnType<typeof seoSearchTraffic>;
   /** The id of the period of the traffic figure: the verdict names it when the search numbers are its headline. */
   periodId: string;
@@ -128,10 +130,11 @@ export function SeoAgentFigures({
           ? {
               ...next,
               trafficView: null,
-              trafficScope: null,
+              trafficScope: propertyTotal ? null : "audit",
               channel: null,
               searchType: null,
-              ...traffic?.period,
+              trafficFrom: traffic?.period.from,
+              trafficTo: traffic?.period.to,
             }
           : { ...next, rankings: null },
       );

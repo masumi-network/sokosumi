@@ -466,7 +466,10 @@ export function StrategyActionBody({
                 {reasons?.[index] && (
                   <p
                     lang="en"
-                    className="text-muted-foreground w-full wrap-anywhere pb-1 text-xs"
+                    className={cn(
+                      "text-foreground w-full wrap-anywhere pb-1 text-xs font-medium",
+                      index > 0 && "pt-2",
+                    )}
                   >
                     {reasons[index]}
                   </p>

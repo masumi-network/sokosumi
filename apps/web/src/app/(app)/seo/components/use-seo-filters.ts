@@ -65,7 +65,9 @@ export const SEO_FILTER_RESETS = {
 export function useSeoFilters(onLeaveActions: () => void) {
   const [
     {
-      trafficScope: _trafficScope,
+      trafficFrom,
+      trafficTo,
+      trafficScope,
       trafficView: _trafficView,
       advancedView: _advancedView,
       ...urlFilters
@@ -77,6 +79,8 @@ export function useSeoFilters(onLeaveActions: () => void) {
       advancedView: parseAsString,
       trafficView: parseAsString,
       trafficScope: parseAsString,
+      trafficFrom: parseAsString,
+      trafficTo: parseAsString,
       tab: parseAsSeoTab.withDefault("agent"),
       pageId: parseAsString,
       scopeId: parseAsString,
@@ -133,8 +137,14 @@ export function useSeoFilters(onLeaveActions: () => void) {
   // Traffic controls live only on Traffic; focus lives only on Actions. Traffic params clear on tab leave below.
   // The Actions, Keywords and Competitors sub-tabs, category, page and keyword status stay in the URL on another tab,
   // so a trip back finds them again.
+  // A figure opens its own measurement window without moving the report timeline.
+  const figurePeriod =
+    resolvedTab === "traffic" && trafficFrom && trafficTo
+      ? { from: trafficFrom, to: trafficTo }
+      : null;
   const filters = {
     ...urlFilters,
+    ...figurePeriod,
     tab: resolvedTab,
     keywords: resolvedTab === "keywords" ? resolvedKeywords : null,
     keywordStatus: resolvedTab === "keywords" ? urlFilters.keywordStatus : null,
@@ -173,7 +183,13 @@ export function useSeoFilters(onLeaveActions: () => void) {
         ? {
             ...mapped,
             ...(mapped.tab !== "traffic"
-              ? { searchType: null, channel: null }
+              ? {
+                  searchType: null,
+                  channel: null,
+                  trafficFrom: null,
+                  trafficTo: null,
+                  ...(trafficScope === "audit" ? { trafficScope: null } : {}),
+                }
               : {}),
             // Focus stays in the URL like category and page, so a trip to Site health and back keeps it. Old section values go.
             ...(mapped.actions === undefined &&
@@ -192,6 +208,18 @@ export function useSeoFilters(onLeaveActions: () => void) {
             ...(mapped.rankings === undefined ? { rankings: null } : {}),
           }
         : mapped;
+    // A deliberate date edit replaces the shortcut. Keep the visible opposite endpoint.
+    if (
+      figurePeriod &&
+      nextValues &&
+      typeof nextValues !== "function" &&
+      (nextValues.from !== undefined || nextValues.to !== undefined)
+    ) {
+      return setUrlFilters(
+        { ...figurePeriod, ...nextValues, trafficFrom: null, trafficTo: null },
+        options,
+      );
+    }
     return setUrlFilters(nextValues, options);
   };
   const query = new URLSearchParams();
@@ -209,5 +237,11 @@ export function useSeoFilters(onLeaveActions: () => void) {
   const invalidDates =
     [filters.from, filters.to].some((day) => day && !seoFilterDayValid(day)) ||
     Boolean(filters.from && filters.to && filters.from > filters.to);
-  return { filters, setFilters, query, invalidDates };
+  return {
+    filters,
+    setFilters,
+    query,
+    invalidDates,
+    timelineTo: urlFilters.to,
+  };
 }
