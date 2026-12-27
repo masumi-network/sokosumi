@@ -16879,6 +16879,8 @@
         "marketDemand": "Passende Suchbegriffe in {country} kommen auf rund {count, number} Suchanfragen pro Monat.",
         "marketShipping": "Versand nach {country} laut Produktseite.",
         "marketMore": "Hauptmarkt wechseln",
+        "marketHelp": "Hier änderst du den Hauptmarkt für Google-Rankings. Ein Wechsel fügt keinen weiteren Markt hinzu.",
+        "marketShowMore": "{count, plural, one {# weiteren Markt anzeigen} other {# weitere Märkte anzeigen}}",
         "extraMarketPreview": "Optionale Rankings für {markets} ab 500 Credits pro Markt. Auswahl vor dem Start.",
         "extraRankings": "Weitere Rankings prüfen",
         "localVersion": "Regionale Seitenversion",

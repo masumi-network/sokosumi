@@ -6,16 +6,14 @@ import {
   SEO_MAX_FOCUS_PAGES,
   seoFullAuditAutoPages,
 } from "@sokosumi/utils";
-import { ChevronDown, Globe, Info } from "lucide-react";
+import { Info } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { cn } from "@/lib/utils";
 import { type seoFocusPlan, seoFocusSite } from "./seo-focus-pages-model";
 import { formLines, SEO_MAX_PAGES, type SeoDevice } from "./seo-form-model";
 import { SEO_DIALOG_CONTENT_SELECTOR } from "./seo-scroll-dialog";
@@ -92,60 +90,6 @@ export function SeoAnalysisSummary({
         </span>
       ))}
     </p>
-  );
-}
-
-/** Clickable market pill button that toggles the one-off full audit options drawer. */
-export function SeoFullAuditOptionsButton({
-  controlsId,
-  open,
-  onToggle,
-  countryCode,
-  languageCode,
-  detecting,
-}: {
-  controlsId: string;
-  open: boolean;
-  onToggle: () => void;
-  countryCode: string;
-  languageCode: string;
-  /** The page is still read: the market is not known yet. */
-  detecting: boolean;
-}) {
-  const t = useTranslations("App.Seo");
-  const locale = useLocale();
-  const summary = detecting
-    ? t("analysis.marketDetecting")
-    : seoMarketName(locale, countryCode, languageCode);
-  return (
-    <Button
-      type="button"
-      variant={open ? "secondary" : "outline"}
-      size="sm"
-      className={cn(
-        "min-h-10 max-w-full justify-between gap-1.5 text-sm font-medium max-sm:w-full md:min-h-8",
-        open && "border-foreground",
-      )}
-      aria-expanded={open}
-      aria-controls={controlsId}
-      onClick={onToggle}
-    >
-      <span className="inline-flex min-w-0 items-center gap-1.5">
-        <Globe
-          aria-hidden="true"
-          className="text-muted-foreground size-3.5 shrink-0"
-        />
-        <span className="sr-only">{t("analysis.options")}: </span>
-        <span className="truncate">{summary}</span>
-      </span>
-      <ChevronDown
-        aria-hidden="true"
-        className={cn(
-          "text-muted-foreground size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none",
-          open && "rotate-180",
-        )}
-      />
-    </Button>
   );
 }
 

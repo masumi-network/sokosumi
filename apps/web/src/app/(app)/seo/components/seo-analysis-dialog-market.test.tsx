@@ -156,7 +156,9 @@ function showDialog(
   return screen.getByRole("dialog");
 }
 function optionsOf(dialog: HTMLElement) {
-  return within(dialog).getByRole("button", { name: /^Change options/ });
+  return within(dialog).getByRole("button", {
+    name: /^(Change options|Search market)/,
+  });
 }
 async function selectCountry(
   user: ReturnType<typeof userEvent.setup>,
@@ -318,7 +320,7 @@ describe("SEO check defaults", () => {
     async (last) => {
       const user = userEvent.setup();
       const dialog = within(showDialog(workspace()));
-      await user.click(dialog.getByRole("button", { name: /^Change options/ }));
+      await user.click(dialog.getByRole("button", { name: /^Search market/ }));
       await user.click(
         dialog.getByRole("button", { name: /Use a link or file/ }),
       );
@@ -2187,10 +2189,15 @@ describe("SEO audit setup detection", () => {
     expect(dialog).toHaveTextContent(
       "Austria had 23 search clicks from 164 impressions",
     );
-    await user.click(within(dialog).getByText(/Switch main market/));
-    await user.click(
-      within(dialog).getByRole("button", { name: /France.*French/ }),
-    );
+    await user.click(optionsOf(dialog));
+    const france = within(dialog).getByRole("button", {
+      name: /France.*French/,
+    });
+    await user.click(france);
+    // The choice stays in the list, so the keyboard keeps its place.
+    expect(france).toHaveFocus();
+    expect(france).toHaveAttribute("aria-pressed", "true");
+    expect(optionsOf(dialog)).toHaveTextContent("France · French");
     await user.click(submitOf(dialog, false));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     expect(sentBody(false)).toMatchObject({
@@ -2234,6 +2241,70 @@ describe("SEO audit setup detection", () => {
     act(answer);
     await waitFor(() => expect(submitOf(dialog, false)).toBeEnabled());
     expect(optionsOf(dialog)).toHaveTextContent("Switzerland · German");
+  });
+
+  it("returns focus to the market button when the only alternative becomes current", async () => {
+    const user = userEvent.setup();
+    const { dialog, answer } = detect(newSite(), false, {
+      ...german,
+      primaryLocale: "de-DE",
+      locales: ["de-DE"],
+    });
+    act(answer);
+    await within(dialog).findByText(german.sitemapUrl);
+    const trigger = optionsOf(dialog);
+    await user.click(trigger);
+    await selectCountry(user, "Switzerland");
+    const option = within(dialog).getByRole("button", {
+      name: /^Germany.*German/,
+    });
+    option.focus();
+    await user.keyboard("{Enter}");
+    expect(trigger).toHaveTextContent("Germany · German");
+    expect(trigger).toHaveFocus();
+  });
+
+  it("opens the market fields right after their button, before the brief and the data sources, and sends them closed", async () => {
+    const user = userEvent.setup();
+    const { dialog, answer } = detect(newSite(), false, german);
+    act(answer);
+    await within(dialog).findByText(german.sitemapUrl);
+    const options = optionsOf(dialog);
+    const brief = await within(dialog).findByRole("button", {
+      name: messages.App.Seo.brief.add,
+    });
+    await user.click(options);
+    const country = within(dialog).getByRole("combobox", {
+      name: "Search country",
+    });
+    const language = within(dialog).getByRole("combobox", {
+      name: "Search language",
+    });
+    await user.tab();
+    expect(country).toHaveFocus();
+    await user.tab();
+    expect(language).toHaveFocus();
+    for (const later of [
+      brief,
+      within(dialog).getByRole("button", { name: /^Sitemap detected/ }),
+    ])
+      expect(
+        language.compareDocumentPosition(later) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    for (const field of [country, language])
+      expect(field).toHaveAccessibleDescription(
+        messages.App.Seo.analysis.marketHelp,
+      );
+    await selectCountry(user, "Switzerland");
+    await user.click(options);
+    expect(country).not.toBeVisible();
+    await user.click(submitOf(dialog, false));
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(sentBody(false)).toMatchObject({
+      countryCode: "CH",
+      languageCode: "de",
+    });
   });
 
   it("lets a remembered market win over the page, without waiting for it", async () => {

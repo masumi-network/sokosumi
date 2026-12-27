@@ -1,6 +1,6 @@
 "use client";
 import { useLocale, useTranslations } from "next-intl";
-import type { RefObject } from "react";
+import { type RefObject, useId } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,6 +17,8 @@ export function useSeoAnalysisFields(
   market: ReturnType<typeof useSeoAnalysisMarket>,
   validationErrorId: string,
   locales?: string[],
+  /** One line for both market fields, in place of the language field's own. */
+  marketHelp?: string,
 ) {
   const t = useTranslations("App.Seo");
   // The keyword list of a check that reads one: a focused check keeps it under its fold, the custom check shows it.
@@ -84,6 +86,7 @@ export function useSeoAnalysisFields(
     <SeoMarketFields
       market={market}
       locales={locales}
+      help={marketHelp}
       invalid={form.invalidField === "language"}
       validationErrorId={form.validationError ? validationErrorId : undefined}
       clearError={form.clearValidationError}
@@ -96,6 +99,7 @@ export function SeoMarketFields({
   market,
   locales,
   setup = false,
+  help,
   invalid,
   validationErrorId,
   clearError,
@@ -106,6 +110,7 @@ export function SeoMarketFields({
   > & { countryPending?: boolean; languagePending?: boolean };
   locales?: string[];
   setup?: boolean;
+  help?: string;
   invalid?: boolean;
   validationErrorId?: string;
   clearError?: () => void;
@@ -113,11 +118,13 @@ export function SeoMarketFields({
   const t = useTranslations("App.Seo");
   const countryId = setup ? "seo-setup-country" : "seo-analysis-country";
   const languageId = setup ? "seo-setup-language" : "seo-analysis-language";
+  const helpId = useId();
   const locale = useLocale();
   const found = [
     ...new Set(locales?.map((code) => localeMarket(code).market.languageCode)),
   ];
-  return (
+  const languageHelp = !setup && !help && found.length > 1;
+  const fields = (
     <div
       className={
         setup
@@ -137,13 +144,14 @@ export function SeoMarketFields({
           pendingLabel={
             market.countryPending ? t("analysis.marketDetecting") : undefined
           }
+          aria-describedby={help ? helpId : undefined}
           onValueChange={market.setCountryCode}
         />
       </SeoField>
       <SeoField
         id={languageId}
         label={t("analysis.language")}
-        help={!setup && found.length > 1 ? t("setup.goal.compare") : undefined}
+        help={languageHelp ? t("setup.goal.compare") : undefined}
       >
         <SeoMarketSelect
           id={languageId}
@@ -161,7 +169,8 @@ export function SeoMarketFields({
           aria-invalid={invalid || undefined}
           aria-describedby={
             [
-              !setup && found.length > 1 && seoFieldHelpId(languageId),
+              help && helpId,
+              languageHelp && seoFieldHelpId(languageId),
               invalid && validationErrorId,
             ]
               .filter(Boolean)
@@ -173,6 +182,15 @@ export function SeoMarketFields({
           }}
         />
       </SeoField>
+    </div>
+  );
+  if (!help) return fields;
+  return (
+    <div className="space-y-2">
+      {fields}
+      <p id={helpId} className="text-muted-foreground text-xs leading-relaxed">
+        {help}
+      </p>
     </div>
   );
 }

@@ -37,10 +37,10 @@ import {
   type SeoAnalysisLimits,
   SeoAnalysisPrice,
   SeoAnalysisSummary,
-  SeoFullAuditOptionsButton,
   SeoFullAuditScopeNote,
 } from "./seo-analysis-summary";
 import { SeoAuditAnalyticsField } from "./seo-audit-analytics";
+import { SeoAuditMarket, SeoScheduleMarket } from "./seo-audit-market";
 import { SeoBriefDialog } from "./seo-brief-dialog";
 import { SeoBriefControl, SeoBriefDetails } from "./seo-brief-summary";
 import { SeoFocusPages } from "./seo-focus-pages";
@@ -53,7 +53,6 @@ import {
   seoAnalysisMaxCredits,
   seoScopePage,
 } from "./seo-form-model";
-import { SeoMarketAlternatives } from "./seo-market-preview";
 import { seoMarketSuggestions } from "./seo-market-suggestions";
 import { RankingExtras, useRankingExtras } from "./seo-ranking-extras";
 import {
@@ -63,7 +62,6 @@ import {
   SEO_SCROLL_DIALOG_FOOTER_CLASS,
 } from "./seo-scroll-dialog";
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
-import { SeoMarketStatus } from "./seo-setup-review";
 import { SeoSitemapInput } from "./seo-sitemap-input";
 import { useSeoAnalysisForm } from "./use-seo-analysis";
 import { useSeoAnalysisMarket } from "./use-seo-analysis-market";
@@ -194,29 +192,23 @@ export function SeoAnalysisDialog({
       ? t("analysis.runFullAudits", { count: audits })
       : t(`analysis.${form.kind}`);
   const { marketFields, keywordsField, competitorsField, devicesField } =
-    useSeoAnalysisFields(form, market, validationErrorId, detected?.locales);
+    useSeoAnalysisFields(
+      form,
+      market,
+      validationErrorId,
+      detected?.locales,
+      oneOffFull ? t("analysis.marketHelp") : undefined,
+    );
+  const review = {
+    market,
+    markets,
+    // Several focus pages share no language and no suggestion.
+    singlePage: !form.focusPlan || form.focusPageIds.length === 1,
+    pageLocale: detected?.primaryLocale,
+  };
   const setupReview = full ? (
     <div className="space-y-2">
-      <SeoMarketStatus
-        detecting={market.detecting}
-        chosen={market.chosen}
-        origin={defaultMarket}
-        languageCode={market.languageCode}
-        pageLocale={
-          form.focusPlan && form.focusPageIds.length !== 1
-            ? undefined
-            : detected?.primaryLocale
-        }
-      />
-      {!market.detecting &&
-        (!form.focusPlan || form.focusPageIds.length === 1) && (
-          <SeoMarketAlternatives
-            markets={markets}
-            active={market}
-            choose={market.setMarket}
-          />
-        )}
-      <RankingExtras extras={extras} />
+      {monitor ? <SeoScheduleMarket {...review} /> : null}
       {sitemapSeed ? (
         <SeoSitemapInput
           key={sitemapSeed}
@@ -328,26 +320,20 @@ export function SeoAnalysisDialog({
                   onToggle={form.toggleFocusPage}
                 />
               ) : null}
-              {hasOptions || model.brief ? (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  {hasOptions ? (
-                    <SeoFullAuditOptionsButton
-                      controlsId={OPTIONS_ID}
-                      open={form.optionsOpen}
-                      onToggle={() => form.setOptionsOpen((open) => !open)}
-                      countryCode={market.countryCode}
-                      languageCode={market.languageCode}
-                      detecting={market.detecting}
-                    />
-                  ) : null}
-                  {model.brief ? (
-                    <SeoBriefControl
-                      brief={form.reviewBrief}
-                      model={model}
-                      edit={() => setEditingBrief(true)}
-                    />
-                  ) : null}
-                </div>
+              <SeoAuditMarket
+                controlsId={OPTIONS_ID}
+                open={form.optionsOpen}
+                onToggle={() => form.setOptionsOpen((open) => !open)}
+                fields={marketFields}
+                {...review}
+              />
+              <RankingExtras extras={extras} />
+              {model.brief ? (
+                <SeoBriefControl
+                  brief={form.reviewBrief}
+                  model={model}
+                  edit={() => setEditingBrief(true)}
+                />
               ) : null}
               {model.brief && (
                 <SeoBriefDetails
@@ -476,42 +462,41 @@ export function SeoAnalysisDialog({
           {/* Closed fields stay in the form, so the check starts with their values. The form opens on one check and
               does not change it, so its kind is sent unchanged too. */}
           <input type="hidden" name="kind" value={form.kind} />
-          <div
-            id={OPTIONS_ID}
-            hidden={!form.optionsOpen}
-            className={cn(
-              "space-y-4",
-              oneOffFull && "border-border rounded-lg border p-3.5",
-            )}
-          >
-            {/* A schedule names the check it repeats: the full audit is a choice with its price, never the default. */}
-            {monitor && form.scheduleChecks.length > 1 ? (
-              <SeoField id="seo-analysis-check" label={t("monitor.check")}>
-                <SeoSelect
-                  id="seo-analysis-check"
-                  value={form.kind}
-                  onValueChange={(value) =>
-                    form.setKind(
-                      form.scheduleChecks.find((check) => check === value) ??
-                        form.kind,
-                    )
-                  }
-                  options={form.scheduleChecks.map((check) => ({
-                    value: check,
-                    label: t(`analysis.${check}`),
-                  }))}
-                />
-              </SeoField>
-            ) : null}
-            {wantsMarket ? (
-              <>
-                {marketFields}
-                {focused && form.wantsKeywords ? keywordsField : null}
-                {focused ? competitorsField : null}
-              </>
-            ) : null}
-            {picksDevices ? devicesField : null}
-          </div>
+          {oneOffFull ? null : (
+            <div
+              id={OPTIONS_ID}
+              hidden={!form.optionsOpen}
+              className="space-y-4"
+            >
+              {/* A schedule names the check it repeats: the full audit is a choice with its price, never the default. */}
+              {monitor && form.scheduleChecks.length > 1 ? (
+                <SeoField id="seo-analysis-check" label={t("monitor.check")}>
+                  <SeoSelect
+                    id="seo-analysis-check"
+                    value={form.kind}
+                    onValueChange={(value) =>
+                      form.setKind(
+                        form.scheduleChecks.find((check) => check === value) ??
+                          form.kind,
+                      )
+                    }
+                    options={form.scheduleChecks.map((check) => ({
+                      value: check,
+                      label: t(`analysis.${check}`),
+                    }))}
+                  />
+                </SeoField>
+              ) : null}
+              {wantsMarket ? (
+                <>
+                  {marketFields}
+                  {focused && form.wantsKeywords ? keywordsField : null}
+                  {focused ? competitorsField : null}
+                </>
+              ) : null}
+              {picksDevices ? devicesField : null}
+            </div>
+          )}
           {/* The custom check is its choice: which checks run, and the lists the paid ones read. The market and the
               devices stay at their defaults, as with every check that does not ask for them. */}
           {custom && form.canUsePaidSearchData ? (

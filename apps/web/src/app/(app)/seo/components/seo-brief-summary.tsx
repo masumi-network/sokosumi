@@ -113,7 +113,7 @@ export function SeoBriefControl({
       type="button"
       size="sm"
       variant="ghost"
-      className="min-h-10 gap-1.5 max-sm:px-0 max-sm:has-[>svg]:px-0 md:min-h-8"
+      className="-ms-2.5 min-h-10 gap-1.5 md:min-h-8"
       onClick={edit}
     >
       <Plus className="size-3.5" />
