@@ -53,7 +53,6 @@ apps/core/src/services/soko-bot-control-plane.service.ts | getTurn | relation de
 apps/core/src/services/soko-bot-control-plane.service.ts | listTurns | relation delegations
 apps/core/src/services/soko-bot-control-plane.service.ts | startAdmittedTurn | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-control-plane.service.ts | startAdmittedTurn | sokoBotDelegation.updateMany
-apps/core/src/services/soko-bot-daily-limit-resume.service.ts | resumeTasksPausedByLimit | sharedTable("soko_bot_delegation")
 apps/core/src/services/soko-bot-events-sync.service.ts | markPreprodSeen | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-events-sync.service.ts | markSeen | sokoBotDelegation.update
 apps/core/src/services/soko-bot-events-sync.service.ts | readSharedSchemaPage | relation jobLink

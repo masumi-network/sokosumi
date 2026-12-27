@@ -110,6 +110,10 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
+vi.mock("@/lib/soko-bot/daily-credit-cap", () => ({
+  tasksPausedByDailyLimit: async () => new Set<string>(),
+}));
+
 vi.mock("@/services/subscription-catalog.service", () => ({
   getSubscriptionCatalog: (...args: unknown[]) =>
     getSubscriptionCatalogMock(...args),

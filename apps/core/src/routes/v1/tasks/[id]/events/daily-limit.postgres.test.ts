@@ -2,7 +2,7 @@
  * A Coworker's charge on a Task its owner's Soko Bot created, through Core's
  * `/v1` with a real Coworker key on a real PostgreSQL: it counts toward the
  * bot's daily credit limit, a charge over it pauses the Task with the reason
- * and no debit, and the events sync resumes the Task once the charge fits.
+ * and no debit, and only a person resumes it: a credit grant does not.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… [DATABASE_SCHEMA_*=… SPLIT_LAYOUT_RUN=must-pass] pnpm --filter core test src/routes/v1/tasks/[id]/events/daily-limit.postgres.test.ts
  */
 // First: schemas built before this module loads have no `.openapi`, and the
@@ -35,8 +35,9 @@ import { createPersonalWorkspace } from "@/helpers/personal-workspace";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { DAILY_LIMIT_PAUSE_COMMENT } from "@/lib/soko-bot/daily-credit-cap";
-import { resumeTasksPausedByLimit } from "@/services/soko-bot-daily-limit-resume.service";
+import { markOutOfCreditsTasksAsToppedUp } from "@/services/task-topup.service";
 import {
+  createApiKey,
   createCoreApp,
   createCoworkerKey,
   createPasswordUser,
@@ -79,7 +80,12 @@ async function owner(limit: number | null, balance = 1_000) {
       dailyCreditCap: limit,
     },
   });
-  return { userId: user.id, workspaceId: workspace.id, botId: bot.id };
+  return {
+    userId: user.id,
+    workspaceId: workspace.id,
+    botId: bot.id,
+    token: await createApiKey(user.id),
+  };
 }
 type Owner = Awaited<ReturnType<typeof owner>>;
 
@@ -103,21 +109,42 @@ async function task(
   return id;
 }
 
-async function charge(taskId: string, credits: number, status = "COMPLETED") {
+async function postEvent(taskId: string, token: string, body: object) {
   const response = await app.request(`${ORIGIN}/v1/tasks/${taskId}/events`, {
     method: "POST",
     headers: {
       origin: ORIGIN,
       "content-type": "application/json",
-      authorization: `Bearer ${coworker.token}`,
+      authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ status, comment: "The result", credits }),
+    body: JSON.stringify(body),
   });
   return {
     status: response.status,
-    body: (await response.json()) as { message?: string; kind?: string },
+    body: (await response.json()) as {
+      message?: string;
+      kind?: string;
+      data?: { status?: string };
+    },
   };
 }
+
+const charge = (taskId: string, credits: number, status = "COMPLETED") =>
+  postEvent(taskId, coworker.token, { status, comment: "The result", credits });
+
+/** The Task's owner sets it to Ready, as in the status picker. */
+const setReady = (payer: Owner, taskId: string) =>
+  postEvent(taskId, payer.token, { status: "READY" });
+
+/** What every credit grant to the owner runs. */
+const grantWakes = (payer: Owner) =>
+  prisma.$transaction((tx) =>
+    markOutOfCreditsTasksAsToppedUp({
+      organizationId: null,
+      userId: payer.userId,
+      tx,
+    }),
+  );
 
 async function state(taskId: string) {
   const { status, events } = await prisma.task.findUniqueOrThrow({
@@ -188,7 +215,7 @@ describe.skipIf(!enabled)(
     }, TIMEOUT);
 
     it(
-      "pauses the Task over the limit without a debit and resumes it once the charge fits",
+      "pauses the Task over the limit without a debit until a person resumes it",
       async () => {
         const payer = await owner(10);
         const first = await task(payer);
@@ -221,22 +248,32 @@ describe.skipIf(!enabled)(
         });
         expect(await debited(payer)).toBe(cents(6));
 
+        // Neither new credits nor a raised limit wakes it.
+        await grantWakes(payer);
+        await setLimit(payer, 12);
+        await grantWakes(payer);
+        expect(await state(second)).toMatchObject({
+          status: "OUT_OF_CREDITS",
+          events: { length: 2 },
+        });
+
+        // Resumed too early, the charge is refused and explained again.
         await setLimit(payer, 11);
-        await resumeTasksPausedByLimit();
+        const resumed = await setReady(payer, second);
+        expect(resumed).toMatchObject({
+          status: 201,
+          body: { data: { status: "CREDITS_TOPPED_UP" } },
+        });
+        expect((await state(second)).status).toBe("CREDITS_TOPPED_UP");
+        expect((await charge(second, 6)).body.message).toBe(
+          DAILY_LIMIT_PAUSE_COMMENT,
+        );
+        await grantWakes(payer);
         expect((await state(second)).status).toBe("OUT_OF_CREDITS");
+        expect(await debited(payer)).toBe(cents(6));
 
         await setLimit(payer, 12);
-        await resumeTasksPausedByLimit();
-        const resumed = await state(second);
-        expect(resumed.status).toBe("CREDITS_TOPPED_UP");
-        expect(resumed.events.at(-1)).toMatchObject({
-          status: "CREDITS_TOPPED_UP",
-          comment: expect.stringContaining("has room again"),
-        });
-        // Once: a second pass finds nothing paused.
-        await resumeTasksPausedByLimit();
-        expect((await state(second)).events).toHaveLength(3);
-
+        expect((await setReady(payer, second)).status).toBe(201);
         expect((await charge(second, 6)).status).toBe(201);
         expect((await state(second)).status).toBe("COMPLETED");
         expect(await debited(payer)).toBe(cents(12));
@@ -245,17 +282,27 @@ describe.skipIf(!enabled)(
     );
 
     it(
-      "resumes only as many of a bot's Tasks as fit together",
+      "lets a grant wake a short balance, also on a Task the limit paused before",
       async () => {
-        const payer = await owner(1);
-        const tasks = [await task(payer), await task(payer)];
-        for (const id of tasks) expect((await charge(id, 6)).status).toBe(422);
+        const payer = await owner(5, 1);
+        const limited = await task(payer);
+        const both = await task(payer);
+        for (const id of [limited, both])
+          expect((await charge(id, 6)).status).toBe(422);
 
-        await setLimit(payer, 10);
-        await resumeTasksPausedByLimit();
-        expect(
-          await Promise.all(tasks.map(async (id) => (await state(id)).status)),
-        ).toEqual(["CREDITS_TOPPED_UP", "OUT_OF_CREDITS"]);
+        await setLimit(payer, null);
+        await setReady(payer, both);
+        expect((await charge(both, 6)).body.message).toBe(
+          "Insufficient balance",
+        );
+        // A person who quotes the reason does not turn it into a limit pause.
+        await postEvent(both, payer.token, {
+          comment: DAILY_LIMIT_PAUSE_COMMENT,
+        });
+
+        await grantWakes(payer);
+        expect((await state(both)).status).toBe("CREDITS_TOPPED_UP");
+        expect((await state(limited)).status).toBe("OUT_OF_CREDITS");
       },
       TIMEOUT,
     );
@@ -283,9 +330,10 @@ describe.skipIf(!enabled)(
         const short = await task(payer);
         const refused = await charge(short, 6);
         expect(refused.body.message).toBe("Insufficient balance");
-        await resumeTasksPausedByLimit();
-        expect((await state(short)).status).toBe("OUT_OF_CREDITS");
         expect((await state(short)).events).toHaveLength(1);
+        // Ready stays Ready there: only a limit pause resumes the charge.
+        await setReady(payer, short);
+        expect((await state(short)).status).toBe("READY");
       },
       TIMEOUT,
     );

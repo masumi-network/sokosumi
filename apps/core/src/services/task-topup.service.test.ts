@@ -10,6 +10,9 @@ vi.mock("@/helpers/notification-email-dispatch", () => ({
   EMAILED_NOTIFICATION_COLUMNS: { id: true },
 }));
 
+const tasksPausedByDailyLimit = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/soko-bot/daily-credit-cap", () => ({ tasksPausedByDailyLimit }));
+
 function createTx() {
   return {
     task: {
@@ -25,6 +28,7 @@ function createTx() {
 describe("markOutOfCreditsTasksAsToppedUp", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tasksPausedByDailyLimit.mockResolvedValue(new Set());
   });
 
   it("resumes the personal Tasks the topped-up person owns", async () => {
@@ -88,6 +92,29 @@ describe("markOutOfCreditsTasksAsToppedUp", () => {
           projectId: "project_1",
           status: TaskStatus.OUT_OF_CREDITS,
         },
+      }),
+    );
+  });
+
+  it("leaves a Task paused that a Soko Bot's daily limit paused", async () => {
+    const tx = createTx();
+    tx.task.findMany.mockResolvedValue([{ id: "tsk_1" }, { id: "tsk_2" }]);
+    tasksPausedByDailyLimit.mockResolvedValue(new Set(["tsk_1"]));
+
+    await markOutOfCreditsTasksAsToppedUp({
+      organizationId: null,
+      userId: "user_1",
+      tx: tx as never,
+    });
+
+    expect(tasksPausedByDailyLimit).toHaveBeenCalledWith(tx, [
+      "tsk_1",
+      "tsk_2",
+    ]);
+    expect(tx.task.update).toHaveBeenCalledTimes(1);
+    expect(tx.task.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "tsk_2", status: TaskStatus.OUT_OF_CREDITS },
       }),
     );
   });

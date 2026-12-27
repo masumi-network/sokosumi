@@ -81,7 +81,10 @@ export function createTaskEventRoute(mode: TaskEventRouteMode) {
       },
     },
     responses: {
-      201: jsonSuccessResponse(taskEventSchema, "Create task event"),
+      201: jsonSuccessResponse(
+        taskEventSchema,
+        "Create task event. When a person sets a Task to READY that a Soko Bot's daily credit limit paused, the event's status is CREDITS_TOPPED_UP: the coworker charges again instead of starting over.",
+      ),
       400: jsonErrorResponse("Bad Request"),
       401: jsonErrorResponse("Unauthorized"),
       403: jsonErrorResponse("Forbidden"),

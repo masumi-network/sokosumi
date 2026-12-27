@@ -13050,7 +13050,7 @@
           "limitDescription": "Turnos iniciados por su cuenta al día.",
           "limitUsage": "{used} de {limit} turnos propios usados hoy.",
           "creditCapTitle": "Límite diario de créditos",
-          "creditCapDescription": "Cuando este bot haya gastado esta cantidad de créditos en 24 horas, no inicia ningún gasto nuevo en uso de modelos, llamadas x402, contrataciones, consultas ni medios. Lo que cobran los Coworkers por las Tasks que crea o asigna (incluidas las comprobaciones SEO) también cuenta: si un cargo ya no cabe en el límite, la Task se pausa y continúa cuando vuelve a haber margen. Los turnos ya en curso, también los programados y los iniciados por su cuenta, pueden terminar y superar el límite. Vacío: sin límite.",
+          "creditCapDescription": "Cuando este bot haya gastado esta cantidad de créditos en 24 horas, no inicia ningún gasto nuevo en uso de modelos, llamadas x402, contrataciones, consultas ni medios. Lo que cobran los Coworkers por las Tasks que crea o asigna (incluidas las comprobaciones SEO) también cuenta: si un cargo ya no cabe en el límite, la Task se pausa hasta que alguien la vuelva a poner en Listo. Una contratación rechazada no cambia el estado de la Task. Los turnos ya en curso, también los programados y los iniciados por su cuenta, pueden terminar y superar el límite. Vacío: sin límite.",
           "creditCapPlaceholder": "Sin límite",
           "timezoneTitle": "Zona horaria",
           "timezoneDescription": "Para el stand-up, el resumen semanal y \"hoy\" en los informes.",

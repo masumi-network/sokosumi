@@ -684,6 +684,28 @@ describe.skipIf(!enabled)("the daily credit limit (PostgreSQL)", () => {
     expect(await refusing(credits(11))).toBeNull();
   });
 
+  it("holds a Task that several bots assigned to each bot's limit, in any order", async () => {
+    const roomy = await createBot(100);
+    const tight = await createBot(10);
+    const coworkerId = await createCoworker();
+    for (const [first, later] of [
+      [roomy, tight],
+      [tight, roomy],
+    ] as const) {
+      const taskId = await addCoworkerTask(roomy, coworkerId, "person");
+      const assignedAt = new Date(Date.now() - 60_000);
+      await delegate(first, taskId, "assign_task", assignedAt);
+      await delegate(later, taskId, "assign_task", assignedAt);
+      expect(await botRefusingTaskCharge(prisma, taskId, credits(11))).toBe(
+        tight.id,
+      );
+      await addCoworkerCharge(roomy, taskId, coworkerId, credits(3));
+    }
+    const since = new Date(Date.now() - DAILY_CREDIT_CAP_WINDOW_MS);
+    for (const bot of [roomy, tight])
+      expect(await botCreditsSpentSince(prisma, bot, since)).toBe(credits(6));
+  });
+
   it("lets only one of two Coworker charges on two Tasks of the bot fit under the limit", async () => {
     const bot = await createBot(10);
     const coworkerId = await createCoworker();

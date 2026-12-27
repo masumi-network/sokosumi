@@ -136447,7 +136447,7 @@ export type PostTasksByIdEventsError = PostTasksByIdEventsErrors[keyof PostTasks
 
 export type PostTasksByIdEventsResponses = {
     /**
-     * Create task event
+     * Create task event. When a person sets a Task to READY that a Soko Bot's daily credit limit paused, the event's status is CREDITS_TOPPED_UP: the coworker charges again instead of starting over.
      */
     201: {
         data: TaskEvent;
@@ -136632,7 +136632,7 @@ export type PostTasksByIdEventsContextV1Error = PostTasksByIdEventsContextV1Erro
 
 export type PostTasksByIdEventsContextV1Responses = {
     /**
-     * Create task event
+     * Create task event. When a person sets a Task to READY that a Soko Bot's daily credit limit paused, the event's status is CREDITS_TOPPED_UP: the coworker charges again instead of starting over.
      */
     201: {
         data: TaskEvent;
@@ -136795,7 +136795,7 @@ export type PostTasksByIdEventsFailedAdmissionV1Error = PostTasksByIdEventsFaile
 
 export type PostTasksByIdEventsFailedAdmissionV1Responses = {
     /**
-     * Create task event
+     * Create task event. When a person sets a Task to READY that a Soko Bot's daily credit limit paused, the event's status is CREDITS_TOPPED_UP: the coworker charges again instead of starting over.
      */
     201: {
         data: TaskEvent;
@@ -136959,7 +136959,7 @@ export type PostTasksByIdEventsStartAdmissionV1Error = PostTasksByIdEventsStartA
 
 export type PostTasksByIdEventsStartAdmissionV1Responses = {
     /**
-     * Create task event
+     * Create task event. When a person sets a Task to READY that a Soko Bot's daily credit limit paused, the event's status is CREDITS_TOPPED_UP: the coworker charges again instead of starting over.
      */
     201: {
         data: TaskEvent;
@@ -137169,7 +137169,7 @@ export type PostTasksByIdEventsSeoSettlementV1Error = PostTasksByIdEventsSeoSett
 
 export type PostTasksByIdEventsSeoSettlementV1Responses = {
     /**
-     * Create task event
+     * Create task event. When a person sets a Task to READY that a Soko Bot's daily credit limit paused, the event's status is CREDITS_TOPPED_UP: the coworker charges again instead of starting over.
      */
     201: {
         data: TaskEvent;

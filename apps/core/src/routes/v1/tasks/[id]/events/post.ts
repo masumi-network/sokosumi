@@ -76,7 +76,10 @@ import {
   crawlStepAlreadyCharged,
   prepareAuditSettlement,
 } from "@/lib/seo/audit-settlement";
-import { DAILY_LIMIT_PAUSE_COMMENT } from "@/lib/soko-bot/daily-credit-cap";
+import {
+  DAILY_LIMIT_PAUSE_COMMENT,
+  tasksPausedByDailyLimit,
+} from "@/lib/soko-bot/daily-credit-cap";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
 import {
   isAgentAuthContext,
@@ -292,6 +295,17 @@ function mountTaskEventRoute(
       let eventStatus: TaskStatus | null = crawlStepCharged
         ? TaskStatus.FAILED
         : (status ?? null);
+      // A person sends a Task on that a bot's daily limit paused. Its work may
+      // be done, so the Coworker retries the charge, as after a top-up: READY
+      // would start the work, and an SEO audit's costs, a second time.
+      if (
+        !isAgent &&
+        status === TaskStatus.READY &&
+        task.status === TaskStatus.OUT_OF_CREDITS &&
+        task.assigneeId !== null &&
+        (await tasksPausedByDailyLimit(tx, [taskId])).has(taskId)
+      )
+        eventStatus = TaskStatus.CREDITS_TOPPED_UP;
       let chargedMasumiPayment = false;
       let pausedForInsufficientBalance = false;
       let overDailyLimit: true | undefined;
