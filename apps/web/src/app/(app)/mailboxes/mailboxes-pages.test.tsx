@@ -1,3 +1,4 @@
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
@@ -50,6 +51,7 @@ vi.mock("next/form", () => ({
 }));
 vi.mock("next/navigation", () => ({
   notFound: notFoundMock,
+  unstable_rethrow: () => {},
   redirect: redirectMock,
   useRouter: () => ({ refresh: refreshMock, push: pushMock }),
   usePathname: () => "/mailboxes/mb-1/threads/t2",
@@ -778,6 +780,17 @@ describe("Mailbox pages", () => {
     render(await NewMailboxEmailPage(newProps));
     expect(screen.getByText("paused: bounced")).toBeInTheDocument();
     expect(screen.getByText(/^compose /)).toBeInTheDocument();
+  });
+
+  it("keeps the tabs and search when the list cannot be read", async () => {
+    service.threads.mockRejectedValue(new Error("busy"));
+    // React reports what the boundary caught.
+    expectConsole("error", "");
+    render(await MailboxPage(mailboxProps()));
+    expect(screen.getByRole("link", { name: "done" })).toBeInTheDocument();
+    expect(screen.getByRole("search")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Error.retrying");
+    expect(screen.queryByText("threadsEmpty")).toBeNull();
   });
 
   it("says the inbox was deleted in Resend instead of an empty list", async () => {

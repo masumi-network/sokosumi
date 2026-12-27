@@ -636,6 +636,8 @@ describe("MailboxReply", () => {
       expect(text).toHaveValue("Dear Ann and Bea");
       expect(text).toHaveAttribute("readonly");
       expect(screen.queryByRole("button", { name: copy.send })).toBeNull();
+      // Locked, but still where it was.
+      expect(screen.getByRole("button", { name: "Add Bcc" })).toBeDisabled();
       mocks.takeOver.mockResolvedValue({
         ok: true,
         value: { ...saved, revision: 9 },

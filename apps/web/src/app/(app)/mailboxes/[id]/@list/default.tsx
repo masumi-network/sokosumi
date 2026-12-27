@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 
-import MailboxPaneLoading from "../pane-loading";
+import MailboxListLoading from "../list-loading";
 import { ThreadList } from "../thread-list";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
@@ -15,7 +15,7 @@ export default async function MailboxListDefault({
   const { id } = await params;
   return (
     // A slow list must not hold back the page beside it.
-    <Suspense fallback={<MailboxPaneLoading />}>
+    <Suspense fallback={<MailboxListLoading />}>
       <ThreadList mailboxId={id} view="open" beside />
     </Suspense>
   );

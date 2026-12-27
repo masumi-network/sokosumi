@@ -215,7 +215,8 @@ export function CopyFields({
           />
         ) : null,
       )}
-      {closed.length > 0 && !isLocked ? (
+      {/* Disabled, not gone, while locked: a draft conflict moves nothing. */}
+      {closed.length > 0 ? (
         <div className="flex gap-2">
           {closed.map((field) => (
             <Button
@@ -223,6 +224,7 @@ export function CopyFields({
               type="button"
               size="sm"
               variant="ghost"
+              disabled={isLocked}
               aria-label={t("open", { field: t(field) })}
               onClick={() => setOpen({ ...open, [field]: true })}
             >
