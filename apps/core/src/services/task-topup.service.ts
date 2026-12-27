@@ -15,14 +15,12 @@ import {
   isPrismaRecordNotFoundError,
   requireWrittenRow,
 } from "@/helpers/prisma";
-import { tasksPausedByDailyLimit } from "@/lib/soko-bot/daily-credit-cap";
 
 /**
  * Flip OUT_OF_CREDITS tasks to CREDITS_TOPPED_UP after a credit grant, scoped
  * to the organization when one is given, otherwise to the user. Tasks updated
  * concurrently (P2025) are skipped so the surrounding grant transaction is
- * never rolled back by a task race. A Task paused by a Soko Bot's daily limit
- * stays paused: credits do not raise that limit.
+ * never rolled back by a task race.
  */
 /** With a `projectId`, Project credits resume only that Project's Tasks (ADR 0067). */
 export async function markOutOfCreditsTasksAsToppedUp(
@@ -57,12 +55,7 @@ export async function markOutOfCreditsTasksAsToppedUp(
     },
   });
 
-  const limitPaused = await tasksPausedByDailyLimit(
-    params.tx,
-    tasks.map(({ id }) => id),
-  );
   for (const task of tasks) {
-    if (limitPaused.has(task.id)) continue;
     try {
       requireWrittenRow(
         await params.tx.task.update({

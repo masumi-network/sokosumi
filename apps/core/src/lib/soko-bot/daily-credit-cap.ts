@@ -174,33 +174,30 @@ const COWORKER_OVER_LIMIT =
   "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged.";
 
 /**
- * The comment on a Task that such a charge paused. `tasksPausedByDailyLimit`
+ * The comment on a Task that such a charge paused. `isPausedByDailyLimit`
  * knows the pause by this exact text: after a change, Tasks paused before it
  * count as paused for a short balance.
  */
-export const DAILY_LIMIT_PAUSE_COMMENT = `${COWORKER_OVER_LIMIT} The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue.`;
+export const DAILY_LIMIT_PAUSE_COMMENT = `${COWORKER_OVER_LIMIT} The Task is paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue. New credits also start another attempt, and the limit still applies.`;
 
 /**
- * Which of these OUT_OF_CREDITS Tasks a bot's daily limit paused, not a short
- * balance: their latest pause carries `DAILY_LIMIT_PAUSE_COMMENT` after it.
+ * Whether a bot's daily limit paused this OUT_OF_CREDITS Task, not a short
+ * balance: its latest pause carries `DAILY_LIMIT_PAUSE_COMMENT` after it.
  */
-export async function tasksPausedByDailyLimit(
+export async function isPausedByDailyLimit(
   client: RawClient,
-  taskIds: string[],
-): Promise<Set<string>> {
-  if (taskIds.length === 0) return new Set();
-  const rows = await client.$queryRaw<{ id: string }[]>`
-    SELECT p."taskId" AS "id" FROM (
-      SELECT DISTINCT ON (e."taskId") e."taskId", e."status"
-      FROM ${sharedTable("taskEvent")} e
-      WHERE e."taskId" = ANY(${taskIds}::text[])
-        AND (e."status" = 'OUT_OF_CREDITS' OR (
-          e."comment" = ${DAILY_LIMIT_PAUSE_COMMENT} AND e."status" IS NULL
-          AND e."userId" IS NULL AND e."coworkerId" IS NULL AND e."sokoBotId" IS NULL))
-      ORDER BY e."taskId", e."createdAt" DESC, e."id" DESC
-    ) p WHERE p."status" IS NULL
+  taskId: string,
+): Promise<boolean> {
+  const [latest] = await client.$queryRaw<{ status: string | null }[]>`
+    SELECT e."status" FROM ${sharedTable("taskEvent")} e
+    WHERE e."taskId" = ${taskId}
+      AND (e."status" = 'OUT_OF_CREDITS' OR (
+        e."comment" = ${DAILY_LIMIT_PAUSE_COMMENT} AND e."status" IS NULL
+        AND e."userId" IS NULL AND e."coworkerId" IS NULL AND e."sokoBotId" IS NULL))
+    ORDER BY e."createdAt" DESC, e."id" DESC
+    LIMIT 1
   `;
-  return new Set(rows.map(({ id }) => id));
+  return latest?.status === null;
 }
 
 /**

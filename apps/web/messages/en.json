@@ -13050,7 +13050,7 @@
           "limitDescription": "Self-started turns per day.",
           "limitUsage": "{used} of {limit} self-started turns used today.",
           "creditCapTitle": "Daily credit limit",
-          "creditCapDescription": "Once this bot has spent this many credits in 24 hours, it starts no new spending on model use, x402 calls, hires, lookups or media. Coworker charges on Tasks it creates or assigns (SEO checks included) count too: a Task whose charge no longer fits pauses until someone sets it to Ready again. A refused hire leaves the Task's status unchanged. Turns already running, including scheduled and self-started ones, can finish and go over. Empty: no limit.",
+          "creditCapDescription": "Once this bot has spent this many credits in 24 hours, it starts no new spending on model use, x402 calls, hires, lookups or media. Coworker charges on Tasks it creates or assigns (SEO checks included) count too: a Task whose charge no longer fits pauses. Setting it to Ready, or new credits, starts another attempt, and the limit still applies. A refused hire leaves the Task's status unchanged. Turns already running, including scheduled and self-started ones, can finish and go over. Empty: no limit.",
           "creditCapPlaceholder": "No limit",
           "timezoneTitle": "Timezone",
           "timezoneDescription": "For the morning stand-up, the weekly wrap and \"today\" in briefings.",

@@ -2,7 +2,7 @@
  * A Coworker's charge on a Task its owner's Soko Bot created, through Core's
  * `/v1` with a real Coworker key on a real PostgreSQL: it counts toward the
  * bot's daily credit limit, a charge over it pauses the Task with the reason
- * and no debit, and only a person resumes it: a credit grant does not.
+ * and no debit, and a person or a credit grant lets the Coworker try again.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… [DATABASE_SCHEMA_*=… SPLIT_LAYOUT_RUN=must-pass] pnpm --filter core test src/routes/v1/tasks/[id]/events/daily-limit.postgres.test.ts
  */
 // First: schemas built before this module loads have no `.openapi`, and the
@@ -14,8 +14,23 @@ import { CORE_API_ERROR_KINDS, convertCreditsToCents } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // Before any import reads the environment: a Mainnet deployment.
-vi.hoisted(() => {
+const pauseRead = vi.hoisted(() => {
   vi.stubEnv("NETWORK", "Mainnet");
+  return { then: undefined as ((tx: unknown) => Promise<void>) | undefined };
+});
+vi.mock("@/lib/soko-bot/daily-credit-cap", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/soko-bot/daily-credit-cap")>();
+  return {
+    ...actual,
+    isPausedByDailyLimit: async (
+      ...args: Parameters<typeof actual.isPausedByDailyLimit>
+    ) => {
+      const paused = await actual.isPausedByDailyLimit(...args);
+      await pauseRead.then?.(args[0]);
+      return paused;
+    },
+  };
 });
 // The flow publishes over Ably; the test env has no real key.
 vi.mock("@/lib/ably/client", async () =>
@@ -36,6 +51,7 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { DAILY_LIMIT_PAUSE_COMMENT } from "@/lib/soko-bot/daily-credit-cap";
 import { markOutOfCreditsTasksAsToppedUp } from "@/services/task-topup.service";
+import { backendPid } from "@/test/lock-wait";
 import {
   createApiKey,
   createCoreApp,
@@ -215,7 +231,7 @@ describe.skipIf(!enabled)(
     }, TIMEOUT);
 
     it(
-      "pauses the Task over the limit without a debit until a person resumes it",
+      "pauses the Task over the limit without a debit until a retried charge fits",
       async () => {
         const payer = await owner(10);
         const first = await task(payer);
@@ -248,14 +264,14 @@ describe.skipIf(!enabled)(
         });
         expect(await debited(payer)).toBe(cents(6));
 
-        // Neither new credits nor a raised limit wakes it.
+        // New credits wake it like any pause; the limit still refuses the charge.
         await grantWakes(payer);
-        await setLimit(payer, 12);
-        await grantWakes(payer);
-        expect(await state(second)).toMatchObject({
-          status: "OUT_OF_CREDITS",
-          events: { length: 2 },
-        });
+        expect((await state(second)).status).toBe("CREDITS_TOPPED_UP");
+        expect((await charge(second, 6)).body.message).toBe(
+          DAILY_LIMIT_PAUSE_COMMENT,
+        );
+        expect((await state(second)).status).toBe("OUT_OF_CREDITS");
+        expect(await debited(payer)).toBe(cents(6));
 
         // Resumed too early, the charge is refused and explained again.
         await setLimit(payer, 11);
@@ -268,7 +284,6 @@ describe.skipIf(!enabled)(
         expect((await charge(second, 6)).body.message).toBe(
           DAILY_LIMIT_PAUSE_COMMENT,
         );
-        await grantWakes(payer);
         expect((await state(second)).status).toBe("OUT_OF_CREDITS");
         expect(await debited(payer)).toBe(cents(6));
 
@@ -282,27 +297,55 @@ describe.skipIf(!enabled)(
     );
 
     it(
-      "lets a grant wake a short balance, also on a Task the limit paused before",
+      "resumes the charge once when two people set the Task to Ready together",
       async () => {
-        const payer = await owner(5, 1);
-        const limited = await task(payer);
-        const both = await task(payer);
-        for (const id of [limited, both])
-          expect((await charge(id, 6)).status).toBe(422);
+        const payer = await owner(5);
+        const id = await task(payer);
+        expect((await charge(id, 6)).status).toBe(422);
 
-        await setLimit(payer, null);
-        await setReady(payer, both);
-        expect((await charge(both, 6)).body.message).toBe(
-          "Insufficient balance",
-        );
-        // A person who quotes the reason does not turn it into a limit pause.
-        await postEvent(both, payer.token, {
-          comment: DAILY_LIMIT_PAUSE_COMMENT,
+        // Both read the pause on their own connection before either writes.
+        const pids: number[] = [];
+        const bothRead = Promise.withResolvers<void>();
+        pauseRead.then = async (tx) => {
+          if (pids.length === 2) return;
+          pids.push(await backendPid(tx as Parameters<typeof backendPid>[0]));
+          if (pids.length === 2) bothRead.resolve();
+          await bothRead.promise;
+        };
+        const answers = await Promise.all([
+          setReady(payer, id),
+          setReady(payer, id),
+        ]).finally(() => {
+          pauseRead.then = undefined;
         });
 
-        await grantWakes(payer);
-        expect((await state(both)).status).toBe("CREDITS_TOPPED_UP");
-        expect((await state(limited)).status).toBe("OUT_OF_CREDITS");
+        expect(new Set(pids).size).toBe(2);
+        expect(answers.map(({ status }) => status).sort()).toEqual([201, 409]);
+        expect(answers.find(({ status }) => status === 409)?.body.kind).toBe(
+          CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT,
+        );
+        const after = await state(id);
+        expect(after.status).toBe("CREDITS_TOPPED_UP");
+        expect(after.events).toHaveLength(3);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      "keeps Ready as it is on a short balance, also after a limit pause",
+      async () => {
+        const payer = await owner(5, 1);
+        const id = await task(payer);
+        expect((await charge(id, 6)).status).toBe(422);
+        await setLimit(payer, null);
+        await setReady(payer, id);
+        expect((await charge(id, 6)).body.message).toBe("Insufficient balance");
+        // A person who quotes the reason does not turn it into a limit pause.
+        await postEvent(id, payer.token, {
+          comment: DAILY_LIMIT_PAUSE_COMMENT,
+        });
+        await setReady(payer, id);
+        expect((await state(id)).status).toBe("READY");
       },
       TIMEOUT,
     );

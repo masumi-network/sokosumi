@@ -176,7 +176,6 @@ describe.skipIf(!enabled)("writes that match no row", () => {
             update: tx.task.update.bind(tx.task),
           },
           notification: tx.notification,
-          $queryRaw: tx.$queryRaw.bind(tx),
         } as unknown as typeof tx,
       });
     });

@@ -78,7 +78,7 @@ import {
 } from "@/lib/seo/audit-settlement";
 import {
   DAILY_LIMIT_PAUSE_COMMENT,
-  tasksPausedByDailyLimit,
+  isPausedByDailyLimit,
 } from "@/lib/soko-bot/daily-credit-cap";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
 import {
@@ -151,6 +151,8 @@ function mountTaskEventRoute(
             "expectedContext" in payload ? payload.expectedContext : undefined,
           );
 
+    /** The Task's status at the first attempt: a conflict runs `writeEvent` again. */
+    let firstStatus: TaskStatus | undefined;
     const writeEvent = async (
       tx: Prisma.TransactionClient,
       checkedStart?: string,
@@ -255,6 +257,15 @@ function mountTaskEventRoute(
       }
 
       requireExpectedTaskStatus(task.status, body.expectedStatus);
+      firstStatus ??= task.status;
+      // Someone else, or a credit grant, resumed the paused Task meanwhile: a
+      // READY on top would start its work over.
+      if (
+        !isAgent &&
+        status === TaskStatus.READY &&
+        firstStatus === TaskStatus.OUT_OF_CREDITS
+      )
+        requireExpectedTaskStatus(task.status, firstStatus);
       if (status !== undefined)
         comment = requireAllowedStatusChange({
           task,
@@ -303,7 +314,7 @@ function mountTaskEventRoute(
         status === TaskStatus.READY &&
         task.status === TaskStatus.OUT_OF_CREDITS &&
         task.assigneeId !== null &&
-        (await tasksPausedByDailyLimit(tx, [taskId])).has(taskId)
+        (await isPausedByDailyLimit(tx, taskId))
       )
         eventStatus = TaskStatus.CREDITS_TOPPED_UP;
       let chargedMasumiPayment = false;
