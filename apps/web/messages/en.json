@@ -13050,7 +13050,7 @@
           "limitDescription": "Self-started turns per day.",
           "limitUsage": "{used} of {limit} self-started turns used today.",
           "creditCapTitle": "Daily credit limit",
-          "creditCapDescription": "Most credits this bot may spend in any 24 hours: model use, x402 calls, hires, lookups and media. Empty: no limit.",
+          "creditCapDescription": "Once this bot has spent this many credits in 24 hours, no new spending starts: model use, x402 calls, hires, lookups and media. A reply already running can finish and go over it. Empty: no limit.",
           "creditCapPlaceholder": "No limit",
           "timezoneTitle": "Timezone",
           "timezoneDescription": "For the morning stand-up, the weekly wrap and \"today\" in briefings.",
