@@ -4934,6 +4934,13 @@
             "values": ["org-recurring-single", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -5089,13 +5096,13 @@
         "flow": "call",
         "order": [
           "8 call outside",
-          "9 call in transaction 0",
+          "10 call in transaction 0",
           "2 call outside"
         ],
         "overlap": []
       }
     ],
-    "order": ["8 call outside", "9 call in transaction 0", "2 call outside"],
+    "order": ["8 call outside", "10 call in transaction 0", "2 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -5110,6 +5117,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -5406,6 +5414,13 @@
             "values": ["org-recurring-race", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -5689,7 +5704,7 @@
         "flow": "first",
         "order": [
           "8 first outside",
-          "9 first in transaction 0",
+          "10 first in transaction 0",
           "2 first outside"
         ],
         "overlap": []
@@ -5702,7 +5717,7 @@
     ],
     "order": [
       "8 first outside",
-      "8 first in transaction 0",
+      "9 first in transaction 0",
       "8 second outside",
       "3 second in transaction 1",
       "1 first in transaction 0",
@@ -5723,6 +5738,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -5860,6 +5876,13 @@
             "values": ["user-one-time-single", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -5970,13 +5993,13 @@
         "flow": "call",
         "order": [
           "1 call outside",
-          "9 call in transaction 0",
+          "10 call in transaction 0",
           "5 call outside"
         ],
         "overlap": []
       }
     ],
-    "order": ["1 call outside", "9 call in transaction 0", "5 call outside"],
+    "order": ["1 call outside", "10 call in transaction 0", "5 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -5984,6 +6007,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -6322,6 +6346,13 @@
             "values": ["user-one-time-race", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -6491,7 +6522,7 @@
         "flow": "first",
         "order": [
           "1 first outside",
-          "9 first in transaction 0",
+          "10 first in transaction 0",
           "5 first outside"
         ],
         "overlap": []
@@ -6504,7 +6535,7 @@
     ],
     "order": [
       "1 first outside",
-      "8 first in transaction 0",
+      "9 first in transaction 0",
       "1 second outside",
       "3 second in transaction 1",
       "1 first in transaction 0",
@@ -6518,6 +6549,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -6676,6 +6708,13 @@
             "values": ["org-project-tagged-single", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -6824,13 +6863,13 @@
         "flow": "call",
         "order": [
           "4 call outside",
-          "9 call in transaction 0",
+          "10 call in transaction 0",
           "7 call outside"
         ],
-        "overlap": ["call 16 before 15"]
+        "overlap": ["call 17 before 16"]
       }
     ],
-    "order": ["4 call outside", "9 call in transaction 0", "7 call outside"],
+    "order": ["4 call outside", "10 call in transaction 0", "7 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -6841,6 +6880,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -7224,6 +7264,13 @@
             "values": ["org-project-tagged-race", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -7461,10 +7508,10 @@
         "flow": "first",
         "order": [
           "4 first outside",
-          "9 first in transaction 0",
+          "10 first in transaction 0",
           "7 first outside"
         ],
-        "overlap": ["first 16 before 15"]
+        "overlap": ["first 17 before 16"]
       },
       {
         "flow": "second",
@@ -7474,7 +7521,7 @@
     ],
     "order": [
       "4 first outside",
-      "8 first in transaction 0",
+      "9 first in transaction 0",
       "4 second outside",
       "3 second in transaction 1",
       "1 first in transaction 0",
@@ -7491,6 +7538,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -7687,6 +7735,13 @@
             "values": ["user-mixed", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -7797,13 +7852,13 @@
         "flow": "call",
         "order": [
           "1 call outside",
-          "11 call in transaction 0",
+          "12 call in transaction 0",
           "5 call outside"
         ],
         "overlap": []
       }
     ],
-    "order": ["1 call outside", "11 call in transaction 0", "5 call outside"],
+    "order": ["1 call outside", "12 call in transaction 0", "5 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -7813,6 +7868,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -8065,6 +8121,13 @@
             "values": ["user-rollback", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -8121,11 +8184,11 @@
     "flows": [
       {
         "flow": "call",
-        "order": ["1 call outside", "9 call in transaction 0"],
+        "order": ["1 call outside", "10 call in transaction 0"],
         "overlap": []
       }
     ],
-    "order": ["1 call outside", "9 call in transaction 0"],
+    "order": ["1 call outside", "10 call in transaction 0"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -8133,6 +8196,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -8207,6 +8271,13 @@
           {
             "sql": "SELECT \"shared\".\"task\".\"id\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"ownerId\" = $1 AND \"shared\".\"task\".\"status\" = CAST($2::text AS \"shared\".\"TaskStatus\")) OFFSET $3",
             "values": ["user-admin-pay-false", "OUT_OF_CREDITS", "0"]
+          },
+          {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
           },
           {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
@@ -8343,13 +8414,13 @@
         "flow": "call",
         "order": [
           "2 call outside",
-          "9 call in transaction 0",
+          "10 call in transaction 0",
           "6 call outside"
         ],
         "overlap": []
       }
     ],
-    "order": ["2 call outside", "9 call in transaction 0", "6 call outside"],
+    "order": ["2 call outside", "10 call in transaction 0", "6 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -8358,6 +8429,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -8770,6 +8842,13 @@
             "values": ["org-admin-pay-true", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -8946,13 +9025,13 @@
         "flow": "call",
         "order": [
           "6 call outside",
-          "9 call in transaction 0",
+          "10 call in transaction 0",
           "8 call outside"
         ],
-        "overlap": ["call 18 before 17"]
+        "overlap": ["call 19 before 18"]
       }
     ],
-    "order": ["6 call outside", "9 call in transaction 0", "8 call outside"],
+    "order": ["6 call outside", "10 call in transaction 0", "8 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -8965,6 +9044,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -9432,6 +9512,13 @@
             "values": ["user-admin-issue", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -9570,13 +9657,13 @@
         "flow": "call",
         "order": [
           "3 call outside",
-          "9 call in transaction 0",
+          "10 call in transaction 0",
           "6 call outside"
         ],
         "overlap": ["call 1 before 0"]
       }
     ],
-    "order": ["3 call outside", "9 call in transaction 0", "6 call outside"],
+    "order": ["3 call outside", "10 call in transaction 0", "6 call outside"],
     "raw": {
       "statementDigests": [
         "c74377de2196e0f569f68239ea9eca5c3d41a28247861146b1a81ffaa3e0d362",
@@ -9586,6 +9673,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -10505,6 +10593,13 @@
             "values": ["org-project-empty", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -10653,13 +10748,13 @@
         "flow": "call",
         "order": [
           "4 call outside",
-          "9 call in transaction 0",
+          "10 call in transaction 0",
           "7 call outside"
         ],
-        "overlap": ["call 16 before 15"]
+        "overlap": ["call 17 before 16"]
       }
     ],
-    "order": ["4 call outside", "9 call in transaction 0", "7 call outside"],
+    "order": ["4 call outside", "10 call in transaction 0", "7 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -10670,6 +10765,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -10825,6 +10921,13 @@
             "values": ["org-project-null", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -10973,13 +11076,13 @@
         "flow": "call",
         "order": [
           "4 call outside",
-          "9 call in transaction 0",
+          "10 call in transaction 0",
           "7 call outside"
         ],
-        "overlap": ["call 16 before 15"]
+        "overlap": ["call 17 before 16"]
       }
     ],
-    "order": ["4 call outside", "9 call in transaction 0", "7 call outside"],
+    "order": ["4 call outside", "10 call in transaction 0", "7 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -10990,6 +11093,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -12168,6 +12272,13 @@
             "values": ["user-mixed-replay", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -12278,13 +12389,13 @@
         "flow": "call",
         "order": [
           "1 call outside",
-          "9 call in transaction 0",
+          "10 call in transaction 0",
           "5 call outside"
         ],
         "overlap": []
       }
     ],
-    "order": ["1 call outside", "9 call in transaction 0", "5 call outside"],
+    "order": ["1 call outside", "10 call in transaction 0", "5 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -12292,6 +12403,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
@@ -12699,6 +12811,13 @@
             "values": ["org-admin-free", "OUT_OF_CREDITS", "0"]
           },
           {
+            "sql": "SELECT p.\"taskId\" AS \"id\" FROM ( SELECT DISTINCT ON (e.\"taskId\") e.\"taskId\", e.\"status\" FROM \"shared\".\"taskEvent\" e WHERE e.\"taskId\" = ANY($1::text[]) AND (e.\"status\" = 'OUT_OF_CREDITS' OR ( e.\"comment\" = $2 AND e.\"status\" IS NULL AND e.\"userId\" IS NULL AND e.\"coworkerId\" IS NULL AND e.\"sokoBotId\" IS NULL)) ORDER BY e.\"taskId\", e.\"createdAt\" DESC, e.\"id\" DESC ) p WHERE p.\"status\" IS NULL",
+            "values": [
+              ["<fixture Task>"],
+              "This charge is over the daily credit limit of the Soko Bot that created or assigned this Task. Nothing was charged. The Task stays paused. Once the limit has room again, or the bot's owner raises it, set the Task to Ready to continue."
+            ]
+          },
+          {
             "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
             "values": [
               "CREDITS_TOPPED_UP",
@@ -12875,13 +12994,13 @@
         "flow": "call",
         "order": [
           "6 call outside",
-          "9 call in transaction 0",
+          "10 call in transaction 0",
           "8 call outside"
         ],
-        "overlap": ["call 18 before 17"]
+        "overlap": ["call 19 before 18"]
       }
     ],
-    "order": ["6 call outside", "9 call in transaction 0", "8 call outside"],
+    "order": ["6 call outside", "10 call in transaction 0", "8 call outside"],
     "raw": {
       "statementDigests": [
         "a08af58471546a9c53bb81e22235edaeb785c38d22650da1d33d45372fa913bd",
@@ -12894,6 +13013,7 @@
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "01d8f64cc550fd978eb9f7ed3a5678dda2e36a46f95123ddf3bf26f51328fe57",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
+        "a2e39c01e4849c37a7312cb88231b446fc3c39f8047249207b42463d59f29a14",
         "174118345bf38ae6ff04c54383ca0d1d5b1b7ce9c8c8485b6cacfc26d07ce18d",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
         "fee3db1c70856bd7a22133a2d4ccc5a1b47ae369ff19bbd50c73fe4e25785c12",
