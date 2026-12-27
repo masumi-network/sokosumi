@@ -66,13 +66,20 @@ test("a user starts an SEO audit from a bare domain", async ({
     ).toHaveAttribute("href", "/you");
   }
 
+  // The finished page step is collapsed: its title opens the pages.
+  await page.getByRole("button", { name: "1 page in this audit" }).click();
   await page.getByRole("button", { name: "Add a page" }).click();
   const addPage = page.getByRole("dialog", { name: "Add a page" });
   await addPage
     .getByRole("textbox", { name: "Page URL" })
     .fill("example.com/about");
-  await addPage.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("2 pages in this audit")).toBeVisible();
+  await addPage.getByRole("button", { name: "Add a page" }).click();
+  await expect(
+    page.getByRole("button", { name: "2 pages in this audit" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "https://example.com/about" }),
+  ).toBeVisible();
 
   await page.getByRole("tab", { name: "Keywords" }).click();
   await page.getByRole("button", { name: "Add a keyword" }).click();
