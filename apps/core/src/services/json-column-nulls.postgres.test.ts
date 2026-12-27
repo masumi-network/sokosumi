@@ -104,7 +104,7 @@ describe.runIf(enabled)("empty JSON values on PostgreSQL", () => {
     );
   });
 
-  // The types forbid it, so only `jsonInput(x)`, a cast or `any` gets one here.
+  // The types forbid it, so only a cast or `any` gets one here.
   // A major that writes SQL NULL would also fail the required columns.
   it("stores a plain null as JSON null, in an optional and a required column", async () => {
     expect(await storedFilter(await list(null as never))).toBe("null");
@@ -112,7 +112,7 @@ describe.runIf(enabled)("empty JSON values on PostgreSQL", () => {
     const updated = await list({ a: 1 });
     await prisma.contactList.update({
       where: { id: updated },
-      data: { smartFilter: jsonInput(null) },
+      data: { smartFilter: null as never },
     });
     expect(await storedFilter(updated)).toBe("null");
 
@@ -144,6 +144,18 @@ describe.runIf(enabled)("empty JSON values on PostgreSQL", () => {
         where: { workspaceId, smartFilter: null as never },
       }),
     ).rejects.toThrow("must not be null");
+  });
+
+  it("stores a null given to jsonInput as JSON null", async () => {
+    expect(jsonInput(null)).toBe(Prisma.JsonNull);
+    expect(await storedFilter(await list(jsonInput(null)))).toBe("null");
+
+    const updated = await list({ a: 1 });
+    await prisma.contactList.update({
+      where: { id: updated },
+      data: { smartFilter: jsonInput(null) },
+    });
+    expect(await storedFilter(updated)).toBe("null");
   });
 
   it("stores a sandbox tool call without input as JSON null", async () => {
@@ -225,6 +237,9 @@ describe.runIf(enabled)("empty JSON values on PostgreSQL", () => {
 
     expect(await matching({ equals: Prisma.DbNull })).toEqual(["sql"]);
     expect(await matching({ equals: Prisma.JsonNull })).toEqual(["json"]);
+    // What `jsonInput` returned for null before it returned `Prisma.JsonNull`.
+    expect(await matching({ equals: null as never })).toEqual(["json"]);
+    expect(await matching({ equals: jsonInput(null) })).toEqual(["json"]);
     expect(await matching({ equals: Prisma.AnyNull })).toEqual(["sql", "json"]);
     // A compare-and-set of a value read back as null, written `?? DbNull`,
     // does not match a stored JSON null.

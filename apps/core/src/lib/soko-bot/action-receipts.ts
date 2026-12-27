@@ -121,7 +121,7 @@ export async function commitActionReceipt(
     claimId?: string | null;
     observedVersion?: string;
     disposition?: "APPLIED" | "ALREADY_SATISFIED";
-    result: Prisma.InputJsonValue;
+    result: Prisma.InputJsonValue | typeof Prisma.JsonNull;
   },
 ) {
   const receipt = requireWrittenRow(

@@ -23,6 +23,51 @@ export async function untilBlockedBy(blockerPid: number): Promise<number> {
   }
 }
 
+/**
+ * Until exactly `count` backends queue behind `blockerPid`, all of them running
+ * `statement`. The second waiter on a row waits for the first, not for the
+ * blocker, so the queue is followed. A foreign-key check waits on the same row
+ * but runs an INSERT, so it never passes for the lock under test.
+ */
+export async function untilAllWaitOn(
+  blockerPid: number,
+  statement: RegExp,
+  count: number,
+): Promise<void> {
+  const observer = new Client({ connectionString: process.env.DATABASE_URL });
+  await observer.connect();
+  try {
+    let waiting: string[] = [];
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const { rows } = await observer.query<{ query: string }>(
+        `WITH RECURSIVE "queue" AS (
+           SELECT $1::int AS "pid"
+           UNION
+           SELECT "activity"."pid"
+           FROM pg_stat_activity AS "activity"
+           JOIN "queue" ON "queue"."pid" = ANY(pg_blocking_pids("activity"."pid"))
+         )
+         SELECT "query" FROM pg_stat_activity
+         JOIN "queue" USING ("pid") WHERE "pid" <> $1::int`,
+        [blockerPid],
+      );
+      waiting = rows.map((row) => row.query);
+      if (
+        waiting.length === count &&
+        waiting.every((query) => statement.test(query))
+      ) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(
+      `Expected ${count} backends to wait on ${statement}, found: ${waiting.join(" | ") || "none"}`,
+    );
+  } finally {
+    await observer.end();
+  }
+}
+
 /** The backend pid of an open transaction, for `untilBlockedBy`. */
 export async function backendPid(tx: {
   $queryRaw<T>(query: TemplateStringsArray): Promise<T>;

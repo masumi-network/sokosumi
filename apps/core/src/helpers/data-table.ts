@@ -295,7 +295,8 @@ function changeData(
   after: unknown,
   rowId?: string,
   columnId?: string,
-  evidence: unknown = [],
+  // `persistChanges` serializes this itself, where `Prisma.JsonNull` becomes {}.
+  evidence: object = [],
 ) {
   return {
     tableId,

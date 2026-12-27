@@ -236,7 +236,26 @@
       "packages/database/prisma/task.prisma": 1
     }
   },
-  "prisma8Exceptions": {},
+  "prisma8Exceptions": {
+    "counterUpsert": {
+      "apps/core/src/lib/image-studio/ad-eval-budget.ts": {
+        "count": 2,
+        "reason": "Predates the rule. Adds 0 to create the day's budget row or lock the existing one; needs INSERT … ON CONFLICT DO UPDATE before Prisma 8."
+      },
+      "apps/core/src/services/project-seo.service.ts": {
+        "count": 2,
+        "reason": "Predates the rule. Raises the row's version when it exists; needs INSERT … ON CONFLICT DO UPDATE before Prisma 8."
+      },
+      "apps/core/src/services/seo-connection-oauth.service.ts": {
+        "count": 2,
+        "reason": "Predates the rule. Raises the connection's revision when it exists; needs INSERT … ON CONFLICT DO UPDATE before Prisma 8."
+      },
+      "apps/core/src/services/studio-ad-headline.service.ts": {
+        "count": 1,
+        "reason": "Predates the rule. Raises the headline's revision when it exists; needs INSERT … ON CONFLICT DO UPDATE before Prisma 8."
+      }
+    }
+  },
   "routeQueries": {
     "apps/core/src/routes/auth/index.ts": 1,
     "apps/core/src/routes/health/index.ts": 3,
