@@ -16989,7 +16989,7 @@
           "marketRow": "Extra market: {market}",
           "allRunsRow": "All {count} runs",
           "formula": "Each “from” amount is a minimum. You pay the actual cost plus 50% if that is more. There is no upper limit.",
-          "conditional": "You need {credits} credits to start. An extra market is charged only if it returns results: {market} credits, or its cost plus 50% if that is more.",
+          "conditional": "You need {credits, number} credits to start. An extra market is charged only if it returns results: {market, number} credits, or its cost plus 50% if that is more.",
           "included": "Each focus page starts one full audit. Other selected pages on the same site are included."
         },
         "fromCredits": "From {credits, plural, =1 {# credit} other {# credits}}",

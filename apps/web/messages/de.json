@@ -16989,7 +16989,7 @@
           "marketRow": "Weiterer Markt: {market}",
           "allRunsRow": "Alle {count} Durchläufe",
           "formula": "Jeder „Ab“-Betrag ist ein Mindestbetrag. Sind die tatsächlichen Kosten plus 50 % höher, zahlst du diese. Es gibt keine Obergrenze.",
-          "conditional": "Zum Start brauchst du {credits} Credits. Ein weiterer Markt kostet nur etwas, wenn er Ergebnisse liefert: {market} Credits oder seine Kosten plus 50 %, falls das mehr ist.",
+          "conditional": "Zum Start brauchst du {credits, number} Credits. Ein weiterer Markt kostet nur etwas, wenn er Ergebnisse liefert: {market, number} Credits oder seine Kosten plus 50 %, falls das mehr ist.",
           "included": "Jede Fokusseite startet ein vollständiges Audit. Weitere ausgewählte Seiten derselben Website sind enthalten."
         },
         "fromCredits": "Ab {credits, plural, =1 {# Credit} other {# Credits}}",

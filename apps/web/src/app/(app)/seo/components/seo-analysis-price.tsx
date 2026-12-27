@@ -99,28 +99,28 @@ export function SeoAnalysisPrice({
         ) : null}
         {summary.length ? <p>{summary.join("\u00a0· ")}</p> : null}
       </div>
+      {/* A free check has no terms and uses nobody's credits. */}
       {minimum !== null && perRun !== null ? (
         <>
           <p>{t("analysis.costPlus")}</p>
-          <CostBreakdown
-            perRun={perRun}
-            minimum={minimum}
-            runs={schedule?.runs ?? null}
-            focusPlan={focusPlan}
-            pages={pages}
-            extras={extras}
-          />
+          <div className="flex flex-wrap items-center gap-x-4">
+            <CostBreakdown
+              perRun={perRun}
+              minimum={minimum}
+              runs={schedule?.runs ?? null}
+              focusPlan={focusPlan}
+              pages={pages}
+              extras={extras}
+            />
+            <p>
+              {t(
+                organizationCredits
+                  ? "analysis.workspaceCredits"
+                  : "analysis.personalCredits",
+              )}
+            </p>
+          </div>
         </>
-      ) : null}
-      {/* A free check uses nobody's credits. */}
-      {minimum !== null ? (
-        <p>
-          {t(
-            organizationCredits
-              ? "analysis.workspaceCredits"
-              : "analysis.personalCredits",
-          )}
-        </p>
       ) : null}
     </div>
   );
@@ -166,7 +166,7 @@ function CostBreakdown({
         <button
           ref={trigger}
           type="button"
-          className="hover:text-foreground focus-visible:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex min-h-8 items-center gap-1 rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:underline pointer-coarse:min-h-11"
+          className="hover:text-foreground focus-visible:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background -my-1 inline-flex min-h-8 items-center gap-1 rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:underline pointer-coarse:-my-2 pointer-coarse:min-h-11"
         >
           <Info aria-hidden="true" className="size-3.5 shrink-0" />
           {t("costBreakdown.title")}

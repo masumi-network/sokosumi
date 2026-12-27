@@ -16989,7 +16989,7 @@
           "marketRow": "Mercado adicional: {market}",
           "allRunsRow": "Las {count} ejecuciones",
           "formula": "Cada importe «desde» es un mínimo. Pagas el coste real más un 50 % si es mayor. No hay límite máximo.",
-          "conditional": "Necesitas {credits} créditos para empezar. Un mercado adicional solo se cobra si devuelve resultados: {market} créditos, o su coste más un 50 % si es mayor.",
+          "conditional": "Necesitas {credits, number} créditos para empezar. Un mercado adicional solo se cobra si devuelve resultados: {market, number} créditos, o su coste más un 50 % si es mayor.",
           "included": "Cada página de enfoque inicia una auditoría completa. Las demás páginas seleccionadas del mismo sitio están incluidas."
         },
         "fromCredits": "Desde {credits, plural, =1 {# crédito} other {# créditos}}",
