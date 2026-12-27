@@ -20,33 +20,28 @@ import {
  * Over-counting costs us a few characters of excerpt; under-counting would
  * silently blow a paid budget.
  *
- * ## What "the entire request" had stopped meaning
+ * ## What "the entire request" covers
  *
- * The bound used to add a flat 64-token allowance for "provider-added
- * framing we cannot see". That was true when the rubric and the question
- * lived in this body. They do not any more: the transport wraps this body
- * under `state` and adds the model id, the whole question map with an
- * instruction paragraph per rung, and the retention options. Measured,
- * that envelope is **750 code points for a relevance call and 603 for a
- * `belongs` call** — so the ceiling was under-counting every request by
- * roughly 540 to 690 tokens, and the docstring above was describing a
- * measurement that no longer happened.
+ * The transport wraps this body under `state` and adds the model id, the
+ * whole question map with an instruction paragraph per rung, and the
+ * retention options. Measured, that envelope is **750 code points for a
+ * relevance call and 603 for a `belongs` call**, too large for a flat
+ * framing allowance.
  *
- * `rubricEnvelopeTokens` now serializes the real envelope and counts it, so
+ * `rubricEnvelopeTokens` serializes the real envelope and counts it, so
  * the figure follows the rubrics automatically when one is reworded. Live
  * reconciliation against reported usage still needs calls we are not
- * authorized to make, so the ceiling stays an estimate — but it is now an
+ * authorized to make, so the ceiling stays an estimate — but it is an
  * estimate of the whole request rather than of the rubrics alone.
  *
- * This used to say `FILES_JEV_ENABLED` stays off by default. `env.ts` defaults
- * it to `"true"` and mainnet does not set it, so evaluation is on in
- * production: the docstring contradicted the schema it described.
+ * `env.ts` defaults `FILES_JEV_ENABLED` to `"true"` and mainnet does not set
+ * it, so evaluation is on in production.
  */
 
 /**
  * Slack above the measured envelope, for transport framing we genuinely
  * cannot see — HTTP headers the provider adds, a chat template, a BOS
- * token. Small on purpose: the large, knowable part is measured now.
+ * token. Small on purpose: the large, knowable part is measured.
  */
 export const PROVIDER_FRAMING_TOKEN_ALLOWANCE = 64;
 
@@ -57,11 +52,9 @@ export interface TokenCeilings {
 }
 
 /**
- * Totals now cover the envelope as well as the content, so they had to rise
- * by about what the old measurement was missing. The **content** budgets are
- * unchanged: a search pair still gets 128 tokens of query and 640 of
- * candidate. What changed is that the ceiling no longer pretends the
- * question map is free.
+ * Totals cover the envelope as well as the content. A search pair gets 128
+ * tokens of query and 640 of candidate as **content** budget, and the
+ * question map is charged on top.
  */
 export const SEARCH_PAIR_CEILINGS: TokenCeilings = {
   total: 1_700,
@@ -77,16 +70,13 @@ export const RELATED_PAIR_CEILINGS: TokenCeilings = {
 const LABEL_NAME_TOKEN_BUDGET = 40;
 
 /**
- * A label call is the largest request this feature makes, and the ceiling
- * says so now that it is measured rather than assumed.
+ * A label call is the largest request this feature makes.
  *
- * It has to cover the state — context, a 2,048-token excerpt and the
+ * The ceiling has to cover the state — context, a 2,048-token excerpt and the
  * bounded vocabulary — *and* the question map, which is one boolean
  * question per label carrying that label's name and description. At the
  * `SUGGESTION_VOCABULARY_MAX` of 40 that envelope alone measures ~9,700
- * tokens, so the previous 4,400 was not a ceiling a full request could ever
- * have met: it was set against a two-rung rubric that is not sent on this
- * path.
+ * tokens.
  *
  * This is the number to look at when deciding what enabling the feature
  * costs. It is an upper bound per suggested document, not a typical one —
@@ -175,8 +165,8 @@ export type JevRequestResult = SerializedJevRequest | JevRequestRejection;
  * The caller must ask about `askedLabels` and nothing else. That is the
  * whole point of returning it: the envelope charged is measured from this
  * same array, so the request that is measured and the request that goes on
- * the wire cannot drift apart. They already had once — the questions were
- * built from the raw shortlist while the body carried a truncated copy.
+ * the wire cannot drift apart, as they would if the questions were built
+ * from the raw shortlist while the body carried a truncated copy.
  */
 export type JevLabelRequestResult =
   | (SerializedJevRequest & {
@@ -197,12 +187,9 @@ export function isJevRequestRejection(
 /**
  * What the state *is*, not how to score it.
  *
- * These used to describe a 0–3 ordinal — "0 unrelated, 1 mentions it, 2
- * partly answers, 3 directly answers" — which stopped being true when the
- * ordinal question became a ladder of booleans. The prompt was asking for a
- * scale while the questions asked for yes or no, so the two halves of the
- * same request disagreed. The scale now lives only in the rungs, and these
- * strings say what the fields mean.
+ * The scale lives only in the rungs, which ask yes or no. These strings say
+ * what the fields mean; describing a scale here would contradict the
+ * questions in the same request.
  */
 const SEARCH_CONTEXT =
   "A reader searched for `query`. `candidate` is one document from the results, with its title and an excerpt.";
@@ -355,8 +342,7 @@ export function boundLabelVocabulary(
  *
  * ## Why this is not just `chunks.join`
  *
- * It was, and the waste was invisible while the corpus was Markdown. The
- * budget is `LABEL_EVALUATION_CEILINGS.components.excerpt` — 2,048 — and
+ * The budget is `LABEL_EVALUATION_CEILINGS.components.excerpt` — 2,048 — and
  * `fitWithin` only ever *halves* it, never raises it, so the request can
  * never carry more than 2,048 tokens of document. `conservativeTokenCount`
  * counts code points, so 2,048 tokens is at most 2,048 code points.
@@ -364,8 +350,7 @@ export function boundLabelVocabulary(
  * A fully indexed document is up to `FILE_CHUNK_MAX_PER_VERSION` chunks of
  * `FILE_CHUNK_TARGET_CHARS`, so joining them all builds an 800,000
  * character string, walks all of it to count tokens, and then discards
- * 99.7% of it. PDFs are what made that matter: a long document used to be
- * the exception and is now ordinary.
+ * 99.7% of it. With PDFs, long documents are ordinary.
  *
  * ## Why this is safe rather than merely cheaper
  *

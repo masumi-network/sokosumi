@@ -42,7 +42,6 @@ export const cmoStoryApproachSchema = z.enum([
   "product-led",
   "promotional",
 ]);
-export type CmoStoryApproach = z.infer<typeof cmoStoryApproachSchema>;
 
 /**
  * Every key is required (no `.optional()`) so OpenAI strict structured output
