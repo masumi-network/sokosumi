@@ -41,6 +41,12 @@ test("a user archives a contact and restores it", async ({
   await expect(page.getByText(`${NAME} archived`)).toBeVisible();
 
   await expect(page.getByRole("radio", { name: /Archived/ })).toHaveCount(0);
+  // The subscription toast covers the header's menu until it is closed.
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "Start a subscription to continue" })
+    .getByRole("button", { name: "Close toast" })
+    .click();
   await page.getByRole("button", { name: "More actions" }).click();
   // Keyboard entry: the menu item by Enter, then focus on the heading.
   await page

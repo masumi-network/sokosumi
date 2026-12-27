@@ -71,6 +71,8 @@ async function saveAsDocument(page: Page) {
   const save = page
     .getByRole("button", { name: "Save as document" })
     .filter({ visible: true });
+  // The server draws the button before a reloaded page can answer a click.
+  await page.waitForLoadState("networkidle");
   await save.scrollIntoViewIfNeeded();
   await save.click();
   const open = page
