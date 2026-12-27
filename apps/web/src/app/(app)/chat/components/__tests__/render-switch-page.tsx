@@ -106,7 +106,7 @@ function sample(room: string): RoomSwitchFrame {
 
 declare global {
   interface Window {
-    /** Switch rooms, then sample frames until `frames` have passed. */
+    /** Switch rooms, then sample `frames` frames from the one that shows it. */
     switchRoom: (room: string, frames: number) => Promise<RoomSwitchFrame[]>;
   }
 }
@@ -165,7 +165,7 @@ export function renderSwitchPage(query: string) {
     return (
       <RoomShellLayout
         rootClassName="flex h-[600px] min-h-0 min-w-0 flex-col overflow-hidden"
-        desktopHeader={<span>{room}</span>}
+        desktopHeader={<span data-open-room={room}>{room}</span>}
         listScrollerRef={setScroller}
         listContent={
           <TranscriptViewport
@@ -199,7 +199,9 @@ export function renderSwitchPage(query: string) {
       const seen: RoomSwitchFrame[] = [];
       setOpenRoom(room);
       const tick = () => {
-        seen.push(sample(room));
+        // A slow commit leaves the previous room up for more than one frame.
+        if (document.querySelector(`[data-open-room="${room}"]`))
+          seen.push(sample(room));
         if (seen.length >= frames) resolve(seen);
         else requestAnimationFrame(tick);
       };
