@@ -83,6 +83,26 @@ test("a new visitor signs up and meets their Soko Bot", async ({
   // WCAG 2.5.8: the first tap a new visitor makes is at least 24px tall.
   const registerBox = await register.boundingBox();
   assert.ok(registerBox && registerBox.height >= 24, "Register is 24px tall");
+  // Register's first step: "Already have an account? Log in" reads as one
+  // line, like Log in's "Don't have an account? Register", at every size. The
+  // second step, where Create account below opens it, has no such row.
+  await register.click();
+  await expectStep(page, /\/signup/, "Create your account");
+  // The loading shell has the row too; measure the form that replaces it.
+  await page.getByRole("button", { name: "Continue with email" }).waitFor();
+  const [askBox, logInBox] = await Promise.all([
+    page.getByText("Already have an account?").boundingBox(),
+    page.getByRole("link", { name: "Log in" }).boundingBox(),
+  ]);
+  assert.ok(
+    askBox &&
+      logInBox &&
+      Math.abs(
+        askBox.y + askBox.height / 2 - (logInBox.y + logInBox.height / 2),
+      ) < 4,
+    "Register's log-in prompt and link share a line",
+  );
+  await page.goto(`${baseURL}/`);
   // Like the visitor in the demo, they try Log in first. The notice
   // that asks for a typo check shows the whole address, which a phone's
   // field cuts short.
@@ -97,21 +117,6 @@ test("a new visitor signs up and meets their Soko Bot", async ({
   await page.getByRole("link", { name: "Create account" }).click();
   await expectStep(page, /\/signup/, "Create your account");
   const signupLogo = await logoBox(page);
-  // "Already have an account? Log in" reads as one line, like Log in's
-  // "Don't have an account? Register", at every size.
-  const [askBox, logInBox] = await Promise.all([
-    page.getByText("Already have an account?").boundingBox(),
-    page.getByRole("link", { name: "Log in" }).boundingBox(),
-  ]);
-  assert.ok(
-    askBox &&
-      logInBox &&
-      Math.abs(
-        askBox.y + askBox.height / 2 - (logInBox.y + logInBox.height / 2),
-      ) < 4,
-    "Register's log-in prompt and link share a line",
-  );
-
   // The chip is named by the address it shows, then what it does.
   await page
     .getByRole("button", { name: `${mailbox.address} Change email` })

@@ -117,8 +117,9 @@ async function measureHomeLoading(
     .locator("[data-room-composer-mention-anchor]")
     .filter({ has: composer })
     .boundingBox();
+  // A new account gets the first-step chips.
   const firstChip = await page
-    .getByRole("button", { name: "Catch me up" })
+    .getByRole("button", { name: "What can you do for me?" })
     .boundingBox();
 
   expect(bones && chipsBone).toBeTruthy();
