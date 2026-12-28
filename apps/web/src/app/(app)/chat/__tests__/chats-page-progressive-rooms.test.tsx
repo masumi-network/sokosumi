@@ -59,7 +59,6 @@ const ORG_ID = "org_1";
 interface ChatListProps {
   rooms: Array<{ id: string; name?: string | null }>;
   deferred: Promise<unknown>;
-  variant?: string;
 }
 
 interface ClassNameProps {
@@ -129,7 +128,6 @@ describe("ChatPage progressive rooms (mobile LCP)", () => {
     const props = (list as ReactElement).props as ChatListProps;
     expect(props.rooms).toBe(rooms);
     expect(props.deferred).toBe(deferred);
-    expect(props.variant).toBe("page");
   });
 
   it("keeps md:hidden mobile-only shell", async () => {

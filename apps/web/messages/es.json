@@ -4,8 +4,6 @@
       "close": "Cerrar",
       "commandPaletteTitle": "Paleta de comandos",
       "commandPaletteDescription": "Buscar un comando para ejecutar…",
-      "sidebarTitle": "Barra lateral",
-      "sidebarDescription": "Muestra la barra lateral móvil.",
       "pagination": "Paginación",
       "colorPlaceholder": "Seleccionar color",
       "presetColors": "Colores predefinidos",
@@ -11431,8 +11429,6 @@
     },
     "Channels": {
       "MobileNav": {
-        "backToRooms": "Volver a las salas",
-        "allChats": "Todos los chats",
         "tasks": "Tareas",
         "agents": "Agents",
         "chats": "Chats",

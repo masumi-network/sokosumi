@@ -6,7 +6,6 @@ import Sidebar from "./sidebar";
 import PersonalAssistantNav from "./sidebar/components/personal-assistant-nav";
 import { SidebarChatListSkeleton } from "./sidebar/components/sidebar-chat-list-skeleton";
 import { SidebarChatList } from "./sidebar-chat-list.client";
-import WorkspaceSwitcherMenu from "./workspace-switcher/workspace-switcher-menu.client";
 
 interface PrivateCachedAppSidebarProps {
   sessionUser: SessionUser;
@@ -33,7 +32,6 @@ export default function PrivateCachedAppSidebar({
 }: PrivateCachedAppSidebarProps) {
   return (
     <Sidebar
-      workspaceSwitcher={<WorkspaceSwitcherMenu placement="drawer" />}
       newsletterEnabled={newsletterEnabled}
       companyManage={companyManage}
       omiBetaEnabled={omiBetaEnabled}

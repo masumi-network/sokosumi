@@ -16,11 +16,7 @@ import { cn } from "@/lib/utils";
  * Where a Workspace switcher trigger sits. CSS decides which one shows; the
  * placement decides what differs between them.
  */
-export type WorkspaceSwitcherPlacement =
-  | "sidebar"
-  | "drawer"
-  | "topBar"
-  | "rail";
+export type WorkspaceSwitcherPlacement = "sidebar" | "topBar" | "rail";
 
 /** The rail's trigger: the avatar alone, as large as the 64px cell comfortably holds. */
 export const WORKSPACE_SWITCHER_RAIL_AVATAR_CLASS = "size-8 md:size-8";
@@ -108,7 +104,6 @@ export function WorkspaceSwitcherSkeleton({
       className={cn(
         WORKSPACE_SWITCHER_ROW_CLASS,
         placement === "topBar" && WORKSPACE_SWITCHER_TOP_BAR_ROW_CLASS,
-        placement === "drawer" && "w-full",
       )}
       aria-hidden
       data-testid="workspace-switcher-chrome-skeleton"

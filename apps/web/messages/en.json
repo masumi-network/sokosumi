@@ -4,8 +4,6 @@
       "close": "Close",
       "commandPaletteTitle": "Command palette",
       "commandPaletteDescription": "Search for a command to run…",
-      "sidebarTitle": "Sidebar",
-      "sidebarDescription": "Displays the mobile sidebar.",
       "pagination": "Pagination",
       "colorPlaceholder": "Select color",
       "presetColors": "Preset colors",
@@ -11431,8 +11429,6 @@
     },
     "Channels": {
       "MobileNav": {
-        "backToRooms": "Back to rooms",
-        "allChats": "All chats",
         "tasks": "Tasks",
         "agents": "Agents",
         "chats": "Chats",

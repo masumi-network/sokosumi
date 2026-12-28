@@ -1,21 +1,17 @@
 import type { GetUsersByIdCreditsResponse } from "@sokosumi/core-client";
-import { type ReactNode, Suspense } from "react";
+import type { ReactNode } from "react";
 import { resolveLowCreditsBillingPath } from "@/app/components/account-notice-state";
-import { SidebarProjectScope } from "@/app/components/project-scope/sidebar-project-scope";
-import { SidebarWorkspaceRow } from "@/app/components/workspace-switcher/sidebar-workspace-row";
 import {
   Sidebar as ShadcnSidebar,
   SidebarContent,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { SIDEBAR_PROJECT_SCOPED_CLASS } from "@/components/ui/sidebar-classes";
 import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import type { CreditUsage } from "@/lib/types/credit";
 
 import type { CreditWalletScope } from "./components/account-summary-types";
 
 import AnnouncementCards from "./components/announcement-cards";
-import { GlobalRail, SidebarSheetClose } from "./components/global-rail.client";
 import MenuItems from "./components/menu-items";
 import { SidebarContextPanel } from "./components/sidebar-context-panel";
 
@@ -85,7 +81,6 @@ export function mapAccountCreditsChrome(
 }
 
 interface SidebarProps {
-  workspaceSwitcher: ReactNode;
   chatList: ReactNode;
   newsletterEnabled: boolean;
   companyManage: boolean;
@@ -94,7 +89,6 @@ interface SidebarProps {
 }
 
 export default function Sidebar({
-  workspaceSwitcher,
   chatList,
   newsletterEnabled,
   companyManage,
@@ -102,37 +96,17 @@ export default function Sidebar({
   mailboxes,
 }: SidebarProps) {
   return (
-    <ShadcnSidebar
-      mobileTriggerId="app-sidebar-toggle"
-      className="md:top-16 md:h-[calc(100dvh-4rem)] md:left-(--app-rail-width) md:group-data-[collapsible=offcanvas]:left-[calc(var(--app-rail-width)-var(--sidebar-width))]"
-    >
-      <SidebarWorkspaceRow mobile actions={<SidebarSheetClose />}>
-        {workspaceSwitcher}
-      </SidebarWorkspaceRow>
-      <GlobalRail
-        mobile
-        newsletterEnabled={newsletterEnabled}
-        companyManage={companyManage}
-        omiBetaEnabled={omiBetaEnabled}
-        mailboxes={mailboxes}
-      />
+    <ShadcnSidebar className="md:top-16 md:h-[calc(100dvh-4rem)] md:left-(--app-rail-width) md:group-data-[collapsible=offcanvas]:left-[calc(var(--app-rail-width)-var(--sidebar-width))]">
       <SidebarContent className="min-h-0 w-full flex-1">
         {/* Grow with nav content (no min-h-0 shrink) so SidebarContent can scroll. */}
         <div className="flex w-full flex-col gap-0">
           <SidebarContextPanel chats={chatList}>
-            {/* The project scope titles the nav groups it scopes; the chat
-              area after them is outside it. */}
-            <Suspense fallback={null}>
-              <SidebarProjectScope />
-            </Suspense>
-            <div className={SIDEBAR_PROJECT_SCOPED_CLASS}>
-              <MenuItems
-                newsletterEnabled={newsletterEnabled}
-                companyManage={companyManage}
-                omiBetaEnabled={omiBetaEnabled}
-                mailboxes={mailboxes}
-              />
-            </div>
+            <MenuItems
+              newsletterEnabled={newsletterEnabled}
+              companyManage={companyManage}
+              omiBetaEnabled={omiBetaEnabled}
+              mailboxes={mailboxes}
+            />
           </SidebarContextPanel>
         </div>
       </SidebarContent>

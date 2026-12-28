@@ -50,7 +50,6 @@ const SIDEBAR_TRIGGER_CLASS = cn(
 
 const TRIGGER_CLASS: Record<WorkspaceSwitcherPlacement, string> = {
   sidebar: SIDEBAR_TRIGGER_CLASS,
-  drawer: cn(SIDEBAR_TRIGGER_CLASS, "w-full"),
   topBar: cn(
     WORKSPACE_SWITCHER_ROW_CLASS,
     WORKSPACE_SWITCHER_TOP_BAR_ROW_CLASS,
@@ -285,12 +284,7 @@ export default function WorkspaceSwitcherMenu({
                   logoSize={12}
                   decorative
                 />
-                <span
-                  className={cn(
-                    WORKSPACE_SWITCHER_NAME_CLASS,
-                    placement === "drawer" && "flex-1",
-                  )}
-                >
+                <span className={cn(WORKSPACE_SWITCHER_NAME_CLASS)}>
                   {activeWorkspace.name}
                 </span>
               </>

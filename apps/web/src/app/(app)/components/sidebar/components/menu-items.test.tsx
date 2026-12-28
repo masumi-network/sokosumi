@@ -3,7 +3,6 @@ vi.mock("@/lib/auth/auth.client", () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { pathnameRef, searchRef, routerPrefetchMock } = vi.hoisted(() => ({
@@ -20,27 +19,6 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
-}));
-
-vi.mock("@/components/ui/sheet", async () => {
-  const { Slot } = await import("radix-ui");
-  return {
-    SheetClose: ({
-      asChild: _asChild,
-      ...props
-    }: ComponentProps<typeof Slot.Root> & { asChild?: boolean }) => (
-      <Slot.Root {...props} />
-    ),
-  };
-});
-
-// Only mock the viewport. The real sidebar primitives pass the leading
-// icon slot and the active state through to the rendered link.
-vi.mock("@/components/ui/sidebar", async () => ({
-  ...(await vi.importActual<typeof import("@/components/ui/sidebar")>(
-    "@/components/ui/sidebar",
-  )),
-  useSidebar: () => ({ isMobile: sidebarIsMobile }),
 }));
 
 vi.mock("next/link", () => ({
@@ -66,11 +44,8 @@ import { approachElement } from "@/test/approach-element";
 import { startNavigation } from "@/test/pending-navigation";
 import { TestQueryProvider } from "@/test/query-provider";
 
-let sidebarIsMobile = true;
-
 function renderMenu(
   hasAssignedSeat = true,
-  isMobile = true,
   newsletterEnabled = false,
   companyManage = false,
   omiBetaEnabled = false,
@@ -82,7 +57,6 @@ function renderMenu(
   }[] = [],
   manages = false,
 ) {
-  sidebarIsMobile = isMobile;
   return render(
     <TestQueryProvider>
       <OrganizationSeatContext value={hasAssignedSeat}>
@@ -100,7 +74,6 @@ function renderMenu(
 describe("MenuItems", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    sidebarIsMobile = true;
     pathnameRef.current = "/projects";
     searchRef.current = "";
   });
@@ -134,37 +107,12 @@ describe("MenuItems", () => {
     ).toBeInTheDocument();
   });
 
-  // The phone sheet has no Calendar filters and its rail icon opens no page,
-  // so these rows are the way in there.
-  it("shows the Calendar page and its connections on the phone sheet", () => {
-    pathnameRef.current = "/calendar";
-    renderMenu();
-
-    expect(screen.getByRole("link", { name: "calendarPage" })).toHaveAttribute(
-      "href",
-      "/calendar",
-    );
-    expect(
-      screen.getByRole("link", { name: "calendarConnections" }),
-    ).toHaveAttribute("href", "/calendar/connections");
-  });
-
   it("shows Schedules to everyone", () => {
     renderMenu();
 
     expect(screen.getByRole("link", { name: /schedules/i })).toHaveAttribute(
       "href",
       "/schedules",
-    );
-  });
-
-  it("shows Files in Records on mobile", () => {
-    pathnameRef.current = "/contacts";
-    renderMenu(true, true);
-
-    expect(screen.getByRole("link", { name: "drive" })).toHaveAttribute(
-      "href",
-      "/drive",
     );
   });
 
@@ -208,7 +156,7 @@ describe("MenuItems", () => {
   it("shows public Social scoped like the rows above it", () => {
     pathnameRef.current = "/studio";
     searchRef.current = "projectId=project-1";
-    renderMenu(true, true);
+    renderMenu(true);
     pathnameRef.current = "/projects";
     searchRef.current = "";
 
@@ -223,7 +171,7 @@ describe("MenuItems", () => {
   it("shows Ads by default, scoped to the reader's project", () => {
     pathnameRef.current = "/studio";
     searchRef.current = "projectId=project-1";
-    renderMenu(true, true);
+    renderMenu(true);
     pathnameRef.current = "/projects";
     searchRef.current = "";
 
@@ -297,7 +245,7 @@ describe("MenuItems groups", () => {
   });
 
   it("lists destinations in each section's named navigation landmark", () => {
-    const { unmount } = renderMenu(true, false);
+    const { unmount } = renderMenu(true);
 
     expect(dividedSectionsUnder("groups.work")).toEqual([
       ["taskManager", "schedules"],
@@ -308,7 +256,7 @@ describe("MenuItems groups", () => {
     ]);
     unmount();
     pathnameRef.current = "/drive";
-    const records = renderMenu(true, false);
+    const records = renderMenu(true);
     expect(destinationsUnder("groups.records")).toEqual([
       "drive",
       "tables",
@@ -316,7 +264,7 @@ describe("MenuItems groups", () => {
     ]);
     records.unmount();
     pathnameRef.current = "/company/team";
-    const company = renderMenu(true, false, false, true);
+    const company = renderMenu(true, false, true);
     expect(destinationsUnder("groups.company")).toEqual([
       "companyOverview",
       "companyTeam",
@@ -327,7 +275,7 @@ describe("MenuItems groups", () => {
     ]);
     company.unmount();
     // A member keeps the rows that are theirs; Fundraising and Profile are the owner's.
-    const member = renderMenu(true, false);
+    const member = renderMenu(true);
     expect(destinationsUnder("groups.company")).toEqual([
       "companyOverview",
       "companyTeam",
@@ -336,7 +284,7 @@ describe("MenuItems groups", () => {
     ]);
     member.unmount();
     pathnameRef.current = "/seo/audit";
-    renderMenu(true, false);
+    renderMenu(true);
     expect(subGroupsUnder("groups.marketing")).toEqual([
       ["subGroups.create", ["contentStudio", "tiktokStudio"]],
       ["subGroups.publish", ["social", "ads"]],
@@ -350,7 +298,7 @@ describe("MenuItems groups", () => {
     "starts the desktop Calendar column with its filters, not nav rows, on %s",
     (path) => {
       pathnameRef.current = path;
-      renderMenu(true, false);
+      renderMenu(true);
 
       const nav = screen.getByRole("navigation", { name: "groups.calendar" });
       expect(within(nav).queryAllByRole("link")).toEqual([]);
@@ -360,19 +308,16 @@ describe("MenuItems groups", () => {
     },
   );
 
-  it.each([false, true])(
-    "names the Company landmark without a title row (mobile: %s)",
-    (isMobile) => {
-      pathnameRef.current = "/company/holidays";
-      renderMenu(true, isMobile, false, true);
+  it("names the Company landmark without a title row", () => {
+    pathnameRef.current = "/company/holidays";
+    renderMenu(true, false, true);
 
-      const nav = screen.getByRole("navigation", { name: "groups.company" });
-      expect(screen.queryByText("groups.company")).toBeNull();
-      expect(within(nav).getAllByRole("link")[0]).toHaveTextContent(
-        "companyOverview",
-      );
-    },
-  );
+    const nav = screen.getByRole("navigation", { name: "groups.company" });
+    expect(screen.queryByText("groups.company")).toBeNull();
+    expect(within(nav).getAllByRole("link")[0]).toHaveTextContent(
+      "companyOverview",
+    );
+  });
 
   // Soko Bot is current on its own page only; the team's Agents page has its
   // own row, and so does a shared bot's console (/soko-bots redirects there).
@@ -382,7 +327,7 @@ describe("MenuItems groups", () => {
   ])("keeps the Soko Bot row current on %s?%s", (path, search) => {
     pathnameRef.current = path;
     searchRef.current = search;
-    renderMenu(true, false);
+    renderMenu(true);
     expect(screen.getByRole("link", { name: "sokoBotNav" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -402,7 +347,7 @@ describe("MenuItems groups", () => {
   ])("keeps the Agents row current on %s?%s", (path, search) => {
     pathnameRef.current = path;
     searchRef.current = search;
-    renderMenu(true, false);
+    renderMenu(true);
     expect(screen.getByRole("link", { name: "agentsNav" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -414,7 +359,7 @@ describe("MenuItems groups", () => {
 
   it("leaves the Soko Bot row alone on other pages", () => {
     pathnameRef.current = "/tasks";
-    renderMenu(true, false);
+    renderMenu(true);
     expect(
       screen.getByRole("link", { name: "sokoBotNav" }),
     ).not.toHaveAttribute("aria-current");
@@ -422,7 +367,7 @@ describe("MenuItems groups", () => {
 
   it("marks Connections current under Agents", () => {
     pathnameRef.current = "/connections";
-    renderMenu(true, false);
+    renderMenu(true);
     expect(screen.getByRole("link", { name: "connections" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -430,11 +375,11 @@ describe("MenuItems groups", () => {
   });
 
   it("leaves the Omi Beta row hidden by default and shows it only when omiBetaEnabled is true", () => {
-    const { unmount } = renderMenu(true, false, false, false, false);
+    const { unmount } = renderMenu(true, false, false, false);
     expect(screen.queryByRole("link", { name: /omi/i })).toBeNull();
     unmount();
 
-    renderMenu(true, false, false, false, true);
+    renderMenu(true, false, false, true);
     const omiLink = screen.getByRole("link", { name: /omi.*beta/i });
     expect(omiLink).toHaveAttribute("href", "/omi");
   });
@@ -450,13 +395,13 @@ describe("MenuItems groups", () => {
   const sales = mailbox("mb-2", "Sales");
 
   it.each([
-    ["one", false, [support]],
-    ["one", true, [support]],
-    ["several", false, [support, sales]],
-    ["several", true, [support, sales]],
-  ])("lists %s openable Mailbox by name (phone: %s)", (_, phone, list) => {
+    ["one", [support]],
+    ["one", [support]],
+    ["several", [support, sales]],
+    ["several", [support, sales]],
+  ])("lists %s openable Mailbox by name", (_, list) => {
     pathnameRef.current = "/mailboxes";
-    renderMenu(true, phone, false, false, false, list);
+    renderMenu(true, false, false, false, list);
 
     const nav = screen.getByRole("navigation", { name: "groups.mailboxes" });
     expect(
@@ -472,33 +417,9 @@ describe("MenuItems groups", () => {
     expect(nav.querySelector("[aria-current]")).toBeNull();
   });
 
-  // The phone's rail icon opens no page, so managers get a row to the overview.
-  it.each([
-    ["none", []],
-    ["one", [support]],
-  ])("leads a phone manager who can open %s to the overview", (_, list) => {
-    pathnameRef.current = "/mailboxes";
-    renderMenu(true, true, false, false, false, list, true);
-
-    const links = screen.getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/mailboxes",
-      ...list.map(({ id }) => `/mailboxes/${id}`),
-    ]);
-    expect(links[0]).toHaveTextContent("allMailboxes");
-    expect(links[0]).toHaveAttribute("aria-current", "page");
-  });
-
-  it("does not mark the overview current on a Mailbox's own pages", () => {
-    pathnameRef.current = "/mailboxes/mb-9/members";
-    renderMenu(true, true, false, false, false, [], true);
-
-    expect(screen.getByRole("link")).not.toHaveAttribute("aria-current");
-  });
-
   it("counts a Mailbox's unread threads on its row, in words too", () => {
     pathnameRef.current = "/mailboxes";
-    renderMenu(true, false, false, false, false, [
+    renderMenu(true, false, false, false, [
       { ...support, unreadThreadCount: 120 },
       { ...sales, unreadThreadCount: 3 },
     ]);
@@ -517,7 +438,7 @@ describe("MenuItems groups", () => {
     "shows the address once for the display name %j",
     (displayName) => {
       pathnameRef.current = "/mailboxes";
-      renderMenu(true, true, false, false, false, [
+      renderMenu(true, false, false, false, [
         { ...mailbox("mb-1", "Team"), displayName, address: "team@mail.test" },
       ]);
 
@@ -529,7 +450,7 @@ describe("MenuItems groups", () => {
 
   it("lists only openable Mailboxes in a manager's desktop column", () => {
     pathnameRef.current = "/mailboxes";
-    renderMenu(true, false, false, false, false, [support], true);
+    renderMenu(true, false, false, false, [support], true);
 
     expect(screen.getByRole("link")).toHaveAttribute("href", "/mailboxes/mb-1");
   });
@@ -538,7 +459,7 @@ describe("MenuItems groups", () => {
     "marks the open Mailbox current on %s",
     (path) => {
       pathnameRef.current = path;
-      renderMenu(true, false, false, false, false, [support, sales]);
+      renderMenu(true, false, false, false, [support, sales]);
 
       expect(screen.getByRole("link", { name: /^Sales/ })).toHaveAttribute(
         "aria-current",
@@ -549,28 +470,6 @@ describe("MenuItems groups", () => {
       ).not.toHaveAttribute("aria-current");
     },
   );
-
-  // The phone keeps Home on the Sokosumi icon in its top bar.
-  it("groups the phone sheet the same way, without Home", () => {
-    const { unmount } = renderMenu(true, true);
-
-    expect(dividedSectionsUnder("groups.work")).toEqual([
-      ["taskManager", "schedules"],
-      "divider",
-      ["agentsNav", "sokoBotNav"],
-      "divider",
-      ["connections"],
-    ]);
-    unmount();
-
-    pathnameRef.current = "/studio";
-    renderMenu(true, true);
-    expect(subGroupsUnder("groups.marketing")).toEqual([
-      ["subGroups.create", ["contentStudio", "tiktokStudio"]],
-      ["subGroups.publish", ["social", "ads"]],
-      ["subGroups.research", ["seo", "competitors"]],
-    ]);
-  });
 });
 
 describe("MenuItems newsletter", () => {
@@ -593,7 +492,7 @@ describe("MenuItems newsletter", () => {
 
   it("shows Newsletter when enabled, alongside Ads", () => {
     pathnameRef.current = "/studio";
-    renderMenu(true, false, true);
+    renderMenu(true, true);
 
     expect(screen.getByRole("link", { name: "newsletter" })).toHaveAttribute(
       "href",
@@ -605,7 +504,7 @@ describe("MenuItems newsletter", () => {
   it("carries the selected project to Newsletter", () => {
     pathnameRef.current = "/studio";
     searchRef.current = "projectId=project-1";
-    renderMenu(true, true, true);
+    renderMenu(true, true);
 
     expect(screen.getByRole("link", { name: "newsletter" })).toHaveAttribute(
       "href",
@@ -615,7 +514,7 @@ describe("MenuItems newsletter", () => {
 
   it("files Newsletter under Marketing Publish, between Social posts and Ads", () => {
     pathnameRef.current = "/studio";
-    renderMenu(true, false, true);
+    renderMenu(true, true);
 
     expect(subGroupsUnder("groups.marketing")).toEqual([
       ["subGroups.create", ["contentStudio", "tiktokStudio"]],
@@ -633,7 +532,7 @@ describe("MenuItems newsletter", () => {
     "/newsletter/settings",
   ])("marks Newsletter current on %s", (pathname) => {
     pathnameRef.current = pathname;
-    renderMenu(true, false, true);
+    renderMenu(true, true);
 
     expect(screen.getByRole("link", { name: "newsletter" })).toHaveAttribute(
       "aria-current",
@@ -645,7 +544,7 @@ describe("MenuItems newsletter", () => {
     "does not mark Newsletter current on %s",
     (pathname) => {
       pathnameRef.current = pathname;
-      renderMenu(true, false, true);
+      renderMenu(true, true);
 
       expect(screen.queryByRole("link", { name: "newsletter" })).toBeNull();
     },
@@ -655,7 +554,6 @@ describe("MenuItems newsletter", () => {
 describe("MenuItems current destination", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    sidebarIsMobile = false;
     pathnameRef.current = "/projects";
   });
 
@@ -676,7 +574,7 @@ describe("MenuItems current destination", () => {
     ["/company/fundraising", "companyFundraising"],
   ])("highlights only the current Company row on %s", (path, label) => {
     pathnameRef.current = path;
-    renderMenu(true, false, false, true);
+    renderMenu(true, false, true);
 
     expect(markedHrefs()).toEqual([path]);
     expect(
@@ -689,7 +587,7 @@ describe("MenuItems current destination", () => {
   // A route no destination owns has nothing open.
   it("marks nothing on a route no nav item owns", () => {
     pathnameRef.current = "/account";
-    renderMenu(true, false);
+    renderMenu(true);
     expect(markedHrefs()).toEqual([]);
   });
 });
@@ -706,7 +604,6 @@ describe("MenuItems during a navigation", () => {
   it("marks the row a click is heading for, then the page on screen again", async () => {
     pathnameRef.current = "/tasks";
     searchRef.current = "";
-    sidebarIsMobile = false;
     render(
       <NavigationProgress>
         <TestQueryProvider>
@@ -739,7 +636,7 @@ describe("MenuItems project scope", () => {
 
   it("leaves the workspace project list to the project picker", () => {
     pathnameRef.current = "/projects";
-    renderMenu(true, false);
+    renderMenu(true);
 
     expect(screen.queryByRole("link", { name: "projects" })).toBeNull();
     expect(markedHrefs()).toEqual([]);
@@ -747,7 +644,7 @@ describe("MenuItems project scope", () => {
 
   it("leaves the selected project's Overview to the project picker", () => {
     searchRef.current = "projectId=p-1";
-    renderMenu(true, false);
+    renderMenu(true);
 
     expect(screen.queryByRole("link", { name: "overview" })).toBeNull();
     expect(
@@ -768,7 +665,7 @@ describe("MenuItems project scope", () => {
       ["drive", "/drive", "/drive"],
     ]) {
       pathnameRef.current = pathname;
-      const { unmount } = renderMenu(true, false);
+      const { unmount } = renderMenu(true);
       expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
       unmount();
     }
@@ -785,12 +682,12 @@ describe("MenuItems project scope", () => {
       ["drive", "/drive?view=tasks&projectId=p-1", "/drive"],
     ]) {
       pathnameRef.current = pathname;
-      const { unmount } = renderMenu(true, false);
+      const { unmount } = renderMenu(true);
       expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
       unmount();
     }
     pathnameRef.current = "/tasks";
-    renderMenu(true, false);
+    renderMenu(true);
     expect(screen.getByRole("link", { name: "sokoBotNav" })).toHaveAttribute(
       "href",
       "/personal-assistant",
@@ -799,7 +696,7 @@ describe("MenuItems project scope", () => {
 
   it("keeps the project when navigating from its overview", () => {
     pathnameRef.current = "/projects/p-1";
-    renderMenu(true, false);
+    renderMenu(true);
 
     expect(screen.getByRole("link", { name: "taskManager" })).toHaveAttribute(
       "href",
@@ -828,7 +725,7 @@ describe("MenuItems prefetch", () => {
 
   // Tasks reads are private-cached, so its prefetch carries the page.
   it("loads the Tasks page content on a resting hover", () => {
-    renderMenu(true, false);
+    renderMenu(true);
 
     restOn(/taskManager/);
 
@@ -849,7 +746,7 @@ describe("MenuItems prefetch", () => {
     if (["ads", "seo", "social"].includes(label))
       pathnameRef.current = "/studio";
     if (label === "contentStudio") pathnameRef.current = "/social";
-    renderMenu(true, false);
+    renderMenu(true);
 
     restOn(new RegExp(`^${label}$`));
 
@@ -862,7 +759,7 @@ describe("MenuItems prefetch", () => {
   // A page whose reads are not cached would render on the server for nothing.
   it("loads only the shell for a page without cached reads", () => {
     pathnameRef.current = "/drive";
-    renderMenu(true, false);
+    renderMenu(true);
 
     restOn(/^contacts$/);
 
@@ -872,7 +769,7 @@ describe("MenuItems prefetch", () => {
   // The page on screen would render on the server again for nothing.
   it("loads only the shell for the Tasks page already on screen", () => {
     pathnameRef.current = "/tasks";
-    renderMenu(true, false);
+    renderMenu(true);
 
     restOn(/taskManager/);
 
@@ -882,7 +779,7 @@ describe("MenuItems prefetch", () => {
   // The cursor's path predicts the click, so the page is ready before the
   // pointer arrives.
   it("loads the Tasks page content when the reader heads for it", async () => {
-    renderMenu(true, false);
+    renderMenu(true);
 
     await act(async () =>
       approachElement(screen.getByRole("link", { name: /taskManager/ })),
@@ -897,7 +794,7 @@ describe("MenuItems prefetch", () => {
   // Back to the list from a task is the common way to reach it.
   it("loads the Tasks page content from a task detail page", () => {
     pathnameRef.current = "/tasks/task-1";
-    renderMenu(true, false);
+    renderMenu(true);
 
     restOn(/taskManager/);
 

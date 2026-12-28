@@ -4,8 +4,6 @@
       "close": "Schließen",
       "commandPaletteTitle": "Befehlspalette",
       "commandPaletteDescription": "Nach einem Befehl suchen…",
-      "sidebarTitle": "Seitenleiste",
-      "sidebarDescription": "Zeigt die mobile Seitenleiste an.",
       "pagination": "Seitennummerierung",
       "colorPlaceholder": "Farbe auswählen",
       "presetColors": "Voreingestellte Farben",
@@ -11431,8 +11429,6 @@
     },
     "Channels": {
       "MobileNav": {
-        "backToRooms": "Zurück zu den Räumen",
-        "allChats": "Alle Chats",
         "tasks": "Aufgaben",
         "agents": "Agents",
         "chats": "Chats",

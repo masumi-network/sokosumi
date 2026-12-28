@@ -250,7 +250,6 @@ describe("AuthenticatedAppFrame live chat rooms reader placement", () => {
 
 vi.mock("@/app/components/sidebar/components/global-rail.client", () => ({
   GlobalRail: () => null,
-  SidebarSheetClose: () => null,
 }));
 
 vi.mock(

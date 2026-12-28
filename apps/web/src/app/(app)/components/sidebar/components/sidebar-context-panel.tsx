@@ -1,7 +1,6 @@
 "use client";
 
-import { ArrowLeft, House, MessageCircle } from "lucide-react";
-import Link from "next/link";
+import { House } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -11,10 +10,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import {
-  CHAT_CHATS_LIST_PATH,
-  CHAT_WELCOME_PATH,
-} from "@/app/chat/utils/chat-route-base";
+import { CHAT_WELCOME_PATH } from "@/app/chat/utils/chat-route-base";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
 import {
@@ -23,7 +19,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRowSlot,
-  useSidebar,
 } from "@/components/ui/sidebar";
 import {
   SIDEBAR_ROW_LABEL_CLASS,
@@ -84,18 +79,12 @@ export function SidebarContextPanel({
   chats: ReactNode;
   children: ReactNode;
 }) {
-  const { section, selectSection } = useSidebarPanel();
-  const { isMobile } = useSidebar();
+  const { section } = useSidebarPanel();
   const showChats = section === "chats";
 
   return (
     <div id="app-sidebar-panel">
-      <div hidden={showChats}>
-        {children}
-        {isMobile && !showChats && selectSection ? (
-          <BackToRooms onClick={() => selectSection("chats")} />
-        ) : null}
-      </div>
+      <div hidden={showChats}>{children}</div>
       <div hidden={!showChats}>
         <SidebarChatHome />
         {chats}
@@ -106,7 +95,6 @@ export function SidebarContextPanel({
 
 function SidebarChatHome() {
   const t = useTranslations("App.Sidebar.Content.MenuItems");
-  const { setOpenMobile } = useSidebar();
   const isActive = useNavPathname() === CHAT_WELCOME_PATH;
 
   return (
@@ -118,7 +106,6 @@ function SidebarChatHome() {
               href={CHAT_WELCOME_PATH}
               prefetchContent={!isActive}
               aria-current={isActive ? "page" : undefined}
-              onClick={() => setOpenMobile(false)}
               className={SIDEBAR_ROW_LINK_CLASS}
             >
               <SidebarRowSlot aria-hidden>
@@ -130,57 +117,5 @@ function SidebarChatHome() {
         </SidebarMenuItem>
       </SidebarMenu>
     </SidebarGroup>
-  );
-}
-
-function BackToRooms({ onClick }: { onClick: () => void }) {
-  const nav = useTranslations("App.Channels.MobileNav");
-  return (
-    <SidebarGroup>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton type="button" onClick={onClick}>
-            <SidebarRowSlot aria-hidden>
-              <ArrowLeft aria-hidden />
-            </SidebarRowSlot>
-            <span className={SIDEBAR_ROW_LABEL_CLASS}>
-              {nav("backToRooms")}
-            </span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </SidebarGroup>
-  );
-}
-
-export function SidebarMobileChatsDestination() {
-  return useSidebar().isMobile ? <MobileChatsLink /> : null;
-}
-
-function MobileChatsLink() {
-  const nav = useTranslations("App.Channels.MobileNav");
-  const { setOpenMobile } = useSidebar();
-  const isActive = useNavPathname() === CHAT_CHATS_LIST_PATH;
-
-  // A menu, not a group: it sits in the chat list's group, after Catch up,
-  // and a group of its own put it 8px in from the rows around it.
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <SidebarMenuButton asChild isActive={isActive}>
-          <Link
-            href={CHAT_CHATS_LIST_PATH}
-            aria-current={isActive ? "page" : undefined}
-            onClick={() => setOpenMobile(false)}
-            className={SIDEBAR_ROW_LINK_CLASS}
-          >
-            <SidebarRowSlot aria-hidden>
-              <MessageCircle aria-hidden />
-            </SidebarRowSlot>
-            <span className={SIDEBAR_ROW_LABEL_CLASS}>{nav("allChats")}</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    </SidebarMenu>
   );
 }

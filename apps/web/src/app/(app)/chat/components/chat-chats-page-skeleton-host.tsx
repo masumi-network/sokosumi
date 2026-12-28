@@ -87,7 +87,6 @@ export function ChatChatsPageSkeletonHost() {
           currentUserId={snapshot.currentUserId}
           organizationId={snapshot.organizationId}
           isOrgOwnerOrAdmin={false}
-          dismissSheetOnNavigate={false}
           paintOnly
         />
       </div>
