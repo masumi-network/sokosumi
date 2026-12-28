@@ -39,6 +39,7 @@ import { runDiscoverCommand } from "./commands/discover.js";
 import { runEvalsCommand } from "./commands/evals.js";
 import { runGenericCommand } from "./commands/generic.js";
 import { runJobsCommand } from "./commands/jobs.js";
+import { runPostAsBot } from "./commands/post-as-bot.js";
 import {
   type RuntimeDependencies,
   runRuntimeCommand,
@@ -603,6 +604,16 @@ export async function runCli(
         client: clientFor(organizationSlug),
         stdout,
         json: options.json,
+        args: positionals.slice(2),
+        options,
+      });
+      return {};
+    }
+    if (genericRow?.command === "cmo-review post-as-bot") {
+      await requireAuthenticatedSession(session);
+      await runPostAsBot({
+        client: clientFor(organizationSlug),
+        stdout,
         args: positionals.slice(2),
         options,
       });

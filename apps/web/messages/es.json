@@ -2235,6 +2235,8 @@
       "sokoBots": "Soko Bots",
       "Errors": {
         "updateStatus": "No se pudo actualizar el estado del Task",
+        "statusChanged": "El estado de este Task cambió mientras lo veías, así que no se marcó como Lista. Revisa el estado actual e inténtalo de nuevo.",
+        "savedStatusChanged": "Tus cambios se guardaron, pero el estado del Task había cambiado entretanto, así que no se marcó como Lista.",
         "loadMore": "No se pudieron cargar más tareas",
         "loadCreateTask": "No se pudo cargar el formulario de nueva tarea"
       },

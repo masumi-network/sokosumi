@@ -14,6 +14,7 @@ import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-cr
 import {
   resolveNoticeRoom,
   SOKO_BOT_NOTICE_BOT_SELECT,
+  type SokoBotNoticeRoom,
   withNoticeMention,
 } from "@/helpers/soko-bot-notice-room";
 import {
@@ -422,7 +423,30 @@ export async function postSokoBotOwnerNotice(input: {
   if (!bot) return null;
   const room = await resolveNoticeRoom(bot, input.mentionUserId ?? null);
   if (!room) return null;
-  const content = withNoticeMention(input.content, room.mentionUserId);
+  return postSokoBotRoomMessage({
+    sokoBotId: bot.id,
+    room,
+    content: withNoticeMention(input.content, room.mentionUserId),
+    clientMessageId: sokoBotNoticeClientMessageId(input.key),
+    ...(input.osBannerDefaultOn ? { osBannerDefaultOn: true } : {}),
+  });
+}
+
+/**
+ * One message from the bot outside any turn, into a room the caller already
+ * checked the bot may speak in. `clientMessageId` makes it idempotent, and
+ * `onPosted` runs in the same transaction, for an audit row.
+ */
+export async function postSokoBotRoomMessage(input: {
+  sokoBotId: string;
+  room: SokoBotNoticeRoom;
+  content: string;
+  clientMessageId: string;
+  metadata?: Prisma.InputJsonObject;
+  osBannerDefaultOn?: boolean;
+  onPosted?: (tx: Prisma.TransactionClient, messageId: string) => Promise<void>;
+}): Promise<{ messageId: string }> {
+  const { room, content } = input;
   const { emitChatMessageNotifications, persistChatHumanMentions } =
     await import("@/helpers/chat-human-mentions");
   const message = await prisma.$transaction(async (tx) => {
@@ -430,14 +454,15 @@ export async function postSokoBotOwnerNotice(input: {
       where: {
         roomId_clientMessageId: {
           roomId: room.id,
-          clientMessageId: sokoBotNoticeClientMessageId(input.key),
+          clientMessageId: input.clientMessageId,
         },
       },
       create: {
         roomId: room.id,
-        clientMessageId: sokoBotNoticeClientMessageId(input.key),
-        senderSokoBotId: bot.id,
+        clientMessageId: input.clientMessageId,
+        senderSokoBotId: input.sokoBotId,
         content,
+        ...(input.metadata ? { metadata: input.metadata } : {}),
       },
       update: {},
       select: { id: true },
@@ -452,6 +477,7 @@ export async function postSokoBotOwnerNotice(input: {
       where: { id: room.id },
       data: { updatedAt: new Date() },
     });
+    await input.onPosted?.(tx, posted.id);
     return posted;
   });
   await announceBotMessage(room.id, message.id);
@@ -595,6 +621,21 @@ export async function persistSokoBotChatTurn(
     });
     return;
   }
+  await writeFailedReply(tx, turn, mention, responseMessageId, attemptAt);
+}
+
+/**
+ * The failed card: the mention fails and its empty reply becomes the card
+ * Web and CMO show with a plain explanation and Retry. Content stays empty,
+ * because Retry reopens only an empty reply. True when the card was written.
+ */
+async function writeFailedReply(
+  tx: Prisma.TransactionClient,
+  turn: Pick<ChatLinkedTurn, "id" | "status" | "errorKind" | "network">,
+  mention: { id: string; messageId: string },
+  responseMessageId: string,
+  attemptAt: { attempt_at?: number },
+): Promise<boolean> {
   const error =
     turn.status === "CANCELLED"
       ? "Soko Bot turn was cancelled"
@@ -611,11 +652,10 @@ export async function persistSokoBotChatTurn(
     where: { id: mention.id, status: { in: ["pending", "sent"] } },
     data: { status: "failed", error },
   });
-  if (claimed.count !== 1) return;
-  await tx.chatRoomMessage.update({
-    where: { id: responseMessageId },
+  if (claimed.count !== 1) return false;
+  const card = await tx.chatRoomMessage.updateMany({
+    where: { id: responseMessageId, content: "", deletedAt: null },
     data: {
-      content: "",
       metadata: {
         in_reply_to_message_id: mention.messageId,
         mention_id: mention.id,
@@ -625,4 +665,30 @@ export async function persistSokoBotChatTurn(
       },
     },
   });
+  return card.count === 1;
+}
+
+/**
+ * A chat turn whose answer will never be delivered (its delivery gave up):
+ * its empty "Thinking…" reply becomes the failed card instead of staying
+ * empty for good. Only while the turn still holds the mention and the
+ * mention is unanswered. Returns the reply to publish, or null.
+ */
+export async function failUndeliveredSokoBotChatReply(
+  turnId: string,
+  tx: Prisma.TransactionClient,
+): Promise<string | null> {
+  const turn = await loadChatLinkedTurn(turnId, tx);
+  if (!turn?.mention || !turn.chatResponseMessageId) return null;
+  if (!(await holdsSokoBotMention(tx, turn.id, turn.mention.id))) return null;
+  lastProgressPublishAt.delete(turn.chatResponseMessageId);
+  const attemptAt = await readReplyAttemptAt(turn.chatResponseMessageId, tx);
+  const written = await writeFailedReply(
+    tx,
+    turn,
+    turn.mention,
+    turn.chatResponseMessageId,
+    attemptAt,
+  );
+  return written ? turn.chatResponseMessageId : null;
 }

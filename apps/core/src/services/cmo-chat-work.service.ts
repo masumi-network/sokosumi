@@ -23,6 +23,7 @@ import {
   type PublicUrlSources,
 } from "@/lib/drive-public-url";
 import { tryUseLiveLogger } from "@/lib/evlog";
+import { ADMIN_POST_MESSAGE_ACTION } from "@/schemas/admin-soko-bot-post.schema";
 import type { CmoChatSeoSuggestion } from "@/schemas/cmo.schema";
 import {
   type CmoChatPerson,
@@ -373,6 +374,90 @@ const NOT_HANDED = {
   files: [],
 };
 
+const postedFileSchema = z.object({
+  roomId: z.string(),
+  fileId: z.string().nullable(),
+});
+
+/**
+ * Files a platform admin posted as Cuso (`POST_MESSAGE`, after a failed turn),
+ * shown under that message as his own work is. Read from the admin audit
+ * rows, which are few, rather than from his messages.
+ */
+async function adminPostedWork(
+  cuso: { sokoBotId: string; workspaceId: string },
+  userId: string,
+  since: Date,
+): Promise<CmoChatWorkItem[]> {
+  const [posts, bot] = await Promise.all([
+    prisma.sokoBotAdminAction.findMany({
+      where: {
+        sokoBotId: cuso.sokoBotId,
+        action: ADMIN_POST_MESSAGE_ACTION,
+        status: "SUCCEEDED",
+        createdAt: { gte: since },
+      },
+      orderBy: { createdAt: "desc" },
+      take: CMO_CHAT_WORK_SHOWN,
+      select: { targetId: true, createdAt: true, after: true },
+    }),
+    prisma.sokoBot.findUnique({
+      where: { id: cuso.sokoBotId },
+      select: { sharedRoomId: true },
+    }),
+  ]);
+  // Only posts into CMO's chat, Cuso's shared room: one into another room
+  // of his is not this chat's work.
+  const roomId = bot?.sharedRoomId;
+  if (!roomId) return [];
+  const posted = posts.flatMap(({ targetId, createdAt, after }) => {
+    const post = postedFileSchema.safeParse(after).data;
+    return targetId && post?.fileId && post.roomId === roomId
+      ? [{ messageId: targetId, fileId: post.fileId, createdAt }]
+      : [];
+  });
+  if (posted.length === 0) return [];
+  const [live, files] = await Promise.all([
+    prisma.chatRoomMessage.findMany({
+      where: {
+        id: { in: posted.map((post) => post.messageId) },
+        roomId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    }),
+    liveFiles(
+      await driveOf(cuso, userId),
+      posted.map((post) => post.fileId),
+    ),
+  ]);
+  const shown = new Set(live.map((message) => message.id));
+  const urls: PublicUrlSources = { ...NO_PUBLIC_URLS };
+  const items = await Promise.all(
+    posted.map(async (post): Promise<CmoChatWorkItem | null> => {
+      const file = files.find((item) => item.id === post.fileId);
+      if (!file || !shown.has(post.messageId)) return null;
+      const url = await cachedPublicDriveUrl(file.sourceId, urls);
+      const mime = file.mimeType ?? "";
+      return {
+        id: post.messageId,
+        at: post.createdAt,
+        sourceTurnId: null,
+        ...NOT_HANDED,
+        kind: mime.startsWith("video/")
+          ? "video"
+          : mime.startsWith("image/")
+            ? "image"
+            : "file",
+        state: url ? "ready" : "failed",
+        title: file.displayName,
+        url,
+      };
+    }),
+  );
+  return items.filter((item): item is CmoChatWorkItem => item !== null);
+}
+
 /**
  * The newest finished work calls of Cuso's turns since `since`. The turns are
  * read first: joined in one statement, PostgreSQL hash-joined a scan of every
@@ -413,12 +498,14 @@ export async function listCmoChatWork(
 ): Promise<CmoChatWorkItem[]> {
   const cuso = await requireCuso(input);
   const since = await cmoChatWorkSince(cuso.sokoBotId, CMO_CHAT_WORK_DAYS);
-  const [calls, chatRecords, seoWork] = await Promise.all([
+  const [calls, chatRecords, seoWork, adminPosted] = await Promise.all([
     recentWorkCalls(cuso.sokoBotId, since),
     listCmoChatRecords(cuso, since),
     listCmoChatSeoWork(cuso, undefined, slim, since),
+    adminPostedWork(cuso, input.userId, since),
   ]);
   const records = [
+    ...adminPosted,
     ...chatRecords.map(
       (record): CmoChatWorkItem => ({ ...record, url: null, files: [] }),
     ),

@@ -90,11 +90,11 @@ test("a user starts an SEO audit from a bare domain", async ({
   await page.getByRole("option", { name: "Germany", exact: true }).click();
   await track.getByRole("combobox", { name: "Search language" }).click();
   await page.getByRole("option", { name: "German", exact: true }).click();
-  await track.getByRole("button", { name: "Save" }).click();
+  await track.getByRole("button", { name: "Track a keyword" }).click();
   await expect(page.getByText("Germany · German")).toBeVisible();
   // A keyword without a target page says so once.
   const row = page.getByRole("row").filter({ hasText: "example domain" });
-  await expect(row.getByText(/No target page/)).toHaveCount(1);
+  await expect(row.getByText("No page chosen")).toHaveCount(1);
 
   await expectNoSidewaysScroll(page);
   expect(errors).toEqual([]);

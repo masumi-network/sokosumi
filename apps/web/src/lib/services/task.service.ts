@@ -104,6 +104,7 @@ interface PatchTaskInput {
 
 interface CreateTaskEventInput {
   status?: TaskStatus;
+  expectedStatus?: TaskStatus;
   comment?: string;
   mentionedUserIds?: string[];
 }
