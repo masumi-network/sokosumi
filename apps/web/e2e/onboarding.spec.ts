@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { expect, type Page } from "@playwright/test";
 
+import { showChatList } from "./chat-list.ts";
 import { collectPageErrors, createSeededMailbox, test } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
@@ -394,10 +395,7 @@ test("a new visitor signs up and meets their Soko Bot", async ({
   // The chat list is the Chats tab on a phone and the sidebar elsewhere.
   const openChatList = async () => {
     if (phone) {
-      await saved
-        .getByRole("navigation", { name: "Main navigation" })
-        .getByRole("link", { name: "Chats" })
-        .click();
+      await showChatList(saved, "phone");
       await saved.waitForURL(/\/chat\/rooms$/);
     } else if (await showSidebar.isVisible()) {
       await showSidebar.click();
@@ -458,12 +456,13 @@ test("a new visitor signs up and meets their Soko Bot", async ({
   for (const [key, left] of Object.entries(lefts)) {
     assert.equal(left, lefts.home ?? left, `${key} starts where Home does`);
   }
-  const botRows = await saved
-    .locator('[data-sidebar="menu-button"][href$="/personal-assistant"]')
-    .filter({ visible: true })
-    .count();
-  assert.equal(botRows, 0, `${BOT} is listed once`);
+  // The phone's Chats page keeps a row of its own for the bot, above the list.
   if (!phone) {
+    const botRows = await saved
+      .locator('[data-sidebar="menu-button"][href$="/personal-assistant"]')
+      .filter({ visible: true })
+      .count();
+    assert.equal(botRows, 0, `${BOT} is listed once`);
     // They picked Personal, so the switcher says Personal, not their name.
     await saved.getByRole("button", { name: "Personal", exact: true }).click();
     await saved
