@@ -43,8 +43,13 @@ test("Record days away lists your meetings on the chosen days", async ({
   await expect(page.getByText("Created in Sokosumi.")).toBeVisible();
 
   await page.goto("/company/holidays");
-  await page.getByRole("button", { name: "Record days away" }).click();
   const dialog = page.getByRole("dialog", { name: "Record days away" });
+  // A click before hydration is lost: click until the dialog opens.
+  await expect(async () => {
+    if (!(await dialog.isVisible()))
+      await page.getByRole("button", { name: "Record days away" }).click();
+    await expect(dialog).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
 
   // Days without a meeting say so.
   await dialog.getByLabel("To", { exact: true }).fill(dayFromNow(22));
