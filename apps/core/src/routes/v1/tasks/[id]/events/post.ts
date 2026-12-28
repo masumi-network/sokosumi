@@ -99,12 +99,15 @@ import {
 } from "@/services/seo-audit-worker-start";
 import { sourceImportService } from "@/services/source-import.service";
 import {
+  findRepeatedTaskEvent,
+  readTaskEventIdempotency,
+} from "@/services/task-event-idempotency.service";
+import {
   createTaskPaymentClaim,
   preprodClaimFence,
   processTaskPaymentClaim,
 } from "@/services/task-payment-claim.service";
 import { createTaskEventRoute, type TaskEventRouteMode } from "./event-route";
-import { findRepeatedTaskEvent, readTaskEventIdempotency } from "./idempotency";
 import { mapCreatedTaskEventForResponse } from "./map-created-event";
 import { requireSeoAdmission } from "./seo-admission";
 import { settleTaskEventCharge } from "./settle-charge";

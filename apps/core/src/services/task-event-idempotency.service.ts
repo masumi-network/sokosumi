@@ -9,7 +9,7 @@ import {
   type AuthenticationContext,
   isCoworkerAuthContext,
 } from "@/middleware/auth";
-import { mapCreatedTaskEventForResponse } from "./map-created-event";
+import { mapCreatedTaskEventForResponse } from "@/routes/v1/tasks/[id]/events/map-created-event";
 
 export interface TaskEventIdempotency {
   coworkerId: string;
