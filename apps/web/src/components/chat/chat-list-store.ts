@@ -414,7 +414,7 @@ function resolveInitialActiveRooms({
   "rooms" | "organizationId" | "currentUserId" | "paintOnly"
 >): ChatRoom[] {
   const snapshot = getLatestMembershipVisibleRoomsSnapshot();
-  // Closing the mobile Sheet unmounts this list. Its unchanged RSC seed must
+  // This list can unmount and mount again. Its unchanged RSC seed must
   // not replace a roster already fetched in this session while Core refreshes.
   const remountRooms =
     !paintOnly &&

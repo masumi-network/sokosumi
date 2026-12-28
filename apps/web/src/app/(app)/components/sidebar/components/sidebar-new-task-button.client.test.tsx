@@ -16,7 +16,7 @@ const {
     current: null as { openNewTaskWizard: ReturnType<typeof vi.fn> } | null,
   },
   sidebarRef: {
-    current: { isMobile: false, setOpenMobile: (_open: boolean) => {} },
+    current: { isMobile: false },
   },
   badgeRef: { current: "none" as "shown" | "fading" | "none" },
   markFeatureSeenMock: vi.fn(),
@@ -63,7 +63,6 @@ const ALT_N = { key: "n", code: "KeyN", altKey: true };
 const MAC_OPTION_N = { key: "Dead", code: "KeyN", altKey: true };
 
 const openNewTaskWizardMock = vi.fn();
-const setOpenMobileMock = vi.fn();
 
 function renderButton({ hasSeat = true }: { hasSeat?: boolean } = {}) {
   return render(
@@ -78,7 +77,7 @@ describe("SidebarNewTaskButton", () => {
     vi.clearAllMocks();
     searchRef.current = "";
     wizardRef.current = { openNewTaskWizard: openNewTaskWizardMock };
-    sidebarRef.current = { isMobile: false, setOpenMobile: setOpenMobileMock };
+    sidebarRef.current = { isMobile: false };
     badgeRef.current = "none";
     appleRef.current = false;
   });
@@ -86,7 +85,7 @@ describe("SidebarNewTaskButton", () => {
   it.each([false, true])(
     "binds only one New task action at mobile=%s",
     (isMobile) => {
-      sidebarRef.current = { isMobile, setOpenMobile: setOpenMobileMock };
+      sidebarRef.current = { isMobile };
       render(
         <OrganizationSeatContext value>
           <SidebarNewTaskButton mobile={false} />
@@ -241,24 +240,6 @@ describe("SidebarNewTaskButton", () => {
 
     expect(container).toBeEmptyDOMElement();
   });
-
-  it("closes the phone sheet once the wizard opens", () => {
-    sidebarRef.current = { isMobile: true, setOpenMobile: setOpenMobileMock };
-    renderButton();
-
-    fireEvent.click(screen.getByRole("button", { name: "newTask" }));
-
-    expect(openNewTaskWizardMock).toHaveBeenCalledTimes(1);
-    expect(setOpenMobileMock).toHaveBeenCalledWith(false);
-  });
-
-  it("leaves the desktop sidebar as it is", () => {
-    renderButton();
-
-    fireEvent.click(screen.getByRole("button", { name: "newTask" }));
-
-    expect(setOpenMobileMock).not.toHaveBeenCalled();
-  });
 });
 
 // The hidden ", New" rides after the name; the separator is whatever the
@@ -270,7 +251,7 @@ describe("SidebarNewTaskButton New badge", () => {
     vi.clearAllMocks();
     searchRef.current = "";
     wizardRef.current = { openNewTaskWizard: openNewTaskWizardMock };
-    sidebarRef.current = { isMobile: false, setOpenMobile: setOpenMobileMock };
+    sidebarRef.current = { isMobile: false };
     badgeRef.current = "none";
   });
 

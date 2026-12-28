@@ -83,7 +83,6 @@ vi.mock("@/lib/project-scope-list.client", () => ({
 }));
 
 import { type ChatRoomInvitation, SokoBotStatus } from "@sokosumi/core-client";
-import { SidebarProjectScope } from "@/app/components/project-scope/sidebar-project-scope";
 import MenuItems from "@/app/components/sidebar/components/menu-items";
 import PersonalAssistantNav from "@/app/components/sidebar/components/personal-assistant-nav.client";
 import { SidebarChatListSkeleton } from "@/app/components/sidebar/components/sidebar-chat-list-skeleton";
@@ -133,7 +132,6 @@ function renderSidebar() {
       <SidebarProvider defaultOpen>
         <Sidebar>
           <SidebarContent>
-            <SidebarProjectScope />
             <PersonalAssistantNav
               bot={{
                 id: "bot-1",
@@ -152,7 +150,6 @@ function renderSidebar() {
               currentUserId="user-1"
               organizationId="org-1"
               isOrgOwnerOrAdmin
-              dismissSheetOnNavigate={false}
               paintOnly
             />
             <SidebarChatListSkeleton />
@@ -251,21 +248,6 @@ describe("every sidebar row uses the shared leading slot", () => {
       expect(heights, button.textContent ?? "").toEqual([...ROW_HEIGHT].sort());
     }
     expect(twoLineRows).toBeGreaterThanOrEqual(2);
-  });
-
-  // The project scope titles the nav rather than standing in it, so it is
-  // the one control in the list that is not a row: no slot, no row height.
-  // A row primitive here would put its name on the 48px column, not the
-  // title's 16px.
-  it("keeps the project title out of the rows it titles", () => {
-    const { container } = renderSidebar();
-    const title = container.querySelector(
-      '[data-testid="project-scope-sidebar-title"]',
-    );
-
-    expect(title).not.toBeNull();
-    expect(title?.matches(ROW)).toBe(false);
-    expect(title?.querySelector(SLOT)).toBeNull();
   });
 
   it("leaves a two-line row's height to the primitive's `lines`", () => {

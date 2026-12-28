@@ -19,7 +19,6 @@ import { SIDEBAR_COMPACT_MEDIA_QUERY } from "@/lib/ui-preferences/sidebar-state"
 import { GlobalRail } from "./global-rail.client";
 import {
   SidebarContextPanel,
-  SidebarMobileChatsDestination,
   SidebarPanelProvider,
   useSidebarPanel,
 } from "./sidebar-context-panel";
@@ -32,7 +31,6 @@ const { pushMock, searchRef } = vi.hoisted(() => ({
   pushMock: vi.fn(),
   searchRef: { current: "" },
 }));
-let mobile = false;
 let compact = false;
 
 beforeEach(() => {
@@ -45,7 +43,6 @@ beforeEach(() => {
     SCOPE.organizationId,
   );
   pathname = "/chat/rooms/test";
-  mobile = false;
   compact = false;
   sidebarAlreadyCompact = false;
   vi.spyOn(window, "matchMedia").mockImplementation(
@@ -119,7 +116,7 @@ vi.mock("@/app/components/project-scope/use-project-scope", () => ({
   useProjectScope: () => ({ hrefFor: (href: string) => href }),
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mobile }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/app/chat/components/use-chat-tab-unread-presence", () => ({
   useChatTabUnreadPresence: () => ({ showUnreadDot: false }),
 }));
@@ -127,26 +124,15 @@ vi.mock("@/app/chat/components/use-chat-tab-unread-presence", () => ({
 type RailProps = ComponentProps<typeof GlobalRail>;
 
 function Shell({ railProps }: { railProps: RailProps }) {
-  const { open, openMobile, setOpenMobile } = useSidebar();
+  const { open } = useSidebar();
   const { section } = useSidebarPanel();
 
   return (
     <>
-      <button type="button" onClick={() => setOpenMobile(true)}>
-        Open drawer
-      </button>
-      <output>{open || openMobile ? "open" : "closed"}</output>
-      {!mobile && <GlobalRail {...railProps} />}
+      <output>{open ? "open" : "closed"}</output>
+      <GlobalRail {...railProps} />
       <Sidebar>
-        {mobile && <GlobalRail mobile mailboxes={railProps.mailboxes} />}
-        <SidebarContextPanel
-          chats={
-            <>
-              <SidebarMobileChatsDestination />
-              <p>Room list</p>
-            </>
-          }
-        >
+        <SidebarContextPanel chats={<p>Room list</p>}>
           <button
             type="button"
             style={{ display: "none" }}
@@ -222,48 +208,6 @@ it("opens the desktop destination and preserves the composer draft", () => {
   rerender(<Fixture />);
   expect(marketing).not.toHaveAttribute("data-panel-active");
   expect(screen.getByText("Room list")).toBeVisible();
-});
-
-it("keeps the mobile drawer open across section selections", () => {
-  mobile = true;
-  render(<Fixture />);
-  fireEvent.click(screen.getByRole("button", { name: "Open drawer" }));
-  fireEvent.click(screen.getByRole("button", { name: "groups.marketing" }));
-  expect(screen.getByRole("dialog")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "backToRooms" }));
-  expect(screen.getByRole("dialog")).toBeVisible();
-  expect(screen.getByText("Room list")).toBeVisible();
-});
-
-it("uses one Escape to dismiss the phone drawer and restores focus", () => {
-  mobile = true;
-  render(<Fixture />);
-  const trigger = screen.getByRole("button", { name: "Open drawer" });
-  trigger.focus();
-  fireEvent.click(trigger);
-  const drawer = screen.getByRole("dialog");
-  const marketing = within(drawer).getByRole("button", {
-    name: "groups.marketing",
-  });
-  fireEvent.click(marketing);
-  marketing.focus();
-  expect(within(drawer).queryByRole("tooltip")).toBeNull();
-  fireEvent.keyDown(marketing, { key: "Escape" });
-  expect(screen.queryByRole("dialog")).toBeNull();
-});
-
-it("keeps Chats out of the phone rail and provides an All chats destination", () => {
-  mobile = true;
-  render(<Fixture />);
-  fireEvent.click(screen.getByRole("button", { name: "Open drawer" }));
-  const drawer = screen.getByRole("dialog");
-  expect(within(drawer).queryByRole("button", { name: "chats" })).toBeNull();
-  const rail = within(drawer).getByRole("navigation");
-  // Work, Calendar, Records, Company, Marketing.
-  expect(within(rail).getAllByRole("button")).toHaveLength(5);
-  expect(
-    within(drawer).getByRole("link", { name: "allChats" }),
-  ).toHaveAttribute("href", "/chat/rooms");
 });
 
 it("keeps compact icon clicks on the page and closes the overlay when a row commits navigation", () => {
@@ -462,55 +406,37 @@ it.each([
   },
 );
 
-it.each([false, true])(
-  "marks Mailboxes with a dot, and no number, while one has unread mail (phone: %s)",
-  (phone) => {
-    mobile = phone;
-    const rail = (unreadThreadCount: number) => ({
-      mailboxes: {
-        openable: [
-          {
-            id: "mb-1",
-            displayName: "Support",
-            address: "support@mail.test",
-            unreadThreadCount: 0,
-          },
-          {
-            id: "mb-2",
-            displayName: "Sales",
-            address: "sales@mail.test",
-            unreadThreadCount,
-          },
-        ],
-        manages: false,
-      },
-    });
-    const { rerender } = render(<Fixture railProps={rail(12)} />);
-    if (phone)
-      fireEvent.click(screen.getByRole("button", { name: "Open drawer" }));
-    const icon = screen.getByRole("button", {
-      name: "groups.mailboxes, unreadMail",
-    });
-    expect(icon.querySelector(".rounded-full")).not.toBeNull();
-    expect(icon).not.toHaveTextContent("12");
+it("marks Mailboxes with a dot, and no number, while one has unread mail", () => {
+  const rail = (unreadThreadCount: number) => ({
+    mailboxes: {
+      openable: [
+        {
+          id: "mb-1",
+          displayName: "Support",
+          address: "support@mail.test",
+          unreadThreadCount: 0,
+        },
+        {
+          id: "mb-2",
+          displayName: "Sales",
+          address: "sales@mail.test",
+          unreadThreadCount,
+        },
+      ],
+      manages: false,
+    },
+  });
+  const { rerender } = render(<Fixture railProps={rail(12)} />);
+  const icon = screen.getByRole("button", {
+    name: "groups.mailboxes, unreadMail",
+  });
+  expect(icon.querySelector(".rounded-full")).not.toBeNull();
+  expect(icon).not.toHaveTextContent("12");
 
-    rerender(<Fixture railProps={rail(0)} />);
-    expect(
-      screen
-        .getByRole("button", { name: "groups.mailboxes" })
-        .querySelector(".rounded-full"),
-    ).toBeNull();
-  },
-);
-
-it("shows the phone rail's Mailboxes icon to a manager who can open none", () => {
-  mobile = true;
-  render(
-    <Fixture railProps={{ mailboxes: { openable: [], manages: true } }} />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Open drawer" }));
-
+  rerender(<Fixture railProps={rail(0)} />);
   expect(
-    screen.getByRole("button", { name: "groups.mailboxes" }),
-  ).toBeInTheDocument();
+    screen
+      .getByRole("button", { name: "groups.mailboxes" })
+      .querySelector(".rounded-full"),
+  ).toBeNull();
 });

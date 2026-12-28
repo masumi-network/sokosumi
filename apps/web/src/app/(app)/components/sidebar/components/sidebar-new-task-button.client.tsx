@@ -59,16 +59,12 @@ function ScopedNewTaskButton({ mobile }: { mobile?: boolean }) {
 /** The icon button and the Alt+N shortcut it binds while mounted. */
 function NewTaskShortcutButton({ openNewTask }: { openNewTask: () => void }) {
   const t = useTranslations("App.Sidebar.Content.MenuItems");
-  const { isMobile, setOpenMobile } = useSidebar();
   const markFeatureSeen = useMarkFeatureSeen();
   const shortcutLabel = useIsApplePlatform() ? "⌥N" : SHORTCUT_KEYS;
 
   function handleOpen() {
     markFeatureSeen(AnnouncedFeature.NEW_TASK);
     openNewTask();
-    if (isMobile) {
-      setOpenMobile(false);
-    }
   }
 
   useEventListener("window", "keydown", (event) => {

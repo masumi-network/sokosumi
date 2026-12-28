@@ -67,7 +67,10 @@ describe("HistorySearchDialogProvider", () => {
 
   it("does not throw when event.key is undefined", () => {
     render(
-      <HistorySearchDialogProvider activeOrganizationId={null}>
+      <HistorySearchDialogProvider
+        activeOrganizationId={null}
+        currentUserId="user-me"
+      >
         <SearchTrigger />
       </HistorySearchDialogProvider>,
     );
@@ -83,7 +86,10 @@ describe("HistorySearchDialogProvider", () => {
 
   it("opens search dialog on Cmd+K", () => {
     render(
-      <HistorySearchDialogProvider activeOrganizationId={null}>
+      <HistorySearchDialogProvider
+        activeOrganizationId={null}
+        currentUserId="user-me"
+      >
         <SearchTrigger />
       </HistorySearchDialogProvider>,
     );
@@ -95,7 +101,10 @@ describe("HistorySearchDialogProvider", () => {
 
   it("opens search dialog on Ctrl+K", () => {
     render(
-      <HistorySearchDialogProvider activeOrganizationId={null}>
+      <HistorySearchDialogProvider
+        activeOrganizationId={null}
+        currentUserId="user-me"
+      >
         <SearchTrigger />
       </HistorySearchDialogProvider>,
     );
@@ -107,7 +116,10 @@ describe("HistorySearchDialogProvider", () => {
 
   it("ignores Cmd+K when an input element is the event target", () => {
     render(
-      <HistorySearchDialogProvider activeOrganizationId={null}>
+      <HistorySearchDialogProvider
+        activeOrganizationId={null}
+        currentUserId="user-me"
+      >
         <SearchTrigger />
       </HistorySearchDialogProvider>,
     );
@@ -126,7 +138,10 @@ describe("HistorySearchDialogProvider", () => {
   it("returns focus to the Search button that opened it after Escape", async () => {
     const user = userEvent.setup();
     render(
-      <HistorySearchDialogProvider activeOrganizationId={null}>
+      <HistorySearchDialogProvider
+        activeOrganizationId={null}
+        currentUserId="user-me"
+      >
         <SearchTrigger />
       </HistorySearchDialogProvider>,
     );
@@ -146,7 +161,10 @@ describe("HistorySearchDialogProvider", () => {
   it("keeps the original opener when the shortcut is pressed while open", async () => {
     const user = userEvent.setup();
     render(
-      <HistorySearchDialogProvider activeOrganizationId={null}>
+      <HistorySearchDialogProvider
+        activeOrganizationId={null}
+        currentUserId="user-me"
+      >
         <SearchTrigger />
       </HistorySearchDialogProvider>,
     );
@@ -166,7 +184,10 @@ describe("HistorySearchDialogProvider", () => {
 
   it("ignores non-matching keys", () => {
     render(
-      <HistorySearchDialogProvider activeOrganizationId={null}>
+      <HistorySearchDialogProvider
+        activeOrganizationId={null}
+        currentUserId="user-me"
+      >
         <SearchTrigger />
       </HistorySearchDialogProvider>,
     );

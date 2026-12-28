@@ -31,7 +31,6 @@ describe("All unreads filter under the pointer", () => {
           <ChatUnreadNavRows
             rooms={[]}
             markAllRooms={[]}
-            dismissSheetOnNavigate={false}
             unreadOnly
             onUnreadOnlyChange={vi.fn()}
           />

@@ -1,5 +1,5 @@
 import { expect, type Locator } from "@playwright/test";
-
+import { emptyBoardNewTask } from "./first-task.ts";
 import {
   collectPageErrors,
   expectNoSidewaysScroll,
@@ -57,10 +57,7 @@ test("New task wraps with Jev's tag in view, and an unassigned Task reads Unassi
     page.getByRole("heading", { name: "No tasks yet" }),
   ).toBeVisible();
 
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: "New task" })
-    .click();
+  await emptyBoardNewTask(page).click();
 
   const dialog = page.getByRole("dialog", { name: "New task" });
   await dialog.getByRole("textbox", { name: "Task name" }).fill(TASK);

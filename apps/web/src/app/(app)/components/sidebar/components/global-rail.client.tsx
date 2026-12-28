@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageCircle, X } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -23,7 +23,6 @@ import {
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
 import { Button } from "@/components/ui/button";
-import { SheetClose } from "@/components/ui/sheet";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useCloseCompactSidebarOnNavigation } from "@/hooks/effects/use-close-compact-sidebar-on-navigation";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
@@ -55,32 +54,26 @@ import {
 } from "./sidebar-sections";
 
 interface GlobalRailProps extends SidebarDestinationAccess {
-  mobile?: boolean;
   scope?: SidebarDestinationScope;
 }
 
-export function GlobalRail({ mobile = false, ...props }: GlobalRailProps) {
-  const { isMobile } = useSidebar();
-  if (mobile && !isMobile) return null;
-
+export function GlobalRail(props: GlobalRailProps) {
   return (
     <Suspense
       fallback={
-        mobile ? null : (
-          <div className="bg-sidebar border-sidebar-border hidden mt-16 h-[calc(100dvh-4rem)] w-(--app-rail-width) shrink-0 border-e md:block" />
-        )
+        <div className="bg-sidebar border-sidebar-border hidden mt-16 h-[calc(100dvh-4rem)] w-(--app-rail-width) shrink-0 border-e md:block" />
       }
     >
-      <RailControls mobile={mobile} {...props} />
+      <RailControls {...props} />
     </Suspense>
   );
 }
 
-function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
+function RailControls({ scope, ...access }: GlobalRailProps) {
   const t = useTranslations("App.Sidebar.Content.MenuItems");
   const nav = useTranslations("App.Channels.MobileNav");
   const context = useSidebar();
-  const { openMobile, setOpen } = context;
+  const { setOpen } = context;
   // This Suspense boundary can hydrate after the provider has read the window
   // width and the saved preference, so hydrate with the server's values first.
   const isClient = useIsClient();
@@ -120,9 +113,9 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
     currentDestination ??
       (isWorkspaceChat ? { group: "chats", key: pathname } : undefined),
   );
-  useCloseCompactSidebarOnNavigation(!mobile && isCompact, setOpen);
+  useCloseCompactSidebarOnNavigation(isCompact, setOpen);
   useEventListener(
-    !mobile && isCompact && open ? "document" : null,
+    isCompact && open ? "document" : null,
     "keydown",
     (event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -172,137 +165,109 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
   return (
     <nav
       aria-label={nav("ariaLabel")}
-      data-global-rail={mobile ? undefined : ""}
-      className={cn(
-        "bg-sidebar text-sidebar-foreground border-sidebar-border items-center gap-1",
-        mobile
-          ? "flex shrink-0 justify-around gap-0.5 border-b px-1 py-1 md:hidden"
-          : "relative z-20 max-lg:z-[41] hidden mt-16 h-[calc(100dvh-4rem)] w-(--app-rail-width) shrink-0 flex-col border-e pt-3 md:flex",
-      )}
+      data-global-rail=""
+      className="bg-sidebar text-sidebar-foreground border-sidebar-border relative z-20 max-lg:z-[41] hidden mt-16 h-[calc(100dvh-4rem)] w-(--app-rail-width) shrink-0 flex-col items-center gap-1 border-e pt-3 md:flex"
     >
-      {sections
-        .filter(({ id }) => !mobile || id !== "chats")
-        .map(({ id, Icon, label }) => {
-          const isActive = id === section && (mobile ? openMobile : open);
-          const isCurrent = id === currentSection;
-          const unread = unreadLabels[id];
-          // Calendar and Mailboxes have no desktop rows: the icon opens the page.
-          const opensPage = id === "calendar" || id === "mailboxes";
-          const isLink =
-            scope !== undefined && !mobile && !isCompact && !opensPage;
+      {sections.map(({ id, Icon, label }) => {
+        const isActive = id === section && open;
+        const isCurrent = id === currentSection;
+        const unread = unreadLabels[id];
+        // Calendar and Mailboxes have no desktop rows: the icon opens the page.
+        const opensPage = id === "calendar" || id === "mailboxes";
+        const isLink = scope !== undefined && !isCompact && !opensPage;
 
-          function openPanel() {
-            if (!mobile && isCompact && isActive) {
-              setOpen(false);
-              return false;
-            }
-            selectSection?.(id);
-            if (!mobile && !open) setOpen(true);
-            return true;
+        function openPanel() {
+          if (isCompact && isActive) {
+            setOpen(false);
+            return false;
           }
+          selectSection?.(id);
+          if (!open) setOpen(true);
+          return true;
+        }
 
-          function handlePanelClick(event: MouseEvent<HTMLButtonElement>) {
-            if (!openPanel()) return;
-            if (opensPage && !mobile) {
-              // Calendar reopens on the view last used.
-              router.push(
-                hrefFor(id === "calendar" ? lastCalendarPath() : "/mailboxes"),
+        function handlePanelClick(event: MouseEvent<HTMLButtonElement>) {
+          if (!openPanel()) return;
+          if (opensPage) {
+            // Calendar reopens on the view last used.
+            router.push(
+              hrefFor(id === "calendar" ? lastCalendarPath() : "/mailboxes"),
+            );
+          }
+          if (event.detail === 0) {
+            requestAnimationFrame(() => {
+              const panel = document.querySelector(
+                "#app-sidebar-panel > div:not([hidden])",
               );
-            }
-            if (event.detail === 0) {
-              requestAnimationFrame(() => {
-                const panel = document.querySelector(
-                  "#app-sidebar-panel > div:not([hidden])",
-                );
-                const focusable = panel?.querySelectorAll<HTMLElement>(
-                  "a[href], button:not(:disabled)",
-                );
-                const first = Array.from(focusable ?? []).find(
-                  (element) =>
-                    element.checkVisibility?.({ visibilityProperty: true }) !==
-                    false,
-                );
-                first?.focus();
-              });
-            }
+              const focusable = panel?.querySelectorAll<HTMLElement>(
+                "a[href], button:not(:disabled)",
+              );
+              const first = Array.from(focusable ?? []).find(
+                (element) =>
+                  element.checkVisibility?.({ visibilityProperty: true }) !==
+                  false,
+              );
+              first?.focus();
+            });
           }
+        }
 
-          const content = (
-            <>
-              <Icon aria-hidden className="size-4 shrink-0 md:size-3.5" />
-              <span aria-hidden className="max-w-full truncate">
-                {label}
-              </span>
-              {unread ? (
-                <span
-                  aria-hidden
-                  className="bg-foreground ring-sidebar absolute end-1 top-1 size-1.5 rounded-full ring-2"
-                />
-              ) : null}
-            </>
-          );
+        const content = (
+          <>
+            <Icon aria-hidden className="size-4 shrink-0 md:size-3.5" />
+            <span aria-hidden className="max-w-full truncate">
+              {label}
+            </span>
+            {unread ? (
+              <span
+                aria-hidden
+                className="bg-foreground ring-sidebar absolute end-1 top-1 size-1.5 rounded-full ring-2"
+              />
+            ) : null}
+          </>
+        );
 
-          return (
-            <Button
-              key={id}
-              asChild={isLink}
-              type={isLink ? undefined : "button"}
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "relative h-12 min-w-0 flex-col gap-0.5 px-0.5 text-2xs",
-                mobile ? "w-auto min-w-11 flex-auto" : "w-16",
-                isCurrent &&
-                  "after:bg-current after:absolute after:rounded-full md:after:inset-s-0 md:after:h-4 md:after:w-0.5 max-md:after:bottom-0 max-md:after:h-0.5 max-md:after:w-4",
-                isActive
-                  ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  : "hover:bg-sidebar-hover hover:text-sidebar-accent-foreground",
-              )}
-              aria-label={unread ? `${label}, ${unread}` : label}
-              aria-controls="app-sidebar-panel"
-              aria-current={isCurrent ? "location" : undefined}
-              aria-pressed={isLink ? undefined : isActive}
-              data-panel-active={isActive ? "" : undefined}
-              onClick={isLink ? undefined : handlePanelClick}
-            >
-              {isLink ? (
-                <RailDestinationLink
-                  group={id}
-                  scope={scope}
-                  visible={visible}
-                  current={currentDestination}
-                  pathname={pathname}
-                  hrefFor={hrefFor}
-                  onNavigate={openPanel}
-                >
-                  {content}
-                </RailDestinationLink>
-              ) : (
-                content
-              )}
-            </Button>
-          );
-        })}
+        return (
+          <Button
+            key={id}
+            asChild={isLink}
+            type={isLink ? undefined : "button"}
+            variant="ghost"
+            size="icon"
+            className={cn(
+              "relative h-12 w-16 min-w-0 flex-col gap-0.5 px-0.5 text-2xs",
+              isCurrent &&
+                "after:bg-current after:absolute after:rounded-full after:inset-s-0 after:h-4 after:w-0.5",
+              isActive
+                ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                : "hover:bg-sidebar-hover hover:text-sidebar-accent-foreground",
+            )}
+            aria-label={unread ? `${label}, ${unread}` : label}
+            aria-controls="app-sidebar-panel"
+            aria-current={isCurrent ? "location" : undefined}
+            aria-pressed={isLink ? undefined : isActive}
+            data-panel-active={isActive ? "" : undefined}
+            onClick={isLink ? undefined : handlePanelClick}
+          >
+            {isLink ? (
+              <RailDestinationLink
+                group={id}
+                scope={scope}
+                visible={visible}
+                current={currentDestination}
+                pathname={pathname}
+                hrefFor={hrefFor}
+                onNavigate={openPanel}
+              >
+                {content}
+              </RailDestinationLink>
+            ) : (
+              content
+            )}
+          </Button>
+        );
+      })}
     </nav>
-  );
-}
-
-/** Closes the phone sheet. Beside the Workspace switcher: the rail has no room. */
-export function SidebarSheetClose() {
-  const t = useTranslations("App.Sidebar");
-  if (!useSidebar().isMobile) return null;
-
-  return (
-    <SheetClose asChild>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="hover:bg-sidebar-hover hover:text-sidebar-accent-foreground size-11 shrink-0"
-        aria-label={t("hide")}
-      >
-        <X aria-hidden />
-      </Button>
-    </SheetClose>
   );
 }
 

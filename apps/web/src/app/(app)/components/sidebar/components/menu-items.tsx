@@ -6,7 +6,6 @@ import { Fragment, Suspense, useId } from "react";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
-import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -15,7 +14,6 @@ import {
   SidebarMenuItem,
   SidebarRowSlot,
   SidebarSeparator,
-  useSidebar,
 } from "@/components/ui/sidebar";
 import {
   SIDEBAR_ROW_LABEL_CLASS,
@@ -128,7 +126,6 @@ function ScopedMenuItems({
   const pathname = usePathname();
   const navPathname = useNavPathname();
   const searchParams = useSearchParams();
-  const { isMobile } = useSidebar();
   const markFeatureSeen = useMarkFeatureSeen();
   const subGroupIdPrefix = useId();
 
@@ -147,33 +144,31 @@ function ScopedMenuItems({
     return (
       <SidebarMenuItem key={key}>
         <SidebarMenuButton asChild isActive={isActive} lines={detail ? 2 : 1}>
-          <SheetClose asChild>
-            <RestingIntentLink
-              href={target}
-              // The list on screen needs no prefetch of its own content. A
-              // task detail page still marks Tasks active, so match exactly.
-              prefetchContent={prefetchContent === true && pathname !== href}
-              onClick={() => feature && markFeatureSeen(feature)}
-              aria-current={isActive ? "page" : undefined}
+          <RestingIntentLink
+            href={target}
+            // The list on screen needs no prefetch of its own content. A
+            // task detail page still marks Tasks active, so match exactly.
+            prefetchContent={prefetchContent === true && pathname !== href}
+            onClick={() => feature && markFeatureSeen(feature)}
+            aria-current={isActive ? "page" : undefined}
+            className={cn(
+              isActive
+                ? "text-sidebar-accent-foreground"
+                : SIDEBAR_ROW_LINK_CLASS,
+            )}
+          >
+            <SidebarRowSlot aria-hidden>
+              <Icon aria-hidden />
+            </SidebarRowSlot>
+            <span
               className={cn(
-                isActive
-                  ? "text-sidebar-accent-foreground"
-                  : SIDEBAR_ROW_LINK_CLASS,
+                SIDEBAR_ROW_LABEL_CLASS,
+                SIDEBAR_FEATURE_LABEL_CLASS,
               )}
             >
-              <SidebarRowSlot aria-hidden>
-                <Icon aria-hidden />
-              </SidebarRowSlot>
-              <span
-                className={cn(
-                  SIDEBAR_ROW_LABEL_CLASS,
-                  SIDEBAR_FEATURE_LABEL_CLASS,
-                )}
-              >
-                <DestinationLabel destination={destination} />
-              </span>
-            </RestingIntentLink>
-          </SheetClose>
+              <DestinationLabel destination={destination} />
+            </span>
+          </RestingIntentLink>
         </SidebarMenuButton>
       </SidebarMenuItem>
     );
@@ -181,11 +176,12 @@ function ScopedMenuItems({
 
   const sections = groupDestinationsForDisplay(
     group === "mailboxes"
-      ? mailboxRows(mailboxesWithUnread, isMobile)
-      : visibleSidebarDestinations(
-          { newsletterEnabled, companyManage, omiBetaEnabled },
-          isMobile,
-        ).filter((destination) => destination.group === group),
+      ? mailboxRows(mailboxesWithUnread, false)
+      : visibleSidebarDestinations({
+          newsletterEnabled,
+          companyManage,
+          omiBetaEnabled,
+        }).filter((destination) => destination.group === group),
   );
 
   return (
@@ -224,7 +220,7 @@ function ScopedMenuItems({
               </Fragment>
             );
           })}
-          {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
+          {group === "calendar" ? <CalendarSidebarSlot /> : null}
         </SidebarGroupContent>
       </SidebarGroup>
     </nav>

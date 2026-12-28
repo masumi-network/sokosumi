@@ -105,7 +105,7 @@ describe("OrganizationChatList your Soko Bot's Direct", () => {
     render(
       <SidebarProvider defaultOpen>
         <ul>
-          <ChatRoomSidebarRow {...props} dismissSheetOnNavigate={false} />
+          <ChatRoomSidebarRow {...props} />
         </ul>
       </SidebarProvider>,
     );
@@ -223,7 +223,7 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
       container = render(
         <SidebarProvider defaultOpen>
           <ul>
-            <ChatRoomSidebarRow {...props} dismissSheetOnNavigate={false} />
+            <ChatRoomSidebarRow {...props} />
           </ul>
         </SidebarProvider>,
       ).container;

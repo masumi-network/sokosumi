@@ -80,7 +80,6 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
             deferred={deferred}
             currentUserId={currentUserId}
             organizationId={activeOrganizationId}
-            variant="page"
           />
         </div>
       </Sheet>

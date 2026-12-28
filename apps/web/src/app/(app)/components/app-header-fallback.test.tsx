@@ -52,7 +52,9 @@ describe("AppHeaderFallback", () => {
         '[data-testid="workspace-switcher-chrome-skeleton"]',
       ),
     ).toBeNull();
-    expect(controls?.querySelector("#app-sidebar-toggle")).toBeTruthy();
+    expect(
+      controls?.querySelector('[aria-keyshortcuts="Meta+B Control+B"]'),
+    ).toBeTruthy();
     expect(controls?.querySelectorAll(".animate-pulse")).toHaveLength(2);
   });
 

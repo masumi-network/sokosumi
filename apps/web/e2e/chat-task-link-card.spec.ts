@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, type Page } from "@playwright/test";
-
+import { emptyBoardNewTask } from "./first-task.ts";
 import { collectPageErrors, test, touchBelowDesktop } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
@@ -53,10 +53,7 @@ test("a Task sent to chat shows its card; an unreadable link does not", async ({
 
   // A Draft for no one: nothing runs and nothing is charged.
   await page.goto(`${baseURL}/tasks`);
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: "New task" })
-    .click();
+  await emptyBoardNewTask(page).click();
   const newTask = page.getByRole("dialog", { name: "New task" });
   await newTask.getByRole("textbox", { name: "Task name" }).fill(TASK_NAME);
   await newTask.getByRole("combobox", { name: /^Status/ }).click();

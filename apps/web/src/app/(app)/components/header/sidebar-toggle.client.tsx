@@ -34,7 +34,6 @@ export function SidebarToggle() {
           aria-label={label}
           aria-expanded={open}
           aria-keyshortcuts="Meta+B Control+B"
-          id="app-sidebar-toggle"
           onClick={toggleSidebar}
           className="hidden size-10 shrink-0 md:-ml-2 md:inline-flex md:size-8"
         >

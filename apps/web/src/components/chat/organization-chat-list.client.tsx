@@ -20,7 +20,6 @@ import { canManageChannelSettings } from "@/app/chat/utils/channel-member-permis
 import { AGENTS_ROUTE } from "@/app/components/sidebar/components/sidebar-sections";
 import { SokoBotStatusLine } from "@/components/soko-bot/soko-bot-status-line";
 import { Collapsible } from "@/components/ui/collapsible";
-import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -107,11 +106,6 @@ interface OrganizationChatListProps {
   /** Caller is an owner or admin of the active organization. */
   isOrgOwnerOrAdmin?: boolean;
   /**
-   * Wrap room/section links in Radix `SheetClose` (sidebar Sheet).
-   * Set false when the list is page-mounted outside a Sheet.
-   */
-  dismissSheetOnNavigate?: boolean;
-  /**
    * Instant soft-nav paint (SOK-903): same section/row chrome as the live list,
    * without Ably or membership refresh — avoids layout jump when RSC lands.
    */
@@ -122,7 +116,6 @@ interface OrganizationChatListProps {
    * (`publish`, see `SokoBotRowRoleContext`).
    */
   directFooter?: React.ReactNode;
-  afterCatchUp?: React.ReactNode;
   /** Pinned rooms of other workspaces the server read, for the first paint. */
   elsewherePins?: ChatRoom[];
 }
@@ -134,10 +127,8 @@ export function OrganizationChatList({
   currentUserId,
   organizationId,
   isOrgOwnerOrAdmin = false,
-  dismissSheetOnNavigate = true,
   paintOnly = false,
   directFooter,
-  afterCatchUp,
   elsewherePins,
 }: OrganizationChatListProps) {
   const t = useTranslations("App.Channels");
@@ -440,7 +431,6 @@ export function OrganizationChatList({
       onRoomUpdated: isOtherWorkspacePin
         ? replaceOtherWorkspaceRoom
         : replaceRoom,
-      dismissSheetOnNavigate,
       // As on an Elsewhere row: the room works out its own role once it opens.
       canManageSettings:
         !isOtherWorkspacePin &&
@@ -497,11 +487,7 @@ export function OrganizationChatList({
         ) : (
           <span aria-hidden>{"\u00a0"}</span>
         ),
-      trailingLink: dismissSheetOnNavigate ? (
-        <SheetClose asChild>{teamLink}</SheetClose>
-      ) : (
-        teamLink
-      ),
+      trailingLink: teamLink,
     };
   }
 
@@ -517,11 +503,9 @@ export function OrganizationChatList({
       <ChatUnreadNavRows
         rooms={roomRows}
         markAllRooms={listedRooms}
-        dismissSheetOnNavigate={dismissSheetOnNavigate}
         unreadOnly={unreadOnly}
         onUnreadOnlyChange={handleUnreadOnlyChange}
       />
-      {afterCatchUp}
       {/* Outside the keyed list below: the Unreads filter does not touch them,
           because hiding what is unread is the last thing it should do. */}
       {elsewhereRows.length > 0 ? (
@@ -544,10 +528,7 @@ export function OrganizationChatList({
             />
           ))}
           {elsewhereOverflowCount > 0 ? (
-            <ChatElsewhereOverflowRow
-              count={elsewhereOverflowCount}
-              dismissSheetOnNavigate={dismissSheetOnNavigate}
-            />
+            <ChatElsewhereOverflowRow count={elsewhereOverflowCount} />
           ) : null}
         </SidebarMenu>
       ) : null}

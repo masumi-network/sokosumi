@@ -4,8 +4,6 @@
       "close": "Schließen",
       "commandPaletteTitle": "Befehlspalette",
       "commandPaletteDescription": "Nach einem Befehl suchen…",
-      "sidebarTitle": "Seitenleiste",
-      "sidebarDescription": "Zeigt die mobile Seitenleiste an.",
       "pagination": "Seitennummerierung",
       "colorPlaceholder": "Farbe auswählen",
       "presetColors": "Voreingestellte Farben",
@@ -1183,7 +1181,7 @@
       "kind": {
         "task": "Aufgabe",
         "task_schedule": "Aufgabenzeitplan",
-        "bot_schedule": "Bot-Nachverfolgung",
+        "bot_schedule": "Zeitplan",
         "social_post": "Social-Media-Beitrag",
         "studio_job": "Studio-Generierung",
         "job": "Agent-Ergebnis",
@@ -2067,6 +2065,8 @@
           "suggestions": {
             "catchUp": "Bring mich auf den Stand",
             "teamWins": "Was haben wir geschafft?",
+            "whatCanYouDo": "Was kannst du für mich tun?",
+            "weeklyReminder": "Wöchentliche Erinnerung einrichten",
             "planTomorrow": "Morgen planen"
           },
           "failedReply": "{name} konnte die letzte Antwort nicht abschließen",
@@ -6557,7 +6557,7 @@
     },
     "HistorySearchDialog": {
       "title": "Suche",
-      "description": "Suche nach Aufgaben, Tags, Personen, Terminen, Projekten, Kanälen, Zeitplänen, Coworkern, Jobs, Job-Ergebnissen, Bildern oder Dateien",
+      "description": "Suche nach Aufgaben, Tags, Personen, Teammitgliedern, Terminen, Projekten, Kanälen, Zeitplänen, Coworkern, Jobs, Job-Ergebnissen, Bildern oder Dateien",
       "searchPlaceholder": "Suchen...",
       "empty": "Keine Ergebnisse gefunden",
       "loading": "Lädt...",
@@ -6582,7 +6582,11 @@
       "channelsGroup": "Kanäle",
       "schedulesGroup": "Zeitpläne",
       "coworkersGroup": "Coworker",
-      "newTask": "Neue Aufgabe"
+      "newTask": "Neue Aufgabe",
+      "teammatesGroup": "Teammitglieder",
+      "message": "Nachricht",
+      "messageFailed": "Chat mit {name} konnte nicht geöffnet werden",
+      "messageOpening": "Chat mit {name} wird geöffnet…"
     },
     "NoticeDialog": {
       "defaultTitle": "Hinweis",
@@ -11431,8 +11435,6 @@
     },
     "Channels": {
       "MobileNav": {
-        "backToRooms": "Zurück zu den Räumen",
-        "allChats": "Alle Chats",
         "tasks": "Aufgaben",
         "agents": "Agents",
         "chats": "Chats",
