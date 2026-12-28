@@ -75,7 +75,7 @@ test("a user opens an agent's profile from the gallery", async ({
     await expect(
       page
         .getByRole("navigation", { name: "Agents sections" })
-        .getByRole("link", { name: "Agents" }),
+        .getByRole("link", { name: "Marketplace" }),
     ).toHaveAttribute("aria-current", "location");
     await expect(page).toHaveURL(/#agents-marketplace$/);
   }
