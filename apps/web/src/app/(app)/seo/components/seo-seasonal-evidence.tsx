@@ -19,9 +19,6 @@ const monthLabel = (
     timeZone: "UTC",
   });
 
-export const seoSeasonalMonth = (period: string) =>
-  monthLabel(period, seoResultFormat);
-
 /** Why the audit calls a keyword seasonal: last year's rise, Google Trends, or the demand check still due. */
 export function SeoSeasonalEvidence({
   idea,

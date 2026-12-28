@@ -14,8 +14,6 @@ import { coreClient } from "@/lib/clients/core.client";
 export type {
   AdminAddMatchedChannelFromOrganizationResult,
   AdminArchivedMatchedChannel,
-  AdminCreateMatchedChannelBody,
-  AdminMatchedChannelDetail,
   AdminMatchedChannelOption,
   AdminMatchedChannelParticipant,
   AdminRemoveMatchedChannelParticipant,

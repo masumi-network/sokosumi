@@ -301,10 +301,9 @@ function NewsRow({ news }: { news: EmailChoice }) {
  * its cells already, because a channel is a place rather than a volume: an
  * entry in Sokosumi, a push on the device, and an email are three of them.
  *
- * Everything Sokosumi sends answers here, including the switches that used to
- * sit under the card. Push is no longer a preference of its own: asking for
- * one in a cell asks the browser, and a browser that cannot show one says so
- * in a banner over the rows rather than in a row about the browser.
+ * Everything Sokosumi sends answers here. Push is not a preference of its own:
+ * asking for one in a cell asks the browser, and a browser that cannot show one
+ * says so in a banner over the rows rather than in a row about the browser.
  */
 export function NotificationKinds({
   news,
