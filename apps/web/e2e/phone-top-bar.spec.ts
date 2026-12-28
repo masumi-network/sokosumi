@@ -90,11 +90,6 @@ for (const workspace of [LONG_NAME, PERSONAL]) {
     const projectId: string = (await post("/v1/projects", { name: PROJECT }))
       .data.id;
 
-    await page.goto("/you");
-    await page
-      .getByRole("button", { name: "Nicht notwendige ablehnen" })
-      .click();
-
     if (testInfo.project.name !== "phone") {
       // From 768px the sidebar has the switcher and pages have their own Back.
       for (const path of ["/tasks", `/projects/${projectId}`]) {

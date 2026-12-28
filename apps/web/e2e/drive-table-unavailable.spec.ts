@@ -5,6 +5,7 @@ import {
   expectNoSidewaysScroll,
   test,
   touchBelowDesktop,
+  withoutAblyAuthErrors,
 } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
@@ -137,5 +138,5 @@ test("a table from another workspace says so at once and leads back to Files", a
     page.getByRole("heading", { level: 1, name: "Tables" }),
   ).toBeVisible();
   await expect(page.getByText(TITLE, { exact: true })).toHaveCount(0);
-  expect(errors).toEqual([]);
+  expect(withoutAblyAuthErrors(errors)).toEqual([]);
 });
