@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import type { MouseEvent } from "react";
+import { type MouseEvent, useSyncExternalStore } from "react";
 
 import { useChromePathname } from "@/app/chat/components/room-cache-provider";
 import {
@@ -17,8 +17,11 @@ import { getStoredTasksReturnPath } from "@/app/tasks/components/task-navigation
 import { useTasksReturnPath } from "@/app/tasks/components/use-tasks-return-path";
 import { BackLink } from "@/components/back-link";
 import { SokosumiIcon } from "@/components/masumi-logos";
-import { navigateBack } from "@/lib/navigation/navigate-back";
+import { navigateBack, openedFrom } from "@/lib/navigation/navigate-back";
 import { cn } from "@/lib/utils";
+
+const noSubscription = () => () => {};
+const noCalendarPath = () => null;
 
 /**
  * Mobile header leading slot (`md:hidden` size-10): the Sokosumi icon on a
@@ -33,9 +36,18 @@ export function HeaderLeadingControl(): React.ReactElement {
   const searchParams = useSearchParams();
   const t = useTranslations("App.Channels.MobileNav");
   const appBack = resolveMobileAppBackTarget(pathname, searchParams);
-  // Only a task's own page goes back to the Calendar it was opened from.
-  const allowCalendar = isTaskDetailPathname(pathname);
-  const tasksReturnPath = useTasksReturnPath({ allowCalendar });
+  // Only a task's own page goes back to the Calendar it was opened from. Read
+  // from this tab's history, not stored: the wider screens' button reads the
+  // stored path and stays on the board.
+  const readCalendarPath = () =>
+    isTaskDetailPathname(pathname) ? openedFrom("/calendar") : null;
+  const calendarPath = useSyncExternalStore(
+    noSubscription,
+    readCalendarPath,
+    noCalendarPath,
+  );
+  const boardPath = useTasksReturnPath();
+  const tasksReturnPath = calendarPath ?? boardPath;
   const agentUnavailable = useIsAgentUnavailable(
     getAgentJobsPathAgentId(pathname),
   );
@@ -63,12 +75,7 @@ export function HeaderLeadingControl(): React.ReactElement {
     // Read storage at click time: header stays mounted across list→detail,
     // so href state can lag behind TaskDetailLink writing the return path.
     event.preventDefault();
-    navigateBack(
-      router,
-      getStoredTasksReturnPath({
-        taskPath: allowCalendar ? pathname : undefined,
-      }),
-    );
+    navigateBack(router, readCalendarPath() ?? getStoredTasksReturnPath());
   }
 
   return (

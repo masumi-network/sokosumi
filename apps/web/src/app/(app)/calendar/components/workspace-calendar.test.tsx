@@ -58,41 +58,6 @@ vi.mock("next-intl", async () => {
       ),
   };
 });
-// Next's Link calls onNavigate only for a same-tab click under an app router;
-// this stand-in keeps that contract without one.
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    onClick,
-    onNavigate,
-    prefetch: _prefetch,
-    scroll: _scroll,
-    replace: _replace,
-    ...rest
-  }: React.ComponentProps<"a"> & {
-    href: string;
-    onNavigate?: (event: { preventDefault: () => void }) => void;
-    prefetch?: unknown;
-    scroll?: unknown;
-    replace?: unknown;
-  }) => (
-    <a
-      {...rest}
-      href={href}
-      onClick={(event) => {
-        onClick?.(event);
-        // The test never leaves the page; a browser would open a new tab.
-        event.preventDefault();
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-          return;
-        onNavigate?.({ preventDefault: () => undefined });
-      }}
-    >
-      {children}
-    </a>
-  ),
-}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, refresh: refreshMock }),
 }));
@@ -1304,37 +1269,6 @@ describe("WorkspaceCalendar", () => {
     expect(
       within(agenda).getByTestId("calendar-agenda-left-out"),
     ).toHaveTextContent('agenda.leftOut {"count":3}');
-  });
-
-  it("remembers the Calendar before opening a task, so the task's Back returns here", () => {
-    window.history.replaceState({}, "", "/calendar?view=agenda&timezone=UTC");
-    window.sessionStorage.clear();
-    renderCalendar("?view=agenda&timezone=UTC", {
-      prefs: prefs(["tasks"]),
-      items: [
-        {
-          ...ITEMS[0]!,
-          id: "run-at-1",
-          kind: "RUN_AT",
-          taskId: "task-9",
-          scheduledAt: new Date("2026-12-01T09:00:00.000Z"),
-        } as WorkspaceCalendarEntry,
-      ],
-    });
-    fireEvent.click(screen.getAllByTestId("calendar-agenda-row")[0]!);
-    const open = screen.getByRole("link", { name: "detail.openTask" });
-    // A new-tab click leaves this tab's Back alone.
-    fireEvent.click(open, { metaKey: true });
-    expect(
-      window.sessionStorage.getItem("sokosumi.tasks.returnPath"),
-    ).toBeNull();
-    fireEvent.click(open);
-    expect(window.sessionStorage.getItem("sokosumi.tasks.returnPath")).toBe(
-      "/calendar?view=agenda&timezone=UTC",
-    );
-    expect(window.sessionStorage.getItem("sokosumi.tasks.returnTask")).toBe(
-      "/tasks/task-9",
-    );
   });
 
   it("lays the phone out with three days, bars in Month and a sheet for details", () => {

@@ -63,6 +63,18 @@ describe("HeaderLeadingControl", () => {
     vi.unstubAllGlobals();
   });
 
+  function stubHistory(...paths: string[]) {
+    const entries = paths.map((path, index) => ({
+      key: `k${index}`,
+      url: `${window.location.origin}${path}`,
+      sameDocument: true,
+    }));
+    vi.stubGlobal("navigation", {
+      currentEntry: entries.at(-1),
+      entries: () => entries,
+    });
+  }
+
   it("keeps the newsletter project when returning from an issue", () => {
     mockPathname = "/newsletter/issues/issue-1";
     mockSearchParams = new URLSearchParams(
@@ -102,18 +114,6 @@ describe("HeaderLeadingControl", () => {
   });
 
   describe("room back, against the tab's history", () => {
-    function stubHistory(...paths: string[]) {
-      const entries = paths.map((path, index) => ({
-        key: `k${index}`,
-        url: `${window.location.origin}${path}`,
-        sameDocument: true,
-      }));
-      vi.stubGlobal("navigation", {
-        currentEntry: entries.at(-1),
-        entries: () => entries,
-      });
-    }
-
     // A pushed list would leave the room behind it: swipe back reopened it.
     it("pops back to the chat list the room was opened from", () => {
       mockPathname = "/chat/rooms/r1";
@@ -311,33 +311,36 @@ describe("HeaderLeadingControl", () => {
     );
   });
 
-  it.each([
-    { pathname: "/tasks/task-a", href: "/calendar?view=agenda" },
-    // Reached later from a notification or a pasted link.
-    { pathname: "/tasks/task-b", href: "/tasks" },
-    { pathname: "/tasks/archived", href: "/tasks" },
-  ])(
-    "goes back to the Calendar only from the task opened there ($pathname)",
-    async ({ pathname, href }) => {
-      window.sessionStorage.setItem(
-        TASKS_RETURN_PATH_SESSION_KEY,
-        "/calendar?view=agenda",
-      );
-      window.sessionStorage.setItem(
-        TASKS_RETURN_TASK_SESSION_KEY,
-        "/tasks/task-a",
-      );
-      mockPathname = pathname;
+  describe("a task's Back, against the tab's history", () => {
+    const CALENDAR = "/calendar?view=agenda";
+
+    it("pops back to the Calendar view the task was opened from", async () => {
+      mockPathname = "/tasks/task-a";
+      stubHistory(CALENDAR, "/tasks/task-a");
       render(<HeaderLeadingControl />);
 
-      await waitFor(() => {
-        expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
-          "href",
-          href,
-        );
-      });
-      fireEvent.click(screen.getByRole("link", { name: "back" }));
-      expect(routerReplaceMock).toHaveBeenCalledWith(href);
-    },
-  );
+      const back = screen.getByRole("link", { name: "back" });
+      await waitFor(() => expect(back).toHaveAttribute("href", CALENDAR));
+      fireEvent.click(back);
+      expect(routerBackMock).toHaveBeenCalledOnce();
+      expect(routerReplaceMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["reopened later", "/tasks/task-a", [CALENDAR, "/tasks/task-a", "/chat"]],
+      ["not on its own page", "/tasks/archived", [CALENDAR]],
+    ])("goes to the board from a task %s", (_, pathname, earlier) => {
+      // A Calendar stored for the task is for the wider screens' button.
+      window.sessionStorage.setItem(TASKS_RETURN_PATH_SESSION_KEY, CALENDAR);
+      window.sessionStorage.setItem(TASKS_RETURN_TASK_SESSION_KEY, pathname);
+      mockPathname = pathname;
+      stubHistory(...earlier, pathname);
+      render(<HeaderLeadingControl />);
+
+      const back = screen.getByRole("link", { name: "back" });
+      expect(back).toHaveAttribute("href", "/tasks");
+      fireEvent.click(back);
+      expect(routerReplaceMock).toHaveBeenCalledWith("/tasks");
+    });
+  });
 });

@@ -297,6 +297,30 @@ for (const { name, browserType, device } of PHONES) {
           lengthOnTask,
         );
 
+        // The same task opened directly in this tab goes up to Tasks.
+        await page.goto(`/tasks/${taskId}`);
+        await back.click();
+        await expect(page).toHaveURL(/\/tasks(\?.*)?$/);
+
+        // The phone's Back ends at 768px: from there a task opened from the
+        // Calendar goes back to Tasks, as before.
+        for (const [width, target] of [
+          [767, /\/calendar\?/],
+          [768, /\/tasks(\?.*)?$/],
+          [1440, /\/tasks(\?.*)?$/],
+        ] as const) {
+          await page.setViewportSize({ width, height: 1024 });
+          await page.goto(`/calendar?view=week&entry=${taskId}`);
+          await page.getByRole("link", { name: "Open task" }).click();
+          await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+          await (width < 768
+            ? back
+            : page.getByRole("link", { name: "Back to tasks", exact: true })
+          ).click();
+          await expect(page, `Back at ${width}px`).toHaveURL(target);
+        }
+        await page.setViewportSize(device.viewport);
+
         // The same task opened by a link in a new tab goes up to Tasks, and a
         // swipe back does not reopen it.
         const linked = await context.newPage();

@@ -17,18 +17,35 @@ function browserHistory(): BackHistory | undefined {
   return (window as Window & { navigation?: BackHistory }).navigation;
 }
 
+/** The entry under this page, when both are in this document. */
+function previousUrl(history: BackHistory | undefined): URL | null {
+  const current = history?.currentEntry;
+  if (!history || !current) return null;
+  const entries = history.entries();
+  const previous = entries[entries.findIndex((e) => e.key === current.key) - 1];
+  return previous?.sameDocument && previous.url ? new URL(previous.url) : null;
+}
+
+/**
+ * `pathname` with its query when this page was opened from it, else null. An
+ * address opened directly starts a new document, so it was opened from nothing.
+ */
+export function openedFrom(
+  pathname: string,
+  history: BackHistory | undefined = browserHistory(),
+): string | null {
+  const from = previousUrl(history);
+  return from?.pathname === pathname ? `${pathname}${from.search}` : null;
+}
+
 /**
  * True when the entry before this page is `href`'s page, in this document.
  * A query `href` names (a project scope, a list view) must match too.
  */
 function cameFrom(href: string, history: BackHistory | undefined): boolean {
-  const current = history?.currentEntry;
-  if (!history || !current?.url) return false;
-  const entries = history.entries();
-  const previous = entries[entries.findIndex((e) => e.key === current.key) - 1];
-  if (!previous?.sameDocument || !previous.url) return false;
-  const from = new URL(previous.url);
-  const to = new URL(href, current.url);
+  const from = previousUrl(history);
+  if (!from) return false;
+  const to = new URL(href, from);
   return (
     from.pathname === to.pathname && (!to.search || from.search === to.search)
   );

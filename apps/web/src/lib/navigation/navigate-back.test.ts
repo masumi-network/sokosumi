@@ -1,7 +1,7 @@
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { describe, expect, it, vi } from "vitest";
 
-import { type BackHistory, navigateBack } from "./navigate-back";
+import { type BackHistory, navigateBack, openedFrom } from "./navigate-back";
 
 const ORIGIN = "https://app.example.com";
 
@@ -119,5 +119,34 @@ describe("navigateBack", () => {
 
     expect(replace).toHaveBeenCalledWith("/chat");
     expect(back).not.toHaveBeenCalled();
+  });
+});
+
+describe("openedFrom", () => {
+  const task = "/tasks/t1";
+  it.each<[string, string | null, Parameters<typeof history>]>([
+    [
+      "opened there",
+      "/calendar?view=agenda",
+      ["/chat", "/calendar?view=agenda", task],
+    ],
+    [
+      "opened directly in the same tab",
+      null,
+      [{ url: "/calendar?view=agenda", sameDocument: false }, task],
+    ],
+    [
+      "reopened from another page",
+      null,
+      ["/calendar?view=agenda", task, "/notifications", task],
+    ],
+    ["the tab's first page", null, [task]],
+    ["opened from a page below it", null, ["/calendar/connections", task]],
+  ])("reads a task %s", (_, from, entries) => {
+    expect(openedFrom("/calendar", history(...entries))).toBe(from);
+  });
+
+  it("answers null without the Navigation API", () => {
+    expect(openedFrom("/calendar", undefined)).toBeNull();
   });
 });
