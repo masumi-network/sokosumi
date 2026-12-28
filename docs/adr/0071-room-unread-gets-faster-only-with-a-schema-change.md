@@ -1,11 +1,11 @@
 # Room unread gets faster only with a schema change
 
-- Status: Accepted
+- Status: Accepted. The schema change is in place, see [Implementation](#implementation).
 - Date: 2026-11-17
 
-`sqlUnreadRoomMessages` in `apps/core/src/routes/v1/chats/rooms/room-unread.ts` finds a viewer's **Room unread** messages. One fragment feeds two callers: `getChatRoomUnreadCounts` and `getChatRoomFirstUnreadMessage`, which places the **Unread divider**. A message counts from `sqlMessageAttentionAt`: the later of its `createdAt` and the `updatedAt` of a `responded` `chat_room_mention` that names it as `responseMessageId`. An answer can arrive after the last read on a message created before it, so the query checks every top-level message in the room, read or not, with one mention lookup each.
+`sqlUnreadChannelMessagesCtes` in `apps/core/src/routes/v1/chats/rooms/room-unread.ts` finds a viewer's **Room unread** messages. One fragment feeds two callers: `getChatRoomUnreadCounts` and `getChatRoomFirstUnreadMessage`, which places the **Unread divider**. A message counts from `sqlMessageAttentionAt`: the later of its `createdAt` and the `updatedAt` of a `responded` `chat_room_mention` that names it as `responseMessageId`. An answer can arrive after the last read on a message created before it, so the query checked every top-level message in the room, read or not, with one mention lookup each.
 
-`chat_room_mention` has no `roomId` and no index on `updatedAt`. So the query cannot find answers that arrived after the Room's last read without visiting every read message or every mention.
+`chat_room_mention` had no `roomId` and no index on `updatedAt`. So the query could not find answers that arrived after the Room's last read without visiting every read message or every mention.
 
 ## Decisions
 
@@ -22,3 +22,10 @@
 - A slow Room unread is not fixed in SQL alone. Propose a schema change first.
 - Time any change on both callers, because they share one fragment.
 - Base a production performance claim on an `EXPLAIN` of the query Core runs, not on a rewritten copy.
+
+## Implementation
+
+- `chat_room_mention."roomId"` is the Room of the answer, or of the asking message until there is one. The trigger `chat_room_mention_set_room` sets it for every writer. Core never writes it.
+- A partial index on `("roomId", "updatedAt")` holds the responded mentions. The query starts from it and looks up only the messages answered since the last read. Keep both `OFFSET 0`: without either one, PostgreSQL scans all messages or all mentions.
+- Every write that sets a mention's `updatedAt` now adds an entry to each of the table's indexes, because an indexed column changes.
+- Thread unread still checks every reply.

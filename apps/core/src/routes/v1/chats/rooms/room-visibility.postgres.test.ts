@@ -369,6 +369,8 @@ describe.skipIf(!enabled)("sidebar rooms against PostgreSQL", () => {
       await tx.chatRoomMention.create({
         data: {
           messageId: sourceTop,
+          // Triggers are off here, so the fixture sets the room itself.
+          roomId,
           coworkerId,
           status: "responded",
           responseMessageId: latePlaceholderTop,

@@ -202,9 +202,10 @@ function sqlTargetRoomsCte(roomIds: string[], userId: string): Prisma.Sql {
  *    scan when estimating `(metadata -> 'groupNameChange') IS NULL`.
  * 2. `late`: rare Thought placeholders created at/before `lastReadAt` whose
  *    `chat_room_mention` reached `status = 'responded'` after `lastReadAt`.
- *    Only coworker/Soko Bot messages (`senderUserId IS NULL`) in rooms with a
- *    non-null `lastReadAt` probe `chat_room_mention_responseMessageId_key` via
- *    `INNER JOIN LATERAL`.
+ *    Starts from the mentions answered since `lastReadAt`, through the partial
+ *    index on `(roomId, updatedAt)`, so read history costs nothing (ADR-0071).
+ *    Both `OFFSET 0` keep that order: without them PostgreSQL misjudges the
+ *    filters and scans all messages or all mentions.
  */
 function sqlUnreadChannelMessagesCtes(
   roomIds: string[],
@@ -233,24 +234,26 @@ function sqlUnreadChannelMessagesCtes(
       SELECT tr."roomId", late.id, late."createdAt"
       FROM target_rooms tr
       CROSS JOIN LATERAL (
+        SELECT response_mention."responseMessageId"
+        FROM ${sharedTable("chat_room_mention")} response_mention
+        WHERE response_mention."roomId" = tr."roomId"
+          AND response_mention.status = 'responded'
+          AND response_mention."responseMessageId" IS NOT NULL
+          AND response_mention."updatedAt" > tr."rawLastReadAt"
+        OFFSET 0
+      ) answered
+      CROSS JOIN LATERAL (
         SELECT message.id, message."createdAt"
         FROM ${sharedTable("chat_room_message")} message
-        INNER JOIN LATERAL (
-          SELECT response_mention."updatedAt"
-          FROM ${sharedTable("chat_room_mention")} response_mention
-          WHERE response_mention."responseMessageId" = message.id
-            AND response_mention.status = 'responded'
-            AND response_mention."updatedAt" > tr."rawLastReadAt"
-          LIMIT 1
-        ) response_mention ON true
-        WHERE message."roomId" = tr."roomId"
+        WHERE message.id = answered."responseMessageId"
+          AND message."roomId" = tr."roomId"
           AND message."parentMessageId" IS NULL
           AND message."deletedAt" IS NULL
           AND message."senderUserId" IS NULL
           AND message."createdAt" <= tr."rawLastReadAt"
           AND message."metadata"->'groupNameChange' IS NULL
+        OFFSET 0
       ) late
-      WHERE tr."rawLastReadAt" IS NOT NULL
     ),
     channel_unread AS (
       SELECT "roomId", COUNT(*)::int AS "unreadCount"

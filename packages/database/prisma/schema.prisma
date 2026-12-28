@@ -5372,6 +5372,10 @@ model ChatRoomMention {
   messageId String          @db.Uuid
   message   ChatRoomMessage @relation("ChatRoomMentionSource", fields: [messageId], references: [id], onDelete: Cascade)
 
+  /// Room of the answer, or of `message` until there is one. Set only by the
+  /// SQL trigger `chat_room_mention_set_room`; writers leave it out.
+  roomId String? @db.Uuid
+
   /// Exactly one of coworkerId / sokoBotId (DB check).
   coworkerId String?
   coworker   Coworker? @relation(fields: [coworkerId], references: [id], onDelete: Cascade)
@@ -5420,6 +5424,7 @@ model ChatRoomMention {
   @@unique([messageId, sokoBotId])
   @@index([coworkerId, status])
   @@index([sokoBotId, status])
+  @@index([roomId, updatedAt], where: { status: "responded", responseMessageId: { not: null } })
   @@map("chat_room_mention")
 }
 
