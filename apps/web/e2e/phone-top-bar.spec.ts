@@ -147,6 +147,42 @@ for (const workspace of [LONG_NAME, PERSONAL]) {
       }
     }
 
+    // Menu's links keep the project picked on Tasks, so Menu shows it. The
+    // narrowest phones have no ×: the sheet's All projects clears it there.
+    await page.setViewportSize({ width: 320, height: 812 });
+    const menu = page.getByTestId("you-page");
+    const scopedLinks = menu.locator(`a[href*="projectId=${projectId}"]`);
+    await page.goto(`/tasks?projectId=${projectId}`);
+    await expect(projectFilter(page)).toHaveAccessibleName(
+      `Projekt: ${PROJECT}`,
+    );
+    await page
+      .getByRole("navigation", { name: "Hauptnavigation" })
+      .getByRole("link", { name: "Menü" })
+      .click();
+    await expect(page).toHaveURL(/\/you$/);
+    const scopedRows = ["task-manager", "calendar", "social", "drive"];
+    for (const row of scopedRows)
+      await expect(menu.getByTestId(`you-${row}`)).toHaveAttribute(
+        "href",
+        new RegExp(`projectId=${projectId}`),
+      );
+    await expect(projectFilter(page)).toBeVisible();
+    await expect(page.getByTestId("project-scope-chip-clear")).toBeHidden();
+    await expectRowFits(page, "/you with a project at 320px");
+    await projectFilter(page).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("option", { name: "Alle Projekte" })
+      .click();
+    await expect(scopedLinks).toHaveCount(0);
+    for (const row of scopedRows)
+      await expect(menu.getByTestId(`you-${row}`)).not.toHaveAttribute(
+        "href",
+        /projectId/,
+      );
+    await expect(projectFilter(page)).toBeHidden();
+
     // Tasks hides the bar's New task button; its shortcut still works.
     await page.goto("/tasks");
     await expect(newTaskButtons(page)).toHaveCount(1);

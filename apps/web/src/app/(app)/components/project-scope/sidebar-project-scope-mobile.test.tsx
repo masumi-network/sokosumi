@@ -198,6 +198,7 @@ beforeEach(() => {
   );
   vi.stubGlobal("fetch", mocks.fetch);
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -349,6 +350,48 @@ describe("sidebar project scope chip", () => {
       expect(chip().closest(".hidden") === null).toBe(shown);
     },
   );
+
+  describe("on Menu, whose links keep the picked project", () => {
+    /** Picks a project on Tasks, then opens Menu. */
+    function openMenuWithProject() {
+      mocks.search = "projectId=p-1";
+      const view = renderHarness();
+      mocks.pathname = "/you";
+      mocks.search = "";
+      view.setChip(true);
+      // happy-dom has no layout, so `hidden` says whether the chip has a box.
+      vi.spyOn(chip(), "getClientRects").mockImplementation(
+        () =>
+          ({
+            length: chip().closest(".hidden") ? 0 : 1,
+          }) as unknown as DOMRectList,
+      );
+    }
+
+    it("shows the chip, and the sheet's All projects clears it", async () => {
+      const user = userEvent.setup();
+      mocks.isMobile = true;
+      openMenuWithProject();
+      await waitFor(() => expect(chip()).toHaveAccessibleName("label: Acme"));
+      expect(chip().closest(".hidden")).toBeNull();
+
+      await user.click(chip());
+      await user.click(await screen.findByTestId("project-scope-all"));
+
+      await waitFor(() => expect(chip().closest(".hidden")).not.toBeNull());
+      expect(chip()).toHaveAccessibleName("label: allProjects");
+    });
+
+    it("moves focus to the header when the × hides the chip", async () => {
+      const user = userEvent.setup();
+      openMenuWithProject();
+
+      await user.click(screen.getByTestId("project-scope-chip-clear"));
+
+      expect(chip().closest(".hidden")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "header-home" })).toHaveFocus();
+    });
+  });
 
   // The picker still offers All projects there.
   it("drops the × on the narrowest phones, for Back's name", () => {

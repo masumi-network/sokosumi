@@ -4,6 +4,7 @@ import { ChevronsUpDown, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef } from "react";
 import { useChromePathname } from "@/app/chat/components/room-cache-provider";
+import { MENU_PATH } from "@/app/components/mobile-app-chrome";
 import { isProjectScopedPath } from "@/app/components/project-scope/project-scope-href";
 import { ProjectScopeMenu } from "@/app/components/project-scope/project-scope-menu";
 import { returnFocusTo } from "@/app/components/project-scope/use-project-scope";
@@ -44,8 +45,9 @@ import {
 
 /**
  * Below md: a compact scope chip in the header that opens a bottom sheet, on
- * the pages the project filter changes. While a project is picked, an × beside
- * it returns to All projects.
+ * the pages the project filter changes, and on Menu while a picked project
+ * scopes its links. While a project is picked, an × beside it returns to All
+ * projects.
  * A page that needs a project opens the same sheet (`openProjectScope`); a
  * required ask keeps it open on a tap outside.
  */
@@ -63,6 +65,10 @@ export function SidebarScopeMobileChip() {
   const chipRef = useRef<HTMLButtonElement>(null);
   const clearScope = useClearScope(chipRef);
 
+  const shown =
+    isProjectScopedPath(pathname) ||
+    (pathname === MENU_PATH && projectId !== null);
+
   useSidebarScopeMobileReset();
 
   return (
@@ -72,7 +78,7 @@ export function SidebarScopeMobileChip() {
           "flex shrink-0 md:hidden",
           // Hidden, not unmounted: other controls open the sheet and the
           // dialog through the store.
-          !isProjectScopedPath(pathname) && "hidden",
+          !shown && "hidden",
         )}
       >
         <Sheet open={open} onOpenChange={setScopeSheetOpen}>
@@ -115,7 +121,7 @@ export function SidebarScopeMobileChip() {
             onInteractOutside={(event) => {
               if (required) event.preventDefault();
             }}
-            // Off the filtered pages the chip is hidden, so another control opened this.
+            // A hidden chip, as after All projects on Menu, cannot take focus.
             onCloseAutoFocus={(event) => returnFocusTo(chipRef.current)(event)}
             className="max-h-[85dvh] gap-0 overflow-hidden rounded-t-xl pb-[env(safe-area-inset-bottom)] motion-reduce:animate-none motion-reduce:transition-none"
           >
