@@ -539,7 +539,7 @@ test("create, rename, archive, restore and complete a task", async ({
   // Back on the board: a card without tags has no empty tags line. Only
   // cards count: the task page stays in the DOM, hidden, and its Auto
   // tags section can say "No tags yet".
-  await page.getByRole("link", { name: /^Back( to tasks)?$/ }).click();
+  await page.getByRole("link", { name: /^Back( to tasks)?$/i }).click();
   const task = page.getByRole("link", { name: LONG_NAME });
   await expect(task).toBeVisible();
   await expect(

@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-
+import { emptyBoardNewTask } from "./first-task.ts";
 import {
   collectPageErrors,
   expectNoSidewaysScroll,
@@ -30,10 +30,7 @@ async function openNewTask(
   taskName?: string,
 ) {
   if (taskName) {
-    await page
-      .getByRole("main")
-      .getByRole("button", { name: "New task" })
-      .click();
+    await emptyBoardNewTask(page).click();
   } else {
     if (size === "tablet") {
       await page.getByRole("button", { name: "Show sidebar" }).click();
