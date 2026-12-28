@@ -374,7 +374,10 @@ const NOT_HANDED = {
   files: [],
 };
 
-const postedFileSchema = z.object({ fileId: z.string() });
+const postedFileSchema = z.object({
+  roomId: z.string(),
+  fileId: z.string().nullable(),
+});
 
 /**
  * Files a platform admin posted as Cuso (`POST_MESSAGE`, after a failed turn),
@@ -386,21 +389,31 @@ async function adminPostedWork(
   userId: string,
   since: Date,
 ): Promise<CmoChatWorkItem[]> {
-  const posts = await prisma.sokoBotAdminAction.findMany({
-    where: {
-      sokoBotId: cuso.sokoBotId,
-      action: ADMIN_POST_MESSAGE_ACTION,
-      status: "SUCCEEDED",
-      createdAt: { gte: since },
-    },
-    orderBy: { createdAt: "desc" },
-    take: CMO_CHAT_WORK_SHOWN,
-    select: { targetId: true, createdAt: true, after: true },
-  });
+  const [posts, bot] = await Promise.all([
+    prisma.sokoBotAdminAction.findMany({
+      where: {
+        sokoBotId: cuso.sokoBotId,
+        action: ADMIN_POST_MESSAGE_ACTION,
+        status: "SUCCEEDED",
+        createdAt: { gte: since },
+      },
+      orderBy: { createdAt: "desc" },
+      take: CMO_CHAT_WORK_SHOWN,
+      select: { targetId: true, createdAt: true, after: true },
+    }),
+    prisma.sokoBot.findUnique({
+      where: { id: cuso.sokoBotId },
+      select: { sharedRoomId: true },
+    }),
+  ]);
+  // Only posts into CMO's chat, Cuso's shared room: one into another room
+  // of his is not this chat's work.
+  const roomId = bot?.sharedRoomId;
+  if (!roomId) return [];
   const posted = posts.flatMap(({ targetId, createdAt, after }) => {
-    const fileId = postedFileSchema.safeParse(after).data?.fileId;
-    return targetId && fileId
-      ? [{ messageId: targetId, fileId, createdAt }]
+    const post = postedFileSchema.safeParse(after).data;
+    return targetId && post?.fileId && post.roomId === roomId
+      ? [{ messageId: targetId, fileId: post.fileId, createdAt }]
       : [];
   });
   if (posted.length === 0) return [];
@@ -408,6 +421,7 @@ async function adminPostedWork(
     prisma.chatRoomMessage.findMany({
       where: {
         id: { in: posted.map((post) => post.messageId) },
+        roomId,
         deletedAt: null,
       },
       select: { id: true },

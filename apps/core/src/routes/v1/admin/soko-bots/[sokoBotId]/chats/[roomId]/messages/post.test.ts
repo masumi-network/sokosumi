@@ -17,7 +17,7 @@ const { authContextState, db, tx, resolveReference, publish, notify } =
     const tx = {
       chatRoomMessage: { upsert: vi.fn() },
       chatRoom: { update: vi.fn() },
-      sokoBotAdminAction: { createMany: vi.fn() },
+      sokoBotAdminAction: { create: vi.fn() },
     };
     return {
       authContextState: { current: {} as AuthenticationContext },
@@ -222,19 +222,16 @@ describe("admin post as Soko Bot", () => {
         },
       }),
     );
-    expect(tx.sokoBotAdminAction.createMany).toHaveBeenCalledWith({
-      data: [
-        expect.objectContaining({
-          operationId: "post-message:op-1",
-          status: "SUCCEEDED",
-          action: "POST_MESSAGE",
-          operatorId: "user_admin",
-          userId: "user_admin",
-          targetId: MESSAGE_ID,
-          after: { roomId: ROOM_ID, fileId: FILE_ID },
-        }),
-      ],
-      skipDuplicates: true,
+    expect(tx.sokoBotAdminAction.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        operationId: `post-message:${BOT_ID}:${ROOM_ID}:op-1`,
+        status: "SUCCEEDED",
+        action: "POST_MESSAGE",
+        operatorId: "user_admin",
+        userId: "user_admin",
+        targetId: MESSAGE_ID,
+        after: { roomId: ROOM_ID, fileId: FILE_ID },
+      }),
     });
     expect(publish).toHaveBeenCalledWith(MESSAGE_ID, "create");
     expect(notify).toHaveBeenCalledWith({
@@ -263,6 +260,16 @@ describe("admin post as Soko Bot", () => {
       data: { replayed: true, message: { id: MESSAGE_ID } },
     });
     expect(tx.chatRoomMessage.upsert).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("fails the post, not the audit, when the audit row already exists", async () => {
+    tx.sokoBotAdminAction.create.mockRejectedValueOnce(
+      Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
+    );
+    expect((await post()).status).toBeGreaterThanOrEqual(400);
+    // Rolled back with the transaction: nothing announced.
     expect(publish).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
   });

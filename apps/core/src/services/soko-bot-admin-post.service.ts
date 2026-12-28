@@ -216,9 +216,9 @@ export async function postAdminSokoBotMessage(input: {
     ? await fileSnapshot({
         fileId: input.fileId,
         workspaceId: bot.workspaceId,
-        // The card is captured as someone who reads this chat: the owner, or
-        // on a shared bot the room's first member. Each reader is checked
-        // again when the card is shown.
+        // The file must be in the bot's workspace and readable by someone who
+        // reads this chat: the owner, or on a shared bot the room's first
+        // member. Each reader is checked again when the card is shown.
         readerUserId: bot.userId ?? room.userMembers[0]?.userId,
       })
     : null;
@@ -235,23 +235,23 @@ export async function postAdminSokoBotMessage(input: {
         }
       : {}),
     onPosted: async (tx, postedId) => {
-      await tx.sokoBotAdminAction.createMany({
-        data: [
-          {
-            operationId: `post-message:${input.operationId}`,
-            status: "SUCCEEDED",
-            sokoBotId: bot.id,
-            // The bot's owner; a shared bot has none, so the operator stands in.
-            userId: isPersonalSokoBot(bot) ? bot.userId : input.operatorId,
-            operatorId: input.operatorId,
-            action: ADMIN_POST_MESSAGE_ACTION,
-            targetId: postedId,
-            reason: input.reason,
-            after: { roomId: room.id, fileId: input.fileId ?? null },
-            ...(input.requestId ? { requestId: input.requestId } : {}),
-          },
-        ],
-        skipDuplicates: true,
+      // Scoped like the message's key (per room), so the same operationId in
+      // another room still gets its row. A replay returned above, so a clash
+      // here is a real duplicate and fails the post rather than dropping it.
+      await tx.sokoBotAdminAction.create({
+        data: {
+          operationId: `post-message:${bot.id}:${room.id}:${input.operationId}`,
+          status: "SUCCEEDED",
+          sokoBotId: bot.id,
+          // The bot's owner; a shared bot has none, so the operator stands in.
+          userId: isPersonalSokoBot(bot) ? bot.userId : input.operatorId,
+          operatorId: input.operatorId,
+          action: ADMIN_POST_MESSAGE_ACTION,
+          targetId: postedId,
+          reason: input.reason,
+          after: { roomId: room.id, fileId: input.fileId ?? null },
+          ...(input.requestId ? { requestId: input.requestId } : {}),
+        },
       });
     },
   });

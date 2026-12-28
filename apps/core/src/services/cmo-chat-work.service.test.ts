@@ -16,7 +16,7 @@ const {
   db: {
     sokoBotToolCall: { findMany: vi.fn(), findFirst: vi.fn() },
     sokoBotTurn: { findMany: vi.fn() },
-    sokoBot: { findUniqueOrThrow: vi.fn() },
+    sokoBot: { findUniqueOrThrow: vi.fn(), findUnique: vi.fn() },
     projectImageJob: { findMany: vi.fn() },
     task: { findMany: vi.fn(), findFirst: vi.fn() },
     job: { findMany: vi.fn() },
@@ -263,9 +263,24 @@ describe("listCmoChatWork", () => {
         after: { roomId: "room-1", fileId: "file-1" },
       },
       // Text only: nothing to show.
-      { targetId: "message-3", createdAt: now, after: { fileId: null } },
+      {
+        targetId: "message-3",
+        createdAt: now,
+        after: { roomId: "room-1", fileId: null },
+      },
+      // Another room of Cuso's: not CMO's chat.
+      {
+        targetId: "message-4",
+        createdAt: now,
+        after: { roomId: "room-2", fileId: "file-1" },
+      },
     ]);
-    db.chatRoomMessage.findMany.mockResolvedValue([{ id: "message-1" }]);
+    db.sokoBot.findUnique.mockResolvedValue({ sharedRoomId: "room-1" });
+    // Message 4 is live too: only its room keeps it out.
+    db.chatRoomMessage.findMany.mockResolvedValue([
+      { id: "message-1" },
+      { id: "message-4" },
+    ]);
     liveResources.mockResolvedValue([
       {
         id: "file-1",
