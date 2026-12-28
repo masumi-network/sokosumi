@@ -97,6 +97,20 @@ test("a new visitor signs up and meets their Soko Bot", async ({
   await page.getByRole("link", { name: "Create account" }).click();
   await expectStep(page, /\/signup/, "Create your account");
   const signupLogo = await logoBox(page);
+  // "Already have an account? Log in" reads as one line, like Log in's
+  // "Don't have an account? Register", at every size.
+  const [askBox, logInBox] = await Promise.all([
+    page.getByText("Already have an account?").boundingBox(),
+    page.getByRole("link", { name: "Log in" }).boundingBox(),
+  ]);
+  assert.ok(
+    askBox &&
+      logInBox &&
+      Math.abs(
+        askBox.y + askBox.height / 2 - (logInBox.y + logInBox.height / 2),
+      ) < 4,
+    "Register's log-in prompt and link share a line",
+  );
 
   // The chip is named by the address it shows, then what it does.
   await page
@@ -214,6 +228,31 @@ test("a new visitor signs up and meets their Soko Bot", async ({
       (frame?.x ?? 0) + (frame?.width ?? 0),
     );
   assert.equal(sticking, 0, "no studio control sticks out of its frame");
+  // A colour that would clash with the other picks is not shown at all;
+  // every colour left is a full-size swatch you can pick.
+  // All rows together offer 9 backgrounds and 11 + 11 colours.
+  let shown = 0;
+  for (const group of ["Background", "Animal colour", "Second colour"]) {
+    const swatches = await page
+      .getByRole("radiogroup", { name: group })
+      .locator("[role=radio]")
+      .evaluateAll((els) =>
+        els.map((el) => ({
+          disabled: (el as HTMLButtonElement).disabled,
+          width: el.getBoundingClientRect().width,
+        })),
+      );
+    shown += swatches.length;
+    const width = Math.max(...swatches.map((s) => s.width));
+    for (const swatch of swatches) {
+      assert.ok(!swatch.disabled, `${group}: no greyed-out colour`);
+      assert.ok(
+        swatch.width >= width - 0.5,
+        `${group}: every colour is full size`,
+      );
+    }
+  }
+  assert.ok(shown < 9 + 11 + 11, "clashing colours are hidden");
   // The big preview is now above the screen; a small live one beside Back
   // and Create shows each pick, and leaves with the fold.
   const mini = create.locator("xpath=..").locator("img");
