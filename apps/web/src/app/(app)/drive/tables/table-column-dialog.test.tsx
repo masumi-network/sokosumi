@@ -89,6 +89,38 @@ describe("TableColumnDialog default value", () => {
     expect(sentColumns()[0]).toHaveProperty("defaultValue", 1);
   });
 
+  it("saves a text default that counts up, after refusing one without a number", async () => {
+    f.update.mockResolvedValue({});
+    open({ ...status, type: "text", options: [] });
+    fireEvent.click(screen.getByRole("checkbox", { name: "countUp" }));
+    const first = screen.getByLabelText("countFirst");
+    fireEvent.change(first, { target: { value: "INV" } });
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+    expect(first).toHaveAccessibleDescription(/countInvalid/);
+    expect(f.update).not.toHaveBeenCalled();
+    fireEvent.change(first, { target: { value: "INV-0001" } });
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+    await waitFor(() => expect(f.update).toHaveBeenCalled());
+    expect(sentColumns()[0]).toHaveProperty("defaultValue", {
+      countFrom: "INV-0001",
+    });
+  });
+
+  it("opens a counting default as one, and turning it off keeps the text", async () => {
+    f.update.mockResolvedValue({});
+    open({
+      ...status,
+      type: "text",
+      options: [],
+      defaultValue: { countFrom: "INV-0001" },
+    });
+    expect(screen.getByLabelText("countFirst")).toHaveValue("INV-0001");
+    fireEvent.click(screen.getByRole("checkbox", { name: "countUp" }));
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+    await waitFor(() => expect(f.update).toHaveBeenCalled());
+    expect(sentColumns()[0]).toHaveProperty("defaultValue", "INV-0001");
+  });
+
   it("leaves an untouched default out, so a retry after a conflict keeps the newer one", async () => {
     f.update
       .mockRejectedValueOnce({ error: "Conflict" })

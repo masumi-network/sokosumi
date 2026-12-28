@@ -8,6 +8,7 @@ import {
   createDataTableWithDefaultsSchema,
   tableBatchSchema,
   tableColumnWithDefaultInputSchema,
+  tableCount,
   tableEvidenceSchema,
   tableInsertRowSchema,
   tableMutationSchema,
@@ -372,7 +373,8 @@ function assertDefaultFits(
   column: z.output<typeof tableColumnWithDefaultInputSchema> & { id: string },
   defaultValue: unknown,
 ) {
-  if (defaultValue == null) return;
+  if (defaultValue == null || tableCount({ type: column.type, defaultValue }))
+    return;
   const parsed = tableValuesSchema.safeParse({ [column.id]: defaultValue });
   try {
     if (!parsed.success) throw new Error();
@@ -394,6 +396,34 @@ function rowData({
     values: jsonInput(values),
     evidence: jsonInput(evidence),
   };
+}
+/**
+ * The highest number each counting column holds, archived rows included, so a
+ * deleted row's number is not given out again. Two writers never read the same
+ * one: every batch also updates its table, inside a serializable transaction.
+ */
+async function highestCounts(
+  tx: Prisma.TransactionClient,
+  tableId: string,
+  columns: readonly { id: string; type: string; defaultValue?: unknown }[],
+): Promise<Map<string, number>> {
+  const highest = new Map<string, number>();
+  for (const column of columns) {
+    const count = tableCount(column);
+    if (!count) continue;
+    const [row] = await tx.$queryRaw<Array<{ max: number | null }>>(
+      PrismaRaw.sql`
+        SELECT MAX(CASE WHEN n ~ '^[0-9]{1,15}$' THEN n::bigint END)::double precision AS max
+        FROM (
+          SELECT substr("values" ->> ${column.id}, length(${count.prefix}::text) + 1) AS n
+          FROM ${sharedTable("table_row")}
+          WHERE "tableId" = ${tableId}::uuid AND starts_with("values" ->> ${column.id}, ${count.prefix}::text)
+        ) AS counted
+      `,
+    );
+    if (row?.max != null) highest.set(column.id, row.max);
+  }
+  return highest;
 }
 function assertEditable(table: { archivedAt: Date | null }) {
   if (table.archivedAt) throw conflict("Restore this table before editing");
@@ -500,9 +530,13 @@ export async function createDataTable(
       }));
       for (const column of parsedColumns)
         assertDefaultFits(column, column.defaultValue);
-      const rows = body.rows.map((row) => ({
+      const values = withColumnDefaults(
+        parsedColumns,
+        body.rows.map((row) => row.values),
+      );
+      const rows = body.rows.map((row, index) => ({
         ...row,
-        values: withColumnDefaults(parsedColumns, row.values),
+        values: values[index]!,
       }));
       for (const row of rows)
         validateTableValues(parsedColumns, row.values, row.evidence);
@@ -947,11 +981,13 @@ export async function batchTableRows(
         );
       const rows = [];
       const audit: Prisma.TableChangeCreateManyInput[] = [];
-      for (const insert of body.insert) {
-        const row = {
-          ...insert,
-          values: withColumnDefaults(columns, insert.values),
-        };
+      const inserted = withColumnDefaults(
+        columns,
+        body.insert.map((row) => row.values),
+        body.insert.length ? await highestCounts(tx, id, columns) : undefined,
+      );
+      for (const [index, insert] of body.insert.entries()) {
+        const row = { ...insert, values: inserted[index]! };
         validateTableValues(columns, row.values, row.evidence);
         const created = await tx.tableRow.create({
           data: { ...rowData(row), tableId: id },

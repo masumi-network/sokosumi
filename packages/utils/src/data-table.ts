@@ -56,12 +56,26 @@ export const tableColumnInputSchema = z.object({
   wrap: z.boolean().nullable().optional(),
 });
 /**
+ * A default that counts up: the first value, whose ending digits rise by one
+ * for each new row while the text before them repeats ("INV-0001").
+ */
+export const tableCountDefaultSchema = z.object({
+  countFrom: z
+    .string()
+    .max(200)
+    .regex(/^(?:.*\D)?\d{1,9}$/),
+});
+export const tableColumnDefaultSchema = z.union([
+  tableValueSchema,
+  tableCountDefaultSchema,
+]);
+/**
  * A column as people write it: adds the value a new row starts with when it
  * leaves the column out. Omitted keeps the stored default, null clears it.
  * Soko Bot writes use `tableColumnInputSchema`, so they never change it.
  */
 export const tableColumnWithDefaultInputSchema = tableColumnInputSchema.extend({
-  defaultValue: tableValueSchema.optional(),
+  defaultValue: tableColumnDefaultSchema.optional(),
 });
 export const tableFilterSchema = z.object({
   columnId: z.uuid(),

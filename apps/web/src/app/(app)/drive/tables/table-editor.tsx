@@ -5,7 +5,7 @@ import type {
   TableRow,
   TableView,
 } from "@sokosumi/core-client";
-import { encodeTableCsv } from "@sokosumi/utils";
+import { encodeTableCsv, tableCount } from "@sokosumi/utils";
 import {
   type InfiniteData,
   useInfiniteQuery,
@@ -478,7 +478,9 @@ function TableWorkspace({
       frozen: Math.min(prefs.frozen, columns.length),
     }),
     columns,
-    storedColumnIds: writableColumns.map((column) => column.id),
+    storedColumnIds: writableColumns
+      .filter((column) => !tableCount(column))
+      .map((column) => column.id),
     readOnly: !!table.archivedAt || archivedRows,
     canMoveRows: !definition.sort && !definition.filters?.length,
     hasMore: !!rows.hasNextPage,
