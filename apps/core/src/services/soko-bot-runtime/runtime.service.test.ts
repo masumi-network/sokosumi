@@ -3166,7 +3166,9 @@ describe("SokoBotRuntimeService authorization", () => {
         events: [],
       },
     ]);
-    taskCountMock.mockResolvedValue(1);
+    taskGroupByMock.mockResolvedValueOnce([
+      { status: "DRAFT", _count: { _all: 1 } },
+    ]);
     // Two debits and a refund: only what was billed counts.
     taskChargeEventsMock.mockResolvedValueOnce([
       {
@@ -3206,9 +3208,10 @@ describe("SokoBotRuntimeService authorization", () => {
         },
       ],
       total: 1,
-      byStatus: {},
+      byStatus: { DRAFT: 1 },
     });
-    const { where } = taskCountMock.mock.calls[0][0];
+    // The counts and the page read the same filter.
+    const { where } = taskGroupByMock.mock.calls[0][0];
     // The description a reader sees: a hit only in the hidden `seo_audit` line is no hit.
     // The same rule applies to the continuation's `seo_crawl_next` line.
     // `seo_job` rows also need a visible-text check now that machine lines are hidden.
@@ -3251,7 +3254,9 @@ describe("SokoBotRuntimeService authorization", () => {
         { assigneeId: null, assigneeUserId: null, assigneeSokoBotId: null },
       ]),
     );
-    expect(taskCountMock).toHaveBeenCalledWith({ where });
+    expect(taskFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where }),
+    );
   });
 
   it("lists one Task's sub-tasks in checklist order and marks them (SOKD-279)", async () => {
@@ -3307,7 +3312,6 @@ describe("SokoBotRuntimeService authorization", () => {
         events: [],
       },
     ]);
-    taskCountMock.mockResolvedValue(1);
 
     const result = await new SokoBotRuntimeService().executeTool({
       ...SCOPE,
@@ -3359,7 +3363,6 @@ describe("SokoBotRuntimeService authorization", () => {
     });
     toolCallUpdateManyMock.mockResolvedValue({ count: 1 });
     taskFindManyMock.mockResolvedValue([]);
-    taskCountMock.mockResolvedValue(8);
     taskGroupByMock.mockResolvedValueOnce([
       { status: "INPUT_REQUIRED", _count: { _all: 6 } },
       { status: "FAILED", _count: { _all: 2 } },
