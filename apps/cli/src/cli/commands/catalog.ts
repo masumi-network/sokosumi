@@ -2851,6 +2851,11 @@ export const CLI_COMMAND_CATALOG = [
     usage: "--input-json JSON",
     operation: "POST /admin/cmo-review/respace",
   },
+  {
+    command: "cmo-review post-as-bot",
+    usage: "SOKO_BOT_ID ROOM_ID --input-json JSON",
+    operation: "POST /admin/soko-bots/{sokoBotId}/chats/{roomId}/messages",
+  },
 ] as const satisfies readonly CliCommandCatalogEntry[];
 
 type CliCommand = (typeof CLI_COMMAND_CATALOG)[number]["command"];

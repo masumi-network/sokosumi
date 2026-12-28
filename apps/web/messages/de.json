@@ -2235,6 +2235,8 @@
       "sokoBots": "Soko Bots",
       "Errors": {
         "updateStatus": "Task-Status konnte nicht aktualisiert werden",
+        "statusChanged": "Der Status dieses Tasks hat sich geändert, während du ihn angesehen hast. Er wurde deshalb nicht auf Bereit gesetzt. Prüfe den aktuellen Status und versuche es erneut.",
+        "savedStatusChanged": "Deine Änderungen wurden gespeichert, aber der Status des Tasks hatte sich inzwischen geändert. Er wurde deshalb nicht auf Bereit gesetzt.",
         "loadMore": "Weitere Aufgaben konnten nicht geladen werden",
         "loadCreateTask": "Formular zum Erstellen einer Aufgabe konnte nicht geladen werden"
       },

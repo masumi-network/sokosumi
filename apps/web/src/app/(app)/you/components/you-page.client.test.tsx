@@ -66,6 +66,7 @@ vi.mock("@/components/analytics/cookie-banner", () => ({
 }));
 
 import type { MemberWithOrganization } from "@sokosumi/core-client";
+import { resolveMobileAppBackTarget } from "@/app/components/mobile-app-chrome";
 import { NAV_DESTINATIONS } from "@/app/components/sidebar/components/sidebar-sections";
 import { YouPageClient } from "@/app/you/components/you-page.client";
 import { CoreNetworkProvider } from "@/contexts/core-network-context";
@@ -173,7 +174,7 @@ describe("YouPageClient", () => {
 
     const history = screen.getByTestId("you-history");
 
-    expect(history).toHaveAttribute("href", "/history?from=you");
+    expect(history).toHaveAttribute("href", "/history");
     expect(
       screen.getByTestId("you-buy-credits").compareDocumentPosition(history) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -201,25 +202,25 @@ describe("YouPageClient", () => {
     // there would pass.
     const pages: [key: string, href: string][] = [
       ["task-manager", "/tasks"],
-      ["schedules", "/schedules?from=you"],
-      ["agents", "/agents?from=you"],
+      ["schedules", "/schedules"],
+      ["agents", "/agents"],
       ["soko-bot", "/personal-assistant"],
       ["connections", "/connections"],
       ["omi", "/omi"],
-      ["calendar", "/calendar?from=you"],
+      ["calendar", "/calendar"],
       ["calendar-connections", "/calendar/connections"],
-      ["drive", "/drive?from=you"],
-      ["tables", "/tables?from=you"],
-      ["contacts", "/contacts?from=you"],
+      ["drive", "/drive"],
+      ["tables", "/tables"],
+      ["contacts", "/contacts"],
       ["company", "/company"],
       ["company-team", "/company/team"],
       ["company-profile", "/company/profile"],
       ["company-holidays", "/company/holidays"],
       ["company-data-rooms", "/company/data-rooms"],
       ["company-fundraising", "/company/fundraising"],
-      ["studio", "/studio?from=you"],
-      ["tiktok-studio", "/tiktok-studio?from=you"],
-      ["social", "/social?from=you"],
+      ["studio", "/studio"],
+      ["tiktok-studio", "/tiktok-studio"],
+      ["social", "/social"],
       ["newsletter", "/newsletter"],
       ["ads", "/ads"],
       ["seo", "/seo"],
@@ -266,6 +267,29 @@ describe("YouPageClient", () => {
         ])
         .filter(([key]) => keys.includes(key ?? ""));
       expect(rows).toEqual(pages.filter(([key]) => !hidden.includes(key)));
+    });
+
+    // Tasks keeps its own tab; every other row returns to this page.
+    it("opens only pages whose Back is this page", () => {
+      renderYouPage({
+        ...everything,
+        companyManage: true,
+        mailboxes,
+        adminSettingsChrome: inOrganization,
+      });
+
+      const elsewhere = screen
+        .getAllByRole("link")
+        .map(
+          (link) => new URL(link.getAttribute("href") ?? "", "https://x.test"),
+        )
+        .filter(({ origin }) => origin === "https://x.test")
+        .filter(
+          ({ pathname, searchParams }) =>
+            resolveMobileAppBackTarget(pathname, searchParams)?.href !== "/you",
+        )
+        .map(({ pathname }) => pathname);
+      expect(elsewhere).toEqual(["/tasks"]);
     });
 
     it("knows every page of the sidebar", () => {
@@ -324,7 +348,7 @@ describe("YouPageClient", () => {
       renderYouPage();
       expect(screen.getByTestId("you-tiktok-studio")).toHaveAttribute(
         "href",
-        "/tiktok-studio?projectId=p-1&from=you",
+        "/tiktok-studio?projectId=p-1",
       );
     } finally {
       scopeProjectId = null;
@@ -371,22 +395,6 @@ describe("YouPageClient", () => {
     expect(screen.getByTestId("you-legal")).toBeInTheDocument();
     expect(screen.getByTestId("you-buy-credits")).toBeInTheDocument();
     expect(screen.getByTestId("you-logout")).toBeInTheDocument();
-  });
-
-  // The marker rides on the link, so a new tab from a modified click gets it
-  // and the visit it opens keeps it through reload, Back and Forward.
-  it("marks destination rows as opened from You, not settings rows", () => {
-    renderYouPage();
-
-    expect(screen.getByTestId("you-contacts")).toHaveAttribute(
-      "href",
-      "/contacts?from=you",
-    );
-    expect(screen.getByTestId("you-account")).toHaveAttribute(
-      "href",
-      "/account",
-    );
-    expect(screen.getByTestId("you-seo")).toHaveAttribute("href", "/seo");
   });
 
   // The header bell is the inbox, also called Notifications.

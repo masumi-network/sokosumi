@@ -24,6 +24,8 @@ On a Cuso on `cmo-v43` or later, the box has an **Add pictures** button. (`cmo-v
 
 If a picture does not upload, the message does not go out. The pictures and your words return to the box, with the reason. Sending again does not upload a picture twice.
 
+If Cuso can't answer (his turn fails, is stopped, or its reply can never be delivered), his reply says so in plain words, for example "Something went wrong on our side. Try again." It is never an empty bubble. On his next answer, Cuso does not see that reply, or a reply still being written, as something he said.
+
 If the message does not send, it leaves the thread, goes back to the box and "Your message didn't send. Try again." shows. The working row gives up after a minute when Cuso neither starts nor answers.
 
 If a send fails while you are typing again, insert the unsent text or keep writing. A council request waits for you to add it to an existing draft. Search reports when the latest 50 messages are loading or unavailable.
@@ -31,5 +33,7 @@ If a send fails while you are typing again, insert the unsent text or keep writi
 **Expected:** the owner never wonders whether the message went: something changes the moment they press Enter. Any member of the business may ask, and Cuso answers them as the person he works for (`cmo-v33` and later, including `cmo-v38` live default): he does what they ask in this chat and never tells them to ask their owner or to use another chat.
 
 If the owner sends while Chat is refreshing, the new message stays on screen and Chat retries the interrupted refresh.
+
+When a turn failed (an outage, say), a platform admin can answer for Cuso with `sokosumi cmo-review post-as-bot`. The owner sees an ordinary Cuso message. A video, picture or file sent with it shows under it as his own work card.
 
 **Missing today:** Chat takes pictures only, no other files. Brand colors and fonts can't be changed from chat. Cuso's reply arrives with the app's 4-second read, not streamed.

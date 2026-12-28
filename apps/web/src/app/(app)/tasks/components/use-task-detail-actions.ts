@@ -182,6 +182,8 @@ export function useTaskDetailActions({
   const [pendingStatusTarget, setPendingStatusTarget] =
     useState<TaskStatus | null>(null);
   const [isReopenDialogOpen, setIsReopenDialogOpen] = useState(false);
+  // What the viewer saw on opening: a refresh can move `status` under the dialog.
+  const [reopenFromStatus, setReopenFromStatus] = useState(status);
   const [reopenComment, setReopenComment] = useState("");
   const [pendingRemoveLinkId, setPendingRemoveLinkId] = useState<string | null>(
     null,
@@ -336,6 +338,11 @@ export function useTaskDetailActions({
       router.refresh();
       return;
     }
+    if (kind === CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT) {
+      toast.error(tTasks("Errors.statusChanged"));
+      router.refresh();
+      return;
+    }
     showCalendarClientUpgradeModal();
   };
 
@@ -349,6 +356,7 @@ export function useTaskDetailActions({
       )
     ) {
       setReopenComment("");
+      setReopenFromStatus(status);
       setIsReopenDialogOpen(true);
       return;
     }
@@ -361,6 +369,7 @@ export function useTaskDetailActions({
         const result = await setTaskStatusFromDrag({
           taskId,
           desiredStatus: action.target,
+          expectedStatus: status,
         });
         if (!result.ok) {
           reportStatusRejection(result.error.kind);
@@ -394,9 +403,14 @@ export function useTaskDetailActions({
         const result = await setTaskStatusFromDrag({
           taskId,
           desiredStatus: target,
+          expectedStatus: reopenFromStatus,
           ...(target === TaskStatus.READY ? { comment: trimmedComment } : {}),
         });
         if (!result.ok) {
+          // Confirming again would only be refused again.
+          if (result.error.kind === CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT) {
+            setIsReopenDialogOpen(false);
+          }
           reportStatusRejection(result.error.kind);
           return;
         }

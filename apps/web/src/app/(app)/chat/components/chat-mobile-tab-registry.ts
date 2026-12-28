@@ -7,12 +7,11 @@ import {
 } from "lucide-react";
 
 import {
-  CHAT_CATCH_UP_PATH,
   CHAT_CHATS_LIST_PATH,
   CHAT_WELCOME_PATH,
   classifyChatChromeSurface,
 } from "@/app/chat/utils/chat-route-base";
-import { isOpenedYouRow } from "@/app/components/mobile-app-chrome";
+import type { MobileTabPath } from "@/app/components/mobile-app-chrome";
 
 type SearchParamsLike =
   | URLSearchParams
@@ -113,86 +112,34 @@ export type ChatMobileTabLabelKey =
 
 export type ChatMobileTab =
   | {
-      kind: "link";
       id: Exclude<ChatMobileTabId, "you">;
-      href:
-        | typeof CHAT_WELCOME_PATH
-        | typeof CHAT_CHATS_LIST_PATH
-        | "/tasks"
-        | "/projects";
+      href: Exclude<MobileTabPath, "/you">;
       labelKey: Exclude<ChatMobileTabLabelKey, "you">;
       icon: LucideIcon;
-      isActive: (pathname: string, searchParams?: SearchParamsLike) => boolean;
     }
   | {
-      kind: "link";
       id: "you";
       href: "/you";
       labelKey: "you";
       /** Avatar affordance rendered by the bottom nav (not a Lucide icon). */
       affordance: "avatar";
-      isActive: (pathname: string, searchParams?: SearchParamsLike) => boolean;
     };
 
+/** The bar's tabs. `mobileTabPath` says which one a page lights. */
 export const CHAT_MOBILE_TABS: readonly ChatMobileTab[] = [
-  {
-    id: "home",
-    kind: "link",
-    href: CHAT_WELCOME_PATH,
-    labelKey: "home",
-    icon: Home,
-    isActive: (pathname, searchParams) =>
-      !isOpenedYouRow(pathname, searchParams) &&
-      (classifyChatChromeSurface(pathname, searchParams) === "home" ||
-        pathname === "/agents" ||
-        pathname === "/drive" ||
-        pathname === "/calendar" ||
-        pathname === "/schedules" ||
-        pathname === "/contacts" ||
-        pathname === "/social" ||
-        pathname === "/newsletter" ||
-        pathname.startsWith("/newsletter/") ||
-        pathname === "/studio" ||
-        pathname === "/tiktok-studio" ||
-        pathname === "/notifications" ||
-        pathname === "/history"),
-  },
-  {
-    id: "tasks",
-    kind: "link",
-    href: "/tasks",
-    labelKey: "tasks",
-    icon: ListTodo,
-    isActive: (pathname) => pathname === "/tasks",
-  },
+  { id: "home", href: CHAT_WELCOME_PATH, labelKey: "home", icon: Home },
+  { id: "tasks", href: "/tasks", labelKey: "tasks", icon: ListTodo },
   {
     id: "chats",
-    kind: "link",
     href: CHAT_CHATS_LIST_PATH,
     labelKey: "chats",
     icon: MessageCircle,
-    // Catch up sits above the room list in this tab, so the tab stays lit
-    // while the reader is in it.
-    isActive: (pathname, searchParams) =>
-      classifyChatChromeSurface(pathname, searchParams) === "chats" ||
-      pathname.startsWith(CHAT_CATCH_UP_PATH),
   },
   {
     id: "projects",
-    kind: "link",
     href: "/projects",
     labelKey: "projects",
     icon: FolderKanban,
-    isActive: (pathname) => pathname === "/projects",
   },
-  {
-    id: "you",
-    kind: "link",
-    href: "/you",
-    labelKey: "you",
-    affordance: "avatar",
-    // A You row opened from You keeps You lit.
-    isActive: (pathname, searchParams) =>
-      pathname === "/you" || isOpenedYouRow(pathname, searchParams),
-  },
+  { id: "you", href: "/you", labelKey: "you", affordance: "avatar" },
 ];

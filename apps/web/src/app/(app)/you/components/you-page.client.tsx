@@ -12,8 +12,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ComponentProps, type ReactElement } from "react";
-import { withYouEntry } from "@/app/components/mobile-app-chrome";
+import type { ReactElement } from "react";
 import {
   MobileStackedMenuGroup,
   MobileStackedMenuLink,
@@ -191,7 +190,7 @@ export function YouPageClient({
 
         <nav aria-label={tYou("title")} className="space-y-6">
           <MobileStackedMenuGroup>
-            <YouRowLink
+            <MobileStackedMenuLink
               href={HISTORY_HREF}
               icon={<History className="size-4 shrink-0" aria-hidden />}
               label={tMenu("history")}
@@ -219,7 +218,7 @@ export function YouPageClient({
                 </h2>
                 <MobileStackedMenuGroup>
                   {items.map((destination) => (
-                    <YouRowLink
+                    <MobileStackedMenuLink
                       key={destination.key}
                       href={destinationTarget(destination, hrefFor)}
                       icon={
@@ -296,14 +295,6 @@ export function YouPageClient({
       </div>
     </div>
   );
-}
-
-/** A destination row: the page it opens keeps Menu lit on phones. */
-function YouRowLink({
-  href,
-  ...props
-}: ComponentProps<typeof MobileStackedMenuLink>) {
-  return <MobileStackedMenuLink {...props} href={withYouEntry(href)} />;
 }
 
 function YouPageAvatar({

@@ -71,6 +71,21 @@
       "mcp": false,
       "reason": "Admin back office stays off MCP."
     },
+    "POST /admin/soko-bots/{sokoBotId}/chats/{roomId}/messages": {
+      "cli": "cmo-review post-as-bot",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "POST /admin/soko-bots/{sokoBotId}/files": {
+      "cli": "cmo-review post-as-bot",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "POST /admin/soko-bots/{sokoBotId}/files/finalize": {
+      "cli": "cmo-review post-as-bot",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
     "POST /admin/evals/tick": {
       "cli": "evals run",
       "mcp": false,

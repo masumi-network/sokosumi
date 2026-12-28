@@ -2,7 +2,6 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let mockPathname = "/chat/rooms";
-let mockSearchParams = new URLSearchParams();
 let mockIsApple = false;
 let mockShowUnreadDot = false;
 let mockSessionUser: {
@@ -19,7 +18,6 @@ let mockSessionUser: {
 
 vi.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
-  useSearchParams: () => mockSearchParams,
 }));
 
 vi.mock("next-intl", () => ({
@@ -56,69 +54,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import {
-  ChatMobileBottomNav,
-  resolveChatMobileActiveTabId,
-} from "./chat-mobile-bottom-nav";
-
-describe("resolveChatMobileActiveTabId", () => {
-  it("marks each tab active only on its exact list-root pathname", () => {
-    expect(resolveChatMobileActiveTabId("/")).toBe("home");
-    expect(resolveChatMobileActiveTabId("/chat")).toBe("home");
-    expect(resolveChatMobileActiveTabId("/tasks")).toBe("tasks");
-    expect(resolveChatMobileActiveTabId("/chat/rooms")).toBe("chats");
-    expect(resolveChatMobileActiveTabId("/projects")).toBe("projects");
-    expect(resolveChatMobileActiveTabId("/you")).toBe("you");
-    expect(resolveChatMobileActiveTabId("/history")).toBe("home");
-    expect(resolveChatMobileActiveTabId("/notifications")).toBe("home");
-  });
-
-  // Catch up (with its Threads tab) lives in the Chats tab on the phone, so
-  // the tab stays lit while the reader is in it.
-  it("keeps the Chats tab on Catch up", () => {
-    expect(resolveChatMobileActiveTabId("/chat/catch-up")).toBe("chats");
-  });
-
-  it("returns null on rooms and nested routes", () => {
-    expect(
-      resolveChatMobileActiveTabId(
-        "/chat/rooms",
-        new URLSearchParams("create=channel"),
-      ),
-    ).toBe("chats");
-    expect(
-      resolveChatMobileActiveTabId(
-        "/chat/rooms",
-        new URLSearchParams("dm=new"),
-      ),
-    ).toBe("chats");
-    // Retired param: bare /chat list stays the Chats tab.
-    expect(
-      resolveChatMobileActiveTabId(
-        "/chat/rooms",
-        new URLSearchParams("welcome=1"),
-      ),
-    ).toBe("chats");
-    expect(resolveChatMobileActiveTabId("/chat/rooms/abc")).toBeNull();
-    expect(resolveChatMobileActiveTabId("/tasks/t1")).toBeNull();
-    expect(resolveChatMobileActiveTabId("/agents")).toBe("home");
-    expect(resolveChatMobileActiveTabId("/agents/a1")).toBeNull();
-    expect(resolveChatMobileActiveTabId("/drive")).toBe("home");
-    expect(resolveChatMobileActiveTabId("/calendar")).toBe("home");
-    expect(resolveChatMobileActiveTabId("/schedules")).toBe("home");
-    expect(resolveChatMobileActiveTabId("/studio")).toBe("home");
-    expect(resolveChatMobileActiveTabId("/social")).toBe("home");
-    expect(resolveChatMobileActiveTabId("/you")).toBe("you");
-    expect(resolveChatMobileActiveTabId("/notifications/n1")).toBeNull();
-    expect(resolveChatMobileActiveTabId("/projects/p1")).toBeNull();
-    expect(resolveChatMobileActiveTabId("/account")).toBeNull();
-  });
-});
+import { ChatMobileBottomNav } from "./chat-mobile-bottom-nav";
 
 describe("ChatMobileBottomNav", () => {
   beforeEach(() => {
     mockPathname = "/chat/rooms";
-    mockSearchParams = new URLSearchParams();
     mockIsApple = false;
     mockShowUnreadDot = false;
     mockSessionUser = {
@@ -245,46 +185,20 @@ describe("ChatMobileBottomNav", () => {
     );
   });
 
-  it("sets aria-current on Home for /agents", () => {
-    mockPathname = "/agents";
-    render(<ChatMobileBottomNav showUnreadDot={mockShowUnreadDot} />);
+  it.each(["/agents", "/contacts", "/history", "/account", "/company/team"])(
+    "sets aria-current on You alone for the Menu page %s",
+    (pathname) => {
+      mockPathname = pathname;
+      render(<ChatMobileBottomNav showUnreadDot={mockShowUnreadDot} />);
 
-    expect(screen.getByRole("link", { name: "home" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(screen.getByRole("link", { name: "tasks" })).not.toHaveAttribute(
-      "aria-current",
-    );
-  });
-
-  it("sets aria-current on You for Contacts opened from You", () => {
-    mockPathname = "/contacts";
-    mockSearchParams = new URLSearchParams("from=you");
-    render(<ChatMobileBottomNav showUnreadDot={mockShowUnreadDot} />);
-
-    expect(screen.getByRole("link", { name: "you" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(screen.getByRole("link", { name: "home" })).not.toHaveAttribute(
-      "aria-current",
-    );
-    mockSearchParams = new URLSearchParams();
-  });
-
-  it("sets aria-current on Home for /history", () => {
-    mockPathname = "/history";
-    render(<ChatMobileBottomNav showUnreadDot={mockShowUnreadDot} />);
-
-    expect(screen.getByRole("link", { name: "home" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(screen.getByRole("link", { name: "tasks" })).not.toHaveAttribute(
-      "aria-current",
-    );
-  });
+      expect(
+        screen
+          .getAllByRole("link")
+          .filter((link) => link.hasAttribute("aria-current"))
+          .map((link) => link.getAttribute("href")),
+      ).toEqual(["/you"]);
+    },
+  );
 
   it("sets aria-current on Home for /notifications", () => {
     mockPathname = "/notifications";
@@ -297,17 +211,6 @@ describe("ChatMobileBottomNav", () => {
     expect(screen.getByRole("link", { name: "chats" })).not.toHaveAttribute(
       "aria-current",
     );
-  });
-
-  it("does not set aria-current on any tab for unmatched paths", () => {
-    mockPathname = "/account";
-    render(<ChatMobileBottomNav showUnreadDot={mockShowUnreadDot} />);
-
-    for (const name of ["home", "tasks", "chats", "projects", "you"]) {
-      expect(screen.getByRole("link", { name })).not.toHaveAttribute(
-        "aria-current",
-      );
-    }
   });
 
   it("uses a docked full-width bar when not on Apple", () => {

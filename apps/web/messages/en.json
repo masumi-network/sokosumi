@@ -2235,6 +2235,8 @@
       "sokoBots": "Soko Bots",
       "Errors": {
         "updateStatus": "Failed to update task status",
+        "statusChanged": "This task's status changed while you were viewing it, so it was not set to Ready. Check the current status and try again.",
+        "savedStatusChanged": "Your changes were saved, but the task's status had changed in the meantime, so it was not set to Ready.",
         "loadMore": "Failed to load more tasks",
         "loadCreateTask": "Failed to load create task form"
       },

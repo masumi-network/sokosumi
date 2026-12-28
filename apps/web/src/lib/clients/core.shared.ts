@@ -6114,6 +6114,9 @@ export function createCoreClient(getClient: GetCoreClient) {
         | "COMPLETED"
         | "FAILED"
         | "CANCELED";
+      expectedStatus?: NonNullable<
+        Parameters<typeof corePostTasksByIdEvents>[0]["body"]
+      >["expectedStatus"];
       comment?: string;
       mentionedUserIds?: string[];
     },

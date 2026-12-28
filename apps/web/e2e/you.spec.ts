@@ -10,14 +10,31 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
  * Every sidebar destination is on the Menu page. On a phone it is the only
- * menu. Pages opened from it keep the Menu tab lit and go back to Menu by name,
- * and the settings row is told apart from the Notifications inbox.
+ * menu. Its pages keep the bottom bar with Menu lit and go back to Menu by name,
+ * however they were opened. The settings row is told apart from the
+ * Notifications inbox.
  */
 test.use(touchBelowDesktop);
+// Company and Organization have rows only in an Organization. Mailboxes also
+// needs a Mailbox, which nothing seeds here: unit tests cover its row.
+test.use({ owner: { organization: true } });
+
+const MENU_PAGES = [
+  "/contacts",
+  "/history",
+  "/calendar",
+  "/agents",
+  "/company",
+  "/organization",
+  "/tables",
+  "/seo",
+  "/ads",
+  "/competitors",
+  "/connections",
+];
 
 test("a user reaches every destination from Menu", async ({
   signedInPage: page,
-  context,
   baseURL,
 }, testInfo) => {
   test.setTimeout(120_000);
@@ -39,16 +56,6 @@ test("a user reaches every destination from Menu", async ({
 
   const menu = page.getByRole("navigation", { name: "Menu" });
   const row = (name: string) => menu.getByRole("link", { name, exact: true });
-  // Rows carry `from=you` and keep their own params.
-  for (const [name, path] of [
-    ["Agents", "/agents"],
-    ["TikTok Studio", "/tiktok-studio"],
-    ["Contacts", "/contacts"],
-  ]) {
-    const href = new URL((await row(name).getAttribute("href")) ?? "", baseURL);
-    expect(href.pathname, `${name} row`).toBe(path);
-    expect(href.searchParams.get("from"), `${name} marker`).toBe("you");
-  }
   await expect(row("Notification settings")).toHaveAttribute(
     "href",
     "/account/notifications",
@@ -57,85 +64,37 @@ test("a user reaches every destination from Menu", async ({
   await expectNoSidewaysScroll(page);
 
   await row("Contacts").click();
-  await page.waitForURL(`${baseURL}/contacts?from=you`);
+  await page.waitForURL(`${baseURL}/contacts`);
 
-  if (phone) {
-    const backToMenu = page.getByRole("link", {
-      name: "Back to Menu",
-      exact: true,
-    });
-    for (const [name, path] of [
-      ["Contacts", "/contacts"],
-      ["Credit history", "/history"],
-      ["Calendar", "/calendar"],
-      ["Agents", "/agents"],
-    ]) {
-      if (name !== "Contacts") {
+  const backToMenu = page.getByRole("link", {
+    name: "Back to Menu",
+    exact: true,
+  });
+  if (!phone) {
+    // The bar and its Back belong to the phone.
+    await expect(page.locator("[data-mobile-bottom-nav]")).toBeHidden();
+    await expect(backToMenu).toBeHidden();
+  } else {
+    const expectMenuChrome = async (why: string) => {
+      await expect(menuTab, why).toHaveAttribute("aria-current", "page");
+      await expect(backToMenu, why).toHaveText("Menu");
+    };
+    for (const path of MENU_PAGES) {
+      if (path !== "/contacts") {
         await openMenu();
-        await row(name).click();
+        const link = menu.locator(`a[href="${path}"]`);
+        await expect(link, `${path} row`).toBeVisible();
+        await link.click();
         await page.waitForURL((url) => url.pathname === path);
       }
-      await expect(menuTab, `${name} keeps Menu lit`).toHaveAttribute(
-        "aria-current",
-        "page",
-      );
-      await expect(backToMenu).toHaveText("Menu");
+      await expectMenuChrome(`${path} opened from Menu`);
       await backToMenu.click();
       await page.waitForURL(`${baseURL}/you`);
     }
 
-    const expectMenuChrome = async (why: string) => {
-      await expect(menuTab, why).toHaveAttribute("aria-current", "page");
-      await expect(backToMenu, why).toHaveCount(1);
-    };
-    const expectOwnChrome = async (why: string) => {
-      await expect(
-        tabs.getByRole("link", { name: "Home" }),
-        why,
-      ).toHaveAttribute("aria-current", "page");
-      await expect(backToMenu, why).toHaveCount(0);
-      await expect(
-        page.getByRole("link", { name: "Go to home" }),
-        why,
-      ).toHaveCount(1);
-    };
-
-    // Each visit keeps its own chrome through Back, Forward and reload.
-    await row("Contacts").click();
-    await page.waitForURL(`${baseURL}/contacts?from=you`);
-    await page.goBack();
-    await page.waitForURL(`${baseURL}/you`);
-    await page.goForward();
-    await page.waitForURL(`${baseURL}/contacts?from=you`);
-    await expectMenuChrome("Forward to Contacts opened from Menu");
-    await page.reload();
-    await expectMenuChrome("reload of Contacts opened from Menu");
-
-    // A fresh visit that did not come from Menu keeps Home.
+    // Opened by a link instead, a page still belongs to Menu.
     await page.goto("/contacts");
-    await expectOwnChrome("Contacts opened directly");
-
-    // A Cmd/Ctrl-click opens a marked new tab and leaves this tab alone:
-    // Back here still lands on the earlier, unmarked visit.
-    await menuTab.click();
-    await page.waitForURL(`${baseURL}/you`);
-    const [newTab] = await Promise.all([
-      context.waitForEvent("page"),
-      row("Contacts").click({ modifiers: ["ControlOrMeta"] }),
-    ]);
-    await expect(newTab).toHaveURL(
-      (url) =>
-        url.pathname === "/contacts" && url.searchParams.get("from") === "you",
-    );
-    await newTab.close();
-    await expect(page).toHaveURL(`${baseURL}/you`);
-    await page.goBack();
-    await page.waitForURL(`${baseURL}/contacts`);
-    await expectOwnChrome("Back to the visit opened directly");
-    await openMenu();
-
-    await row("Ads").click();
-    await page.waitForURL((url) => url.pathname === "/ads");
+    await expectMenuChrome("Contacts opened directly");
     await backToMenu.click();
     await page.waitForURL(`${baseURL}/you`);
   }
