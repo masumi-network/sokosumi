@@ -239,7 +239,7 @@ export function WorkspaceSwitcherProvider({
     }
     // Picking the active workspace again is no switch: its filter stays.
     const switchesOnPhone =
-      openPlacement === "menu" && workspaceId !== activeOrganizationId;
+      openPlacement === "topBar" && workspaceId !== activeOrganizationId;
     setOpenPlacement(null);
     void sweepWorkspace(async () => {
       const settled = whenSettled();

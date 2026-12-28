@@ -1,9 +1,11 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+let pathname = "/agents";
+
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/agents",
+  usePathname: () => pathname,
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
 }));
@@ -51,8 +53,16 @@ describe("AppHeaderFallback", () => {
       ),
     ).toBeNull();
     expect(controls?.querySelector("#app-sidebar-toggle")).toBeTruthy();
-    expect(controls?.querySelectorAll(":scope > .animate-pulse")).toHaveLength(
-      2,
+    expect(controls?.querySelectorAll(".animate-pulse")).toHaveLength(2);
+  });
+
+  it("holds no New task place on Tasks", () => {
+    pathname = "/tasks";
+    render(
+      <SidebarProvider defaultOpen>
+        <AppHeaderFallback />
+      </SidebarProvider>,
     );
+    expect(screen.getByTestId("header-mobile-new-task")).toHaveClass("hidden");
   });
 });

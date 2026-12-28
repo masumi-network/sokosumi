@@ -26,7 +26,6 @@ vi.mock("@/app/components/project-scope/project-scope-guard", () => ({
   ProjectScopeGuard: () => null,
 }));
 vi.mock("@/app/components/header/header-leading-control.client", () => ({
-  HeaderLeadingBrandFallback: () => null,
   HeaderLeadingControl: () => null,
 }));
 vi.mock("@/app/components/header/sidebar-toggle.client", () => ({
@@ -69,8 +68,10 @@ describe("Header", () => {
       controls.getByRole("button", { name: "Mobile search" }).parentElement,
     ).toHaveClass("md:hidden");
     expect(
-      controls.getByRole("button", { name: "New task" }).parentElement,
-    ).toHaveClass("md:hidden");
+      controls
+        .getByRole("button", { name: "New task" })
+        .closest(".md\\:hidden"),
+    ).not.toBeNull();
     expect(controls.queryByRole("button", { name: "open" })).toBeNull();
     expect(
       within(screen.getByRole("banner")).getByRole("button", {

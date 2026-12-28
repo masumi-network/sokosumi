@@ -78,13 +78,16 @@ export function useProjectScope() {
  */
 export function returnFocusTo(opener: HTMLElement | null) {
   return (event: Event) => {
-    if (!opener) return;
-    // A chat room hides some openers, and a navigation can remove one.
-    const target = isVisible(opener) ? opener : firstVisibleHeaderControl();
-    if (!target) return;
-    event.preventDefault();
-    target.focus();
+    if (opener && focusOpener(opener)) event.preventDefault();
   };
+}
+
+/** Focuses the opener, or the header's first control where it is hidden. */
+export function focusOpener(opener: HTMLElement): boolean {
+  // A chat room hides some openers, and a navigation can remove one.
+  const target = isVisible(opener) ? opener : firstVisibleHeaderControl();
+  target?.focus();
+  return target !== null;
 }
 
 function isVisible(element: HTMLElement): boolean {

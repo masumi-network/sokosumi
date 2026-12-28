@@ -8,8 +8,10 @@ vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({ data: null }),
 }));
 
+let pathname = "/notifications";
+
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/notifications",
+  usePathname: () => pathname,
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({
     push: vi.fn(),
@@ -98,6 +100,7 @@ describe("AppShellLoadingFrame Instant Nav page children", () => {
   });
 
   it("renders the Menu page with a switcher placeholder until the switcher's provider streams in", () => {
+    pathname = "/you";
     render(
       <GlobalModalsContextProvider>
         <TestQueryProvider>
@@ -137,12 +140,12 @@ describe("AppShellLoadingFrame Instant Nav page children", () => {
       </GlobalModalsContextProvider>,
     );
 
-    const menu = within(screen.getByTestId("you-page"));
-    // As tall as the loaded row, so the page does not jump.
-    expect(menu.getByTestId("workspace-switcher-chrome-skeleton")).toHaveClass(
-      "h-11",
-    );
-    expect(menu.queryByTestId("workspace-switcher-chrome")).toBeNull();
+    // The phone's top bar holds the switcher's place, as tall as the loaded one.
+    const leading = within(screen.getByTestId("header-leading"));
+    expect(
+      leading.getByTestId("workspace-switcher-chrome-skeleton"),
+    ).toHaveClass("h-10");
+    expect(leading.queryByTestId("workspace-switcher-chrome")).toBeNull();
   });
 });
 

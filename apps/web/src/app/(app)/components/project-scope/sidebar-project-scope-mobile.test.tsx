@@ -198,6 +198,7 @@ beforeEach(() => {
   );
   vi.stubGlobal("fetch", mocks.fetch);
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -327,36 +328,78 @@ describe("sidebar project scope chip", () => {
     expect(chip()).toHaveFocus();
   });
 
-  it("gives the chip the row on a project's own page, × inside its pill", () => {
-    mocks.pathname = "/projects/p-1";
-    renderHarness();
-
-    const pill = chip().parentElement;
-    expect(pill?.className).toContain("flex-1");
-    expect(chip().className).toContain("flex-1");
-    expect(chip().className).not.toContain("max-w-[40vw]");
-    // The name gets about 120px at 375: tight insets, the pill eats the
-    // row's gaps, and × keeps its 40px.
-    expect(pill?.className).toContain("-mx-1");
-    expect(chip().className).toContain("has-[>svg]:ps-2");
-    expect(chip().className).toContain("h-10");
-    expect(screen.getByTestId("project-scope-chip-clear").className).toContain(
-      "size-10",
-    );
-    expect(pill).toContainElement(
-      screen.getByTestId("project-scope-chip-clear"),
-    );
-  });
-
   it("shows only the mark on phones in the workspace view", () => {
     renderHarness();
     expect(chip().querySelector(".truncate")).toHaveClass("max-sm:hidden");
   });
 
-  it("keeps the name on a project's own page", () => {
-    mocks.pathname = "/projects/p-1";
+  it.each([
+    ["/tasks", true],
+    ["/social", true],
+    ["/history", true],
+    ["/tasks/t-1", false],
+    ["/projects/p-1", false],
+    ["/you", false],
+    ["/contacts", false],
+    ["/chat/rooms/r-1", false],
+  ])(
+    "on %s, shows the chip only if the filter changes the page: %s",
+    (pathname, shown) => {
+      mocks.pathname = pathname;
+      renderHarness();
+      expect(chip().closest(".hidden") === null).toBe(shown);
+    },
+  );
+
+  describe("on Menu, whose links keep the picked project", () => {
+    /** Picks a project on Tasks, then opens Menu. */
+    function openMenuWithProject() {
+      mocks.search = "projectId=p-1";
+      const view = renderHarness();
+      mocks.pathname = "/you";
+      mocks.search = "";
+      view.setChip(true);
+      // happy-dom has no layout, so `hidden` says whether the chip has a box.
+      vi.spyOn(chip(), "getClientRects").mockImplementation(
+        () =>
+          ({
+            length: chip().closest(".hidden") ? 0 : 1,
+          }) as unknown as DOMRectList,
+      );
+    }
+
+    it("shows the chip, and the sheet's All projects clears it", async () => {
+      const user = userEvent.setup();
+      mocks.isMobile = true;
+      openMenuWithProject();
+      await waitFor(() => expect(chip()).toHaveAccessibleName("label: Acme"));
+      expect(chip().closest(".hidden")).toBeNull();
+
+      await user.click(chip());
+      await user.click(await screen.findByTestId("project-scope-all"));
+
+      await waitFor(() => expect(chip().closest(".hidden")).not.toBeNull());
+      expect(chip()).toHaveAccessibleName("label: allProjects");
+    });
+
+    it("moves focus to the header when the × hides the chip", async () => {
+      const user = userEvent.setup();
+      openMenuWithProject();
+
+      await user.click(screen.getByTestId("project-scope-chip-clear"));
+
+      expect(chip().closest(".hidden")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "header-home" })).toHaveFocus();
+    });
+  });
+
+  // The picker still offers All projects there.
+  it("drops the × on the narrowest phones, for Back's name", () => {
+    mocks.search = "projectId=p-1";
     renderHarness();
-    expect(chip().querySelector(".truncate")).not.toHaveClass("max-sm:hidden");
+    expect(screen.getByTestId("project-scope-chip-clear")).toHaveClass(
+      "max-[360px]:hidden",
+    );
   });
 
   // The visible name is part of the accessible name (WCAG 2.5.3).
@@ -387,7 +430,7 @@ describe("sidebar project scope chip", () => {
     ).toHaveTextContent("closed");
   });
 
-  it("hides the chip on a chat room but keeps its dialog reachable", async () => {
+  it("keeps the dialog reachable where the chip is hidden", async () => {
     const user = userEvent.setup();
     mocks.pathname = "/chat/rooms/r-1";
     renderHarness();

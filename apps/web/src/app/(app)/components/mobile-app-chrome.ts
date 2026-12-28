@@ -27,7 +27,7 @@ import { NAV_DESTINATIONS } from "@/app/components/sidebar/components/sidebar-se
  * `mobile-app-chrome.test.ts` lists every page and fails for a new one.
  */
 
-const MENU_PATH = "/you";
+export const MENU_PATH = "/you";
 
 const TAB_PATHS = [
   "/",

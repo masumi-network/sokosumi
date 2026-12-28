@@ -23,7 +23,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: { name: string }) =>
+    values ? `${key} ${values.name}` : key,
 }));
 
 vi.mock("next/link", () => ({
@@ -41,11 +42,14 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/components/masumi-logos", () => ({
-  SokosumiIcon: ({ className }: { className?: string }) => (
-    <span data-testid="sokosumi-icon" className={className} />
-  ),
-}));
+vi.mock(
+  "@/app/components/workspace-switcher/workspace-switcher-menu.client",
+  () => ({
+    default: ({ placement }: { placement: string }) => (
+      <button type="button">switcher {placement}</button>
+    ),
+  }),
+);
 
 import { MarkAgentUnavailable } from "@/app/components/unavailable-agent.client";
 import { HeaderLeadingControl } from "./header-leading-control.client";
@@ -81,30 +85,25 @@ describe("HeaderLeadingControl", () => {
       "projectId=project%2Fone&draftedBySokoBot=true",
     );
     render(<HeaderLeadingControl />);
-    expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
+    expect(screen.getByRole("link")).toHaveAttribute(
       "href",
       "/newsletter/issues?projectId=project%2Fone",
     );
   });
 
-  it("shows brand link to home on Welcome", () => {
-    render(<HeaderLeadingControl />);
-    expect(screen.getByTestId("sokosumi-icon")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "goHome" })).toHaveAttribute(
-      "href",
-      "/",
-    );
-  });
-
-  it("shows brand link to home on chats list", () => {
-    mockPathname = "/chat/rooms";
-    render(<HeaderLeadingControl />);
-    expect(screen.getByTestId("sokosumi-icon")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "goHome" })).toHaveAttribute(
-      "href",
-      "/",
-    );
-  });
+  it.each(["/", "/chat", "/tasks", "/chat/rooms", "/projects", "/you"])(
+    "shows the workspace switcher and no Back on the tab %s",
+    (pathname) => {
+      mockPathname = pathname;
+      // A leftover query leaves a tab a tab.
+      mockSearchParams = new URLSearchParams("dm=new");
+      render(<HeaderLeadingControl />);
+      expect(
+        screen.getByRole("button", { name: "switcher topBar" }),
+      ).toBeVisible();
+      expect(screen.queryByRole("link")).toBeNull();
+    },
+  );
 
   it("shows back to chats on room", () => {
     mockPathname = "/chat/rooms/r1";
@@ -138,17 +137,6 @@ describe("HeaderLeadingControl", () => {
     });
   });
 
-  it("treats leftover compose queries as home chrome", () => {
-    mockPathname = "/";
-    mockSearchParams = new URLSearchParams("dm=new");
-    render(<HeaderLeadingControl />);
-    expect(screen.getByTestId("sokosumi-icon")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "goHome" })).toHaveAttribute(
-      "href",
-      "/",
-    );
-  });
-
   it("shows back to You on account (not sidebar trigger)", () => {
     mockPathname = "/account";
     render(<HeaderLeadingControl />);
@@ -169,31 +157,8 @@ describe("HeaderLeadingControl", () => {
   it("shows back to the Developer menu on a developer section", () => {
     mockPathname = "/developer/api-keys";
     render(<HeaderLeadingControl />);
-    const back = screen.getByRole("link", { name: "back" });
+    const back = screen.getByRole("link");
     expect(back).toHaveAttribute("href", "/you/developer");
-  });
-
-  it("shows brand link to home on tasks list root", () => {
-    mockPathname = "/tasks";
-    render(<HeaderLeadingControl />);
-    expect(screen.getByRole("link", { name: "goHome" })).toHaveAttribute(
-      "href",
-      "/",
-    );
-    expect(screen.getByTestId("sokosumi-icon")).toBeTruthy();
-  });
-
-  it("shows brand link to home on projects and You tab roots", () => {
-    for (const path of ["/projects", "/you"]) {
-      mockPathname = path;
-      const { unmount } = render(<HeaderLeadingControl />);
-      expect(screen.getByRole("link", { name: "goHome" })).toHaveAttribute(
-        "href",
-        "/",
-      );
-      expect(screen.getByTestId("sokosumi-icon")).toBeTruthy();
-      unmount();
-    }
   });
 
   // Opened from anywhere, with any query: Back is one level up.
@@ -212,22 +177,40 @@ describe("HeaderLeadingControl", () => {
     const back = screen.getByRole("link", { name: "backToYou" });
     expect(back).toHaveAttribute("href", "/you");
     expect(back).toHaveTextContent("you");
-    expect(screen.queryByTestId("sokosumi-icon")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("keeps an icon-only back on other pages", () => {
-    mockPathname = "/tasks/t1";
+  it.each([
+    ["/chat/rooms/r1", "backToChats", "chats"],
+    ["/notifications", "goHome", "home"],
+    ["/tasks/t1", "backTo tasks", "tasks"],
+    ["/projects/p1", "backTo projects", "projects"],
+    // The project's name is already the title of each of its tabs.
+    ["/projects/p1/memory", "backTo overview", "overview"],
+    ["/projects/p1/design-md/edit", "backTo design", "design"],
+    ["/drive/files/f1", "backTo drive", "drive"],
+    ["/schedules/s1", "backTo schedules", "schedules"],
+    ["/newsletter/issues/i1", "backTo newsletter", "newsletter"],
+    ["/tasks/archived/t1", "backTo title", "title"],
+    ["/admin/users", "backTo admin", "admin"],
+    ["/account/design-md/edit", "backTo account", "account"],
+    ["/organizations/o1/design-md/edit", "backTo organization", "organization"],
+    ["/developer/api-keys", "backTo developer", "developer"],
+    ["/developer/coworkers/c1", "backTo coworkers", "coworkers"],
+    // Records and admin sections have no name here.
+    ["/tasks/t1/edit", "back", "back"],
+    ["/admin/users/u1", "back", "back"],
+  ])("names the parent of %s: %s", (pathname, name, text) => {
+    mockPathname = pathname;
     render(<HeaderLeadingControl />);
-    expect(screen.getByRole("link", { name: "back" })).toHaveTextContent("");
+    expect(screen.getByRole("link")).toHaveAccessibleName(name);
+    expect(screen.getByRole("link")).toHaveTextContent(new RegExp(`^${text}$`));
   });
 
   it("returns from an agent's job to that agent", () => {
     mockPathname = "/agents/a1/jobs/j1";
     render(<HeaderLeadingControl />);
-    expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
-      "href",
-      "/agents/a1",
-    );
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/agents/a1");
   });
 
   it("returns from an unavailable agent's job to the catalog", () => {
@@ -238,23 +221,18 @@ describe("HeaderLeadingControl", () => {
         <MarkAgentUnavailable agentId="a1" />
       </>,
     );
-    expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
-      "href",
-      "/agents",
-    );
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/agents");
+    expect(screen.getByRole("link")).toHaveAccessibleName("backTo agentsNav");
     // Leaving the jobs layout clears the mark for the next visit.
     unmount();
     render(<HeaderLeadingControl />);
-    expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
-      "href",
-      "/agents/a1",
-    );
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/agents/a1");
   });
 
   it("shows back to list root on nested tasks", () => {
     mockPathname = "/tasks/t1";
     render(<HeaderLeadingControl />);
-    const back = screen.getByRole("link", { name: "back" });
+    const back = screen.getByRole("link");
     expect(back).toHaveAttribute("href", "/tasks");
   });
 
@@ -277,7 +255,7 @@ describe("HeaderLeadingControl", () => {
     render(<HeaderLeadingControl />);
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
+      expect(screen.getByRole("link")).toHaveAttribute(
         "href",
         "/tasks?view=list&status=todo",
       );
@@ -289,7 +267,6 @@ describe("HeaderLeadingControl", () => {
     // (empty storage → /tasks), then store filters and move to detail.
     mockPathname = "/tasks";
     const { rerender } = render(<HeaderLeadingControl />);
-    expect(screen.getByTestId("sokosumi-icon")).toBeTruthy();
 
     window.sessionStorage.setItem(
       TASKS_RETURN_PATH_SESSION_KEY,
@@ -299,13 +276,13 @@ describe("HeaderLeadingControl", () => {
     rerender(<HeaderLeadingControl />);
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
+      expect(screen.getByRole("link")).toHaveAttribute(
         "href",
         "/tasks?view=list&status=todo",
       );
     });
 
-    fireEvent.click(screen.getByRole("link", { name: "back" }));
+    fireEvent.click(screen.getByRole("link"));
     expect(routerReplaceMock).toHaveBeenCalledWith(
       "/tasks?view=list&status=todo",
     );
@@ -319,8 +296,9 @@ describe("HeaderLeadingControl", () => {
       stubHistory(CALENDAR, "/tasks/task-a");
       render(<HeaderLeadingControl />);
 
-      const back = screen.getByRole("link", { name: "back" });
+      const back = screen.getByRole("link");
       await waitFor(() => expect(back).toHaveAttribute("href", CALENDAR));
+      expect(back).toHaveAccessibleName("backTo calendarPage");
       fireEvent.click(back);
       expect(routerBackMock).toHaveBeenCalledOnce();
       expect(routerReplaceMock).not.toHaveBeenCalled();
@@ -337,7 +315,7 @@ describe("HeaderLeadingControl", () => {
       stubHistory(...earlier, pathname);
       render(<HeaderLeadingControl />);
 
-      const back = screen.getByRole("link", { name: "back" });
+      const back = screen.getByRole("link");
       expect(back).toHaveAttribute("href", "/tasks");
       fireEvent.click(back);
       expect(routerReplaceMock).toHaveBeenCalledWith("/tasks");

@@ -7,8 +7,8 @@ import { cn } from "@/lib/utils";
  * are Server Components, get the strings and not client references.
  *
  * It has two homes that never show at once, split at md (the phone/desktop
- * boundary, `MOBILE_BREAKPOINT`): below it the phone's top bar, where only the
- * avatar and chevron show, and from it the start of the sidebar header, as
+ * boundary, `MOBILE_BREAKPOINT`): below it the start of the phone's top bar on
+ * the five tabs, and from it the start of the sidebar header, as
  * wide as its content. So the md: half of each class is the sidebar's.
  */
 
@@ -20,7 +20,6 @@ export type WorkspaceSwitcherPlacement =
   | "sidebar"
   | "drawer"
   | "topBar"
-  | "menu"
   | "rail";
 
 /** The rail's trigger: the avatar alone, as large as the 64px cell comfortably holds. */
@@ -34,15 +33,22 @@ interface WorkspaceSwitcherPlacementProps {
 export const WORKSPACE_SWITCHER_ROW_CLASS =
   "flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-md text-sm md:gap-2 md:px-2";
 
-/** The Menu page's row, as tall as the rows under it. */
-export const WORKSPACE_SWITCHER_MENU_ROW_CLASS = cn(
-  WORKSPACE_SWITCHER_ROW_CLASS,
-  "h-11 w-full gap-2 rounded-none px-3",
-);
+/** The phone's top bar: as tall as the buttons beside it. */
+export const WORKSPACE_SWITCHER_TOP_BAR_ROW_CLASS = "h-10 pe-1";
 
 export const WORKSPACE_SWITCHER_AVATAR_CLASS = "size-4 shrink-0 md:size-5";
 
-/** Shortened with "…" in the sidebar; read out but not shown on a phone. */
+/** The top bar's avatar matches the weight of the buttons beside it. */
+export function workspaceSwitcherAvatarClass(
+  placement: WorkspaceSwitcherPlacement,
+): string {
+  return cn(
+    WORKSPACE_SWITCHER_AVATAR_CLASS,
+    placement === "topBar" && "size-6",
+  );
+}
+
+/** Shortened with "…" when its slot is too narrow. */
 export const WORKSPACE_SWITCHER_NAME_CLASS =
   "min-w-0 truncate text-left font-medium ";
 
@@ -65,13 +71,15 @@ export function WorkspaceSwitcherArrows({
 }
 
 /** The avatar and name placeholders, in the order the loaded ones take. */
-export function WorkspaceSwitcherSkeletonParts() {
+export function WorkspaceSwitcherSkeletonParts({
+  placement,
+}: WorkspaceSwitcherPlacementProps) {
   return (
     <>
       <span
         className={cn(
           "bg-muted animate-pulse rounded-full",
-          WORKSPACE_SWITCHER_AVATAR_CLASS,
+          workspaceSwitcherAvatarClass(placement),
         )}
       />
       <span className="bg-muted h-3 w-20 animate-pulse rounded-md " />
@@ -98,15 +106,14 @@ export function WorkspaceSwitcherSkeleton({
   return (
     <div
       className={cn(
-        placement === "menu"
-          ? WORKSPACE_SWITCHER_MENU_ROW_CLASS
-          : WORKSPACE_SWITCHER_ROW_CLASS,
-        placement !== "sidebar" && "w-full",
+        WORKSPACE_SWITCHER_ROW_CLASS,
+        placement === "topBar" && WORKSPACE_SWITCHER_TOP_BAR_ROW_CLASS,
+        placement === "drawer" && "w-full",
       )}
       aria-hidden
       data-testid="workspace-switcher-chrome-skeleton"
     >
-      <WorkspaceSwitcherSkeletonParts />
+      <WorkspaceSwitcherSkeletonParts placement={placement} />
       <WorkspaceSwitcherArrows placement={placement} />
     </div>
   );
