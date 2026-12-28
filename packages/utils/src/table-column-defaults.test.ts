@@ -64,6 +64,18 @@ describe("a default that counts up", () => {
     expect(fillRows([invoice], [{}], new Map([["i", 9999]]))[0].i).toBe(
       "INV-10000",
     ));
+  it("refuses to count past 15 digits instead of repeating a number", () => {
+    const highest = (number: number) => new Map([["i", number]]);
+    expect(fillRows([invoice], [{}], highest(999_999_999_999_998))).toEqual([
+      { i: "INV-999999999999999" },
+    ]);
+    expect(() =>
+      fillRows([invoice], [{}], highest(999_999_999_999_999)),
+    ).toThrow("cannot count past 999999999999999");
+    expect(
+      fillRows([invoice], [{ i: "Draft" }], highest(999_999_999_999_999)),
+    ).toEqual([{ i: "Draft" }]);
+  });
   it.each([
     ["text", "INV", false],
     ["text", "", false],

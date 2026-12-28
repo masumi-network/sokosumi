@@ -113,6 +113,14 @@ test("new rows count up from a column's first number", async ({
     await expect(grid.getByText(number, { exact: true })).toBeVisible();
   }
 
+  // A copy gets its own number, not the one of the row it copies.
+  await grid
+    .getByRole("gridcell", { name: "INV-0002", exact: true })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Duplicate row" }).click();
+  await expect(grid.getByText("INV-0003", { exact: true })).toBeVisible();
+  await expect(grid.getByText("INV-0002", { exact: true })).toHaveCount(1);
+
   await expectNoSidewaysScroll(page);
   expect(errors).toEqual([]);
 });

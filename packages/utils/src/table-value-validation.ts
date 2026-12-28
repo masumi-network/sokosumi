@@ -105,6 +105,9 @@ export function tableCountText(count: TableCount, number: number): string {
   return count.prefix + String(number).padStart(count.width, "0");
 }
 
+/** Longer numbers are not counted, so a count stops here rather than repeat one. */
+const LAST_COUNT = 999_999_999_999_999;
+
 /** The number a cell holds in this count, or -1 when it is not one of its values. */
 function countedNumber({ prefix }: TableCount, value: unknown): number {
   const text = String(value ?? "");
@@ -117,7 +120,8 @@ function countedNumber({ prefix }: TableCount, value: unknown): number {
 /**
  * New rows' values with each left-out column's default filled in; an explicit
  * null stays blank. A counting default continues after the highest number in
- * `highest` (what the table holds, by column ID) and in these rows.
+ * `highest` (what the table holds, by column ID) and in these rows, and throws
+ * when no number is left.
  */
 export function withColumnDefaults(
   columns: ReadonlyArray<ColumnDefault>,
@@ -140,7 +144,8 @@ export function withColumnDefaults(
       if (id in values) continue;
       if (!count) values[id] = defaultValue as z.infer<typeof tableValueSchema>;
       else {
-        last++;
+        if (++last > LAST_COUNT)
+          throw new Error(`A column cannot count past ${LAST_COUNT}`);
         values[id] =
           column.type === "number" ? last : tableCountText(count, last);
       }
