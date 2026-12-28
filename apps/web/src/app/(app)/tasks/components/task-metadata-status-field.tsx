@@ -27,6 +27,7 @@ export interface TaskMetadataStatusFieldLabels {
   reopenToReadyCommentRequired: string;
   updateStatusSuccess: string;
   updateStatusError: string;
+  statusChanged: string;
 }
 
 interface TaskMetadataStatusFieldProps {
@@ -65,6 +66,7 @@ export function TaskMetadataStatusField({
         const result = await setTaskStatusFromDrag({
           taskId,
           desiredStatus,
+          expectedStatus: currentStatus,
           comment,
         });
         if (!result.ok) {
@@ -74,6 +76,11 @@ export function TaskMetadataStatusField({
             // The offered list went stale (assignee or schedule changed
             // elsewhere); refresh so the picker shows what Core allows now.
             toast.error(labels.updateStatusError);
+            router.refresh();
+            return;
+          }
+          if (result.error.kind === CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT) {
+            toast.error(labels.statusChanged);
             router.refresh();
             return;
           }

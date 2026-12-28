@@ -336,6 +336,11 @@ export function useTaskDetailActions({
       router.refresh();
       return;
     }
+    if (kind === CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT) {
+      toast.error(tTasks("Errors.statusChanged"));
+      router.refresh();
+      return;
+    }
     showCalendarClientUpgradeModal();
   };
 
@@ -361,6 +366,7 @@ export function useTaskDetailActions({
         const result = await setTaskStatusFromDrag({
           taskId,
           desiredStatus: action.target,
+          expectedStatus: status,
         });
         if (!result.ok) {
           reportStatusRejection(result.error.kind);
@@ -394,6 +400,7 @@ export function useTaskDetailActions({
         const result = await setTaskStatusFromDrag({
           taskId,
           desiredStatus: target,
+          expectedStatus: status,
           ...(target === TaskStatus.READY ? { comment: trimmedComment } : {}),
         });
         if (!result.ok) {

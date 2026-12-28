@@ -12,6 +12,7 @@ import {
   CORE_API_ERROR_KINDS,
   userTaskStatusTransitionRequiresComment,
 } from "@sokosumi/utils";
+import { useRouter } from "next/navigation";
 import type { useTranslations } from "next-intl";
 import {
   type Dispatch,
@@ -71,6 +72,7 @@ export function useTasksBoardDrag({
   labels,
   tTasks,
 }: TasksBoardDragInput) {
+  const router = useRouter();
   const { showCalendarClientUpgradeModal } = useGlobalModalsContext();
   /**
    * The board already restored the card by the time this runs. A refused move
@@ -80,6 +82,11 @@ export function useTasksBoardDrag({
     if (!aliveRef.current) return;
     if (kind === CORE_API_ERROR_KINDS.STATUS_NOT_SELECTABLE) {
       toast.error(tTasks("Errors.updateStatus"));
+      return;
+    }
+    if (kind === CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT) {
+      toast.error(tTasks("Errors.statusChanged"));
+      router.refresh();
       return;
     }
     showCalendarClientUpgradeModal();
@@ -234,6 +241,7 @@ export function useTasksBoardDrag({
         const result = await setTaskStatusFromDrag({
           taskId: activeId,
           desiredStatus,
+          expectedStatus: previousStatus,
         });
         if (!result.ok) {
           rollbackMove();
@@ -301,6 +309,7 @@ export function useTasksBoardDrag({
         const result = await setTaskStatusFromDrag({
           taskId: pending.taskId,
           desiredStatus: pending.desiredStatus,
+          expectedStatus: pending.previousStatus,
           comment: trimmedComment,
         });
         if (!result.ok) {

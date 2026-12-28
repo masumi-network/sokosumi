@@ -921,6 +921,7 @@ describe("TaskDetailActions", () => {
       expect(setTaskStatusFromDragMock).toHaveBeenCalledWith({
         taskId: "task-1",
         desiredStatus: TaskStatus.CANCELED,
+        expectedStatus: TaskStatus.QUEUED,
       });
     });
   });
@@ -1055,6 +1056,7 @@ describe("TaskDetailActions", () => {
       expect(setTaskStatusFromDragMock).toHaveBeenCalledWith({
         taskId: "task-1",
         desiredStatus: TaskStatus.CANCELED,
+        expectedStatus: TaskStatus.RUNNING,
       });
     });
   });
@@ -1223,6 +1225,31 @@ describe("TaskDetailActions", () => {
     expect(refreshMock).toHaveBeenCalled();
   });
 
+  it("refreshes and says so when the status moved on before Ready", async () => {
+    const user = userEvent.setup();
+    vi.mocked(setTaskStatusFromDrag).mockResolvedValueOnce({
+      ok: false,
+      error: { kind: "task_status_conflict" },
+    });
+
+    renderActions({
+      status: TaskStatus.COMPLETED,
+      defaultAssigneeId: null,
+      assigneeKind: "human",
+      organizations: undefined,
+    });
+    await user.click(screen.getByRole("button", { name: actionsMenuLabel }));
+    await user.click(
+      screen.getByRole("menuitem", { name: labels.reopenToReady }),
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Errors.statusChanged"),
+    );
+    expect(showCalendarClientUpgradeModalMock).not.toHaveBeenCalled();
+    expect(refreshMock).toHaveBeenCalled();
+  });
+
   it("hides share and overflow actions in read-only workspace mode", () => {
     renderActions({
       isReadOnly: true,
@@ -1301,6 +1328,7 @@ describe("TaskDetailActions", () => {
     expect(setTaskStatusFromDragMock).toHaveBeenCalledWith({
       taskId: "task-1",
       desiredStatus: TaskStatus.RUNNING,
+      expectedStatus: TaskStatus.READY,
     });
 
     deferred.resolve(taskStatusSuccess());
@@ -1331,6 +1359,7 @@ describe("TaskDetailActions", () => {
       expect(setTaskStatusFromDragMock).toHaveBeenCalledWith({
         taskId: "task-1",
         desiredStatus: TaskStatus.RUNNING,
+        expectedStatus: TaskStatus.READY,
       });
     });
   });
@@ -1405,6 +1434,7 @@ describe("TaskDetailActions", () => {
       expect(setTaskStatusFromDragMock).toHaveBeenCalledWith({
         taskId: "task-1",
         desiredStatus: TaskStatus.READY,
+        expectedStatus: TaskStatus.CANCELED,
         comment: "Please continue from the last draft",
       });
     });
@@ -1462,6 +1492,7 @@ describe("TaskDetailActions", () => {
       expect(setTaskStatusFromDrag).toHaveBeenCalledWith({
         taskId: "task-1",
         desiredStatus: TaskStatus.DRAFT,
+        expectedStatus: TaskStatus.CANCELED,
       }),
     );
   });
@@ -1486,6 +1517,7 @@ describe("TaskDetailActions", () => {
       expect(setTaskStatusFromDrag).toHaveBeenCalledWith({
         taskId: "task-1",
         desiredStatus: TaskStatus.READY,
+        expectedStatus: TaskStatus.COMPLETED,
       }),
     );
   });
