@@ -15,7 +15,8 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
  * Notifications inbox.
  */
 test.use(touchBelowDesktop);
-// Company, Mailboxes and Organization have rows only in an Organization.
+// Company and Organization have rows only in an Organization. Mailboxes also
+// needs a Mailbox, which nothing seeds here: unit tests cover its row.
 test.use({ owner: { organization: true } });
 
 const MENU_PAGES = [
@@ -29,7 +30,6 @@ const MENU_PAGES = [
   "/seo",
   "/ads",
   "/competitors",
-  "/mailboxes",
   "/connections",
 ];
 
@@ -37,7 +37,7 @@ test("a user reaches every destination from Menu", async ({
   signedInPage: page,
   baseURL,
 }, testInfo) => {
-  test.setTimeout(180_000);
+  test.setTimeout(120_000);
   const phone = testInfo.project.name === "phone";
   const errors = collectPageErrors(page);
   await page.goto("/");
@@ -82,7 +82,9 @@ test("a user reaches every destination from Menu", async ({
     for (const path of MENU_PAGES) {
       if (path !== "/contacts") {
         await openMenu();
-        await menu.locator(`a[href="${path}"]`).click();
+        const link = menu.locator(`a[href="${path}"]`);
+        await expect(link, `${path} row`).toBeVisible();
+        await link.click();
         await page.waitForURL((url) => url.pathname === path);
       }
       await expectMenuChrome(`${path} opened from Menu`);
