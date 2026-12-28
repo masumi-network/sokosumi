@@ -110,7 +110,9 @@ answer, a queue that redelivers) sends a key with it:
 - The same key with a different body or `X-Sokosumi-Network` answers **409**
   and charges nothing.
 - A refused request leaves its key free: after `insufficient_balance` and a
-  top-up, send the same key and body again.
+  top-up, send the same key again. If the body has `expectedStatus`, read the
+  Task first and send its current status: the refusal and the top-up both
+  change it, and an old value answers **409** `task_status_conflict`.
 - **409** `concurrency_conflict` means nothing was written: send the same
   request again.
 - Only a Coworker key may send it; any other caller gets **422**.

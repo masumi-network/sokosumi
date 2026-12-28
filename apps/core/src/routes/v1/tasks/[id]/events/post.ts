@@ -596,52 +596,74 @@ function mountTaskEventRoute(
     let verifiedMasumiAgentId: string | null = null;
     let verifiedMasumiAgentName: string | null = null;
     let verifiedMasumiSellerVkey: string | null = null;
-    if (
-      isCoworkerAuthContext(authContext) &&
-      getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
-      body.masumiPayment !== undefined
-    ) {
-      const preflightTask = await requireTaskStatusWriteAccess(c.var, taskId);
-      requireTaskStatusChargeable(preflightTask.status);
-      const namedNetwork = body.masumiPayment.PaymentSource?.network;
-      const preflightScope = await paymentScope(c, {
-        payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
-        billed: {
-          userId: preflightTask.ownerId,
-          organizationId: preflightTask.organizationId,
-        },
-        db: prisma,
-      });
-      if (isRestrictedThirdPartyCoworker(authContext, preflightScope.network)) {
-        const verified = await verifyMasumiTaskPaymentCatalog({
-          scope: preflightScope,
-          authContext,
-          masumiPayment: body.masumiPayment,
+    // The first request with this key can commit while this one runs: a check
+    // outside the transaction then reads the ended Task, or the key's unique
+    // index refuses the event. So look once more before refusing.
+    const repeatedOrThrow = async (error: unknown) => {
+      const repeated =
+        idempotency &&
+        (await findRepeatedTaskEvent(prisma, taskId, idempotency));
+      if (!repeated) throw error;
+      return { repeated, auditStart: undefined };
+    };
+    try {
+      if (
+        isCoworkerAuthContext(authContext) &&
+        getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
+        body.masumiPayment !== undefined
+      ) {
+        const preflightTask = await requireTaskStatusWriteAccess(c.var, taskId);
+        requireTaskStatusChargeable(preflightTask.status);
+        const namedNetwork = body.masumiPayment.PaymentSource?.network;
+        const preflightScope = await paymentScope(c, {
+          payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
+          billed: {
+            userId: preflightTask.ownerId,
+            organizationId: preflightTask.organizationId,
+          },
+          db: prisma,
         });
-        verifiedMasumiAgentId = verified.agentId;
-        verifiedMasumiAgentName = verified.agentName;
-        verifiedMasumiSellerVkey = verified.sellerVkey;
+        if (
+          isRestrictedThirdPartyCoworker(authContext, preflightScope.network)
+        ) {
+          const verified = await verifyMasumiTaskPaymentCatalog({
+            scope: preflightScope,
+            authContext,
+            masumiPayment: body.masumiPayment,
+          });
+          verifiedMasumiAgentId = verified.agentId;
+          verifiedMasumiAgentName = verified.agentName;
+          verifiedMasumiSellerVkey = verified.sellerVkey;
+        }
       }
+    } catch (error) {
+      const { repeated } = await repeatedOrThrow(error);
+      return created(c, taskEventSchema.parse(repeated));
     }
 
     const commitEvent = (checkedStart?: string) =>
       serializableTransaction(
         (tx) => writeEvent(tx, checkedStart),
         "Task changed by a concurrent request. Please retry.",
-      ).catch((error) => {
-        if (
-          body.masumiPayment &&
-          isBlockchainIdentifierUniqueConstraintError(error)
-        ) {
-          throw conflict(
-            "A task payment with this blockchainIdentifier already exists",
-          );
-        }
-        throw error;
-      });
+      )
+        .catch(repeatedOrThrow)
+        .catch((error) => {
+          if (
+            body.masumiPayment &&
+            isBlockchainIdentifierUniqueConstraintError(error)
+          ) {
+            throw conflict(
+              "A task payment with this blockchainIdentifier already exists",
+            );
+          }
+          throw error;
+        });
     const first = await commitEvent();
     const transactionResult = first.auditStart
-      ? await commitEvent(await verifySeoAuditStart(first.auditStart))
+      ? await verifySeoAuditStart(first.auditStart).then(
+          commitEvent,
+          repeatedOrThrow,
+        )
       : first;
     if (transactionResult.repeated)
       return created(c, taskEventSchema.parse(transactionResult.repeated));

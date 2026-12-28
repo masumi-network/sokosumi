@@ -45,6 +45,8 @@ const outside = vi.hoisted(() => ({
   refund: null as Gate | null,
   /** The claim worker's purchase waits here, the claim acquired and PENDING. */
   purchase: null as Promise<void> | null,
+  /** The next keyed request waits here, after its first lookup found nothing. */
+  lookup: null as { reached: () => void; release: Promise<void> } | null,
   /** The deletion's claim checks wait here, inside its transaction. */
   claimCheck: null as Promise<void> | null,
 }));
@@ -70,6 +72,34 @@ vi.mock("@/clients/masumi", async (importOriginal) => ({
         return err({ kind: "ambiguous", message: "the node says ambiguous" });
       },
     },
+  }),
+}));
+vi.mock("@/services/task-event-idempotency.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/task-event-idempotency.service")
+    >();
+  return {
+    ...actual,
+    findRepeatedTaskEvent: (async (...args) => {
+      const found = await actual.findRepeatedTaskEvent(...args);
+      const held = outside.lookup;
+      if (held) {
+        outside.lookup = null;
+        held.reached();
+        await held.release;
+      }
+      return found;
+    }) satisfies typeof actual.findRepeatedTaskEvent,
+  };
+});
+// A third party's payment is checked against the catalog and the node's
+// registry before the transaction; `masumi-task-payment.test.ts` covers that.
+vi.mock("@/lib/agent-catalog/masumi-task-payment", () => ({
+  verifyMasumiTaskPaymentCatalog: async () => ({
+    agentId: null,
+    agentName: "Payment race agent",
+    sellerVkey: "0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd",
   }),
 }));
 /** The backend of a transaction, so a waiter can be tied to it. */
@@ -300,7 +330,11 @@ async function payer(tasks: number) {
 
 async function pay(
   taskId: string,
-  repeat: { idempotencyKey?: string; blockchainIdentifier?: string } = {},
+  repeat: {
+    idempotencyKey?: string;
+    blockchainIdentifier?: string;
+    status?: "COMPLETED";
+  } = {},
 ) {
   const response = await app.request(`${ORIGIN}/v1/tasks/${taskId}/events`, {
     method: "POST",
@@ -311,6 +345,7 @@ async function pay(
     },
     body: JSON.stringify({
       idempotencyKey: repeat.idempotencyKey,
+      status: repeat.status,
       masumiPayment: {
         blockchainIdentifier:
           repeat.blockchainIdentifier ?? randomBytes(20).toString("hex"),
@@ -328,8 +363,15 @@ async function pay(
       },
     }),
   });
-  const body = (await response.json()) as { kind?: string };
-  return { status: response.status, kind: body.kind ?? null };
+  const body = (await response.json()) as {
+    kind?: string;
+    data?: { id: string };
+  };
+  return {
+    status: response.status,
+    kind: body.kind ?? null,
+    ...(repeat.idempotencyKey && { id: body.data?.id }),
+  };
 }
 
 async function settle() {
@@ -494,6 +536,69 @@ describe.skipIf(!enabled)("Task payment races", () => {
         claims: ["PURCHASED"],
       });
       takeCoreLogFailures();
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "answers a third party's repeated completion with the first event when it commits between the repeat's lookup and its status check",
+    async () => {
+      outside.create = "ok";
+      const { userId, taskIds } = await payer(1);
+      const [taskId] = taskIds;
+      if (!taskId) throw new Error("task missing");
+      const { workspaceId } = await prisma.task.findUniqueOrThrow({
+        where: { id: taskId },
+      });
+      await prisma.vendor.updateMany({
+        where: { id: { in: made.vendorIds } },
+        data: { trustTier: "THIRD_PARTY" },
+      });
+      await prisma.coworkerGrant.create({
+        data: {
+          coworkerId: coworker.id,
+          workspaceId,
+          status: "GRANTED",
+          scopes: ["credits.spend_agents"],
+          spendPolicy: "UNLIMITED",
+        },
+      });
+      try {
+        const repeat = {
+          idempotencyKey: "completion-1",
+          blockchainIdentifier: randomBytes(20).toString("hex"),
+          status: "COMPLETED" as const,
+        };
+        let release!: () => void;
+        let second!: ReturnType<typeof pay>;
+        await new Promise<void>((reached) => {
+          outside.lookup = {
+            reached,
+            release: new Promise((resolve) => {
+              release = resolve;
+            }),
+          };
+          second = pay(taskId, repeat);
+        });
+        const first = await pay(taskId, repeat);
+        release();
+        const answers = [first, await second, await pay(taskId, repeat)];
+        await settle();
+        expect(answers).toEqual(
+          Array(3).fill({ status: 201, kind: null, id: first.id }),
+        );
+        expect(await rows(userId, taskIds)).toMatchObject({
+          events: [{ status: "COMPLETED", cents: String(CREDIT) }],
+          transactions: [CREDIT, -CREDIT].map(String),
+          claims: ["PURCHASED"],
+        });
+        takeCoreLogFailures();
+      } finally {
+        await prisma.vendor.updateMany({
+          where: { id: { in: made.vendorIds } },
+          data: { trustTier: "FIRST_PARTY" },
+        });
+      }
     },
     CASE_TIMEOUT,
   );

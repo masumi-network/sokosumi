@@ -14,6 +14,25 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // Before any import reads the environment: a Mainnet deployment.
 vi.hoisted(() => vi.stubEnv("NETWORK", "Mainnet"));
+const lookups = vi.hoisted(() => ({
+  /** How many of the next key lookups miss an event that is there. */
+  missed: 0,
+}));
+vi.mock("@/services/task-event-idempotency.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/task-event-idempotency.service")
+    >();
+  return {
+    ...actual,
+    findRepeatedTaskEvent: (async (...args) =>
+      lookups.missed > 0 && lookups.missed--
+        ? null
+        : actual.findRepeatedTaskEvent(
+            ...args,
+          )) satisfies typeof actual.findRepeatedTaskEvent,
+  };
+});
 // The flow publishes over Ably; the test env has no real key.
 vi.mock("@/lib/ably/client", async () =>
   (await import("@/test/ably-client")).fakeAblyClientModule(),
@@ -215,6 +234,31 @@ describe.skipIf(!enabled)("Task event idempotencyKey (PostgreSQL)", () => {
       expect(
         (await prisma.task.findUniqueOrThrow({ where: { id } })).status,
       ).toBe("RUNNING");
+    },
+    TIMEOUT,
+  );
+
+  // Which error a concurrent repeat gets depends on the indexes its reads used:
+  // a serialization failure, which is retried, or the key's unique violation.
+  it.each([
+    { sent: "the same request", change: {}, status: 201 },
+    { sent: "a changed request", change: { credits: 7 }, status: 409 },
+  ])(
+    "answers $sent with $status when only the unique index stops it",
+    async ({ change, status }) => {
+      const payer = await owner();
+      const id = await task(payer);
+      const body = { credits: 6, idempotencyKey: KEY };
+      const first = await post(id, body);
+
+      // The one before the transaction and the one inside it.
+      lookups.missed = 2;
+      const repeat = await post(id, { ...body, ...change });
+
+      expect(repeat.status).toBe(status);
+      if (status === 201) expect(repeat).toEqual(first);
+      expect(await debits(payer)).toEqual([cents(6)]);
+      expect(await events(id)).toHaveLength(1);
     },
     TIMEOUT,
   );
