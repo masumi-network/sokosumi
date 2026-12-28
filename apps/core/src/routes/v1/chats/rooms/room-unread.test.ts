@@ -274,9 +274,9 @@ describe("completed reply attention", () => {
       $queryRaw: query,
     } as never);
     const sql = (query.mock.calls[0]?.[0] as { text: string }).text;
-    // Both legs probe chat_room_mention via bounded LATERAL joins on
-    // responseMessageId (never scanning chat_room_mention across orgs).
-    expect(sql).toContain('response_mention."responseMessageId" = message.id');
+    // Both legs stay bounded to the requested rooms (never scanning
+    // chat_room_mention across orgs).
+    expect(sql).toContain('response_mention."roomId" = tr."roomId"');
     expect(sql).toContain('GREATEST(reply."createdAt"');
     expect(sql.match(/response_mention\.status = 'responded'/g)).toHaveLength(
       2,
