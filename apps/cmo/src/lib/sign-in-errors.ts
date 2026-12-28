@@ -8,3 +8,13 @@ export const CMO_SIGN_IN_ERROR = {
   /** Renewal ended the session: a ban, a revoked token, a failed refresh. */
   signedOut: "signed_out",
 } as const;
+
+/**
+ * What Better Auth sends back when a callback's state cookie is gone or
+ * replaced: over ten minutes, another browser, Back, or a second Sign in.
+ */
+export const SIGN_IN_STATE_ERRORS: ReadonlySet<string> = new Set([
+  "state_mismatch",
+  "state_invalid",
+  "state_not_found",
+]);

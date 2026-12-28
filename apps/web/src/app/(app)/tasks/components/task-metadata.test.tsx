@@ -79,6 +79,7 @@ const baseStatusFieldLabels = {
   cancel: "Cancel",
   updateStatusSuccess: "Task status updated",
   updateStatusError: "Failed to update task status",
+  statusChanged: "statusChanged",
 };
 
 const basePriorityLabels = {

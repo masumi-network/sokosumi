@@ -206,7 +206,7 @@ it("opens Keywords on Ideas with a handoff strip when seasonal research is the o
   // Full seasonal brief now lives inside Actions' Content & seasonal moves section.
   function ActionsHarness() {
     const model = useSeoWorkspace(workspace);
-    return <SeoActions model={model} openPage={vi.fn()} />;
+    return <SeoActions model={model} />;
   }
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -471,13 +471,15 @@ describe("Saved keyword edits", () => {
     const dialog = await screen.findByRole("dialog", { name: "Edit keyword" });
     // The same page "Stop tracking" would store: not "No target page".
     expect(
-      within(dialog).getByRole("combobox", { name: "Target page" }),
+      within(dialog).getByRole("combobox", { name: "Page that should rank" }),
     ).toHaveTextContent("Pricing");
     await user.click(
       within(dialog).getByRole("combobox", { name: "Priority" }),
     );
     await user.click(screen.getByRole("option", { name: "High" }));
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save keyword" }),
+    );
     const { body } = mutate.mock.calls[0][0].command;
     expect(body).toMatchObject({
       keyword: "usdc",
@@ -675,7 +677,9 @@ describe("Saved keyword edits", () => {
       within(dialog).getByRole("combobox", { name: "Search language" }),
     );
     await user.click(screen.getByRole("option", { name: "German" }));
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Track a keyword" }),
+    );
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
       keyword: "Wallets",
       countryCode: "DE",
@@ -717,7 +721,9 @@ describe("Saved keyword edits", () => {
       within(dialog).getByRole("textbox", { name: "Language code" }),
       "fr-CA",
     );
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Track a keyword" }),
+    );
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
       keyword: "Wallets",
       countryCode: "CA",
@@ -748,7 +754,9 @@ describe("Saved keyword edits", () => {
     expect(
       within(dialog).getByRole("combobox", { name: "Search language" }),
     ).toHaveTextContent("Canadian French");
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save keyword" }),
+    );
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
       keyword: "Stablecoins",
       countryCode: "CA",
@@ -766,8 +774,8 @@ describe("Saved keyword edits", () => {
     renderWorkspace(workspace);
     const row = screen.getByText("Stablecoins").closest("tr");
     if (!row) throw new Error("The keyword row is missing");
-    expect(within(row).getByText("Target page: Home")).toBeVisible();
-    expect(within(row).queryByText(/No target page/)).toBeNull();
+    expect(within(row).getByText("Page that should rank: Home")).toBeVisible();
+    expect(within(row).queryByText(/No page chosen/)).toBeNull();
   });
 
   it("says no target page once under a keyword without one", () => {
@@ -779,7 +787,7 @@ describe("Saved keyword edits", () => {
     renderWorkspace(workspace);
     const row = screen.getByText("Stablecoins").closest("tr");
     if (!row) throw new Error("The keyword row is missing");
-    expect(within(row).getAllByText(/No target page/)).toHaveLength(1);
+    expect(within(row).getAllByText(/No page chosen/)).toHaveLength(1);
   });
 
   it("edits a saved keyword target and priority with the version shown when editing began", async () => {
@@ -806,7 +814,7 @@ describe("Saved keyword edits", () => {
       within(dialog).getByRole("combobox", { name: "Search language" }),
     ).toHaveTextContent("German");
     expect(
-      within(dialog).getByRole("combobox", { name: "Target page" }),
+      within(dialog).getByRole("combobox", { name: "Page that should rank" }),
     ).toHaveTextContent("Home");
     await act(async () => {
       view.client.setQueryData(
@@ -818,14 +826,16 @@ describe("Saved keyword edits", () => {
       );
     });
     await user.click(
-      within(dialog).getByRole("combobox", { name: "Target page" }),
+      within(dialog).getByRole("combobox", { name: "Page that should rank" }),
     );
     await user.click(screen.getByRole("option", { name: "Pricing" }));
     await user.click(
       within(dialog).getByRole("combobox", { name: "Priority" }),
     );
     await user.click(screen.getByRole("option", { name: "High" }));
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save keyword" }),
+    );
     expect(mutate).toHaveBeenCalledWith({
       owner: { kind: "project", id: workspace.projectId },
       command: {
@@ -915,7 +925,7 @@ describe("Keywords after a check", () => {
       source: "owner" as const,
       keyword: "compare pricing",
       reach: "ranks" as const,
-      heading: "Review the buyer search “compare pricing”",
+      heading: "Review the search “compare pricing”",
       why: /appeared in a featured snippet/,
       provenance: /owner selected/,
       measure: /how often visitors complete/,
@@ -927,7 +937,7 @@ describe("Keywords after a check", () => {
       keyword: "how it works",
       reach: "in reach" as const,
       heading: "Review the informational search “how it works”",
-      why: /referring-domain comparison/,
+      why: /sites linking to each page/,
       provenance: /audit inferred/,
       measure: /clicks from the informational searches/,
       url: "https://example.com/",
@@ -979,7 +989,7 @@ describe("Keywords after a check", () => {
       );
       expect(intent.getByText(example.measure)).toBeVisible();
       expect(
-        intent.getByText("Buyer searches").parentElement,
+        intent.getByText("Comparing or buying").parentElement,
       ).toHaveTextContent("At least 90 · 1 group without an estimate");
       expect(
         intent.getByText("Informational searches").parentElement,
@@ -987,7 +997,7 @@ describe("Keywords after a check", () => {
       expect(
         intent.getByText("Other searches").parentElement,
       ).toHaveTextContent("0");
-      expect(within(fold).getByText(/Inspect the discussion/)).toBeVisible();
+      expect(within(fold).getByText(/Read the discussion/)).toBeVisible();
     },
   );
 
@@ -1115,9 +1125,7 @@ describe("Keywords after a check", () => {
     // The help says what a count in view means, in the line of that count.
     expect(
       screen.getByText("1 group has a forum in the results").closest("li"),
-    ).toHaveTextContent(
-      /Inspect the discussion to see which questions people ask/,
-    );
+    ).toHaveTextContent(/Read the discussion to see what people ask/);
     expect(
       screen.getByText("1 group of similar keywords is in reach").closest("li"),
     ).not.toHaveTextContent(/forum/);
@@ -1151,9 +1159,11 @@ describe("Keywords after a check", () => {
       (group) => group.reach === "in reach",
     );
     const inReach = renderWorkspace(workspace);
-    expect(screen.getByText(/A group is in reach when/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/If the counts are close, the group is within reach/),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/A forum in the search results/)).toBeNull();
-    expect(screen.queryByText(/A group ranks when/)).toBeNull();
+    expect(screen.queryByText(/Your site ranks for this group if/)).toBeNull();
     inReach.unmount();
     // A verdict word from a newer SEO bot shows as it came.
     workspace.strategy = {
@@ -1274,7 +1284,7 @@ describe("Keywords after a check", () => {
     expect(screen.queryByText(/Results read per keyword/)).toBeNull();
     // A keyword of a check is tracked from the start: its list asks for nothing and explains no button.
     // What a click on "Track" gives stands on the Ideas list alone, where the rows carry the button.
-    expect(screen.getAllByText(/Track one to see/)).toHaveLength(1);
+    expect(screen.getAllByText(/Tracking is free/)).toHaveLength(1);
     // The market shows once, in the result line, not once per row.
     expect(screen.getAllByText(/^United States · English/)).toHaveLength(1);
     expect(
@@ -1558,7 +1568,7 @@ describe("Keywords after a check", () => {
     expect(
       screen.queryByRole("columnheader", { name: "Chance to convert" }),
     ).toBeNull();
-    expect(screen.queryByText(/^Chance to convert is the check's/)).toBeNull();
+    expect(screen.queryByText(/^We estimate conversion potential/)).toBeNull();
   });
 
   it("dates a row from an older check and names an idea's market when the markets differ", () => {
@@ -1766,7 +1776,9 @@ describe("Search Console queries", () => {
     ).toBeNull();
     // A keyword the reader chose says that the last sync did not read it. A keyword tracked from its
     // check says nothing: the same line on every row of a check would be noise.
-    expect(screen.getAllByText(/^Not read in the last sync\./)).toHaveLength(1);
+    expect(
+      screen.getAllByText(/^The last sync didn’t include this keyword\./),
+    ).toHaveLength(1);
     const toggle = screen.getByRole("button", { name: "Daily positions" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await user.click(toggle);
@@ -1824,10 +1836,10 @@ describe("Search Console queries", () => {
     ).toHaveLength(1);
   });
 
-  it("names the queries' sync only when it differs from the saved Search Console totals", () => {
-    // Same sync as the Search Console totals: their card above names the period and sync.
+  it("names the query sync on its own tab even when the totals came from the same read", () => {
+    // The totals are on Overview. The Queries tab needs its own period and sync.
     const view = renderWorkspace(searchQueryWorkspace());
-    expect(screen.queryByText(/Last synced/)).toBeNull();
+    expect(screen.getByText(/Last synced/)).toBeVisible();
     view.unmount();
     // Queries from an older sync say when they were read.
     const older = searchQueryWorkspace();
@@ -1977,7 +1989,7 @@ describe("Search Console queries", () => {
     workspace.keywords = [];
     renderWorkspace(workspace);
     expect(screen.getByRole("heading", { name: "Keywords" })).toBeVisible();
-    expect(screen.queryByText(/Track one to see/)).toBeNull();
+    expect(screen.queryByText(/Tracking is free/)).toBeNull();
     cleanup();
     // It names the next position check too: it has no place where no position check can run.
     // The Ideas list follows the same rule.
@@ -1998,7 +2010,7 @@ describe("Search Console queries", () => {
     };
     renderWorkspace(workspace);
     expect(screen.getByText("battery app")).toBeVisible();
-    expect(screen.queryByText(/Track one to see/)).toBeNull();
+    expect(screen.queryByText(/Tracking is free/)).toBeNull();
     cleanup();
     // A reader who cannot edit has no Track button, so no sentence about it.
     workspace.availableActions = {
@@ -2008,7 +2020,7 @@ describe("Search Console queries", () => {
     };
     renderWorkspace(workspace);
     expect(screen.getByText("battery app")).toBeVisible();
-    expect(screen.queryByText(/Track one to see/)).toBeNull();
+    expect(screen.queryByText(/Tracking is free/)).toBeNull();
   });
 
   it("opens the paid check positions and SERP marks of a keyword", async () => {
@@ -2061,7 +2073,7 @@ describe("Search Console queries", () => {
     await user.click(screen.getByRole("button", { name: "History" }));
     expect(
       screen.getByRole("group", {
-        name: "Desktop: position in paid checks for “battery app”",
+        name: "Desktop: search position for “battery app” in checks using credits",
       }),
     ).toBeVisible();
     // A read that did not ask for an AI Overview never says there was none.
@@ -2200,7 +2212,7 @@ describe("Search Console queries", () => {
     await user.click(screen.getByRole("button", { name: "History" }));
     expect(
       screen.getByRole("group", {
-        name: "Desktop: position in paid checks for “battery app”",
+        name: "Desktop: search position for “battery app” in checks using credits",
       }),
     ).toBeVisible();
     const marks = screen

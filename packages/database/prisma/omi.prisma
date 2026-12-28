@@ -1,0 +1,54 @@
+/// One ingested Omi voice snippet or conversation for the beta user.
+model OmiSnippet {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Upstream Omi conversation/memory id when synced from API or memory webhook.
+  externalId      String?
+  /// Real-time Omi session id used to append streaming transcript chunks.
+  sessionId       String?
+  /// Ingestion channel: "audio_webhook" | "transcript_webhook" | "memory_webhook" | "api_sync".
+  source          String
+  recordedAt      DateTime
+  durationSeconds Int?
+  audioBlobUrl    String?
+  transcript      String
+  title           String?
+  summary         String?
+  keyPoints       Json     @default("[]")
+  actionItems     Json     @default("[]")
+  category        String?
+  /// Lifecycle status: "pending" | "transcribed" | "summarized" | "failed".
+  status          String   @default("pending")
+  error           String?
+  costUsd         Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([userId, externalId])
+  @@index([userId, recordedAt])
+  @@index([userId, sessionId])
+  @@map("omi_snippet")
+}
+
+/// Aggregated "Summary of the day" across all Omi snippets on one local date.
+model OmiDailySummary {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Local calendar date (YYYY-MM-DD, Europe/Berlin by default).
+  date          String
+  headline      String
+  summary       String
+  highlights    Json      @default("[]")
+  actionItems   Json      @default("[]")
+  snippetCount  Int       @default(0)
+  lastSnippetAt DateTime?
+  costUsd       Float     @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@map("omi_daily_summary")
+}

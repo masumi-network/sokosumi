@@ -1,8 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { cmoOverview } from "../test-fixtures/cmo";
 import { feedScreens, PhoneFeeds, proposalScreens } from "./phone-feeds";
+
+// Meta ads are off (META_ADS_OFFERED); these cover the screens for when it is on.
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  META_ADS_OFFERED: true,
+}));
 
 const piece = (id: string, patch: object = {}) => ({
   id,
@@ -51,11 +57,11 @@ it("says a planned ad needs its account, once, instead of calling it optional", 
     status: "draft" as const,
   });
   const missing = feeds([ad], { adProviders: [] });
-  expect(missing).toContain("Planned. Connect Google Ads in Channels");
+  expect(missing).toContain("Planned. Set up Google Ads in Channels");
   expect(missing).not.toContain("if you add");
   expect(missing).not.toContain("Optional");
   expect(feeds([ad], { adProviders: ["google_ads"] })).not.toContain(
-    "Connect Google Ads",
+    "Set up Google Ads",
   );
 });
 

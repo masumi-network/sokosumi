@@ -62,15 +62,20 @@ export function useArchivedRoomActions({
     }
     setRestoringRoomId(room.id);
     startRestoreTransition(async () => {
-      const result = await restoreRoomAction(room.id);
-      setRestoringRoomId(null);
-      if (!result.ok) {
-        toast.error(result.error.message);
-        return;
+      try {
+        const result = await restoreRoomAction(room.id);
+        if (!result.ok) {
+          toast.error(result.error.message || tActions("actionFailed"));
+          return;
+        }
+        toast.success(tActions("restoreSuccess", { name: room.name }));
+        upsertRoomToTop(result.value);
+        router.push(`/chat/rooms/${result.value.id}`);
+      } catch {
+        toast.error(tActions("actionFailed"));
+      } finally {
+        setRestoringRoomId(null);
       }
-      toast.success(tActions("restoreSuccess", { name: room.name }));
-      upsertRoomToTop(result.value);
-      router.push(`/chat/rooms/${result.value.id}`);
     });
   }
 
@@ -81,15 +86,22 @@ export function useArchivedRoomActions({
     }
     setDeletingRoomId(room.id);
     startDeleteTransition(async () => {
-      const result = await deleteRoomAction(room.id);
-      setDeletingRoomId(null);
-      setPendingDeleteRoom(null);
-      if (!result.ok) {
-        toast.error(result.error.message || tActions("deleteError"));
-        return;
+      try {
+        const result = await deleteRoomAction(room.id);
+        if (!result.ok) {
+          toast.error(result.error.message || tActions("deleteError"));
+          return;
+        }
+        toast.success(tActions("deleteSuccess", { name: room.name }));
+        setArchivedRows((current) =>
+          current.filter((row) => row.id !== room.id),
+        );
+      } catch {
+        toast.error(tActions("deleteError"));
+      } finally {
+        setDeletingRoomId(null);
+        setPendingDeleteRoom(null);
       }
-      toast.success(tActions("deleteSuccess", { name: room.name }));
-      setArchivedRows((current) => current.filter((row) => row.id !== room.id));
     });
   }
 
@@ -187,7 +199,8 @@ export function ArchivedRoomsSection({
                             <Ellipsis
                               className={cn(
                                 "size-5 md:size-4",
-                                (isRestoring || isDeleting) && "animate-pulse",
+                                (isRestoring || isDeleting) &&
+                                  "motion-safe:animate-pulse",
                               )}
                               aria-hidden
                             />
@@ -226,7 +239,9 @@ export function ArchivedRoomsSection({
                         disabled={actionBusy}
                         loading={isRestoring}
                         onClick={() => handleRestoreRoom(room)}
-                        aria-label={`${tActions("restore")} ${room.name}`}
+                        aria-label={tActions("restoreRoom", {
+                          name: room.name,
+                        })}
                       >
                         <RotateCcw className="size-3.5" aria-hidden />
                       </Button>

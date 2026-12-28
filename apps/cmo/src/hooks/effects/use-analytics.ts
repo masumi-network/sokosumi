@@ -79,6 +79,12 @@ function takeSignInMarker(): boolean {
 }
 
 /**
+ * Pages whose address carries a secret (the unsubscribe token): no tag
+ * loads there, so the page_view never sends it to Google.
+ */
+const UNTRACKED_PATHS = /^\/unsubscribe(?:\/|$)/;
+
+/**
  * Loads the tag once analytics is granted and no Global Privacy Control
  * signal is on, with the Core user id when signed in; the first page after a
  * sign-in sends sign_up or login. Returns whether the GPC signal is on.
@@ -97,6 +103,7 @@ export function useAnalyticsTag(
     const signal = hasGpc();
     setGpc(signal);
     if (choice !== "granted" || signal) return;
+    if (UNTRACKED_PATHS.test(location.pathname)) return;
     if (!signedIn) {
       sessionStorage.removeItem(USER_KEY);
       loadGtag(null);

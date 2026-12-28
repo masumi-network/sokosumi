@@ -1,6 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { getEnv } from "@/config/env";
+import { openCmoShareToken, signCmoShareToken } from "./cmo-share-token";
 
 const SHARE_TOKEN_PURPOSE = "cmo-strategy-share:v1";
 
@@ -14,12 +14,6 @@ export interface CmoStrategySharePayload {
   strategyId: string;
 }
 
-function signingKey(): Buffer {
-  return createHmac("sha256", getEnv().BETTER_AUTH_SECRET)
-    .update(SHARE_TOKEN_PURPOSE)
-    .digest();
-}
-
 /**
  * Signs a deterministic, unforgeable public share token bound to a single
  * MarketingStrategy version of a CMO Project.
@@ -27,14 +21,10 @@ function signingKey(): Buffer {
 export function signCmoStrategyShareToken(
   payload: CmoStrategySharePayload,
 ): string {
-  const encoded = Buffer.from(
-    JSON.stringify({ p: payload.projectId, s: payload.strategyId }),
-    "utf8",
-  ).toString("base64url");
-  const signature = createHmac("sha256", signingKey())
-    .update(encoded)
-    .digest("base64url");
-  return `${encoded}.${signature}`;
+  return signCmoShareToken(SHARE_TOKEN_PURPOSE, {
+    p: payload.projectId,
+    s: payload.strategyId,
+  });
 }
 
 /**
@@ -44,36 +34,14 @@ export function signCmoStrategyShareToken(
 export function verifyCmoStrategyShareToken(
   token: string,
 ): CmoStrategySharePayload | null {
-  const trimmed = token.trim();
-  const dot = trimmed.indexOf(".");
-  if (dot <= 0 || dot !== trimmed.lastIndexOf(".")) return null;
-  const encoded = trimmed.slice(0, dot);
-  const signature = trimmed.slice(dot + 1);
-  if (!encoded || !signature) return null;
-
-  const expected = createHmac("sha256", signingKey())
-    .update(encoded)
-    .digest("base64url");
-  const actualBuf = Buffer.from(signature, "utf8");
-  const expectedBuf = Buffer.from(expected, "utf8");
-  if (
-    actualBuf.length !== expectedBuf.length ||
-    !timingSafeEqual(actualBuf, expectedBuf)
-  ) {
-    return null;
-  }
-
-  try {
-    const raw = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
-    const parsed = sharePayloadSchema.safeParse(raw);
-    if (!parsed.success) return null;
-    return {
-      projectId: parsed.data.p,
-      strategyId: parsed.data.s,
-    };
-  } catch {
-    return null;
-  }
+  const parsed = sharePayloadSchema.safeParse(
+    openCmoShareToken(SHARE_TOKEN_PURPOSE, token),
+  );
+  if (!parsed.success) return null;
+  return {
+    projectId: parsed.data.p,
+    strategyId: parsed.data.s,
+  };
 }
 
 /** Public CMO.XYZ URL where anyone with the link can read the shared strategy. */

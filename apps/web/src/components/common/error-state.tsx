@@ -20,6 +20,7 @@ interface ErrorStateProps {
   title: string;
   description: string;
   onRetry: () => void;
+  retryLabel?: string;
   secondaryHref?: string;
   secondaryLabel?: string;
   /** More ways out of the route, under the two buttons. */
@@ -31,6 +32,7 @@ export function ErrorState({
   title,
   description,
   onRetry,
+  retryLabel,
   secondaryHref,
   secondaryLabel,
   children,
@@ -47,7 +49,9 @@ export function ErrorState({
     >
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>{title}</CardTitle>
+          <CardTitle>
+            <h1>{title}</h1>
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
           <p className="text-muted-foreground">{description}</p>
@@ -62,7 +66,7 @@ export function ErrorState({
         </CardContent>
         <CardFooter className="flex flex-col gap-4">
           <Button className="w-full" onClick={onRetry} variant="primary">
-            {t("tryAgain")}
+            {retryLabel ?? t("tryAgain")}
           </Button>
           {secondaryHref && secondaryLabel ? (
             <Button asChild className="w-full" variant="secondary">

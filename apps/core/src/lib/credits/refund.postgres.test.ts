@@ -99,8 +99,9 @@ vi.mock("@/helpers/compensating-refund", async (importOriginal) => {
         outside.hold = undefined;
         // Which backend holds the rows, for the probe of who waits for it.
         // `observe` leaves this one statement out of what it records.
-        const [backend] =
-          await tx.$queryRawUnsafe<{ pid: number }[]>(HELD_BACKEND_SQL);
+        const [backend] = await tx.$queryRaw<
+          { pid: number }[]
+        >`SELECT pg_backend_pid() AS pid`;
         held.reached(backend?.pid ?? -1);
         await held.release;
       }
@@ -175,9 +176,10 @@ async function load(env: Record<string, string>) {
   );
   const x402 = await import("@/services/task-x402-payment.refund");
   const { creditViewForRequest } = await import("./view");
-  const { refund, COMPENSATED_SPEND_CONSUMPTIONS_SELECT } = await import(
-    "./refund"
+  const { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } = await import(
+    "@/helpers/compensating-refund"
   );
+  const { refund } = await import("./refund");
   const { networkUsesSharedSchema } = await import("@/lib/db/network-scope");
   const { serializableTransaction } = await import("@/lib/db/transaction");
   const { isPrismaTransactionConflict } = await import("@/helpers/prisma");

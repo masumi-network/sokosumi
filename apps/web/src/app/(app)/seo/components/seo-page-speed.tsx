@@ -1,9 +1,11 @@
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { useLocale, useTranslations } from "next-intl";
+import { SeoDate, SeoPeriod } from "./seo-date";
 import { seoPageKey } from "./seo-serp-features-model";
-import { SeoDate, SeoFoldSummary, SeoPeriod } from "./seo-shared";
+import { SeoFoldSummary } from "./seo-shared";
 import {
   isSeoVital,
   SEO_VITAL_LIMITS,
+  type SeoDeviceVerdict,
   type SeoSpeedDevice,
   type SeoSpeedMetric,
   seoDeviceVerdict,
@@ -30,11 +32,14 @@ const scores = [
 /** The closed research row: the verdict of the one page, or how many pages the audit holds. */
 export function pageSpeedSummary(
   rows: Row[],
-  t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
+  t: ReturnType<typeof useTranslations<"App.Seo">>,
 ) {
   const pages = new Set(rows.map((row) => row.pageUrl));
   if (pages.size === 1) {
-    const page = seoPageVerdict(rows);
+    const page = seoPageVerdict(
+      rows,
+      rows.every((row) => row.pageVerdict) ? rows[0]?.pageVerdict : undefined,
+    );
     if (page.source)
       return `${seoSpeedVerdictText(t, page)} · ${t(`pageSpeed.source.${page.source}`)}`;
   }
@@ -44,16 +49,23 @@ export function pageSpeedSummary(
 function Metrics({
   keys,
   values,
+  given,
 }: {
   keys: readonly SeoSpeedMetric[];
   values: Partial<Record<SeoSpeedMetric, number | null>>;
+  /** The vitals of the device verdict, where this block decided it. */
+  given?: SeoDeviceVerdict["vitals"];
 }) {
-  const t = useSeoResultTranslations("App.Seo.pageSpeed");
+  const locale = useLocale();
+  const t = useTranslations("App.Seo.pageSpeed");
   return (
     <dl className="grid gap-x-5 gap-y-4 rounded-lg bg-muted p-4 sm:grid-cols-3">
       {keys.map((key) => {
         const value = values[key] ?? null;
         const vital = isSeoVital(key) ? key : null;
+        const stated = given?.find((entry) => entry.metric === key);
+        // Legacy: reports from before seo-bot verdict (masumi-network/seo-bot#676). Remove when no shown report predates it.
+        const limits = vital && (stated ?? SEO_VITAL_LIMITS[vital]);
         // A Core Web Vital without a value stays in the list and says so; another value without data is left out.
         if (value == null && !vital) return null;
         return (
@@ -64,18 +76,20 @@ function Metrics({
             <dd className="mt-1 space-y-1">
               {value != null && (
                 <span className="block text-base font-semibold tabular-nums">
-                  {seoSpeedValue(key, value)}
+                  {seoSpeedValue(key, value, locale)}
                 </span>
               )}
-              {vital && (
+              {vital && limits && (
                 <>
                   <span className="block">
-                    <SeoSpeedMark status={seoVitalStatus(vital, value)} />
+                    <SeoSpeedMark
+                      status={stated?.status ?? seoVitalStatus(vital, value)}
+                    />
                   </span>
                   <span className="block text-xs text-muted-foreground tabular-nums">
                     {t("limit", {
-                      good: seoSpeedValue(vital, SEO_VITAL_LIMITS[vital].good),
-                      poor: seoSpeedValue(vital, SEO_VITAL_LIMITS[vital].poor),
+                      good: seoSpeedValue(vital, limits.good, locale),
+                      poor: seoSpeedValue(vital, limits.poor, locale),
                     })}
                   </span>
                 </>
@@ -88,8 +102,16 @@ function Metrics({
   );
 }
 
-function Lab({ lab, leads }: { lab: Row["lab"]; leads: boolean }) {
-  const t = useSeoResultTranslations("App.Seo.pageSpeed");
+function Lab({
+  lab,
+  leads,
+  given,
+}: {
+  lab: Row["lab"];
+  leads: boolean;
+  given?: SeoDeviceVerdict["vitals"];
+}) {
+  const t = useTranslations("App.Seo.pageSpeed");
   if (lab.status !== "measured") return <p>{t(lab.status)}</p>;
   const report = lab.pageSpeed;
   return (
@@ -104,7 +126,7 @@ function Lab({ lab, leads }: { lab: Row["lab"]; leads: boolean }) {
         {report?.measuredAt && (
           <>
             {" "}
-            · <SeoDate report value={report.measuredAt} />
+            · <SeoDate value={report.measuredAt} />
           </>
         )}
       </p>
@@ -113,7 +135,7 @@ function Lab({ lab, leads }: { lab: Row["lab"]; leads: boolean }) {
         {/* Only where the lab test decides the verdict: there the missing INP is a gap of the verdict. */}
         {leads && <> {t("labNoInp")}</>}
       </p>
-      <Metrics keys={labMetrics} values={lab.median} />
+      <Metrics keys={labMetrics} values={lab.median} given={given} />
       {report && scores.some((key) => report.scores[key] != null) && (
         <details>
           <SeoFoldSummary className="min-h-9 font-medium">
@@ -157,8 +179,16 @@ function Lab({ lab, leads }: { lab: Row["lab"]; leads: boolean }) {
   );
 }
 
-function Field({ field }: { field: Row["field"] }) {
-  const t = useSeoResultTranslations("App.Seo.pageSpeed");
+function Field({
+  field,
+  given,
+  directions,
+}: {
+  field: Row["field"];
+  given?: SeoDeviceVerdict["vitals"];
+  directions?: NonNullable<Row["verdict"]>["trend"];
+}) {
+  const t = useTranslations("App.Seo.pageSpeed");
   if (field.status !== "measured") return <p>{t(field.status)}</p>;
   const first = field.period && seoSpeedDay(field.period.first);
   const last = field.period && seoSpeedDay(field.period.last);
@@ -169,7 +199,7 @@ function Field({ field }: { field: Row["field"] }) {
         {first && last && (
           <>
             {" "}
-            · <SeoPeriod report from={first} to={last} />
+            · <SeoPeriod from={first} to={last} />
           </>
         )}
       </p>
@@ -179,8 +209,10 @@ function Field({ field }: { field: Row["field"] }) {
           <p className="break-all text-xs text-muted-foreground">{field.url}</p>
         </>
       )}
-      <Metrics keys={fieldMetrics} values={field.p75} />
-      {field.history && <SeoSpeedTrend history={field.history} />}
+      <Metrics keys={fieldMetrics} values={field.p75} given={given} />
+      {field.history && (
+        <SeoSpeedTrend history={field.history} directions={directions} />
+      )}
     </>
   );
 }
@@ -193,7 +225,7 @@ export function SeoSpeedDetail({
   pageUrl: string;
   devices: Row[];
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   return (
     <div className="min-w-0">
       <p className="mb-3 max-w-prose text-xs text-muted-foreground">
@@ -203,14 +235,25 @@ export function SeoSpeedDetail({
         const { testedUrl, device, lab, field } = row;
         const verdict = seoDeviceVerdict(row);
         const labLeads = verdict.source === "lab";
+        // The worker's vitals, on the block that decided the verdict; a report from before it states none.
+        const given =
+          row.verdict && verdict.source ? verdict.vitals : undefined;
         const blocks = [
           <div key="field" className="space-y-2">
             <h4 className="font-medium">{t("pageSpeed.field")}</h4>
-            <Field field={field} />
+            <Field
+              field={field}
+              given={labLeads ? undefined : given}
+              directions={row.verdict?.trend}
+            />
           </div>,
           <div key="lab" className="space-y-2">
             <h4 className="font-medium">{t("pageSpeed.lab")}</h4>
-            <Lab lab={lab} leads={labLeads} />
+            <Lab
+              lab={lab}
+              leads={labLeads}
+              given={labLeads ? given : undefined}
+            />
           </div>,
         ];
         return (
@@ -260,24 +303,20 @@ export function SeoSpeedDetail({
 export function SeoPageSpeed({
   rows,
   at,
-  embedded = false,
 }: {
   rows: Row[] | undefined;
   at: Date | string;
-  embedded?: boolean;
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   if (!rows?.length) return null;
   return (
     <section
-      lang="en"
       aria-label={t("pageSpeed.title")}
       className="min-w-0 space-y-4 text-sm"
     >
       <div className="flex flex-wrap items-baseline gap-2">
-        {!embedded && <h3 className="font-semibold">{t("pageSpeed.title")}</h3>}
         <span className="text-xs text-muted-foreground">
-          {t("pageSpeed.date")} <SeoDate report day value={at} />
+          {t("pageSpeed.date")} <SeoDate day value={at} />
         </span>
       </div>
       {Array.from(

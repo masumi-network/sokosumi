@@ -46,7 +46,7 @@ const {
   toUIMessageStreamResponseMock,
   convertToModelMessagesMock,
   validateUIMessagesMock,
-  getSokosumiProviderMock,
+  createSokosumiMock,
   sokosumiProviderCallMock,
   persistUserMessageToChatRoomMock,
   persistAssistantToChatRoomMock,
@@ -84,7 +84,7 @@ const {
   toUIMessageStreamResponseMock: vi.fn(),
   convertToModelMessagesMock: vi.fn(),
   validateUIMessagesMock: vi.fn(),
-  getSokosumiProviderMock: vi.fn(),
+  createSokosumiMock: vi.fn(),
   sokosumiProviderCallMock: vi.fn(),
   persistUserMessageToChatRoomMock: vi.fn(),
   persistAssistantToChatRoomMock: vi.fn(),
@@ -118,8 +118,9 @@ vi.mock("ai", () => ({
   validateUIMessages: validateUIMessagesMock,
 }));
 
-vi.mock("@/lib/sokosumi-ai-provider", () => ({
-  getSokosumiProvider: getSokosumiProviderMock,
+vi.mock("@sokosumi/ai-provider", async (original) => ({
+  ...(await original<typeof import("@sokosumi/ai-provider")>()),
+  createSokosumi: createSokosumiMock,
 }));
 
 vi.mock("@/helpers/access-control", () => ({
@@ -355,7 +356,7 @@ beforeEach(() => {
     async ({ messages }: { messages: unknown[] }) => messages,
   );
   sokosumiProviderCallMock.mockReturnValue({});
-  getSokosumiProviderMock.mockReturnValue(sokosumiProviderCallMock);
+  createSokosumiMock.mockReturnValue(sokosumiProviderCallMock);
   workspaceFindUniqueMock.mockResolvedValue({ id: "ws_org_1" });
   requireCoworkerChatCapabilityInWorkspaceMock.mockResolvedValue({
     id: COWORKER_ID,

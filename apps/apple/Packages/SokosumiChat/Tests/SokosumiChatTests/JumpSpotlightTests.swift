@@ -2,7 +2,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// Row 25b2: the spotlight a jump mark casts over the rest of its list (web `chat-jump-dim` and
+/// The spotlight a jump mark casts over the rest of its list (web `chat-jump-dim` and
 /// `chat-jump-undim` in globals.css, read at `b6fedb0b4`): every other row steps back to opacity 0.5 with a
 /// 1.5 px blur (0.36 and 2.5 px in dark) on the mark's clock, and comes back over the leave fade. Reduced motion
 /// has none. Fixed ids and times; a linear curve unless a test says otherwise.

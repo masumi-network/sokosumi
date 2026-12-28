@@ -47,8 +47,11 @@ vi.mock("@/lib/ably/publish", () => ({
     publishChatMembershipRevokedMock(...args),
 }));
 
+const mailboxMemberDeleteManyMock = vi.fn();
+
 function createTx() {
   return {
+    mailboxMember: { deleteMany: mailboxMemberDeleteManyMock },
     chatRoomUserMember: {
       findMany: findManyMock,
       deleteMany: deleteManyMemberMock,
@@ -103,6 +106,13 @@ describe("applyOrganizationExitChatRevocation", () => {
 
     expect(result).toEqual({ revokedRoomIds: [], statusMessages: [] });
     expect(deleteManyMemberMock).not.toHaveBeenCalled();
+    // Mailbox rosters go even without chat rooms (ADR 0098).
+    expect(mailboxMemberDeleteManyMock).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        userId: "user_1",
+        mailbox: { workspace: { organizationId: "org_1" } },
+      },
+    });
     expect(recordChannelMembershipStatusMock).not.toHaveBeenCalled();
   });
 

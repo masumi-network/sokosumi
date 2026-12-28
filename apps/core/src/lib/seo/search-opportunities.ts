@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
 
 import type { z } from "@hono/zod-openapi";
-
+import {
+  domainNames,
+  type QueryIntent,
+  searchQueryIntent,
+} from "@sokosumi/utils";
 import type {
   ProjectSeoWorkspace,
   seoSearchQueryRowSchema,
 } from "@/schemas/project-seo.schema";
+import { comparisonAdvice, intentPriority } from "./search-query-intent";
 
 type SearchRow = z.infer<typeof seoSearchQueryRowSchema>;
 export type SeoSearchOpportunity = Omit<
@@ -114,27 +119,85 @@ function strikingDistance(
   };
 }
 
-export function searchOpportunityForRow(
-  row: SearchRow,
-  source: SearchOpportunitySource,
+/** Legacy rules and saved v1 results still carry the original observations and Task ids. */
+export function adaptSearchOpportunity<T extends SeoSearchOpportunity>(
+  item: T,
+  row: Pick<SearchRow, "query" | "clicks" | "impressions">,
+  averagePosition: number,
+  intent: QueryIntent,
+): T | null {
+  if (intent === "navigate") return null;
+  const advice = comparisonAdvice(intent, row.query);
+  if (!advice) return item;
+  return {
+    ...item,
+    ...advice,
+    why: `Search Console recorded ${row.impressions} impressions and ${row.clicks} clicks for this page at average position ${position(averagePosition)}. ${advice.why}`,
+    effort: "medium",
+    evidence: [...item.evidence, `Search intent: ${intent}`],
+  };
+}
+
+/** Match only whole words of a known site name. "Acme pricing" is not a rival comparison. */
+export function ownProductSearch(
+  query: string,
+  pageUrl: string,
+  intent: QueryIntent,
 ) {
-  return snippetReview(row, source) ?? strikingDistance(row, source);
+  if (intent === "general" || intent === "compare") return false;
+  const [name] = domainNames([pageUrl]);
+  if (!name) return false;
+  const words = query
+    .normalize("NFKC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
+  return words.some((_, i) => {
+    let candidate = "";
+    for (
+      let j = i;
+      j < words.length && name.startsWith(candidate + words[j]);
+      j++
+    ) {
+      candidate += words[j];
+      if (candidate === name) return true;
+    }
+    return false;
+  });
+}
+
+/** Rank once for both the legacy workspace and the audit-start page discovery. */
+export function rankedSearchRows(source: SearchOpportunitySource) {
+  const names = domainNames(source.rows.map((row) => row.query));
+  return source.rows
+    .map((row) => ({ row, intent: searchQueryIntent(row.query, names) }))
+    .sort(
+      ({ row: a, intent: first }, { row: b, intent: second }) =>
+        intentPriority(second) - intentPriority(first) ||
+        b.impressions - a.impressions ||
+        b.clicks - a.clicks ||
+        a.query.localeCompare(b.query) ||
+        a.pageUrl.localeCompare(b.pageUrl),
+    )
+    .flatMap(({ row, intent }) => {
+      if (
+        intent === "navigate" ||
+        ownProductSearch(row.query, row.pageUrl, intent)
+      )
+        return [];
+      const match = snippetReview(row, source) ?? strikingDistance(row, source);
+      const item =
+        match &&
+        adaptSearchOpportunity(match, row, row.averagePosition, intent);
+      return item ? [{ row, item }] : [];
+    });
 }
 
 /** Deterministic: the same stored rows always give the same IDs, so Task links stay stable. */
 export function searchOpportunities(
   source: SearchOpportunitySource,
 ): SeoSearchOpportunity[] {
-  return [...source.rows]
-    .sort(
-      (a, b) =>
-        b.impressions - a.impressions ||
-        a.query.localeCompare(b.query) ||
-        a.pageUrl.localeCompare(b.pageUrl),
-    )
-    .flatMap((row) => {
-      const match = searchOpportunityForRow(row, source);
-      return match ? [match] : [];
-    })
-    .slice(0, SEO_OPPORTUNITY_LIMIT);
+  return rankedSearchRows(source)
+    .slice(0, SEO_OPPORTUNITY_LIMIT)
+    .map(({ item }) => item);
 }

@@ -35,7 +35,7 @@ export default async function AdminCoworkerDetailPage({
   } catch {
     return (
       <div className="min-h-full w-full">
-        <div className="mx-auto max-w-3xl space-y-6 px-4 py-2">
+        <div className="w-full space-y-6 py-2">
           <Button variant="outline" asChild>
             <Link href="/admin/coworkers">{t("backToList")}</Link>
           </Button>
@@ -60,7 +60,7 @@ export default async function AdminCoworkerDetailPage({
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-3xl space-y-6 px-4 py-2">
+      <div className="w-full space-y-6 py-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">

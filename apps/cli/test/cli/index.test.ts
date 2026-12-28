@@ -165,7 +165,7 @@ test("developer connects a provisioned Coworker through CLI arguments", async ()
       coreClient: {
         get: async <T>(path: string) => {
           calls.push({ method: "GET", path });
-          if (path === "/v1/coworkers/cw-1")
+          if (path === "/v1/coworkers/cw-1?scope=owned")
             return { data: { id: "cw-1", vendor: { id: "vendor-1" } } } as T;
           if (path.endsWith("/organizations"))
             return { data: [{ id: "org-1", role: "member" }] } as T;
@@ -199,7 +199,7 @@ test("developer connects a provisioned Coworker through CLI arguments", async ()
   assert.deepEqual(calls, [
     { method: "GET", path: "/v1/users/me/organizations" },
     { method: "GET", path: "/v1/vendors/me" },
-    { method: "GET", path: "/v1/coworkers/cw-1" },
+    { method: "GET", path: "/v1/coworkers/cw-1?scope=owned" },
     {
       method: "POST",
       path: "/v1/coworkers/cw-1/workspace-access",
@@ -491,6 +491,61 @@ test("unsupported inline option values are never echoed", async () => {
     `${JSON.stringify({ error: "Unknown option: --api-key", code: "VALIDATION" })}\n`,
   );
   assert.equal(output.join("").includes(secret), false);
+});
+
+test("an invalid setup agent is rejected before OAuth refresh", async () => {
+  let refreshes = 0;
+  let writes = 0;
+  const authManager = new AuthManager({
+    credentialStore: {
+      read: () => ({
+        authToken: "expired-token",
+        refreshToken: "refresh-token",
+        expiresAt: "2000-01-01T00:00:00.000Z",
+        clientId: "cli-client",
+      }),
+      write: () => {
+        writes += 1;
+      },
+      clear: () => {},
+    },
+    apiKeyStore: { read: () => null, write: () => {}, clear: () => {} },
+    refreshTokenFn: async () => {
+      refreshes += 1;
+      return { authToken: "new-token", expiresAt: "2099-01-01T00:00:00.000Z" };
+    },
+  });
+  await assert.rejects(
+    runCli(["coworkers", "setup", "--agent", "invalid"], {
+      env: { SOKOSUMI_API_URL: "https://api.example.test" },
+      authManager,
+      coreClient: {
+        get: async <T>(path: string) => {
+          if (path === "/v1/users/me")
+            return {
+              data: { id: "owner", email: "owner@example.test", role: "user" },
+            } as T;
+          return { data: [{ id: "org-1", slug: "org", name: "Org" }] } as T;
+        },
+        post: async () => {
+          throw new Error("Unexpected POST");
+        },
+        patch: async () => {
+          throw new Error("Unexpected PATCH");
+        },
+        put: async () => {
+          throw new Error("Unexpected PUT");
+        },
+        delete: async () => {
+          throw new Error("Unexpected DELETE");
+        },
+      },
+      stdout: { write: () => undefined },
+    }),
+    /--agent takes one of: codex, claude-code/u,
+  );
+  assert.equal(refreshes, 0);
+  assert.equal(writes, 0);
 });
 
 test("index JSON errors redact credential assignments", async () => {

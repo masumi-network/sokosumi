@@ -33,6 +33,28 @@ const propertyOf = (children: ReturnType<typeof seoAnalysisBatchChildren>) =>
   );
 
 describe("sibling pages of a focus page audit", () => {
+  it("keeps a selected Analytics property on one site even when both sites have a homepage", () => {
+    const analytics = {
+      requireAnalytics: true as const,
+      analyticsPropertyId: "properties/123",
+    };
+    expect(() => seoAnalysisBatchChildren(request(analytics), pages)).toThrow(
+      /one site/,
+    );
+    const sameSite = seoAnalysisBatchChildren(
+      request({ ...analytics, primaryPageIds: [aHome, aPricing] }),
+      pages,
+    );
+    expect(
+      sameSite
+        .filter((child) => child.focusPageId)
+        .map((child) => child.input.analyticsPropertyId),
+    ).toEqual(["properties/123", "properties/123"]);
+    expect(
+      sameSite.find((child) => !child.focusPageId)?.input.analyticsPropertyId,
+    ).toBeUndefined();
+  });
+
   it("refuses a batch whose audit would leave out more pages than the worker accepts", () => {
     // All pages of one site: the worker accepts at most 10 excluded pages per audit.
     const site = Array.from({ length: 13 }, (_, index) => ({

@@ -1,14 +1,19 @@
 "use client";
 
 import { type ComponentProps, createContext, useContext } from "react";
-import { cusoPath, type View } from "../../lib/views";
+import { pagePath, type View } from "../../lib/views";
 import { viewIntent } from "./view-chunks";
 
 /** Active Cuso's project id, so modified-click new tabs stay on the same Cuso. */
 export const CmoProjectIdContext = createContext<string | null>(null);
 
+/** The route the app runs under when not its own (the design-system fixture). */
+export const CmoPathBaseContext = createContext<string | null>(null);
+
 interface ViewLinkProps extends Omit<ComponentProps<"a">, "href" | "onClick"> {
   view: View;
+  fragment?: string;
+  query?: Record<string, string>;
   open: (view: View) => void;
 }
 
@@ -16,13 +21,24 @@ interface ViewLinkProps extends Omit<ComponentProps<"a">, "href" | "onClick"> {
  * A link to one of the app's pages, opened in place without a page load. Reaching for it (pointer, touch, focus)
  * warms the page's chunk, so it opens without a wait.
  */
-export function ViewLink({ view, open, ...rest }: ViewLinkProps) {
+export function ViewLink({
+  view,
+  open,
+  fragment,
+  query,
+  ...rest
+}: ViewLinkProps) {
   const intent = viewIntent(view);
   const projectId = useContext(CmoProjectIdContext);
+  const base = useContext(CmoPathBaseContext);
+  const path = pagePath(view, projectId, base);
+  const search = query
+    ? (path.includes("?") ? "&" : "?") + new URLSearchParams(query).toString()
+    : "";
   return (
     <a
       {...rest}
-      href={cusoPath(view, projectId)}
+      href={path + search + (fragment ? "#" + fragment : "")}
       onPointerEnter={(event) => {
         intent.onPointerEnter();
         rest.onPointerEnter?.(event);

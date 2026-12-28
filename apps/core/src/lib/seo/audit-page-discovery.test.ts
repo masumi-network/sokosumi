@@ -134,6 +134,31 @@ describe("private audit page discovery", () => {
     );
   });
 
+  it("takes a supported alternative over a generic query or a more common domain search", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20"));
+    const read = async (args: Record<string, unknown>) => {
+      if (!args.dimension_filter_groups)
+        return byPage([page(planning, 0, 350)]);
+      return byPage(
+        ["rival.test", "planning tools", "rival alternatives"].map(
+          (query, n) => ({
+            keys: [query, planning],
+            clicks: 0,
+            impressions: 150 - 50 * n,
+            ctr: 0,
+            position: 9,
+          }),
+        ),
+      );
+    };
+    const result = await discoverAuditPages(input, read);
+    expect(result.pages[0]).toMatchObject({
+      query: { query: "rival alternatives", impressions: 50 },
+      suggestion: 'Compare alternatives for "rival alternatives"',
+    });
+  });
+
   it("keeps confirmed page counts after a query failure and retries only that page", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-20"));

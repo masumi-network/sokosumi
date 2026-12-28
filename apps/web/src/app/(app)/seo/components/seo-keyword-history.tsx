@@ -254,7 +254,7 @@ export function SeoKeywordHistory({
                   data-state={pressed ? "on" : "off"}
                   className={cn(
                     SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                    "h-7 flex-none px-2.5 text-xs",
+                    "flex-none px-2.5 text-xs max-sm:h-10",
                   )}
                   onClick={() => setPickedViewId(view.id)}
                 >

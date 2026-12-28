@@ -39,6 +39,8 @@ describe("ShareStrategyButton", () => {
 
     const button = container.querySelector("button");
     expect(button?.textContent).toContain("Share strategy");
+    // A quiet link next to the actions, never as heavy as Approve.
+    expect(button?.classList.contains("button-ghost")).toBe(true);
 
     await act(async () => {
       button?.click();

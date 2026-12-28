@@ -30,23 +30,7 @@ import {
   aroundWindowPaginationMeta,
   listChatRoomMessagesAround,
 } from "../../../../message-windows";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-  parentMessageId: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "parentMessageId", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440001",
-    }),
-});
+import { roomThreadParamsSchema } from "../../../../params";
 
 const querySchema = cursorPaginationQuerySchema.extend({
   around: z
@@ -69,7 +53,7 @@ const route = withOrganizationSlugHeaderParameter(
       "List replies for a thread root. Parent must be a top-level message in the room. Prefer Ably realtime updates for new messages; use HTTP for history and bounded fallback recovery.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomThreadParamsSchema,
       query: querySchema,
     },
     responses: {

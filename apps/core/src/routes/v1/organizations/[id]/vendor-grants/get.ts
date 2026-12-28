@@ -13,14 +13,7 @@ import {
   vendorGrantStatusSchema,
   vendorGrantsSchema,
 } from "@/schemas/vendor-grant.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const query = z.object({
   status: vendorGrantStatusSchema.optional(),
@@ -33,7 +26,7 @@ const route = createRoute({
   description:
     "List vendor workspace grants for an organization. Any organization member may read grant status so coworkers understand pending vendor access in shared workspaces; create, approve, deny, and revoke remain owner/admin only.",
   tags: ["Organizations"],
-  request: { params, query },
+  request: { params: organizationParamsSchema, query },
   responses: {
     200: jsonSuccessResponse(vendorGrantsSchema, "List vendor grants"),
     401: jsonErrorResponse("Unauthorized"),

@@ -36,6 +36,11 @@ import {
 } from "@/lib/drive-blob";
 import type { FileActor } from "@/lib/files/actor";
 import { CMO_BRAND_MEDIA_FOLDER } from "@/services/cmo-brand-media.service";
+import {
+  ensureDriveFolder,
+  hasDriveFolderRow,
+} from "@/services/drive-folder.service";
+import { invalidateDriveCatalogScan } from "@/services/file-catalog.service";
 import { IMAGE_STUDIO_DRIVE_FOLDER } from "@/services/image-studio-drive.service";
 import { MARKETING_FILES_FOLDER } from "@/services/marketing-strategy-files.service";
 
@@ -121,7 +126,16 @@ export async function createDataRoom(input: {
   const folderPath = roomFolderPath(input.folderPath);
   const { store } = input;
   const prefix = folderPrefix(store, folderPath);
-  if (!(await driveHasAny(prefix))) throw notFound("Folder not found");
+  // A folder emptied of its files keeps its row, and is listed.
+  if (
+    !(await driveHasAny(prefix)) &&
+    !(await hasDriveFolderRow({
+      scope: store.scope,
+      ownerId: store.ownerId,
+      folderPath,
+    }))
+  )
+    throw notFound("Folder not found");
 
   const rooms = await driveRoomsOf(sourceScopeOf(store.scope), store.ownerId);
   if (rooms.some((room) => room.folderPath === folderPath))
@@ -134,6 +148,10 @@ export async function createDataRoom(input: {
     );
 
   const room = await prisma.$transaction(async (tx) => {
+    await invalidateDriveCatalogScan(tx, {
+      sourceScope: sourceScopeOf(store.scope),
+      ownerId: store.ownerId,
+    });
     await tx.driveShare.deleteMany({
       where: {
         workspaceId: store.workspaceId,
@@ -154,6 +172,17 @@ export async function createDataRoom(input: {
         ],
       },
     });
+    // Blob or a row showed the folder above; a room is never on a folder
+    // without a row.
+    await ensureDriveFolder(
+      {
+        workspaceId: store.workspaceId,
+        scope: store.scope,
+        ownerId: store.ownerId,
+        folderPath,
+      },
+      tx,
+    );
     return tx.dataRoom.create({
       data: {
         workspaceId: store.workspaceId,
@@ -186,9 +215,12 @@ export async function closeDataRoom(
   });
   if (!room || !(await canSeeDataRoom(room, store.actor)))
     throw notFound("Data room not found");
-  await prisma.dataRoom.update({
-    where: { id: room.id },
-    data: { storage: DataRoomStorage.MOVING_OUT },
+  await prisma.$transaction(async (tx) => {
+    await invalidateDriveCatalogScan(tx, room);
+    await tx.dataRoom.update({
+      where: { id: room.id },
+      data: { storage: DataRoomStorage.MOVING_OUT },
+    });
   });
   forgetDriveRooms();
 }

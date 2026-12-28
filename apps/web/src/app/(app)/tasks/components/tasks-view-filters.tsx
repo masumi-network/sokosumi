@@ -32,12 +32,13 @@ import {
   FilterDropdownMenu,
   type FilterDropdownMenuSection,
 } from "@/components/common/filter-dropdown-menu";
+import { PageHeader } from "@/components/page-header";
 import { PageQuerySearchField } from "@/components/page-query-search-field";
-import { PageSearchActions } from "@/components/page-search-actions";
 import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import { useWorkspaceTags } from "@/queries/workspace-tags";
 import { TaskTagDot } from "./task-tag-colors";
+import { focusHeadingOnMount } from "./task-title-heading";
 import { TasksFilterChipStrip } from "./tasks-filter-chip-strip";
 import { replaceTasksQuery, useTasksSearchParams } from "./tasks-search-params";
 import {
@@ -74,6 +75,8 @@ interface TasksViewFiltersProps {
    * no tags and shows My tasks until the board knows whether it applies.
    */
   pending?: boolean;
+  /** No Tasks at all: there is nothing to search or filter yet. */
+  firstUse?: boolean;
   /**
    * The view options menu, shown after the Filters menu. As a function it
    * gets the view and filters in effect, each named for a reader.
@@ -104,6 +107,7 @@ export function TasksViewFilters({
   activeOrganizationId,
   userId,
   pending = false,
+  firstUse = false,
   display,
   coworkerOptions,
   projectOptions,
@@ -437,98 +441,107 @@ export function TasksViewFilters({
   ].filter((name): name is string => !!name);
 
   return (
-    // Anchored to the board's left edge: the view switcher first, then what
-    // is active, because those are what a reader changes most. Chips follow
-    // on the switcher's line. The Filters menu holds the rest and sits at the right
-    // edge, with the view options menu after it.
-    <div
-      data-tasks-toolbar
-      className="@container/page-toolbar flex min-w-0 flex-1 flex-wrap items-center gap-2"
-    >
-      {userId ? (
-        <TasksViewSwitcher
-          value={currentView}
-          onChange={(view) =>
-            handleFilterChange(getTasksViewPatch(view, filters, userId))
-          }
-          showMine={pending || !!me}
-          labels={{ all: labels.all, assignedToMe: labels.assignedToMe }}
-        />
-      ) : null}
-      {chips.length > 0 ? (
-        <TasksFilterChipStrip
-          label={t("activeFilters")}
-          itemsKey={chips.map((chip) => `${chip.id}:${chip.value}`).join("|")}
-        >
-          {chips.map((chip) => {
-            const name = t("chip", { label: chip.label, value: chip.value });
-            return (
-              <li
-                key={chip.id}
-                // As wide as its whole label: the line scrolls instead.
-                className="bg-muted text-foreground inline-flex min-h-8 shrink-0 items-center rounded-full ps-3 text-sm"
-              >
-                {chip.id === "tag" && filters.tag && (
-                  <span className="me-1.5 flex">
-                    {tagOptions.find((item) => item.value === filters.tag)
-                      ?.mark ?? <TaskTagDot id={filters.tag} />}
-                  </span>
-                )}
-                <span className="whitespace-nowrap" title={name}>
-                  {name}
-                </span>
-                <ChipRemoveButton
-                  aria-label={t("removeFilter", { filter: name })}
-                  onClick={(event) => {
-                    const toolbar = event.currentTarget.closest(
-                      "[data-tasks-toolbar]",
-                    );
-                    handleFilterChange(chip.clear);
-                    focusToolbarControl(toolbar);
-                  }}
-                />
-              </li>
-            );
-          })}
-        </TasksFilterChipStrip>
-      ) : null}
-      <PageSearchActions>
-        <PageQuerySearchField
-          inHeader
-          // Narrower beside the chips on a tablet-wide toolbar, so a chip
-          // keeps room for its whole label.
-          className="@2xl/page-toolbar:w-40 @4xl/page-toolbar:w-64"
-          maxLength={TASK_SEARCH_MAX_LENGTH}
-          placeholder={tPage("searchPlaceholder")}
-        />
-        <span className="flex" data-filters-menu>
-          <FilterDropdownMenu
-            buttonLabel={labels.title}
-            searchPlaceholder={labels.searchPlaceholder}
-            emptyResultsLabel={labels.emptyResults}
-            sections={sections}
-            showActiveIndicator={showActiveIndicator}
-            align="end"
-            resetAction={
-              chips.length > 0
-                ? {
-                    label: t("clear"),
-                    onReset: () =>
-                      handleFilterChange(
-                        chips.reduce<Partial<TasksFilters>>(
-                          (patch, chip) => ({ ...patch, ...chip.clear }),
-                          // Needs me and Mentions hide the scope chip, but a
-                          // scope set before them would come back after.
-                          { scope: getDefaultTasksScope(activeOrganizationId) },
-                        ),
-                      ),
-                  }
-                : undefined
-            }
+    <PageHeader
+      title={tPage("heading")}
+      titleRef={pending ? undefined : focusHeadingOnMount}
+      search={
+        firstUse ? null : (
+          <PageQuerySearchField
+            inHeader
+            maxLength={TASK_SEARCH_MAX_LENGTH}
+            placeholder={tPage("searchPlaceholder")}
           />
-        </span>
-        {typeof display === "function" ? display(activeFilters) : display}
-      </PageSearchActions>
-    </div>
+        )
+      }
+      menu={typeof display === "function" ? display(activeFilters) : display}
+      tabs={
+        userId && !firstUse ? (
+          <TasksViewSwitcher
+            value={currentView}
+            onChange={(view) =>
+              handleFilterChange(getTasksViewPatch(view, filters, userId))
+            }
+            showMine={pending || !!me}
+            labels={{ all: labels.all, assignedToMe: labels.assignedToMe }}
+          />
+        ) : null
+      }
+      filters={
+        firstUse ? null : (
+          <>
+            {chips.length > 0 ? (
+              <TasksFilterChipStrip
+                label={t("activeFilters")}
+                itemsKey={chips
+                  .map((chip) => `${chip.id}:${chip.value}`)
+                  .join("|")}
+              >
+                {chips.map((chip) => {
+                  const name = t("chip", {
+                    label: chip.label,
+                    value: chip.value,
+                  });
+                  return (
+                    <li
+                      key={chip.id}
+                      // As wide as its whole label: the line scrolls instead.
+                      className="bg-muted text-foreground inline-flex min-h-8 shrink-0 items-center rounded-full ps-3 text-sm"
+                    >
+                      {chip.id === "tag" && filters.tag && (
+                        <span className="me-1.5 flex">
+                          {tagOptions.find((item) => item.value === filters.tag)
+                            ?.mark ?? <TaskTagDot id={filters.tag} />}
+                        </span>
+                      )}
+                      <span className="whitespace-nowrap" title={name}>
+                        {name}
+                      </span>
+                      <ChipRemoveButton
+                        aria-label={t("removeFilter", { filter: name })}
+                        onClick={(event) => {
+                          const toolbar =
+                            event.currentTarget.closest("[data-page-header]");
+                          handleFilterChange(chip.clear);
+                          focusToolbarControl(toolbar);
+                        }}
+                      />
+                    </li>
+                  );
+                })}
+              </TasksFilterChipStrip>
+            ) : null}
+            <span className="flex" data-filters-menu>
+              <FilterDropdownMenu
+                buttonLabel={labels.title}
+                searchPlaceholder={labels.searchPlaceholder}
+                emptyResultsLabel={labels.emptyResults}
+                sections={sections}
+                showActiveIndicator={showActiveIndicator}
+                align="end"
+                resetAction={
+                  chips.length > 0
+                    ? {
+                        label: t("clear"),
+                        onReset: () =>
+                          handleFilterChange(
+                            chips.reduce<Partial<TasksFilters>>(
+                              (patch, chip) => ({ ...patch, ...chip.clear }),
+                              // Needs me and Mentions hide the scope chip, but a
+                              // scope set before them would come back after.
+                              {
+                                scope:
+                                  getDefaultTasksScope(activeOrganizationId),
+                              },
+                            ),
+                          ),
+                      }
+                    : undefined
+                }
+              />
+            </span>
+          </>
+        )
+      }
+    />
   );
 }

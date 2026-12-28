@@ -1764,13 +1764,15 @@ describe.runIf(enabled)(
                 activatesAt: new Date(fixedNow.getTime() + 1),
                 expiresAt: null,
               },
-              // Huge non-subscription bucket whose SUM(consumptions) = 10e18 exceeds int64 max,
-              // while remainder (8e18 - 10e18 = -2e18) fits signed bigint. Must not throw 22003.
+              // Huge non-subscription bucket overdrawn by 2e18 (3e18 - 5e18). A total spent
+              // past int64 max (the 8e18 - 10e18 case this used) cannot be written now: the
+              // migration refuses it before any change and an insert fails with 22003
+              // (consumed-cents.postgres.test.ts). Mainnet's largest total is 1.4e16.
               {
                 id: bucketIds[3],
                 userId: overdrawnUserId,
                 sourceTransactionId: txIds[3],
-                amount: 8_000_000_000_000_000_000n,
+                amount: 3_000_000_000_000_000_000n,
                 referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
                 createdAt: created,
                 expiresAt: null,
@@ -1786,13 +1788,13 @@ describe.runIf(enabled)(
                 createdAt: created,
                 expiresAt: proPeriodEnd,
               },
-              // Huge current-period subscription bucket whose SUM(consumptions) = 10e18 exceeds int64 max
-              // for BOTH lifetime and period sums, while remainder (-2e18) fits signed bigint. Must not throw 22003.
+              // Huge current-period subscription bucket overdrawn by 2e18 for both the lifetime
+              // and the period sums (see the bucket above).
               {
                 id: bucketIds[5],
                 userId: overdrawnSubUserId,
                 sourceTransactionId: txIds[7],
-                amount: 8_000_000_000_000_000_000n,
+                amount: 3_000_000_000_000_000_000n,
                 referenceType:
                   CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
                 createdAt: created,
@@ -1807,28 +1809,28 @@ describe.runIf(enabled)(
                 id: randomUUID(),
                 bucketId: bucketIds[3],
                 transactionId: txIds[4],
-                amount: 5_000_000_000_000_000_000n,
+                amount: 2_500_000_000_000_000_000n,
                 createdAt: created,
               },
               {
                 id: randomUUID(),
                 bucketId: bucketIds[3],
                 transactionId: txIds[5],
-                amount: 5_000_000_000_000_000_000n,
+                amount: 2_500_000_000_000_000_000n,
                 createdAt: created,
               },
               {
                 id: randomUUID(),
                 bucketId: bucketIds[5],
                 transactionId: txIds[8],
-                amount: 5_000_000_000_000_000_000n,
+                amount: 2_500_000_000_000_000_000n,
                 createdAt: created,
               },
               {
                 id: randomUUID(),
                 bucketId: bucketIds[5],
                 transactionId: txIds[9],
-                amount: 5_000_000_000_000_000_000n,
+                amount: 2_500_000_000_000_000_000n,
                 createdAt: created,
               },
             ],

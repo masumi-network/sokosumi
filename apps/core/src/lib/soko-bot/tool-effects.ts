@@ -32,6 +32,7 @@ export const EXTERNAL_EFFECT_CAPABILITIES = new Set([
   "find_investors",
   "generate_image",
   "generate_video",
+  "generate_edited_video",
   "generate_talking_video",
   "generate_voiceover",
   "draft_email",
@@ -68,6 +69,28 @@ export function isTrendWatchlistWrite(rawInput: unknown): boolean {
   return (
     SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_trend_watchlist.safeParse(rawInput).data
       ?.action !== "list"
+  );
+}
+
+/**
+ * Input-aware write check for `manage_brand_pictures`: every action but
+ * `list`, and invalid input, changes the brand's pictures or logo.
+ */
+export function isBrandPictureWrite(rawInput: unknown): boolean {
+  return (
+    SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_brand_pictures.safeParse(rawInput).data
+      ?.action !== "list"
+  );
+}
+
+/**
+ * Input-aware write check for `pause_production`: `pause` and `resume`, and
+ * invalid input, change whether the month is made.
+ */
+export function isProductionPauseWrite(rawInput: unknown): boolean {
+  return (
+    SOKO_BOT_TOOL_INPUT_SCHEMAS.pause_production.safeParse(rawInput).data
+      ?.action !== "status"
   );
 }
 
@@ -208,6 +231,10 @@ export function isRetrySafeReadToolCall(
       SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_trend_watchlist.safeParse(rawInput);
     return parsed.success && !isTrendWatchlistWrite(rawInput);
   }
+  if (capability === "manage_brand_pictures")
+    return !isBrandPictureWrite(rawInput);
+  if (capability === "pause_production")
+    return !isProductionPauseWrite(rawInput);
   return false;
 }
 

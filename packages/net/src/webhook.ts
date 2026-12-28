@@ -4,7 +4,7 @@ export const DEFAULT_WEBHOOK_TIMEOUT_MS = 10_000;
 /** Response bodies longer than this are truncated before being reported. */
 export const MAX_REPORTED_WEBHOOK_BODY_LENGTH = 500;
 
-export interface PostWebhookOptions {
+interface PostWebhookOptions {
   userAgent: string;
   timeoutMs?: number;
 }
@@ -13,7 +13,7 @@ export interface PostWebhookOptions {
  * Outcome of a {@link postWebhook} call. Callers map each variant onto their own
  * reporting sink (e.g. Sentry `captureMessage`); the transport itself never logs.
  */
-export type PostWebhookResult =
+type PostWebhookResult =
   | { status: "ok"; httpStatus: number }
   | {
       status: "backpressure";

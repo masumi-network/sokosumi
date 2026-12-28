@@ -164,6 +164,43 @@ test("refreshes an access token with the refresh token", async () => {
   assert.equal(credentials.refreshToken, "new-refresh-token");
 });
 
+test("an abort after the server answered does not drop the rotated refresh token", async () => {
+  const controller = new AbortController();
+  const fetchImpl: typeof fetch = async (_url, init) => {
+    const body = new ReadableStream({
+      start(stream) {
+        // Like real fetch, the request signal also errors the response body.
+        init?.signal?.addEventListener("abort", () =>
+          stream.error(init.signal?.reason),
+        );
+        setTimeout(() => {
+          if (init?.signal?.aborted) return;
+          stream.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({
+                access_token: "fresh",
+                refresh_token: "rotated",
+                expires_in: 3600,
+              }),
+            ),
+          );
+          stream.close();
+        }, 30);
+      },
+    });
+    setTimeout(() => controller.abort(new Error("caller gave up")), 5);
+    return new Response(body, { status: 200 });
+  };
+  const credentials = await refreshAccessToken({
+    authBaseUrl: "https://api.example.test/auth",
+    clientId: "cli-client",
+    refreshToken: "refresh-token",
+    fetchImpl,
+    signal: controller.signal,
+  });
+  assert.equal(credentials.refreshToken, "rotated");
+});
+
 function createFakeBrowserProcess(): {
   child: ChildProcess;
   spawnImpl: (

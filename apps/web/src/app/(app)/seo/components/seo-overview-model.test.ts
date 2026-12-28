@@ -18,7 +18,6 @@ import {
   pageDetailReferences,
   plainNote,
   seoActionBucket,
-  seoActionWorklist,
   seoOverviewModel,
   toolRangeFit,
   withoutRuleCodes,
@@ -743,32 +742,16 @@ describe("seoActionBucket", () => {
     expect(seoActionBucket({ kind: "fix" }, "minor")).toBe("low");
     expect(seoActionBucket({ kind: "fix" }, null)).toBe("low");
   });
-});
 
-describe("seoActionWorklist", () => {
-  it("offers only the filters that split the list, and counts each group", () => {
-    const actions = [
-      { kind: "fix", id: "a" },
-      { kind: "fix", id: "b" },
-      { kind: "opportunity", id: "c" },
-    ];
-    const worklist = seoActionWorklist(actions, (action) =>
-      action.kind === "opportunity" ? "suggestions" : "high",
+  it("takes the SEO worker's priority over the finding's impact", () => {
+    expect(seoActionBucket({ kind: "fix", priority: "low" }, "critical")).toBe(
+      "low",
     );
-    expect(worklist.counts).toEqual({
-      all: 3,
-      high: 2,
-      low: 0,
-      suggestions: 1,
-      reviews: 0,
-    });
-    expect(worklist.filters).toEqual(["all", "high", "suggestions"]);
-    expect(worklist.rows("suggestions").map((action) => action.id)).toEqual([
-      "c",
-    ]);
-    // One group alone splits nothing.
+    expect(seoActionBucket({ kind: "fix", priority: "high" }, null)).toBe(
+      "high",
+    );
     expect(
-      seoActionWorklist(actions.slice(0, 2), () => "high").filters,
-    ).toEqual(["all"]);
+      seoActionBucket({ kind: "opportunity", priority: "high" }, null),
+    ).toBe("suggestions");
   });
 });

@@ -5,12 +5,12 @@ import {
   rememberSidebarDestination,
   type SidebarDestinationScope,
 } from "@/app/components/sidebar/components/sidebar-destination-memory";
-import type { SidebarDestination } from "@/app/components/sidebar/components/sidebar-sections";
+import type { SidebarSection } from "@/app/components/sidebar/components/sidebar-sections";
 
 /** Synchronizes the committed sidebar destination with workspace-scoped localStorage. */
 export function useRememberSidebarDestination(
   scope: SidebarDestinationScope | undefined,
-  destination: SidebarDestination | undefined,
+  destination: { group: SidebarSection; key: string } | undefined,
 ) {
   const userId = scope?.userId;
   const organizationId = scope?.organizationId ?? null;

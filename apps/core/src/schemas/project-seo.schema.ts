@@ -20,6 +20,10 @@ import {
   workspaceAnalysisFields,
 } from "./project-seo-history.schema";
 import {
+  seoIndexStatusSchema,
+  seoIndexTriageSchema,
+} from "./project-seo-index.schema";
+import {
   seoConversionSchema,
   seoKeywordEstimateFields,
 } from "./project-seo-keyword-estimate.schema";
@@ -73,7 +77,12 @@ import {
   seoCostPlusPriceSchema,
   seoFullAuditLimitsSchema,
 } from "./seo-audit-price.schema";
+import { seoWorkspaceDerived } from "./seo-derived.schema";
 import { seoEditorialKeywordSchema } from "./seo-editorial-keyword.schema";
+import {
+  seoContentPlanSchema,
+  seoIdeaRecommendationSchema,
+} from "./seo-idea-decision.schema";
 import { seoLandingEngagementChange } from "./seo-landing-engagement.schema";
 import {
   hasValidSeoLightAuditScope,
@@ -93,11 +102,21 @@ import {
   seoIdSchema,
   seoPageSchema,
   seoScopeSchema,
+  seoSecondaryAction,
   seoUrlSchema,
+  validSeoActions,
 } from "./seo-page.schema";
 import { workspaceSiteEvidenceFields } from "./seo-site-evidence.schema";
+import { workspaceSiteSearchConsoleFields } from "./seo-site-search-console.schema";
 import { workspaceSiteSpeedFields } from "./seo-site-speed.schema";
 
+export {
+  SEO_MAX_INDEX_ASSESSMENTS,
+  type SeoIndexedPage,
+  seoIndexAssessmentSchema,
+  seoIndexedPageSchema,
+  seoIndexTriageSchema,
+} from "./project-seo-index.schema";
 export {
   SEO_SEARCH_QUERY_ROW_LIMIT,
   seoSearchQueryRowSchema,
@@ -105,17 +124,14 @@ export {
 export {
   SEO_MAX_PAGES,
   seoIdSchema,
-  seoPageSchema,
-  seoScopeSchema,
   seoUrlSchema,
 } from "./seo-page.schema";
 
-export const SEO_MAX_INDEX_ASSESSMENTS = SEO_MAX_PAGES * SEO_MAX_PAGES;
 export const SEO_MAX_KEYWORDS = 20;
 export const SEO_MAX_COMPETITORS = 10;
 export const SEO_MAX_PROVIDER_CALLS = 100;
 export const SEO_PAGE_CHANGE_CLOCK_SKEW_MS = 5 * 60_000;
-const SEO_SERP_LANGUAGES = new Set(
+export const SEO_SERP_LANGUAGES = new Set(
   "af ak am ar az be bg bn bs ca cs cy da de ee el en es et eu fa fi fo fr fy ga gl gu ha he hi hr ht hu hy id ig is it iw ja ka kg kk km kn ko ky lg ln lo lt lv mg mi mk ml mn mr ms mt my ne nl no ny om pa pl ps pt qu rm rn ro ru rw sd si sk sl sn so sq sr st sv sw ta te tg th ti tk tl tn to tr uk ur uz vi wo xh yo zu".split(
     " ",
   ),
@@ -123,12 +139,14 @@ const SEO_SERP_LANGUAGES = new Set(
 export const seoDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
+  // Arithmetic, not a Date: a workspace read checks tens of thousands of daily points.
   .refine((value) => {
-    const date = new Date(`${value}T00:00:00Z`);
-    return (
-      Number.isFinite(date.getTime()) &&
-      date.toISOString().slice(0, 10) === value
-    );
+    const year = Number(value.slice(0, 4));
+    const month = Number(value.slice(5, 7));
+    const day = Number(value.slice(8, 10));
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
   }, "Expected a calendar date");
 export const seoAnalysisModuleSchema = z.enum([
   "page.inspect",
@@ -236,7 +254,7 @@ export const requestSeoAnalysisSchema = z
       .default(20),
     fullAuditCredits: z.literal(SEO_FULL_AUDIT_CREDITS).optional(),
     fullAuditPrice: seoCostPlusPriceSchema.optional().openapi({
-      description: `Required for \`kind: "audit_full"\`: \`{kind: "cost_plus", version: 1, minimumCredits: ${SEO_FULL_AUDIT_CREDITS}, markupPercent: ${SEO_FULL_AUDIT_MARKUP_PERCENT}}\`. The audit costs its provider cost plus ${SEO_FULL_AUDIT_MARKUP_PERCENT}%, at least ${SEO_FULL_AUDIT_CREDITS} credits. It has no credit cap: \`fullAuditLimits.usd\` bounds the provider cost. Leave out \`maxCredits\`. Confirm the price with the person first.`,
+      description: `Required for \`kind: "audit_full"\`: \`{kind: "cost_plus", version: 1, minimumCredits: ${SEO_FULL_AUDIT_CREDITS}, markupPercent: ${SEO_FULL_AUDIT_MARKUP_PERCENT}}\`. The audit costs its provider cost plus ${SEO_FULL_AUDIT_MARKUP_PERCENT}%, at least ${SEO_FULL_AUDIT_CREDITS} credits. It has no credit cap: \`fullAuditLimits.usd\` bounds the provider cost. Leave out \`maxCredits\`. For a single focus audit only, version 2 additionally requires marketMinimumCredits 500 and markets (up to two distinct additional countryCode and languageCode pairs). Each delivered market costs at least 500 credits or its verified cost plus 50%, whichever is higher. Confirm the price with the person first.`,
     }),
     ...auditSearchConsoleInputFields,
     ...publicSitemapInputFields,
@@ -246,7 +264,12 @@ export const requestSeoAnalysisSchema = z
         pageId: seoIdSchema,
         expectedRevision: z.number().int().nonnegative(),
         action: seoBriefAction.nullable(),
+        secondaryAction: seoSecondaryAction.optional(),
       })
+      .refine(
+        validSeoActions,
+        "Choose a different primary goal before adding a secondary goal",
+      )
       .optional(),
     sharedBrief: z
       .strictObject({
@@ -259,6 +282,15 @@ export const requestSeoAnalysisSchema = z
     coworkerId: z.string().min(1).max(128).optional(),
   })
   .strict()
+  .refine(
+    (input) =>
+      input.fullAuditPrice?.version !== 2 ||
+      ((!input.primaryPageIds || input.primaryPageIds.length === 1) &&
+        input.fullAuditPrice.markets.every(
+          (m) => m.countryCode !== input.countryCode,
+        )),
+    "Choose extra countries only for a single focus audit and leave out the primary country",
+  )
   .refine(hasValidSeoLightAuditScope, SEO_LIGHT_AUDIT_SCOPE_MESSAGE)
   .refine(
     (input) =>
@@ -387,6 +419,8 @@ export const seoMonitorSchema = z
     devices: z.array(seoDeviceSchema),
     kind: seoAnalysisKindSchema,
     maxProviderCalls: z.number().int(),
+    /** The least one run costs. Absent when the approved terms name no minimum. */
+    minimumCredits: z.number().int().positive().optional(),
     /** The viewer owns the monitor. Only the owner may run it now or change its rule. */
     isOwner: z.boolean(),
     lastRun: z.union([seoMonitorLastRunSchema, z.null()]),
@@ -433,6 +467,10 @@ export const seoKeywordSchema = z
     volume: z.number().nullable(),
     editorial: seoEditorialKeywordSchema.optional(),
     ideaRank: seoIdeaRankSchema,
+    /** The SEO bot's decision on an idea (gap or opportunity row); absent on other rows and in a Report from before. */
+    recommendation: seoIdeaRecommendationSchema.optional(),
+    /** Set by the SEO bot on the opportunity row that leads a content plan; absent otherwise. */
+    contentPlan: seoContentPlanSchema.optional(),
     /** DataForSEO keyword difficulty, 0 to 100: how hard a top 10 place is, from the link profiles of the top 10. */
     difficulty: z.number().nullable(),
     /**
@@ -469,6 +507,7 @@ export const seoKeywordSchema = z
     positionHistoryCut: z.boolean().optional(),
   })
   .openapi("ProjectSeoKeyword");
+export const seoCompetitorRelevanceSchema = z.enum(["weak_match", "same_site"]);
 export const seoCompetitorSchema = z
   .object({
     id: z.string(),
@@ -476,6 +515,7 @@ export const seoCompetitorSchema = z
     role: z.enum(["page", "competitor"]),
     confirmed: z.boolean(),
     source: z.string(),
+    relevance: seoCompetitorRelevanceSchema.optional(),
     rank: z.number().nullable(),
     backlinks: z.number().nullable(),
     referringDomains: z.number().nullable(),
@@ -520,6 +560,7 @@ export const seoMetricSchema = z
     previous: seoPreviousPeriodSchema.optional(),
     /** The Search Console search type. Absent for Google Analytics. */
     searchType: seoSearchTypeSchema.optional(),
+    ...seoWorkspaceDerived.metric,
   })
   .openapi("ProjectSeoMetric");
 export const SEO_KEYWORD_SERIES_ROW_LIMIT = 10_000;
@@ -562,82 +603,6 @@ export const seoKeywordSeriesSchema = z
   })
   .strict()
   .openapi("ProjectSeoKeywordSeries");
-/** Google's index verdict for one page from Search Console URL Inspection. */
-export const seoIndexedPageSchema = z
-  .object({
-    pageUrl: seoUrlSchema,
-    verdict: z.enum([
-      "PASS",
-      "PARTIAL",
-      "FAIL",
-      "NEUTRAL",
-      "VERDICT_UNSPECIFIED",
-    ]),
-    /** Google's own words, for example "Submitted and indexed". */
-    coverageState: z.string().max(500).nullable(),
-    robotsTxtState: z.string().max(100).nullable(),
-    lastCrawlTime: z.string().datetime({ offset: true }).nullable(),
-    googleCanonical: z.string().max(2048).nullable(),
-    userCanonical: z.string().max(2048).nullable(),
-    indexingState: z.string().max(100).nullable().optional(),
-  })
-  .strict()
-  .openapi("ProjectSeoIndexedPage");
-export const seoIndexStatusSchema = z
-  .object({
-    /** The newest verdict per selected page, each with the time its sync ran. */
-    pages: z
-      .array(seoIndexedPageSchema.extend({ checkedAt: dateTimeSchema }))
-      .max(SEO_MAX_PAGES),
-  })
-  .openapi("ProjectSeoIndexStatus");
-/** The SEO worker's private assessment, separate from the public audit artifact. */
-export const seoIndexAssessmentSchema = z
-  .object({
-    pageUrl: seoUrlSchema,
-    status: z.enum([
-      "indexed",
-      "issue",
-      "review",
-      "expected_exclusion",
-      "unavailable",
-    ]),
-    report: z.boolean(),
-    reason: z.string().min(1).max(2000),
-    suggestedFix: z.string().min(1).max(2000).nullable(),
-    evidence: z.array(z.string().max(2000)).max(20),
-    /** The SEO bot's rating of a reported issue and the Action that fixes it. Older assessments have none. */
-    issue: z
-      .strictObject({
-        /** Names the fault, not its wording: the fix and its Task are keyed by URL and code. */
-        code: z.string().regex(/^[a-z][A-Za-z]{1,39}$/),
-        title: z.string().min(1).max(200),
-        action: z.string().min(1).max(200),
-        severity: z.enum(["critical", "major", "minor"]),
-        effort: z.enum(["low", "medium", "high"]),
-        expectedEffect: z.string().min(1).max(600),
-      })
-      .optional(),
-  })
-  .strict()
-  .refine((value) => value.report === (value.status === "issue"))
-  .refine((value) => !value.issue || value.status === "issue");
-export const seoIndexTriageSchema = z
-  .object({
-    assessments: z
-      .array(
-        seoIndexAssessmentSchema
-          .safeExtend({
-            taskId: z.string(),
-            checkedAt: dateTimeSchema,
-            googleReturnedUnknown: z.literal(true).optional(),
-            auditPageUrl: seoUrlSchema.optional(),
-          })
-          .openapi("ProjectSeoIndexAssessedPage"),
-      )
-      .max(SEO_MAX_INDEX_ASSESSMENTS),
-  })
-  .openapi("ProjectSeoIndexTriage");
 export const seoSearchQueriesSchema = z
   .object({
     observationId: seoIdSchema,
@@ -717,6 +682,7 @@ export const projectSeoWorkspaceSchema = z
     /** The newest site audit's strategy results in the period: verdict, keyword groups, actions off the site. */
     strategy: z.union([seoStrategySchema, z.null()]).optional(),
     ...workspaceSiteSpeedFields,
+    ...workspaceSiteSearchConsoleFields,
     landingEngagementChange: seoLandingEngagementChange.optional(),
     articleDates: z.array(seoArticleDates).optional(),
     topicLaunches: z.array(seoTopicLaunch).optional(),
@@ -751,6 +717,5 @@ export const projectSeoWorkspaceSchema = z
 
 export type ProjectSeoWorkspace = z.infer<typeof projectSeoWorkspaceSchema>;
 export type { SeoActor, SeoOwner } from "./seo-actor";
-export type SeoIndexedPage = z.infer<typeof seoIndexedPageSchema>;
 export type SeoWorkspaceQuery = z.infer<typeof seoWorkspaceQuerySchema>;
 export type RequestSeoAnalysis = z.infer<typeof requestSeoAnalysisSchema>;

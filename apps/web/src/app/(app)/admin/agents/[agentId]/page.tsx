@@ -36,7 +36,7 @@ export default async function AdminAgentDetailPage({
 
   return (
     <div className="min-h-full w-full">
-      <div className="space-y-8 px-4 py-2">
+      <div className="space-y-8 py-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex w-full min-w-0 items-start gap-4 sm:w-auto sm:flex-1">
             <AgentImage

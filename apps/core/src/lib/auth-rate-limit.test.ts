@@ -81,6 +81,33 @@ it("throttles email OTP sends after ten requests in its 60-second window", async
   expect(findMany).not.toHaveBeenCalled();
 });
 
+it("does not count session reads, and still limits other paths and sign-in", async () => {
+  const counts = new Map<string, number>();
+  evalRedis.mockImplementation(async (_script, _keys, key) => {
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return count;
+  });
+  async function statuses(times: number, path: string, init?: RequestInit) {
+    const seen: number[] = [];
+    for (let index = 0; index < times; index++) {
+      seen.push((await request(path, init)).status);
+    }
+    return seen;
+  }
+
+  expect(new Set(await statuses(150, "/get-session"))).toEqual(new Set([200]));
+  expect(evalRedis).not.toHaveBeenCalled();
+
+  expect((await statuses(101, "/ok")).indexOf(429)).toBe(100);
+  const signIn = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  };
+  expect((await statuses(4, "/sign-in/email", signIn)).indexOf(429)).toBe(3);
+});
+
 it("fails open and records a single request event when Redis rejects", async () => {
   evalRedis.mockRejectedValueOnce(new Error("Redis unavailable"));
 

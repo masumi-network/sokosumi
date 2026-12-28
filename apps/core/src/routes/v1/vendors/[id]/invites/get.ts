@@ -20,14 +20,7 @@ import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { cursorPaginationQuerySchema } from "@/schemas/pagination.schema";
 import { vendorMemberInviteSchema } from "@/schemas/vendor.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Vendor ID",
-    example: "01960001-0001-7001-8001-000000000001",
-  }),
-});
+import { vendorParamsSchema } from "../../params";
 
 const vendorInviteListSchema = z
   .array(vendorMemberInviteSchema)
@@ -40,7 +33,7 @@ const route = createRoute({
   description:
     "List a vendor's live pending member invitations with cursor pagination (vendor admin only).",
   tags: ["Vendors"],
-  request: { params, query: cursorPaginationQuerySchema },
+  request: { params: vendorParamsSchema, query: cursorPaginationQuerySchema },
   responses: {
     200: jsonPaginatedSuccessResponse(
       vendorInviteListSchema,

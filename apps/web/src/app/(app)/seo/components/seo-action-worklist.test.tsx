@@ -66,63 +66,19 @@ const titles = () =>
     .map((id) => document.getElementById(id ?? "")?.textContent);
 
 describe("SEO action worklist", () => {
-  it("goes back to all rows when a filter's rows leave, and stays there when they come back", async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(view([high, low]));
-    await user.click(screen.getByRole("button", { name: "Other fixes 1" }));
-    expect(titles()).toEqual(["Fix the redirect"]);
-    // A new check: the low row is gone, then a later check has it again.
-    rerender(view([high]));
-    rerender(view([high, low]));
-    expect(titles()).toEqual(["Fix the price", "Fix the redirect"]);
-    expect(screen.getByRole("button", { name: "All 2" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  });
-
-  it("gives the focus to All when the pressed filter leaves", async () => {
-    const user = userEvent.setup();
-    const idea = {
-      ...action("idea", "Write a guide"),
-      kind: "opportunity",
-    } as const;
-    const { rerender } = render(view([high, low, idea]));
-    await user.click(screen.getByRole("button", { name: "Other fixes 1" }));
-    rerender(view([high, idea]));
-    expect(screen.getByRole("button", { name: "All 2" })).toHaveFocus();
-  });
-
-  it("gives the focus to the first row when the whole filter line leaves", async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(view([high, low]));
-    await user.click(screen.getByRole("button", { name: "Other fixes 1" }));
-    rerender(view([high]));
-    expect(screen.queryByRole("group", { name: "Filter actions" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Fix the price" })).toHaveFocus();
-  });
-
-  it("keeps the focused row in place when a new check takes the pressed filter away", async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(view([high, low]));
-    await user.click(screen.getByRole("button", { name: "Serious issues 1" }));
-    const row = screen.getByRole("button", { name: "Fix the price" });
-    row.focus();
-    // Only high actions are left: the filter line goes, the row stays the same element with the focus.
-    rerender(view([high]));
-    expect(row).toHaveFocus();
-  });
-
-  it("gives the focus to the first row when the filter line leaves with All focused, or a focused row leaves", async () => {
-    const user = userEvent.setup();
+  it("gives the focus to the first row when a focused row leaves", () => {
     const { rerender } = render(view([high, low]));
     // The reader is elsewhere on the page: a new check moves no focus.
     rerender(view([low, high]));
     expect(document.body).toHaveFocus();
-    await user.click(screen.getByRole("button", { name: "Other fixes 1" }));
-    await user.click(screen.getByRole("button", { name: "All 2" }));
-    rerender(view([high]));
-    expect(screen.getByRole("button", { name: "Fix the price" })).toHaveFocus();
+    // A new check takes another row away: the focused row, second in the list, keeps the focus.
+    rerender(view([high, low]));
+    const row = screen.getByRole("button", { name: "Fix the redirect" });
+    row.focus();
+    rerender(view([low]));
+    expect(row).toHaveFocus();
+    rerender(view([high, low]));
+    screen.getByRole("button", { name: "Fix the price" }).focus();
     // A new check takes the focused row away.
     rerender(view([low]));
     expect(
@@ -245,10 +201,14 @@ describe("SEO action dismissal", () => {
     const dialogBefore = within(screen.getByRole("dialog"));
     // A quiet word under the facts, not a button in the bar at the foot.
     const bar = dialogBefore
-      .getByRole("button", { name: "Copy agent instructions" })
+      .getByRole("button", { name: "Copy instructions" })
       .closest("div");
-    expect(within(bar!).queryByRole("button", { name: "Dismiss" })).toBeNull();
-    await user.click(dialogBefore.getByRole("button", { name: "Dismiss" }));
+    expect(
+      within(bar!).queryByRole("button", { name: "Dismiss action" }),
+    ).toBeNull();
+    await user.click(
+      dialogBefore.getByRole("button", { name: "Dismiss action" }),
+    );
     expect(setActionDismissed).toHaveBeenCalledWith(low, true);
     // Core confirms: the row moves into the fold, and the dialog shows the new state with its Restore.
     rerender(
@@ -262,7 +222,7 @@ describe("SEO action dismissal", () => {
       dialog.getByText(messages.App.Seo.actions.dismissed.note),
     ).toBeVisible();
     expect(dialog.getByRole("button", { name: "Restore" })).toBeVisible();
-    expect(dialog.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Dismiss action" })).toBeNull();
     expect(rowsBehindDialog()).toEqual(["Fix the price"]);
     expect(fold()!.closest("details")).not.toHaveAttribute("open");
     // Closing the dialog opens the fold and gives the focus to its title: the row has one copy.
@@ -286,7 +246,7 @@ describe("SEO action dismissal", () => {
     await user.click(fold()!);
     await user.click(screen.getByRole("button", { name: /Fix the redirect/ }));
     const dialog = within(screen.getByRole("dialog"));
-    expect(dialog.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Dismiss action" })).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Restore" }));
     expect(setActionDismissed).toHaveBeenCalledWith(
       { ...low, dismissed: true },
@@ -294,7 +254,9 @@ describe("SEO action dismissal", () => {
     );
     rerender(withDismissed([high, low], [], { setActionDismissed }));
     expect(screen.queryByText(/^Dismissed \(/)).toBeNull();
-    expect(dialog.getByRole("button", { name: "Dismiss" })).toBeVisible();
+    expect(
+      dialog.getByRole("button", { name: "Dismiss action" }),
+    ).toBeVisible();
     expect(
       dialog.queryByText(messages.App.Seo.actions.dismissed.note),
     ).toBeNull();
@@ -359,14 +321,14 @@ describe("SEO action dismissal", () => {
     await user.click(screen.getByRole("button", { name: "Fix the redirect" }));
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Dismiss",
+        name: "Dismiss action",
       }),
     );
     expect(setActionDismissed).toHaveBeenCalledWith(low, true);
     // Nothing moved: the dialog still offers Dismiss, the list keeps its row, and no fold shows.
     expect(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Dismiss",
+        name: "Dismiss action",
       }),
     ).toBeVisible();
     expect(rowsBehindDialog()).toEqual(["Fix the price", "Fix the redirect"]);
@@ -387,7 +349,7 @@ describe("SEO action dismissal", () => {
     await user.click(screen.getByRole("button", { name: "Fix the price" }));
     expect(
       within(screen.getByRole("dialog")).queryByRole("button", {
-        name: "Dismiss",
+        name: "Dismiss action",
       }),
     ).toBeNull();
     await user.keyboard("{Escape}");
@@ -395,7 +357,7 @@ describe("SEO action dismissal", () => {
     await user.click(screen.getByRole("button", { name: "Fix the redirect" }));
     expect(
       within(screen.getByRole("dialog")).queryByRole("button", {
-        name: "Dismiss",
+        name: "Dismiss action",
       }),
     ).toBeVisible();
   });
@@ -547,7 +509,7 @@ it("shows the new observation on a completed recommendation while keeping its or
   ).toHaveAttribute("href", "/tasks/same-task");
 });
 
-it("puts a historical review first, filters it, and acknowledges without creating a task", async () => {
+it("puts a historical review first and acknowledges without creating a task", async () => {
   const user = userEvent.setup();
   const acknowledgeReview = vi.fn();
   const item: ProjectSeoAction = {
@@ -568,8 +530,6 @@ it("puts a historical review first, filters it, and acknowledges without creatin
   };
   render(view([high, item], { ...model, acknowledgeReview }));
   expect(titles()).toEqual([item.title, high.title]);
-  await user.click(screen.getByRole("button", { name: "Review again 1" }));
-  expect(titles()).toEqual([item.title]);
   await user.click(screen.getByRole("button", { name: item.title }));
   const dialog = within(screen.getByRole("dialog"));
   expect(
@@ -615,7 +575,7 @@ it("shows the private organic metric, periods and sample sizes in English withou
   );
   expect(
     screen.getByText(
-      /Your private GA4 data shows average engagement seconds per organic session changed from 40 to 25.*90 sessions.*100 sessions/,
+      /Google Analytics shows average engagement seconds per organic session changed from 40 to 25.*90 sessions.*100 sessions/,
     ),
   ).toBeVisible();
   const t = createTranslator({
@@ -697,7 +657,7 @@ it("dismisses a recommendation from its row, keeps one copy in the fold, and res
     }),
   );
   await user.click(screen.getByText("Improve mobile loading speed"));
-  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Dismiss action" })).toBeNull();
   // A row whose check cannot carry a decision offers none either.
   rerender(
     withEvidence([{ ...speedRow, review: undefined }], [], {
@@ -705,7 +665,7 @@ it("dismisses a recommendation from its row, keeps one copy in the fold, and res
     }),
   );
   await user.click(screen.getByText("Improve mobile loading speed"));
-  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Dismiss action" })).toBeNull();
 });
 
 it("shows a dismissal reason in the fold and saves a later one with a repeat dismissal", async () => {
@@ -788,7 +748,7 @@ it("shows one label per row, the plan's rating where it gave one, and names both
   expect(screen.getByText("Issue severity: High")).toBeVisible();
 });
 
-it("names the fix groups by what they hold, so a fix without a rated issue is no low issue, and claims no outcome in search", async () => {
+it("names each row's fix group by what it holds, so a fix without a rated issue is no low issue, and claims no outcome in search", async () => {
   const user = userEvent.setup();
   // A fix whose issue the view holds no severity for: it is a confirmed issue, rated by nobody.
   const unrated = action("unrated", "Fix the unreadable title");
@@ -801,12 +761,6 @@ it("names the fix groups by what they hold, so a fix without a rated issue is no
       />
     </NextIntlClientProvider>,
   );
-  // The two fix groups name what they hold; neither says impact or severity, and the counts stay the rows.
-  expect(
-    screen.getByRole("button", { name: "Serious issues 1" }),
-  ).toBeVisible();
-  expect(screen.getByRole("button", { name: "Other fixes 1" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: /impact|severity/ })).toBeNull();
   const row = screen.getByRole("button", { name: /Fix the unreadable title/ });
   expect(within(row).getByText("Confirmed issue")).toBeVisible();
   expect(within(row).queryByText(/severity|impact/)).toBeNull();
@@ -823,7 +777,7 @@ it("names the fix groups by what they hold, so a fix without a rated issue is no
     dialog.getByText(messages.App.Seo.severityHint.critical),
   ).toBeVisible();
   expect(dialog.queryByText(/cannot appear in search results/)).toBeNull();
-  expect(dialog.getByText(/not measured/)).toBeVisible();
+  expect(dialog.getByText(/does not measure lost traffic/)).toBeVisible();
 });
 
 it("renders Create task with the crisp outline button surface rather than flat grey secondary", async () => {

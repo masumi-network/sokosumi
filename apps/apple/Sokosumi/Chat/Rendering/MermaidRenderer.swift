@@ -2,7 +2,7 @@ import AppKit
 import BeautifulMermaid
 import SokosumiChat
 
-/// Draws accepted Mermaid flowcharts with BeautifulMermaid (row 10d), off the main thread and one at a time:
+/// Draws accepted Mermaid flowcharts with BeautifulMermaid, off the main thread and one at a time:
 /// the layout engine keeps shared static state, as web's Mermaid keeps global state (`render-mermaid.ts`).
 actor MermaidRenderer {
   static let shared = MermaidRenderer()

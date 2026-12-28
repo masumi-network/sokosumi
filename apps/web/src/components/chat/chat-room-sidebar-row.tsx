@@ -116,8 +116,7 @@ import { CHAT_MESSAGE_PARAM } from "@/lib/utils/notification-href";
  * A mention badge takes the same hole rather than one of its own: it stands in
  * the menu's column and fades out as the menu fades in, so a badged row holds
  * the 16px open in every state and the name is shortened once, by the hole
- * both share. It used to be shortened by the badge, a gap and the hole in
- * turn, which is the 16px the name gets back.
+ * both share, so the name is not also shortened by a badge and a gap.
  */
 const TRAILING_CLUSTER_CLASS =
   "pointer-events-none absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center";
@@ -450,21 +449,25 @@ export function ChatRoomSidebarRow({
   async function handleConfirmLeave() {
     if (isLeaving) return;
     setIsLeaving(true);
-    const result = await leaveRoomAction(room.id);
-    setIsLeaving(false);
+    try {
+      const result = await leaveRoomAction(room.id);
+      if (!result.ok) {
+        toast.error(result.error.message || tActions("actionFailed"));
+        setLeaveConfirmOpen(false);
+        return;
+      }
 
-    if (!result.ok) {
-      toast.error(result.error.message || tActions("actionFailed"));
+      toast.success(tActions("leaveSuccess", { name: label }));
       setLeaveConfirmOpen(false);
-      return;
-    }
-
-    toast.success(tActions("leaveSuccess", { name: label }));
-    setLeaveConfirmOpen(false);
-    notifyOrganizationChatRoomsChanged({ removedRoomId: room.id });
-    if (isActive) {
-      // Land on chat home / list (`/chat` — mobile list; desktop redirects).
-      router.replace(CHAT_CHATS_LIST_PATH);
+      notifyOrganizationChatRoomsChanged({ removedRoomId: room.id });
+      if (isActive) {
+        // Land on chat home / list (`/chat` — mobile list; desktop redirects).
+        router.replace(CHAT_CHATS_LIST_PATH);
+      }
+    } catch {
+      toast.error(tActions("actionFailed"));
+    } finally {
+      setIsLeaving(false);
     }
   }
 
@@ -550,10 +553,9 @@ export function ChatRoomSidebarRow({
     >
       <SidebarRowSlot>{leading}</SidebarRowSlot>
       <span className={SIDEBAR_ROW_LABEL_CLASS}>
-        {/* The count used to ride the end of the name in a flex with a gap.
-            It is drawn in the trailing cluster now, so only its announcement
-            is left here, and a counted row must not keep a hole after the
-            name for text nobody sees. */}
+        {/* The count is drawn in the trailing cluster, so only its
+            announcement is left here, and a counted row must not keep a hole
+            after the name for text nobody sees. */}
         {status ? <RoomRowNameLine name={name} status={status} /> : name}
         {hasTile ? (
           <span className="sr-only">

@@ -54,7 +54,13 @@ export interface SqlTables {
   netType(network: TableNetwork, type: NetworkEnumName): Sql;
   /** A Network's SQL function. Refuses what `netTable` refuses. */
   netFunction(network: TableNetwork, fn: NetworkFunctionName): Sql;
+  /** A `shared` SQL function that Core calls itself. */
+  sharedFunction(fn: SharedFunctionName): Sql;
 }
+
+/** The shared SQL functions Core calls by name; the rest run only from triggers. */
+export const SHARED_FUNCTION_NAMES = ["enqueue_calendar_invalidation"] as const;
+export type SharedFunctionName = (typeof SHARED_FUNCTION_NAMES)[number];
 
 interface Names {
   kind: "table" | "type" | "function";
@@ -97,7 +103,7 @@ const TYPES: Names = {
 };
 const FUNCTIONS: Names = {
   kind: "function",
-  shared: new Set(),
+  shared: new Set(SHARED_FUNCTION_NAMES),
   network: new Set(NETWORK_FUNCTION_NAMES),
 };
 
@@ -215,6 +221,7 @@ export function createSqlTables(layout: SqlTableLayout): SqlTables {
     sharedType: (type) => shared(TYPES, type),
     netType: (network, type) => net(TYPES, network, type),
     netFunction: (network, fn) => net(FUNCTIONS, network, fn),
+    sharedFunction: (fn) => shared(FUNCTIONS, fn),
   };
 }
 
@@ -298,6 +305,11 @@ export function sharedType(type: SharedEnumName): Sql {
 /** `SqlTables.netType` on the configured layout. */
 export function netType(network: TableNetwork, type: NetworkEnumName): Sql {
   return configured.netType(network, type);
+}
+
+/** `SqlTables.sharedFunction` on the configured layout. */
+export function sharedFunction(fn: SharedFunctionName): Sql {
+  return configured.sharedFunction(fn);
 }
 
 /** `SqlTables.netFunction` on the configured layout. */

@@ -100,10 +100,4 @@ export function checkFileLabelName(value: string): FileLabelNameCheck {
  * The form a filename is matched on. An exact hit here outranks every model
  * score, so it has to be stable: NFC, lowercase, whitespace collapsed.
  */
-export function normalizeFileResourceName(value: string): string {
-  return value
-    .normalize("NFC")
-    .replace(/\s+/gu, " ")
-    .trim()
-    .toLocaleLowerCase("en-US");
-}
+export const normalizeFileResourceName = normalizeFileLabelName;

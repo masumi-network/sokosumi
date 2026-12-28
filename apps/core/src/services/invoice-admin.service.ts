@@ -6,6 +6,7 @@ import { hasStripeBillingAddressWithCountry } from "@sokosumi/utils";
 import type Stripe from "stripe";
 
 import { stripeClient } from "@/clients/stripe.client";
+import { requireWrittenRow } from "@/helpers/prisma";
 import { MAX_ADMIN_CREDIT_TTL_DAYS } from "@/lib/admin-credit-grant";
 import { findStripeInvoiceGrant } from "@/lib/credits/grant";
 import { createNetworkScope } from "@/lib/db/network-scope";
@@ -276,10 +277,12 @@ async function ensureOrganizationStripeCustomerId(
     name: organization.name,
   });
 
-  await prisma.organization.update({
-    where: { id: organization.id },
-    data: { stripeCustomerId: customer.id },
-  });
+  requireWrittenRow(
+    await prisma.organization.update({
+      where: { id: organization.id },
+      data: { stripeCustomerId: customer.id },
+    }),
+  );
 
   return {
     targetType: "organization",
@@ -313,10 +316,12 @@ async function ensureUserStripeCustomerId(
     email: user.email,
   });
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { stripeCustomerId: customer.id },
-  });
+  requireWrittenRow(
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { stripeCustomerId: customer.id },
+    }),
+  );
 
   return {
     targetType: "user",

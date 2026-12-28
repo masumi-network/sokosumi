@@ -85,7 +85,7 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
 
   if (requestNetwork.status === PREPROD) {
     if (query.network === PREPROD) {
-      const tTitle = await getTranslations("App.UserAvatar");
+      const tTitle = await getTranslations("Components.UserAvatar");
       return (
         <WorkspacePageShell title={tTitle("billing")}>
           <MainnetOnlyNotice variant="billing" />
@@ -95,14 +95,21 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
     return <PreprodStatusGate status="billing" />;
   }
 
-  const [t, tSubscriptions, tPurchaseSuccess, session, activeOrganization] =
-    await Promise.all([
-      getTranslations("App.Billing"),
-      getTranslations("App.Subscriptions"),
-      getTranslations("App.Billing.PurchaseSuccess"),
-      getSession(),
-      userService.getActiveOrganization(),
-    ]);
+  const [
+    t,
+    tTitle,
+    tSubscriptions,
+    tPurchaseSuccess,
+    session,
+    activeOrganization,
+  ] = await Promise.all([
+    getTranslations("App.Billing"),
+    getTranslations("Components.UserAvatar"),
+    getTranslations("App.Subscriptions"),
+    getTranslations("App.Billing.PurchaseSuccess"),
+    getSession(),
+    userService.getActiveOrganization(),
+  ]);
   const activeTab = parseBillingTab(query.tab);
   const billingPortalReturnPath = `/billing?tab=${activeTab}`;
   const coworkersPromise = getFeaturedCoworkers();
@@ -173,7 +180,7 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
     if (!isOwnerOrAdmin) {
       return (
         <div className="min-h-full w-full">
-          <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+          <div className={cn(HOLDER_CLASS, "space-y-6")}>
             {personalPlanNotice}
             <Card>
               <CardHeader>
@@ -277,11 +284,12 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
 
     return (
       <div className="min-h-full w-full">
+        <h1 className="sr-only">{tTitle("billing")}</h1>
         <BillingPortalErrorToast
           generalMessage={t("Errors.general")}
           unauthorizedMessage={t("Errors.unauthorized")}
         />
-        <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+        <div className={cn(HOLDER_CLASS, "space-y-6")}>
           {personalPlanNotice}
           {enterpriseContractSummary ? (
             <EnterpriseContractSummary summary={enterpriseContractSummary} />
@@ -398,11 +406,12 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
 
   return (
     <div className="min-h-full w-full">
+      <h1 className="sr-only">{tTitle("billing")}</h1>
       <BillingPortalErrorToast
         generalMessage={t("Errors.general")}
         unauthorizedMessage={t("Errors.unauthorized")}
       />
-      <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+      <div className={cn(HOLDER_CLASS, "space-y-6")}>
         <BalanceSection
           title={t("balanceTitle")}
           description={t("balanceDescriptionPersonal")}

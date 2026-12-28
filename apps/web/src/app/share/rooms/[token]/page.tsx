@@ -46,7 +46,7 @@ export default async function DataRoomPage({ params }: DataRoomPageProps) {
 
   return (
     <div className="container mx-auto flex justify-center p-4 md:px-8 md:py-10">
-      <section className="bg-card-background w-full max-w-md rounded-xl border p-5 md:p-6">
+      <section className="bg-card-background w-full max-w-md rounded-xl p-5 md:p-6">
         <header className="mb-5 flex min-w-0 items-center gap-3">
           <RoomMark token={token} hasLogo={room.hasLogo} />
           <div className="min-w-0">

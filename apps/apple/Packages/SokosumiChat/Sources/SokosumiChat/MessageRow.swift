@@ -61,14 +61,14 @@ public struct MessageRow: Equatable, Sendable {
   public let unfurls: [Components.Schemas.ChatRoomMessageUnfurl]
   /// Web renders the Soko Bot footer only once the turn's answer is in the row, and only with approvals or Tasks.
   public let sokoBotFooter: SokoBotTurnMetadata?
-  /// The recorded results a settled row reads (row 38e1, web `ResultPreviews`), with the footer after them.
+  /// The recorded results a settled row reads (web `ResultPreviews`), with the footer after them.
   public let resultPreviewIds: [String]
-  /// Web `MessageSkillChips` under the body (row 42), the pending shell's too; not while the row is edited or
+  /// Web `MessageSkillChips` under the body, the pending shell's too; not while the row is edited or
   /// stands in for a coworker's mention.
   public let skills: [Components.Schemas.ChatRoomMessageSkill]
   /// The Thread bar under a room message; nil inside a Thread and where the Thread cannot open.
   public let threadReplyBar: ThreadReplyBar?
-  /// Web `keepsSeenByCornerClear` (row 31b3): the newest message's body ends in attachments and nothing is drawn
+  /// Web `keepsSeenByCornerClear`: the newest message's body ends in attachments and nothing is drawn
   /// after it, so the Seen by faces sit under the attachment instead of beside it and the column never narrows.
   public let keepsSeenByCornerClear: Bool
 
@@ -130,7 +130,7 @@ public struct MessageRow: Equatable, Sendable {
 
   private static func bodyParts(of message: Message, shell: MentionThoughtShell?, isEditing: Bool, isDeleted: Bool) -> [MessageBodyPart] {
     var parts: [MessageBodyPart] = []
-    // Web draws it at the top of a settled body, above the Thought and the text; not while the row is edited (row 38c).
+    // Web draws it at the top of a settled body, above the Thought and the text; not while the row is edited.
     if !isEditing, let label = SokoBotSourceLabel(message: message) {
       parts.append(.sokoBotSource(label))
     }
@@ -158,7 +158,7 @@ public struct MessageRow: Equatable, Sendable {
     if isEditing {
       parts.append(.editComposer)
     } else if shell == nil, let reply = ProjectSelectionReply(content: message.content) {
-      // A project question's answer (row 38h1) is the chosen project, not its raw sentence and id.
+      // A project question's answer is the chosen project, not its raw sentence and id.
       parts.append(.projectSelection(reply))
     } else if shell == nil, case .case3 = message.sender,
               let turn = SokoBotTurnMetadata(message: message),

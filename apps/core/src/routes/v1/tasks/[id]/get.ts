@@ -1,5 +1,12 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { TaskSpendApprovalStatus, TaskStatus } from "@sokosumi/database";
+import { convertCentsToCredits } from "@sokosumi/utils";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
+import {
+  computeSuggestedTaskCapCents,
+  getCoworkerGrant,
+  getCoworkerRollingSpendCents,
+} from "@/helpers/coworker-grants";
 import { badRequest, notFound } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -13,6 +20,7 @@ import { resolveTaskRefToId } from "@/helpers/task-ref";
 import { loadTaskAncestors } from "@/helpers/task-subtasks";
 import { buildHumanTaskVisibilityWhere } from "@/helpers/task-visibility";
 import prisma from "@/lib/db/prisma";
+import { recordCoreError } from "@/lib/evlog";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import {
   isCoworkerAuthContext,
@@ -23,6 +31,8 @@ import { requireWorkspaceContext } from "@/middleware/workspace";
 import { taskSchema } from "@/schemas/task.schema";
 import { loadTaskSeoAuditLink } from "@/services/seo-task-audit-link";
 import { buildTaskIncludeForViewer } from "@/types/task";
+import { loadTaskPaymentClaimSummaries } from "./payments/dispute-routes";
+import { mapTaskSpendApprovalToSummary } from "./spend-approvals/routes";
 
 const paramsSchema = z.object({
   id: z.string().openapi({
@@ -135,18 +145,124 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     );
 
     // A coworker reads only what it is assigned; parent names would leak.
-    const [ancestors, seoAudit] = await Promise.all([
-      isCoworkerAuthContext(authContext)
-        ? []
-        : loadTaskAncestors(task.parentTaskId, prisma),
-      loadTaskSeoAuditLink(c.var, task.id),
-    ]);
+    const [ancestors, seoAudit, pendingApproval, paymentClaims] =
+      await Promise.all([
+        isCoworkerAuthContext(authContext)
+          ? []
+          : loadTaskAncestors(task.parentTaskId, prisma),
+        loadTaskSeoAuditLink(c.var, task.id),
+        "taskSpendApproval" in prisma && prisma.taskSpendApproval
+          ? prisma.taskSpendApproval.findFirst({
+              where: {
+                taskId: task.id,
+                status: TaskSpendApprovalStatus.PENDING,
+                expiresAt: { gt: new Date() },
+              },
+              include: { coworker: { select: { name: true } } },
+            })
+          : Promise.resolve(null),
+        isCoworkerAuthContext(authContext)
+          ? []
+          : loadTaskPaymentClaimSummaries(task.id, c.var.networkScope).catch(
+              () => [],
+            ),
+      ]);
+    let pendingSpendApproval = null;
+    if (
+      task.status === TaskStatus.APPROVAL_REQUIRED &&
+      !pendingApproval &&
+      "taskSpendApproval" in prisma &&
+      prisma.taskSpendApproval
+    ) {
+      const now = new Date();
+      const reportReleaseFailure = (cause: unknown) => {
+        recordCoreError(
+          { operation: "task_spend_approval_expiry", taskId: task.id },
+          {
+            message: "An expired spend request was not released on read",
+            why: "Expiring the request or returning its Task to Ready failed",
+            fix: "Check whether the Task waits for approval without an open spend request.",
+            cause,
+          },
+        );
+        return { count: 0 };
+      };
+      const expired = await prisma.taskSpendApproval
+        .updateMany({
+          where: {
+            taskId: task.id,
+            status: TaskSpendApprovalStatus.PENDING,
+            expiresAt: { lte: now },
+          },
+          data: { status: TaskSpendApprovalStatus.EXPIRED },
+        })
+        .catch(reportReleaseFailure);
+      // Only release tasks whose spend approval just expired here; never clear
+      // normal non-spend APPROVAL_REQUIRED gates that have no spend approval.
+      if (expired.count > 0) {
+        const released = await prisma.task
+          .updateMany({
+            where: {
+              id: task.id,
+              status: TaskStatus.APPROVAL_REQUIRED,
+              spendApprovals: {
+                none: {
+                  status: TaskSpendApprovalStatus.PENDING,
+                  expiresAt: { gt: now },
+                },
+              },
+            },
+            data: { status: TaskStatus.READY },
+          })
+          .catch(reportReleaseFailure);
+        if (released.count > 0) {
+          task.status = TaskStatus.READY;
+        }
+      }
+    }
+    if (pendingApproval) {
+      const [suggestedCents, rolling, activeGrant] = await Promise.all([
+        computeSuggestedTaskCapCents({
+          coworkerId: pendingApproval.coworkerId,
+          workspaceId: pendingApproval.workspaceId,
+          networkScope: c.var.networkScope,
+        }).catch(() => null),
+        getCoworkerRollingSpendCents({
+          coworkerId: pendingApproval.coworkerId,
+          workspaceId: pendingApproval.workspaceId,
+          taskId: task.id,
+          networkScope: c.var.networkScope,
+        }).catch(() => null),
+        getCoworkerGrant({
+          coworkerId: pendingApproval.coworkerId,
+          workspaceId: pendingApproval.workspaceId,
+        }).catch(() => null),
+      ]);
+      const requiredTaskCapCents =
+        (rolling?.taskSpentCents ?? 0n) + pendingApproval.quotedCents;
+      const effectiveSuggestedCents =
+        suggestedCents !== null && suggestedCents >= requiredTaskCapCents
+          ? suggestedCents
+          : requiredTaskCapCents;
+      const currentDailyMaxCredits =
+        activeGrant?.maxDailyCents !== null &&
+        activeGrant?.maxDailyCents !== undefined
+          ? convertCentsToCredits(activeGrant.maxDailyCents)
+          : null;
+      pendingSpendApproval = {
+        ...mapTaskSpendApprovalToSummary(pendingApproval),
+        suggestedTaskMaxCredits: convertCentsToCredits(effectiveSuggestedCents),
+        currentDailyMaxCredits,
+      };
+    }
     return ok(
       c,
       taskSchema.parse({
         ...mapTask(await withTaskResponseJobs(task, jobScope), authContext),
         ancestors,
         seoAudit,
+        pendingSpendApproval,
+        paymentClaims,
       }),
     );
   });

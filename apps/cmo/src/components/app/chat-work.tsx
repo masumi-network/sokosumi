@@ -10,6 +10,7 @@ import {
   statusLine,
   waitingNote,
 } from "../../lib/chat-work";
+import { commercialCalendarId } from "../../lib/commercials";
 import { DraftText } from "../draft-text";
 import { BeforeAfter } from "./seo-before-after";
 import { ViewLink } from "./view-link";
@@ -24,6 +25,8 @@ interface MadeInChatProps {
   loadTable: (id: string) => Promise<ChatTable | null>;
   /** Opens the SEO page, where saved page changes and articles live. */
   openSeo?: () => void;
+  /** Opens the Calendar page, focusing a specific entry or weekly commercial. */
+  openCalendar?: (entryId?: string) => void;
 }
 
 /**
@@ -35,7 +38,14 @@ interface MadeInChatProps {
  */
 export function MadeInChat(props: MadeInChatProps) {
   const { work } = props;
-  if (isMedia(work)) return <MadeMedia work={work} compose={props.compose} />;
+  if (isMedia(work))
+    return (
+      <MadeMedia
+        work={work}
+        compose={props.compose}
+        openCalendar={props.openCalendar}
+      />
+    );
   if (work.kind === "table" && work.table)
     return (
       <MadeTable work={work} table={work.table} loadTable={props.loadTable} />
@@ -203,14 +213,40 @@ function MadeContacts({ work }: { work: ChatWork }) {
   );
 }
 
+function commercialIdOf(work: ChatWork): string | null {
+  if (work.commercialId) return work.commercialId;
+  if (
+    work.kind === "video" &&
+    work.sourceTurnId === null &&
+    work.title === "Weekly commercial draft"
+  ) {
+    return work.id;
+  }
+  return null;
+}
+
 function MadeMedia({
   work,
   compose,
+  openCalendar,
 }: {
   work: ChatWorkMedia;
   compose: (text: string) => void;
+  openCalendar?: (entryId?: string) => void;
 }) {
   const noun = CHAT_WORK_NOUN[work.kind];
+  const commercialId = commercialIdOf(work);
+  const calendarLink =
+    commercialId && openCalendar ? (
+      <ViewLink
+        view="calendar"
+        query={{ commercial: commercialId }}
+        open={() => openCalendar(commercialCalendarId(commercialId))}
+        className="button button-secondary button-small"
+      >
+        View on Calendar
+      </ViewLink>
+    ) : null;
   if (work.state === "ready" && work.url) {
     const label = `${noun[0]?.toUpperCase()}${noun.slice(1)} by ${AGENT_NAME}: ${work.title}`;
     return (
@@ -235,7 +271,10 @@ function MadeMedia({
             aria-label={label}
           />
         )}
-        <Download url={work.url} />
+        <div className="made-acts">
+          {calendarLink}
+          <Download url={work.url} />
+        </div>
       </div>
     );
   }
@@ -250,6 +289,9 @@ function MadeMedia({
           <p className="note">
             {CHAT_WORK_WAIT[work.kind]} It shows up here when it is ready.
           </p>
+          {calendarLink ? (
+            <div className="made-acts">{calendarLink}</div>
+          ) : null}
         </div>
       </div>
     );
@@ -257,14 +299,24 @@ function MadeMedia({
   return (
     <div className="made">
       <div className="made-frame">
-        <p className="working-step">This {noun} didn't work out.</p>
-        <button
-          type="button"
-          className="button button-secondary button-small"
-          onClick={() => compose(`Make that ${noun} again`)}
-        >
-          Ask {AGENT_NAME} to try again
-        </button>
+        <p className="working-step">
+          {commercialId
+            ? "This video isn’t available here. Check Calendar for details."
+            : `This ${noun} didn't work out.`}
+        </p>
+        <div className="made-acts">
+          {commercialId ? (
+            calendarLink
+          ) : (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => compose(`Make that ${noun} again`)}
+            >
+              Ask {AGENT_NAME} to try again
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -278,7 +330,11 @@ function MadeWords({
   work,
   compose,
   loadText,
+  openSeo,
 }: Omit<MadeInChatProps, "loadTable">) {
+  // An audit says how it went on its first line and names a fix on each after.
+  const [lead, ...points] =
+    work.kind === "audit" ? (work.text ?? "").split("\n") : [work.text];
   const [words, setWords] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [loading, startLoading] = useTransition();
@@ -322,7 +378,16 @@ function MadeWords({
         <p className="note">{waitingNote(work)}</p>
       ) : null}
       {work.text && words === null ? (
-        <p className="made-text">{work.text}</p>
+        <>
+          <p className="made-text">{lead}</p>
+          {points.length > 0 ? (
+            <ul className="made-points">
+              {points.map((point) => (
+                <li key={point}>{point}</li>
+              ))}
+            </ul>
+          ) : null}
+        </>
       ) : null}
       {words !== null ? (
         <div className="made-read">
@@ -399,6 +464,15 @@ function MadeWords({
           </button>
         ) : null}
         {file && work.url ? <Download url={work.url} /> : null}
+        {work.kind === "audit" && work.state === "ready" && openSeo ? (
+          <ViewLink
+            view="seo"
+            open={openSeo}
+            className="button button-secondary button-small"
+          >
+            {points.length > 0 ? "See what to fix" : "Open SEO"}
+          </ViewLink>
+        ) : null}
       </div>
     </div>
   );

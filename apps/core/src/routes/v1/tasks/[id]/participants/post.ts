@@ -14,13 +14,7 @@ import { runAsBackgroundWork } from "@/lib/evlog";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { taskParticipantSchema } from "@/schemas/task.schema";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 const participantsSchema = z
   .object({
@@ -35,7 +29,7 @@ const route = createRoute({
     "Subscribe the authenticated viewer as a Task participant. Idempotent. Does not accept other user ids. Requires comment access. Human session only.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(participantsSchema, "Task participants"),

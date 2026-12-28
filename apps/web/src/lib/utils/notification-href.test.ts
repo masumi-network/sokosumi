@@ -491,4 +491,18 @@ describe("getNotificationHref", () => {
       }),
     ).toBe("/billing?tab=credits");
   });
+
+  it("opens the Mailbox thread an alert is about", () => {
+    const referenceId = "0193a5b0-0000-7000-8000-0000000000a1:thread-1";
+    expect(
+      getNotificationHref({ kind: "MAILBOX", referenceId, metadata: null }),
+    ).toBe("/mailboxes/0193a5b0-0000-7000-8000-0000000000a1/threads/thread-1");
+    expect(
+      getNotificationHref({
+        kind: "MAILBOX",
+        referenceId: "odd",
+        metadata: null,
+      }),
+    ).toBe("/mailboxes");
+  });
 });

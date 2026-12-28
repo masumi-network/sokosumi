@@ -978,6 +978,36 @@ describe("files in one message", () => {
     ).toHaveAttribute("href", "/api/drive/files/invoice/content?download=1");
     expect(screen.queryByTestId("result-preview-source")).toBeNull();
   });
+  it("renders a cmo_report with the rich CMO report card instead of the generic report box", () => {
+    render(
+      <ResultPreviewCard
+        result={{
+          ...task,
+          kind: "cmo_report",
+          title: "NMKR's posts still need checking",
+          status: "Production",
+          sourceHref: "/projects/project-1",
+          cmoReport: {
+            projectId: "project-1",
+            kind: "production",
+            headline: "NMKR's posts still need checking",
+            results: null,
+            done: [],
+            upNext: [],
+            changes: [],
+            awaitsApproval: false,
+            revertedAt: null,
+          },
+        }}
+        onDecisionResolved={() => {}}
+      />,
+    );
+    const card = screen.getByTestId("cmo-report-card");
+    expect(card).toHaveAttribute("data-cmo-report-kind", "production");
+    expect(
+      within(card).getByText("NMKR's posts still need checking"),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("hasPendingStudioJob", () => {

@@ -1,6 +1,9 @@
 import type { PublicSeoPayload } from "@/helpers/project-seo-report";
 
-import { issueIdentity } from "./project-seo-check-identity";
+import {
+  issueIdentity,
+  SEO_ISSUE_SEVERITIES,
+} from "./project-seo-check-identity";
 
 type Check = PublicSeoPayload["checks"][number];
 
@@ -45,12 +48,25 @@ const pairKey = (pair: Pick<RecheckPair, "pageUrl" | "rowId" | "device">) =>
 const isRead = (check: Check) =>
   check.result === "pass" || check.result === "fired";
 
-function checksByIssue(payload: PublicSeoPayload) {
-  const checks = new Map<string, Check>();
+/** A finding with no device must be checked on both desktop and mobile. */
+export function findingDevices(finding: PublicSeoPayload["findings"][number]) {
+  return finding.device ? [finding.device] : (["desktop", "mobile"] as const);
+}
+
+/** Contradictory evidence must not turn a pass into a verified fix by row order. */
+export function checksByIssue(payload: PublicSeoPayload) {
+  const checks = new Map<string, Check | undefined>();
   for (const check of payload.checks) {
     if (check.outsideSiteMarket) continue;
     const key = issueIdentity(payload, check);
-    if (!checks.has(key)) checks.set(key, check);
+    checks.set(key, checks.has(key) ? undefined : check);
+  }
+  for (const finding of payload.findings) {
+    if (!SEO_ISSUE_SEVERITIES.has(finding.severity)) continue;
+    for (const device of findingDevices(finding)) {
+      const key = issueIdentity(payload, { ...finding, device });
+      if (checks.get(key)?.result === "pass") checks.delete(key);
+    }
   }
   return checks;
 }
@@ -82,7 +98,7 @@ const sameRule = (a: IssueRead, b: IssueRead) =>
 export const readIssues = (payload: PublicSeoPayload) =>
   new Map(
     [...checksByIssue(payload)].flatMap(([key, check]) =>
-      isRead(check) ? [[key, readOf(payload, check)] as const] : [],
+      check && isRead(check) ? [[key, readOf(payload, check)] as const] : [],
     ),
   );
 
@@ -111,13 +127,13 @@ export const contradicts = (
   return !!read && read.result !== late.result;
 };
 
-function outcome(
+export function recheckOutcome(
   baseline: { audit: RecheckAudit; check: Check },
   next: { audit: RecheckAudit; check: Check },
 ): RecheckOutcome {
   const before = baseline.check,
     after = next.check;
-  // Only a rule a full audit read on the page alone, with the same rule and the same final address, shows the owner's fix.
+  // Only a rule a full audit read on the page alone, with the same rule and the same final address, can close an action.
   if (
     baseline.audit.payload.kind === "audit_full" &&
     next.audit.payload.kind === "audit_full" &&
@@ -187,9 +203,24 @@ export function recheckSeoAuditActions(
         (stored?.pairs ?? []).map((pair) => [pairKey(pair), pair]),
       );
       const pairs = new Map<string, RecheckPair>();
-      for (const id of action.findingIds) {
+      const linked = action.findingIds.flatMap((id) => {
         const finding = findings.get(id);
-        if (!finding) continue;
+        if (!finding) return [];
+        if (finding.device) return [finding];
+        const rows = findingDevices(finding).map((device) => ({
+          ...finding,
+          device,
+        }));
+        // A later failure on another device cannot fill a gap in the original evidence.
+        return rows.every(
+          (row) =>
+            checks.get(audit)!.get(issueIdentity(audit.payload, row))
+              ?.result === "fired",
+        )
+          ? rows
+          : [finding];
+      });
+      for (const finding of linked) {
         const key = issueIdentity(audit.payload, finding);
         if (pairs.has(key)) continue;
         const pair: RecheckPair = {
@@ -224,7 +255,7 @@ export function recheckSeoAuditActions(
         pair.ruleKey = after.ruleKey ?? baseline.check.ruleKey ?? null;
         pair.finalUrl = after.finalUrl ?? null;
         pair.checkedObservationId = next.id;
-        pair.outcome = outcome(baseline, { audit: next, check: after });
+        pair.outcome = recheckOutcome(baseline, { audit: next, check: after });
       }
       const list = [...pairs].map(([issue, pair]) => {
         const before = storedPairs.get(pairKey(pair));

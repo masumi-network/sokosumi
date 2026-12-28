@@ -15,6 +15,7 @@ import { recordCoreWarning } from "@/lib/evlog";
 import { socialPostMediaRefSchema } from "@/schemas/social-post.schema";
 
 const MEDIA_DOWNLOAD_TIMEOUT_MS = 60_000;
+const socialPostMediaRefsSchema = socialPostMediaRefSchema.array();
 
 export type SocialPostMediaErrorKind =
   | "media_missing"
@@ -35,7 +36,7 @@ export class SocialPostMediaError extends Error {
 
 function parseRefs(value: unknown): SocialPostMediaRef[] | null {
   if (value === null || value === undefined) return [];
-  const parsed = socialPostMediaRefSchema.array().safeParse(value);
+  const parsed = socialPostMediaRefsSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 

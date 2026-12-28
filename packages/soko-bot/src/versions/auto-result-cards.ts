@@ -94,8 +94,8 @@ export function applyAutoResultCardsSkill(
 }
 
 /**
- * Updates tool descriptions that previously mandated write-time `preview_result`
- * calls when `autoResultCards` is enabled. Flag-off and Cuso versions stay untouched.
+ * Drops the write-time `preview_result` mandate from tool descriptions when
+ * `autoResultCards` is enabled. Flag-off and Cuso versions stay untouched.
  */
 export function applyAutoResultCardsToolDescription(
   capability: SokoBotCapability,

@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import {
+  CMO_NATURAL_WRITING,
   type CmoCalendarEntry,
   cmoGtmChannelTierGuidance,
   getSokoBotVersion,
+  type MarketingStrategyPlan,
   marketingStrategyPlanSchema,
   normalizeCmoChannelKey,
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import * as envMod from "@/config/env";
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { type CmoPiece } from "@/services/cmo-production.service";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
@@ -24,10 +28,13 @@ const m = vi.hoisted(() => ({
   startCmoProduction: vi.fn(),
   draftProblems: vi.fn(),
   chargeCheck: vi.fn(),
+  runTextPieceHarness: vi.fn(),
   loadCmoProductionTurnSnapshot: vi.fn(),
   referenceFindMany: vi.fn(),
   styles: { on: true },
+  pages: [] as unknown[],
   brain: null as Record<string, unknown> | null,
+  industry: null as Record<string, unknown> | null,
   toolTimeoutMs: 115_000,
 }));
 
@@ -60,13 +67,21 @@ vi.mock("@/lib/db/prisma", () => ({
     referenceImage: { findMany: m.referenceFindMany },
   },
 }));
-vi.mock("@/services/brand-brain.service", () => ({
-  getBrandBrain: async () => (m.brain ? { body: m.brain } : null),
-  parseBrandBrain: (body: unknown) => body ?? null,
-  compactBrandBrain: () => null,
-}));
+vi.mock("@/services/brand-brain.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/services/brand-brain.service")>();
+  return {
+    ...actual,
+    getBrandBrain: async () => (m.brain ? { body: m.brain } : null),
+    parseBrandBrain: (body: unknown) => body ?? null,
+    compactBrandBrain: () => null,
+  };
+});
 vi.mock("@/services/cmo-brand-media.service", () => ({
-  listCmoBrandPictures: async () => [{ fileId: "file-home", alt: "Home" }],
+  listCmoBrandPictures: async () => [
+    { fileId: "file-home", alt: "Home", kind: "page" },
+    { fileId: "file-section", alt: "Product detail", kind: "section" },
+  ],
   readCmoResearchJson: async () => null,
   readCmoResearchTextsByFileIds: async () => new Map(),
 }));
@@ -77,19 +92,28 @@ vi.mock("@/services/cmo-cuso.service", () => ({
     projectId: "project-1",
     businessName: "nmkr.io",
     websiteUrl: "https://nmkr.io",
+    brandBrain: m.brain,
   }),
 }));
 vi.mock("@/services/cmo-production.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-production.service")>()),
   cmoConnectedChannels: async () => new Set(["x"]),
-  readCmoProduction: m.readCmoProduction,
+  readCmoProduction: async (...args: unknown[]) => {
+    const read = await m.readCmoProduction(...args);
+    return {
+      strategyPieces: read.pieces ?? read.pending,
+      activeVideoHarnessIds: new Set<string>(),
+      ...read,
+    };
+  },
 }));
 vi.mock("@/services/reference-library.service", async (original) => ({
   ...(await original<typeof import("@/services/reference-library.service")>()),
   findStyleReferences: m.findStyleReferences,
   referenceLibraryAvailable: () => m.styles.on,
 }));
-vi.mock("@/services/cmo-plan-review.service", () => ({
+vi.mock("@/services/cmo-plan-review.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-plan-review.service")>()),
   cmoDraftProblems: m.draftProblems,
 }));
 vi.mock("./cmo", () => ({
@@ -99,22 +123,34 @@ vi.mock("./cmo", () => ({
 // No site captured and no industry research yet.
 vi.mock("@/services/cmo-site-pages.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-site-pages.service")>()),
-  readCmoSitePages: async () => null,
+  readCmoSitePages: async () => (m.pages.length ? { pages: m.pages } : null),
 }));
 vi.mock("@/services/cmo-industry.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-industry.service")>()),
-  readCmoIndustry: async () => null,
+  readCmoIndustry: async () => m.industry,
+}));
+vi.mock("@/services/cmo-trend-packet.service", () => ({
+  buildChannelTrendFormatMap: async () => new Map<string, string>(),
 }));
 vi.mock("@/services/social-posts.service", () => ({
   getSocialPost: m.getSocialPost,
 }));
+vi.mock("@/services/cmo-piece-harness.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-piece-harness.service")>()),
+  runTextPieceHarness: m.runTextPieceHarness,
+}));
 
+import { X_SINGLE_POST_GUIDE } from "@/services/cmo-post-formats";
+import { feedImageDirection } from "@/services/cmo-visual-mix";
 import {
+  clipTalkingVoice,
+  cmoBriefFirstCommentUrl,
   cmoChunkPrompt,
   cmoChunkProof,
   cmoCompactChannelSkill,
   cmoHandedBackIds,
   cmoMonthWriterBudgetMs,
+  cmoPrimaryWriterChunks,
   cmoShortOf,
   cmoWriterChunks,
   cmoWriterModelConfig,
@@ -157,6 +193,8 @@ function written(id: string, extra: Record<string, unknown> = {}) {
     onlyUs: "NMKR Studio",
     ideaTension: null,
     hookCandidates: null,
+    openingAngles: null,
+    offerDestination: null,
     draft: `Words of ${id}`,
     firstComment: null,
     visual: null,
@@ -167,6 +205,7 @@ function written(id: string, extra: Record<string, unknown> = {}) {
     purpose: null,
     headline: null,
     slideHeadlines: null,
+    feedCopy: null,
     script: null,
     presenter: null,
     voice: null,
@@ -228,7 +267,9 @@ function writerRuntime(
 beforeEach(() => {
   vi.resetAllMocks();
   m.styles.on = true;
+  m.pages = [];
   m.brain = null;
+  m.industry = null;
   m.toolTimeoutMs = 115_000;
   m.turnFindUnique.mockResolvedValue({
     clientTurnId: "cmo:production:bot-1:1:1:0",
@@ -366,7 +407,11 @@ describe("writeCmoMonthPieces", () => {
       ["p3", 3, "Words of p3"],
     ]);
     // Core schedules and starts the pictures at once.
-    expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1");
+    expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1", {
+      harnessChain: {
+        startedAtMs: expect.any(Number),
+      },
+    });
     // Each save is its own child call of this one.
     expect(new Set(calls.map((call) => call.toolCallId)).size).toBe(
       calls.length,
@@ -938,10 +983,20 @@ describe("writeCmoMonthPieces", () => {
     );
 
     expect(m.generateText).toHaveBeenCalledTimes(2);
+    expect(
+      m.generateText.mock.calls.map(
+        ([call]) => call.providerOptions.openai.reasoningEffort,
+      ),
+    ).toEqual(["low", "high"]);
     expect(result).toMatchObject({ written: 1, refused: [], left: 0 });
   });
 
-  it("leaves a chunk that ran out its time to the next call", async () => {
+  it.each([
+    new AiGatewayBudgetError(),
+    Object.assign(new Error("The operation was aborted due to timeout"), {
+      name: "TimeoutError",
+    }),
+  ])("does not retry a chunk after %s", async (error) => {
     m.readCmoProduction.mockResolvedValue({
       strategy,
       pending: [piece("p1")],
@@ -949,11 +1004,7 @@ describe("writeCmoMonthPieces", () => {
     });
     m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
     m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
-    m.generateText.mockRejectedValue(
-      Object.assign(new Error("The operation was aborted due to timeout"), {
-        name: "TimeoutError",
-      }),
-    );
+    m.generateText.mockRejectedValue(error);
     expectCoreLog("warn", "A chunk of the month wrote nothing");
     expectCoreLog("error", "Core's month writer wrote nothing");
     await writeCmoMonthPieces(runtime() as never, input, authorized);
@@ -990,6 +1041,205 @@ describe("writeCmoMonthPieces", () => {
     expect(cmoWriterModelTimeoutMs(100_000, 90_000)).toBe(0);
     expect(cmoMonthWriterBudgetMs()).toBe(100_000);
   });
+
+  it("rotates photo viewpoints in chronological order independently on three channels", async () => {
+    m.styles.on = false;
+    const channels = ["x", "linkedin", "instagram"];
+    const photoDays = [20, 21, 26];
+    const saved: Record<number, CmoPiece["imageTreatment"]> = {
+      21: "photo",
+      24: "card",
+    };
+    const calendar = [26, 25, 24, 23, 22, 21, 20].flatMap((day) =>
+      channels.map((channel) =>
+        piece(`${channel}-${day}`, {
+          channel,
+          date: `2026-11-${day}`,
+          format: "image",
+          claim: "Check the release date before publishing.",
+          imageTreatment: saved[day],
+        }),
+      ),
+    );
+    const pending = calendar.filter((post) =>
+      photoDays.some((day) => post.date === `2026-11-${day}`),
+    );
+    const snapshot = {
+      strategy: { ...strategy, calendar },
+      failedMedia: new Set(),
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce({ ...snapshot, pending })
+      .mockResolvedValue({ ...snapshot, pending: [] });
+    m.generateText.mockImplementation(async ({ prompt, telemetry }) => {
+      if (telemetry?.functionId === "cmo-post-humanizer")
+        return { output: { posts: [] } };
+      const pieces = pending
+        .filter((post) => prompt.includes(`- ${post.id} `))
+        .map((post) =>
+          written(post.id, {
+            headline: "Check the date",
+            visual: "A publisher reviews a proof.",
+          }),
+        );
+      return { output: { pieces } };
+    });
+
+    await writeCmoMonthPieces(writerRuntime(runtime()), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+
+    const lines: string[] = m.generateText.mock.calls.flatMap(([call]) =>
+      call.prompt.split("\n"),
+    );
+    for (const channel of channels) {
+      for (const [photoIndex, day] of photoDays.entries()) {
+        const id = `${channel}-${day}`;
+        const post = pending.find((entry) => entry.id === id)!;
+        const direction = feedImageDirection("photo", post, false, {
+          photoIndex,
+        });
+        expect(lines.find((line) => line.startsWith(`- ${id}: `))).toBe(
+          `- ${id}: ${direction}`,
+        );
+      }
+    }
+  });
+
+  it("assigns a treatment when the hydrated calendar uses the Social post id", async () => {
+    m.styles.on = false;
+    const post = piece("post-row", {
+      format: "image",
+      claim: "Print from the studio",
+    });
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar: [post] },
+      pending: [post],
+      failedMedia: new Set(),
+      pieceEntryIds: new Map([[post.id, "calendar-entry"]]),
+    });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written(post.id, {
+            visual: "A printer weighs ink on a worn bench",
+            slides: ["First", "Second"],
+            slideHeadlines: ["First title", "Second title"],
+            headline: "In the studio",
+          }),
+        ],
+      },
+      usage: { inputTokens: 1000, outputTokens: 200 },
+    });
+    const tools = runtime();
+    await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v11" },
+    } as never);
+    const save = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy");
+    expect(save?.input.strategy.calendar[0]).not.toHaveProperty("slides");
+    expect(save?.input.strategy.calendar[0]).not.toHaveProperty(
+      "slideHeadlines",
+    );
+    expect(save?.input.strategy.calendar[0]).toMatchObject({
+      id: post.id,
+      imageTreatment: "photo",
+      pictureKind: "photographic scene",
+      headline: "In the studio",
+    });
+  });
+
+  it.each([
+    [
+      "page",
+      {},
+      { visualFileIds: ["file-home"] },
+      { imageTreatment: "card", visualFileIds: ["file-home"] },
+    ],
+    [
+      "page on an image with a stray short format",
+      {},
+      { visualFileIds: ["file-home"], shortFormat: "voiceover" },
+      { imageTreatment: "card", visualFileIds: ["file-home"] },
+    ],
+    [
+      "section",
+      {},
+      { visualFileIds: ["file-section"] },
+      { imageTreatment: "card", visualFileIds: ["file-section"] },
+    ],
+    [
+      "unknown capture",
+      {},
+      { visualFileIds: ["unknown"] },
+      { imageTreatment: "template", visualFileIds: [] },
+    ],
+    [
+      "multiple captures",
+      {},
+      { visualFileIds: ["file-home", "file-section"] },
+      { visualFileIds: [] },
+    ],
+    [
+      "headline over 60 characters",
+      {},
+      { visualFileIds: ["file-home"], headline: "a".repeat(61) },
+      { visualFileIds: [] },
+    ],
+    [
+      "carousel",
+      { channel: "instagram", format: "carousel" },
+      { visualFileIds: ["file-section"], slides: ["Order", "Ship", "Deliver"] },
+      { visualFileIds: [], slides: ["Order", "Ship", "Deliver"] },
+    ],
+    [
+      "industry humor",
+      { angle: "industry_humor" },
+      {
+        visualFileIds: ["file-home"],
+        draft:
+          "My order is out for delivery.\nSo am I. We just passed each other.",
+      },
+      { visualFileIds: [] },
+    ],
+  ] as const)(
+    "keeps only a usable capture for a single product card (%s)",
+    async (_case, entry, draft, expected) => {
+      m.styles.on = false;
+      const post = piece("product-row", {
+        format: "image",
+        claim: "See the delivery date",
+        ...entry,
+      });
+      m.readCmoProduction.mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [post] },
+        pending: [post],
+        failedMedia: new Set(),
+      });
+      m.generateText.mockResolvedValue({
+        output: {
+          pieces: [
+            written(post.id, {
+              purpose: "product",
+              visual: "A delivery estimate at checkout",
+              headline: "Check the date",
+              ...draft,
+            }),
+          ],
+        },
+        usage: { inputTokens: 1000, outputTokens: 200 },
+      });
+      const tools = runtime();
+      await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v11" },
+      } as never);
+      const save = tools.executeTool.mock.calls
+        .map(([call]) => call)
+        .find((call) => call.capability === "save_strategy");
+      expect(save?.input.strategy.calendar[0]).toMatchObject(expected);
+    },
+  );
 
   it("leaves pictures to the brand's own pictures where no library is set up", async () => {
     m.styles.on = false;
@@ -1101,6 +1351,9 @@ describe("writeCmoMonthPieces", () => {
     );
     expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1", {
       onlyForEntryIds: ["entry-new"],
+      harnessChain: {
+        startedAtMs: expect.any(Number),
+      },
     });
   });
 
@@ -1388,7 +1641,80 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     ]);
   });
 
+  it("locks the materialized X offer to its approved destination across a harness rewrite", async () => {
+    vi.spyOn(envMod, "getEnv").mockReturnValue({
+      ...envMod.getEnv(),
+      CMO_PIECE_HARNESS_MODE: "all",
+    });
+    const post = piece("social-post", {
+      approach: "promotional",
+      claim: "Try the Studio workflow.",
+    });
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: {
+        ...month,
+        calendar: [post],
+        offer: { ...month.offer, proof: ["Includes 42 test mints"] },
+      },
+      pending: [post],
+      pieceEntryIds: new Map([[post.id, "m-x-1"]]),
+      failedMedia: new Set(),
+    });
+    m.getSocialPost.mockResolvedValue({
+      provider: "x",
+      revision: 3,
+      firstComment: "https://unapproved.example/old",
+    });
+    m.generateText
+      .mockResolvedValueOnce({ output: { pieces: [written(post.id)] }, usage })
+      .mockResolvedValueOnce({
+        output: { pieces: [written(post.id, { offerDestination: 1 })] },
+        usage,
+      });
+    m.runTextPieceHarness.mockResolvedValueOnce({
+      caption: "Open a free Studio account to test your mint.",
+      firstComment: "https://unapproved.example/",
+      settledUsd: 0.01,
+    });
+    const tools = runtime();
+    const result = await writeCmoMonthPieces(writerRuntime(tools), input, v17);
+    expect(result.refused).toEqual([]);
+    expect(m.generateText).toHaveBeenCalledTimes(2);
+    expect(m.runTextPieceHarness).toHaveBeenCalledTimes(1);
+    const harness = m.runTextPieceHarness.mock.calls[0]?.[0];
+    expect(harness.requireFirstComment).toBe(true);
+    expect(harness.offerNote).toContain("https://nmkr.io");
+    expect(harness.offerNote).not.toMatch(
+      /offerDestination|leave firstComment null/i,
+    );
+    expect(harness.brief).not.toContain("offerDestination");
+    expect(harness.verifiedFacts.join(" ")).toContain("Includes 42 test mints");
+    expect(harness.verifiedFacts.join(" ")).not.toContain("offerDestination");
+    expect(
+      tools.executeTool.mock.calls.map(([call]) => call.input),
+    ).toContainEqual(
+      expect.objectContaining({
+        postId: post.id,
+        firstComment: "https://nmkr.io",
+      }),
+    );
+  });
+
   it("writes claimed pieces with their network's skill and the offer line, and sends an offer piece back without its link", async () => {
+    m.pages = [
+      {
+        url: "https://store.example/help",
+        purpose: "docs",
+        summary: "Setup guide",
+        facts: [],
+      },
+      {
+        url: "https://store.example/get",
+        purpose: "signup",
+        summary: "Create an account",
+        facts: [],
+      },
+    ];
     const pieces = [
       piece("p1", {
         approach: "product-led",
@@ -1410,17 +1736,19 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     m.generateText
       .mockResolvedValueOnce({
         output: {
-          pieces: [
-            written("p1"),
-            written("p2", { firstComment: "https://nmkr.io/studio" }),
-          ],
+          pieces: [written("p1"), written("p2")],
         },
         usage,
       })
       // The repair round, told why p1 was refused.
       .mockResolvedValueOnce({
         output: {
-          pieces: [written("p1", { firstComment: "https://nmkr.io" })],
+          pieces: [
+            written("p1", {
+              offerDestination: 1,
+              firstComment: "https://store.example/help",
+            }),
+          ],
         },
         usage,
       });
@@ -1437,12 +1765,21 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     expect(systems[0]).not.toContain('<skill id="x">');
     expect(prompts[0]).toContain('<skill id="x">');
     expect(prompts[0]).toMatch(/p1 .*claim: Studio mints at 3% a token/);
-    expect(prompts[0]).toContain(
-      'offer piece: weave in one natural call to action for "Open a free Studio account"',
+    expect(prompts[0]).toContain("choose offerDestination");
+    expect(systems[0]).toContain('"kind":"signup"');
+    expect(systems[0]).toContain('"kind":"docs"');
+    expect(
+      tools.executeTool.mock.calls.map(([call]) => call.input),
+    ).toContainEqual(
+      expect.objectContaining({
+        postId: "p1",
+        firstComment: "https://store.example/get",
+      }),
     );
     // Both are offer pieces (two a week); p1 came back without its link,
     // and the repair round was told so.
-    expect(prompts[1]).toMatch(/p1 .*It is an offer piece: put the link/);
+    expect(prompts[1]).toMatch(/p1 .*This offer needs an approved destination/);
+    expect(prompts[1]).toContain("revise ONLY draft and offerDestination");
     expect(result.refused).toEqual([]);
     expect(
       tools.executeTool.mock.calls
@@ -1541,7 +1878,9 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     expect(prompts[0]).not.toMatch(/p-story[^\n]*offer piece:/);
     expect(prompts[0]).toMatch(/p-promo[^\n]*offer piece:/);
     expect(prompts[1]).not.toContain("p-story");
-    expect(prompts[1]).toMatch(/p-promo .*It is an offer piece: put the link/);
+    expect(prompts[1]).toMatch(
+      /p-promo .*This offer needs an approved destination/,
+    );
     expect(result.refused).toEqual([]);
     expect(
       rt.executeTool.mock.calls
@@ -1623,7 +1962,251 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     ]);
   });
 
-  it("pre-validates over-length X drafts against account limits and honors existing post.firstComment on offer pieces", async () => {
+  it("puts one X length guide above the batch, including mixed-case channels", () => {
+    const batch = Array.from({ length: 10 }, (_, index) =>
+      piece(String(index), { channel: "X" }),
+    );
+    const prompt = cmoChunkPrompt(batch, new Set(), new Map(), [], []);
+    expect(prompt.split(X_SINGLE_POST_GUIDE)).toHaveLength(2);
+    expect(prompt.indexOf(X_SINGLE_POST_GUIDE)).toBeLessThan(
+      prompt.indexOf("Write these 10 pieces"),
+    );
+    expect(
+      cmoChunkPrompt(
+        [piece("li", { channel: "linkedin" })],
+        new Set(),
+        new Map(),
+        [],
+        [],
+      ),
+    ).not.toContain(X_SINGLE_POST_GUIDE);
+  });
+
+  it("does not mistake shared or brand words for a sibling's proof", async () => {
+    const target = piece("trial", {
+      channel: "linkedin",
+      pillar: "Activation",
+      claim: "Free trials need no card",
+    });
+    const calendar = [
+      target,
+      piece("build", {
+        pillar: "Integrations",
+        claim: "NMKR builders deploy faster",
+      }),
+      piece("growth", { pillar: "Adoption", claim: "Builders ship faster" }),
+    ];
+    const plan = {
+      ...month,
+      calendar,
+      pillars: calendar.map(({ pillar }) => ({ name: pillar, share: 33 })),
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: plan,
+        pending: [target],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: plan,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    const draft =
+      "NMKR gets builders started faster. Leave your wallet at home.";
+    m.generateText.mockResolvedValue({
+      output: { pieces: [written("trial", { draft })] },
+      usage,
+    });
+    const rt = runtime();
+    const result = await writeCmoMonthPieces(writerRuntime(rt), input, v17);
+    expect(result.refused).toEqual([]);
+    expect(
+      rt.executeTool.mock.calls.some(
+        ([call]) =>
+          call.capability === "update_social_post" && call.input.text === draft,
+      ),
+    ).toBe(true);
+  });
+
+  it("returns a sibling pillar's copy to the writer with the original proof before any post write", async () => {
+    const checkout = piece("checkout", {
+      channel: "linkedin",
+      pillar: "Checkout reliability",
+      title: "Test card retries",
+      claim: "Card retries restore interrupted payments",
+      angle: "contrarian",
+      brief: "Show a payment retry.",
+    });
+    const other = piece("other", {
+      channel: "linkedin",
+      pillar: "Warehouse safety",
+      title: "Safe forklift inspections",
+      claim: "Check forklift brakes before each shift",
+    });
+    const calendar = [checkout, other];
+    const plan = {
+      ...month,
+      calendar,
+      pillars: [
+        { name: checkout.pillar, share: 50 },
+        { name: other.pillar, share: 50 },
+      ],
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: plan,
+        pending: calendar,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: plan,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    const drift =
+      "Are the forklift brakes working? Check them before each shift.";
+    const correct =
+      "A dropped signal interrupted the payment. Our card retries restored it.";
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("checkout", { draft: drift }),
+            written("other", {
+              draft: "Inspect the forklift brakes before the shift.",
+            }),
+          ],
+        },
+        usage,
+      })
+      .mockResolvedValueOnce({
+        output: { pieces: [written("checkout", { draft: correct })] },
+        usage,
+      });
+    const rt = runtime();
+    const result = await writeCmoMonthPieces(writerRuntime(rt), input, v17);
+    expect(result.refused).toEqual([]);
+    const prompts = m.generateText.mock.calls.map(([call]) =>
+      String(call.prompt),
+    );
+    expect(prompts).toHaveLength(2);
+    for (const prompt of prompts) {
+      expect(prompt).toContain('Assigned pillar: "Checkout reliability"');
+      expect(prompt).toContain(
+        "Proof anchor: Card retries restore interrupted payments",
+      );
+      expect(prompt).toContain("contrarian");
+    }
+    expect(prompts[0]).toContain('Assigned pillar: "Warehouse safety"');
+    expect(prompts[1]).toContain("off pillar");
+    const saved = rt.executeTool.mock.calls.flatMap(([call]) =>
+      call.capability === "update_social_post" ? [call.input.text] : [],
+    );
+    expect(saved).toEqual([
+      "Inspect the forklift brakes before the shift.",
+      correct,
+    ]);
+  });
+
+  it("returns a post planned off the brand's main topics to the writer", async () => {
+    m.industry = {
+      researchedAt: "2026-12-20T00:00:00Z",
+      industry: "NFT minting",
+      buyer: "Creators",
+      items: [],
+      topics: [],
+      mainTopics: [
+        { name: "NFTs", variants: ["NFT"] },
+        { name: "Cardano", variants: ["ADA"] },
+      ],
+    };
+    const shipping = piece("shipping", {
+      pillar: "Education",
+      title: "4pm Pacific is not a time",
+      brief: "Write launch times with a time zone.",
+      claim: "A time without its zone confuses buyers",
+    });
+    const plan = {
+      ...strategy,
+      calendar: [shipping],
+      pillars: [{ name: "Education", share: 100 }],
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: plan,
+        pending: [shipping],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: plan,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    const correct =
+      "Your Cardano drop opens at 4pm Pacific: put the time zone next to it.";
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("shipping", {
+              draft: "Write 4pm Pacific with its time zone.",
+            }),
+          ],
+        },
+        usage,
+      })
+      .mockResolvedValueOnce({
+        output: { pieces: [written("shipping", { draft: correct })] },
+        usage,
+      });
+    const rt = runtime();
+    const result = await writeCmoMonthPieces(writerRuntime(rt), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v21" },
+    } as never);
+    expect(result.refused).toEqual([]);
+    const prompts = m.generateText.mock.calls.map(([call]) =>
+      String(call.prompt),
+    );
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain(
+      "Off topic: it names none of nmkr.io's main topics (NFTs (NFT); Cardano (ADA))",
+    );
+    const saved = rt.executeTool.mock.calls.flatMap(([call]) =>
+      call.capability === "update_social_post" ? [call.input.text] : [],
+    );
+    expect(saved).toEqual([correct]);
+  });
+
+  it("holds standard and Premium X singles to 255 weighted characters and preserves existing offer replies", async () => {
+    await checkLengthRetry(
+      "界".repeat(156),
+      "312/280 weighted characters (32 weighted characters over",
+      "cut at least 57",
+    );
+  });
+
+  it("asks for a singular character when only one over the limit", async () => {
+    await checkLengthRetry(
+      "A".repeat(281),
+      "281/280 weighted characters (1 weighted character over",
+      "cut at least 26",
+    );
+  });
+
+  async function checkLengthRetry(
+    longDraft: string,
+    overage: string,
+    cut: string,
+  ) {
+    m.pages = [
+      {
+        url: "https://nmkr.io/studio",
+        purpose: "product",
+        summary: "Studio",
+        facts: [],
+      },
+    ];
     const overLongX = piece("p-long-x", {
       channel: "x",
       claim: "Studio runs with zero monthly fee",
@@ -1639,8 +2222,6 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       approach: "promotional",
       claim: "Studio starts free",
     });
-    const longDraft = "Studio keeps every workflow clear. ".repeat(10).trim();
-    expect(longDraft.length).toBeGreaterThan(280);
 
     m.getSocialPost.mockImplementation(
       async ({ postId }: { postId: string }) => {
@@ -1686,7 +2267,7 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
               draft: longDraft,
               firstComment: "https://nmkr.io/studio",
             }),
-            written("p-premium-x", { draft: longDraft }),
+            written("p-premium-x", { draft: "A".repeat(256) }),
             // Offer piece omits firstComment in output, satisfied by existing post.firstComment.
             written("p-existing-comment", {
               draft: "Studio starts free with zero monthly fee.",
@@ -1699,8 +2280,9 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       .mockResolvedValueOnce({
         output: {
           pieces: [
+            written("p-premium-x", { draft: "A".repeat(255) }),
             written("p-long-x", {
-              draft: "Studio keeps every workflow clear under 280 chars.",
+              draft: "Start a Studio project without a monthly subscription.",
               firstComment: "https://nmkr.io/studio",
             }),
           ],
@@ -1717,18 +2299,24 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     );
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toMatch(/p-long-x .*at most 280 characters/);
-    expect(prompts[1]).not.toContain("p-premium-x");
+    expect(prompts[0]).toContain("255");
+    expect(prompts[1]).toContain(overage);
+    expect(prompts[1]).toContain(cut);
+    expect(prompts[1]).toContain("concrete fact");
+    expect(prompts[1]).toMatch(
+      /p-premium-x .*256.*cut at least 1 weighted character\b/,
+    );
     expect(prompts[1]).not.toContain("p-existing-comment");
     const postCalls = rt.executeTool.mock.calls
       .map(([call]) => call)
       .filter((call) => call.capability === "update_social_post");
     // Over-length p-long-x never called update_social_post before repair.
     expect(postCalls.map((call) => call.input.postId)).toEqual([
-      "p-premium-x",
       "p-existing-comment",
+      "p-premium-x",
       "p-long-x",
     ]);
-  });
+  }
 
   it("writes as before when the points call fails, and says it went on without them", async () => {
     const warnings = expectCoreLog(
@@ -2011,6 +2599,21 @@ describe("a cmo-v20 short video", () => {
     ).toEqual({ shortFormat: "voiceover", script });
   });
 
+  it("keeps the spoken language and removes a title that would repeat the caption", () => {
+    const script = "Die Bohnen knacken. Wir rösten jeden Morgen frisch.";
+    expect(
+      cmoShortOf(
+        {
+          shortFormat: "voiceover",
+          script,
+          hookLine: "Die Bohnen knacken",
+          languageCode: "de",
+        },
+        true,
+      ),
+    ).toEqual({ shortFormat: "voiceover", script, languageCode: "de" });
+  });
+
   it("is not a short without a kind or a script Core can speak", () => {
     expect(
       cmoShortOf({ shortFormat: null, script, hookLine: null }, true),
@@ -2023,15 +2626,38 @@ describe("a cmo-v20 short video", () => {
     ).toBe(null);
   });
 
+  const base = {
+    businessName: "Entry",
+    strategy: strategy as never,
+    brain: null,
+    proof: [],
+    brandPictures: [],
+    styles: false,
+  };
+
+  it("keeps the same writing guidance in regular and single-pass drafts", () => {
+    const versionSkills = getSokoBotVersion("cmo-v38").skills;
+    for (const singlePass of [
+      undefined,
+      "buyer",
+      "carousel",
+      "short",
+      "facebook_image",
+      "visual_image",
+      "meme",
+    ] as const) {
+      expect(
+        cmoWriterSystem({
+          ...base,
+          versionSkills,
+          singlePass,
+          editorialSocialV38: true,
+        }),
+      ).toContain(CMO_NATURAL_WRITING);
+    }
+  });
+
   it("is briefed only to a cmo-v20 writer, without a tour for a brand with no site", () => {
-    const base = {
-      businessName: "Entry",
-      strategy: strategy as never,
-      brain: null,
-      proof: [],
-      brandPictures: [],
-      styles: false,
-    };
     const v16 = cmoWriterSystem({ ...base, shorts: { website: false } });
     expect(v16).toContain("## Short videos");
     expect(v16).toContain("This brand has no website: never site_tour.");
@@ -2046,14 +2672,21 @@ describe("a cmo-v20 short video", () => {
     expect(v16).toContain(
       'Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:")',
     );
-    expect(v16).toContain("Never add meta or compliance disclaimers");
+    expect(v16).toContain("Omit unsupported details silently");
+    expect(v16).not.toContain("for illustrative purposes only");
 
     const v20Prompt = cmoWriterSystem({
       ...base,
+      brandPictures: [
+        { fileId: "paid", kind: "section", alt: "Paid orders" },
+        { fileId: "shop", kind: "page", alt: "Shop overview" },
+      ],
       shorts: { website: true },
       versionSkills: getSokoBotVersion("cmo-v20").skills,
     });
     expect(v20Prompt).toContain("and every kind is used");
+    expect(v20Prompt).toContain("paid: [section] Paid orders");
+    expect(v20Prompt).toContain("shop: [page] Shop overview");
     expect(v20Prompt).not.toContain("searchable 40 to 70 character title");
 
     const v23Prompt = cmoWriterSystem({
@@ -2066,6 +2699,22 @@ describe("a cmo-v20 short video", () => {
       "never force website tours onto restaurants, venues or physical shops",
     );
     expect(v23Prompt).not.toContain("and every kind is used");
+  });
+
+  it("requests picture IDs for short cuts and a presenter for spoken talking videos", () => {
+    const prompt = (format: string) =>
+      cmoChunkPrompt(
+        [piece("s1", { channel: "instagram", format })],
+        new Set(),
+        new Map(),
+        [],
+        [],
+      );
+    expect(prompt("reel")).toContain("visualFileIds");
+    expect(prompt("reel")).toContain("languageCode");
+    expect(prompt("talking_video")).toContain("presenter");
+    expect(prompt("talking_video")).not.toContain("visualFileIds");
+    expect(prompt("talking_video")).toContain("languageCode");
   });
 
   it("refuses a short video with an unusable script instead of dropping it, and repairs cleanly", async () => {
@@ -2128,6 +2777,11 @@ describe("a cmo-v20 short video", () => {
 
     expect(result.refused).toEqual([]);
     expect(result.written).toBe(1);
+    expect(
+      m.generateText.mock.calls.map(
+        ([call]) => call.providerOptions.openai.reasoningEffort,
+      ),
+    ).toEqual(["high", "high"]);
     const repairPrompt = m.generateText.mock.calls[1]![0].prompt as string;
     expect(repairPrompt).toContain("Short video needs shortFormat");
     const postUpdates = tools.executeTool.mock.calls
@@ -2146,9 +2800,16 @@ describe("a cmo-v20 short video", () => {
       shortFormat: "voiceover",
       script,
     });
+    expect(strategySaves[0]!.input.strategy.calendar[0]).toHaveProperty(
+      "visualFileIds",
+      [],
+    );
+    expect(strategySaves[0]!.input.strategy.calendar[0]).not.toHaveProperty(
+      "visual",
+    );
   });
 
-  it("writes parent video chunks before videoOf children so child captions see script and visual", async () => {
+  it("unblocks a voiceover copy from the saved script alone and ignores leftover scene directions", async () => {
     const v20 = {
       turn: {
         id: "turn-1",
@@ -2187,6 +2848,7 @@ describe("a cmo-v20 short video", () => {
             written("v1", {
               draft: "We built Studio so creators skip custom mint scripts.",
               visual: "Close-up phone tour of the live mint dashboard.",
+              visualFileIds: [],
               shortFormat: "voiceover",
               script,
             }),
@@ -2206,6 +2868,13 @@ describe("a cmo-v20 short video", () => {
     const result = await writeCmoMonthPieces(tools as never, input, v20);
 
     expect(result).toMatchObject({ written: 2, refused: [], left: 0 });
+    const save = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy");
+    expect(save?.input.strategy.calendar[0]).toMatchObject({
+      id: "v1",
+      visualFileIds: [],
+    });
     expect(m.generateText).toHaveBeenCalledTimes(2);
     const parentPrompt = m.generateText.mock.calls[0]![0].prompt as string;
     const childPrompt = m.generateText.mock.calls[1]![0].prompt as string;
@@ -2213,15 +2882,16 @@ describe("a cmo-v20 short video", () => {
     expect(parentPrompt).not.toContain("- v1-yt ");
     expect(childPrompt).toContain("- v1-yt ");
     expect(childPrompt).toContain(`says: "${script}"`);
-    expect(childPrompt).toContain(
-      "shows: Close-up phone tour of the live mint dashboard.",
-    );
+    expect(childPrompt).not.toContain("Close-up phone tour");
   });
 });
 
 describe("repair prompt grounding and remaining-deadline guard", () => {
   it("passes proof lead, written openings, and batch-scoped options to repair when enough deadline remains", async () => {
     m.brain = {
+      ownerVerified: {
+        proof: ["Book.io sold over 130,000 NFT books with NMKR."],
+      },
       profile: {
         proof: {
           answer: "Milestones.",
@@ -2307,6 +2977,11 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       only: new Set(["p1", "p2"]),
     });
     expect(m.generateText).toHaveBeenCalledTimes(2);
+    expect(
+      m.generateText.mock.calls.map(
+        ([call]) => call.providerOptions.openai.reasoningEffort,
+      ),
+    ).toEqual(["low", "high"]);
     const repairPrompt = m.generateText.mock.calls[1]![0].prompt as string;
     expect(repairPrompt).toContain(
       "Book.io sold over 130,000 NFT books with NMKR.",
@@ -2364,6 +3039,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     const complaint = "Support tickets waited ten days on an older version.";
     const win = "A partner launched 12,000 passes on day one.";
     m.brain = {
+      ownerVerified: { customers: [complaint, win] },
       profile: {
         customers: {
           answer: "Customer results.",
@@ -2500,7 +3176,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
             written("parent", {
               draft: "First line from the parent reel\nBody text.",
               script,
-              shortFormat: "voiceover",
+              shortFormat: "top_three",
               visual: "New studio scene.",
             }),
           ],
@@ -2667,6 +3343,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       "Our glaze was used at Sun Gallery.",
     ];
     m.brain = {
+      ownerVerified: { proof: leads },
       profile: {
         proof: {
           findings: leads.map((point) => ({
@@ -2813,6 +3490,135 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     ]);
   });
 
+  it("keeps the initial image caption and only polishes the text post in a mixed chunk", async () => {
+    vi.spyOn(envMod, "getEnv").mockReturnValue({
+      ...envMod.getEnv(),
+      CMO_PIECE_HARNESS_MODE: "stills_and_decks",
+    });
+    m.styles.on = false;
+    const calendar = [
+      piece("still", {
+        channel: "linkedin",
+        format: "image",
+        claim: "Clay is shaped by hand.",
+      }),
+      piece("text", { channel: "linkedin", claim: "Glaze needs time to dry." }),
+    ];
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar },
+      pending: calendar,
+      failedMedia: new Set(),
+    });
+    const preview = "What do the ridges on a handmade vase tell you?";
+    const polished = "Let the glaze dry before adding the second coat.";
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("still", {
+              draft: preview,
+              visual: "Hands shaping wet clay.",
+            }),
+            written("text", { draft: "It takes time for the glaze to dry." }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          posts: [
+            { id: "text", selfAudit: "Shorter", draft: polished, script: null },
+          ],
+        },
+      });
+    const tools = runtime();
+    await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v36" },
+    } as never);
+    const editor = m.generateText.mock.calls.find(
+      ([call]) => call.telemetry?.functionId === "cmo-post-humanizer",
+    );
+    expect(editor?.[0].prompt).toContain("id: text");
+    expect(editor?.[0].prompt).not.toContain("id: still");
+    const drafts = tools.executeTool.mock.calls.flatMap(([call]) =>
+      call.capability === "update_social_post" ? [call.input.text] : [],
+    );
+    expect(drafts).toEqual([preview, polished]);
+  });
+
+  it.each([
+    { mode: "all", split: false, active: false },
+    { mode: "off", split: false, active: false },
+    { mode: "all", split: true, active: false },
+    { mode: "off", split: true, active: true },
+  ] as const)(
+    "only polishes cross-posts outside the video harness ($mode, split $split, active $active)",
+    async ({ mode, split, active }) => {
+      vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_PIECE_HARNESS_MODE: mode,
+      });
+      const claim = "The gallery shows how each piece was made.";
+      const preview = "Follow the potter from wheel to kiln.";
+      const tour = {
+        shortFormat: "site_tour" as const,
+        script:
+          "Open the gallery and choose a vase to see every stage from wet clay to fired glaze.",
+        visual: "Tour the gallery and open the vase detail page.",
+      };
+      const calendar = [
+        piece("copy", {
+          channel: "youtube",
+          format: "short",
+          videoOf: "tour",
+          claim,
+        }),
+        piece("tour", {
+          channel: "instagram",
+          format: "reel",
+          claim,
+          ...(split ? { ...tour, draft: preview } : {}),
+        }),
+      ];
+      m.readCmoProduction.mockResolvedValueOnce({
+        strategy: { ...strategy, calendar },
+        strategyPieces: calendar,
+        activeVideoHarnessIds: new Set(active ? ["tour"] : []),
+        pending: split ? [calendar[0]] : calendar,
+        failedMedia: new Set(),
+      });
+      const title = "How a clay vase goes from the wheel to the kiln";
+      m.generateText.mockImplementation(async ({ prompt, telemetry }) => {
+        if (telemetry?.functionId === "cmo-post-humanizer")
+          return { output: { posts: [] } };
+        const post = prompt.includes("- copy ")
+          ? written("copy", { draft: title })
+          : written("tour", { ...tour, draft: preview });
+        return { output: { pieces: [post] } };
+      });
+
+      const tools = runtime();
+      const result = await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v36" },
+      } as never);
+      expect(result.refused).toEqual([]);
+      const drafts = tools.executeTool.mock.calls.flatMap(([call]) =>
+        call.capability === "update_social_post" ? [call.input.text] : [],
+      );
+      expect(drafts).toEqual(split ? [title] : [preview, title]);
+      const editors = m.generateText.mock.calls.filter(
+        ([call]) => call.telemetry?.functionId === "cmo-post-humanizer",
+      );
+      if (mode === "all" || active) {
+        expect(editors).toHaveLength(0);
+      } else {
+        const editor = editors.find(([call]) =>
+          call.prompt.includes("id: copy"),
+        );
+        expect(editor?.[0].prompt).toContain('"mode":"site_tour"');
+      }
+    },
+  );
+
   it("unlocks Phase 2 videoOf copies when a failedMedia short-video parent updates only visual", async () => {
     const v20 = {
       turn: {
@@ -2828,7 +3634,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       channel: "instagram",
       format: "reel",
       claim: "Slow-cooled glaze lasts daily service.",
-      shortFormat: "voiceover",
+      shortFormat: "top_three",
       script: savedScript,
       visual: "Old failed studio visual",
     });
@@ -2869,6 +3675,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
           pieces: [
             written("parent", {
               shortFormat: null,
+              visualFileIds: ["file-section", "file-home"],
               script: null,
               visual: "Warm close-up of the stoneware rim beside a kiln shelf.",
               draft: "Parent caption.",
@@ -2890,6 +3697,12 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
 
     const result = await writeCmoMonthPieces(tools as never, input, v20);
 
+    const saved = tools.executeTool.mock.calls.flatMap(([call]) =>
+      call.capability === "save_strategy" ? call.input.strategy.calendar : [],
+    );
+    expect(
+      saved.find((entry) => entry.id === parent.id)?.visualFileIds,
+    ).toEqual(["file-section"]);
     expect(m.generateText).toHaveBeenCalledTimes(2);
     const phase2Prompt = m.generateText.mock.calls[1]![0].prompt as string;
     expect(phase2Prompt).toContain(savedScript);
@@ -2972,15 +3785,30 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
   });
 
   it("does not re-save visual/entry metadata during a caption-only repair pass", async () => {
+    await checkCaptionRepair(false);
+  });
+
+  it("keeps saved media when a caption repair drifts onto a sibling pillar", async () => {
+    await checkCaptionRepair(true);
+  });
+
+  async function checkCaptionRepair(drift: boolean) {
     const first = piece("p1", {
+      pillar: "Warehouse safety",
       draft: "Stop guessing your prices on every launch.",
     });
     const target = piece("p2", { format: "image" });
     const bad = "Stop guessing your prices before shipping.";
-    const fixed = "Publish fixed pricing before launch day.";
+    const fixed = drift
+      ? "Warehouse safety starts with a daily inspection."
+      : "Publish fixed pricing before launch day.";
     const view = (caption: string | null) => ({
       strategy: {
         ...strategy,
+        pillars: [
+          { name: "Warehouse safety", share: 50 },
+          { name: "Launch", share: 50 },
+        ],
         calendar: [first, { ...target, draft: caption }],
       },
       pending: caption ? [] : [target],
@@ -2989,7 +3817,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     m.readCmoProduction
       .mockResolvedValueOnce(view(null))
       .mockResolvedValueOnce(view(bad))
-      .mockResolvedValue(view(fixed));
+      .mockResolvedValue(view(drift ? bad : fixed));
     m.draftProblems
       .mockResolvedValueOnce({
         problems: ["p2 opens like p1; give it its own first line."],
@@ -3019,7 +3847,8 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       });
     const tools = runtime(() => null);
 
-    await writeCmoMonthPieces(tools as never, input, authorized);
+    const result = await writeCmoMonthPieces(tools as never, input, authorized);
+    if (drift) expect(result.refused[0]?.reason).toContain("off pillar");
 
     const strategyPieceSaves = tools.executeTool.mock.calls.filter(
       ([call]) =>
@@ -3033,8 +3862,8 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
         ([call]) =>
           call.capability === "update_social_post" && call.input.text === fixed,
       ),
-    ).toBe(true);
-  });
+    ).toBe(!drift);
+  }
 
   it.each([
     { alreadyDrafted: false, returnedVisual: null },
@@ -3052,7 +3881,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
         channel: "instagram",
         format: "reel",
         claim: "Slow-cooled glaze lasts daily service.",
-        shortFormat: "voiceover",
+        shortFormat: "top_three",
         script,
         visual: "Rejected visual of the potter's kiln.",
         ...(alreadyDrafted ? { draft: "Parent's saved caption." } : {}),
@@ -3079,7 +3908,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
               ]
             : [
                 written("parent", {
-                  shortFormat: "voiceover",
+                  shortFormat: "top_three",
                   script,
                   visual: returnedVisual,
                   draft: "Parent's saved caption.",
@@ -3119,7 +3948,10 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       draft:
         "Our studio prints on paper made from cotton. A visit to the kiln.",
     });
-    const targets = Array.from({ length: 6 }, (_, i) => piece(`p${i + 1}`));
+    // Isolate the semantic repair cap from the weekly feed check.
+    const targets = Array.from({ length: 6 }, (_, i) =>
+      piece(`p${i + 1}`, { channel: "facebook" }),
+    );
     const first = (id: string) =>
       `Our studio prints on recycled pulp for ${id}.`;
     const fixed = (id: string) =>
@@ -3186,6 +4018,528 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
   });
 });
 
+describe("single-pass social copy", () => {
+  it.each([
+    ["photo", "14 days", true],
+    ["card", "14 days", true],
+    ["card", "4 days", false],
+    ["card", "14%", false],
+  ] as const)(
+    "saves grounded lettering for a %s with a proposed stat of %s",
+    async (imageTreatment, label, grounded) => {
+      m.styles.on = imageTreatment === "photo";
+      const visual =
+        "An illustrator checks a calendar with no screens visible.";
+      const post = piece("trial", {
+        format: "image",
+        imageTreatment,
+        claim: "The trial lasts 14 days.",
+      });
+      const draft =
+        "Your trial ends in 14 days. Set a reminder before renewal.";
+      const feedCopy = {
+        kind: "stat",
+        kicker: "Trial terms",
+        takeaway: "Set a reminder before renewal.",
+        items: [{ label, text: "until the trial ends" }],
+      };
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: { ...strategy, calendar: [post] },
+          pending: [post],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: { ...strategy, calendar: [{ ...post, draft }] },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written(post.id, {
+              draft,
+              visual,
+              styleLook: "Studio portrait",
+              headline: "When does your trial end?",
+              feedCopy,
+            }),
+          ],
+        },
+      });
+      const tools = runtime();
+      await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v37" },
+      } as never);
+      expect(m.generateText).toHaveBeenCalledTimes(1);
+      const saved = tools.executeTool.mock.calls
+        .map(([call]) => call)
+        .find((call) => call.capability === "save_strategy")?.input.strategy
+        .calendar[0];
+      expect(saved).toMatchObject({ imageTreatment });
+      if (imageTreatment === "photo") expect(saved?.visual).toBe(visual);
+      expect(saved?.feedCopy).toEqual(grounded ? feedCopy : undefined);
+      expect(m.generateText.mock.calls[0]?.[0].system).toContain("feedCopy");
+    },
+  );
+
+  it("writes and grounds an original v37 Reel in one low-effort strong model call", async () => {
+    const reel = piece("reel", {
+      channel: "instagram",
+      format: "reel",
+      approach: "product-led",
+      claim: "The shipping screen shows the delivery date before checkout.",
+    });
+    const script =
+      "The party starts before your parcel arrives. Check the delivery date beside each shipping option before you pay.";
+    const hookLine = "Parcel arrives too late";
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar: [reel] },
+      pending: [reel],
+      failedMedia: new Set(),
+    });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [
+          written(reel.id, {
+            shortFormat: "voiceover",
+            script,
+            hookLine,
+            languageCode: "en",
+            visualFileIds: ["file-home", "file-section", "unknown"],
+          }),
+        ],
+      },
+      usage: { inputTokens: 1200, outputTokens: 400 },
+    });
+
+    const tools = runtime();
+    await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+
+    expect(m.generateText).toHaveBeenCalledTimes(1);
+    const call = m.generateText.mock.calls[0]![0];
+    expect(call.system).toContain("Leave hookCandidates null");
+    expect(call.system).not.toContain("Each slide must advance the argument");
+    expect(call.system).not.toContain("a place, hands, an object, light");
+    expect(call.prompt).toContain("For voiceover set visual to null");
+    expect(call.prompt).toContain("write its script and choose a shortFormat");
+    expect(call.prompt).not.toContain("(write its visual)");
+    expect(call.prompt).toContain("40 to 60 spoken words");
+    expect(call.prompt).toContain(
+      "The spoken opening and hookLine work as a pair",
+    );
+    expect(call.providerOptions.openai.reasoningEffort).toBe("low");
+    expect(m.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "step.completed",
+        data: expect.objectContaining({
+          modelId: "openai/gpt-6.2-sol",
+          reasoningEffort: "low",
+        }),
+      }),
+    );
+    const save = tools.executeTool.mock.calls.find(
+      ([call]) => call.capability === "save_strategy",
+    )?.[0];
+    expect(save?.input).toMatchObject({
+      strategy: {
+        calendar: [
+          {
+            id: reel.id,
+            script,
+            hookLine,
+            languageCode: "en",
+            visualFileIds: ["file-section"],
+          },
+        ],
+      },
+    });
+  });
+
+  it("requires a new script after a failed voiceover, even when the writer invents a fresh scene", async () => {
+    const script =
+      "The parcel comes too late. Check the arrival date before paying for delivery.";
+    const reel = piece("reel", {
+      channel: "instagram",
+      format: "reel",
+      approach: "product-led",
+      claim: "The shipping screen shows delivery dates.",
+      shortFormat: "voiceover",
+      script,
+    });
+    m.readCmoProduction.mockResolvedValue({
+      strategy: { ...strategy, calendar: [reel] },
+      pending: [reel],
+      failedMedia: new Set([reel.id]),
+    });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written(reel.id, {
+            shortFormat: "voiceover",
+            script,
+            visual: "A clock beside a parcel.",
+          }),
+        ],
+      },
+    });
+    const tools = runtime();
+    const result = await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+    expect(result.refused[0]?.reason).toContain("Write a different script");
+    expect(
+      tools.executeTool.mock.calls.some(
+        ([call]) => call.capability === "save_strategy",
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps the opening, script and proof together for original vertical shorts", () => {
+    const originals = [
+      piece("clip", { channel: "tiktok", format: "video" }),
+      piece("reel", { channel: "instagram", format: "reel" }),
+      piece("short", { channel: "youtube", format: "short" }),
+    ];
+    const batch = [
+      ...originals,
+      piece("copy", { channel: "youtube", format: "short", videoOf: "clip" }),
+      piece("host", { channel: "instagram", format: "talking_video" }),
+    ];
+    const strongIds = (id: "cmo-v36" | "cmo-v37") => {
+      const version = getSokoBotVersion(id);
+      return cmoPrimaryWriterChunks(batch, version, new Map()).flatMap(
+        ({ chunk, singlePassModel }) =>
+          singlePassModel === version.strongModel ? chunk.map((p) => p.id) : [],
+      );
+    };
+    expect(strongIds("cmo-v36")).toEqual([]);
+    expect(strongIds("cmo-v37")).toEqual(["clip", "reel", "short"]);
+    const prompt = (singlePass?: "short") =>
+      cmoChunkPrompt(originals, new Set(), new Map(), [], [], { singlePass });
+    expect(prompt("short")).toContain("verified calculation with its units");
+    expect(prompt("short")).toContain("explicit exclusion");
+    expect(prompt()).toContain("Never invent physical props");
+    expect(prompt()).toContain("Set visualFileIds to []");
+    expect(prompt()).not.toContain("verified calculation with its units");
+  });
+
+  it("separates buyer posts, Instagram carousels and Reels even on the same model", () => {
+    const posts = [
+      piece("x1"),
+      piece("offer"),
+      piece("li", {
+        channel: "linkedin",
+        format: "image",
+        approach: "product-led",
+      }),
+      piece("news", { angle: "news_share" }),
+      piece("x2"),
+      piece("video", { format: "video" }),
+      piece("child", { videoOf: "video" }),
+      piece("other", { channel: "instagram", format: "image" }),
+      piece("slides", { channel: "instagram", format: "carousel" }),
+      piece("reel", { channel: "instagram", format: "reel" }),
+      piece("demo", {
+        channel: "instagram",
+        format: "carousel",
+        approach: "product-led",
+      }),
+      piece("proof", {
+        channel: "instagram",
+        format: "carousel",
+        approach: "social-proof",
+      }),
+      piece("promo", {
+        channel: "facebook",
+        format: "link",
+        approach: "promotional",
+      }),
+      piece("newsSlides", {
+        channel: "instagram",
+        format: "carousel",
+        angle: "news_share",
+      }),
+      piece("x3"),
+    ];
+    const offers = new Map([
+      ["offer", "Visit the site"],
+      ["promo", "View plans"],
+    ]);
+    const original = cmoPrimaryWriterChunks(
+      posts,
+      getSokoBotVersion("cmo-v36"),
+      offers,
+    );
+    expect(original.map(({ chunk }) => chunk)).toEqual(cmoWriterChunks(posts));
+    expect(
+      original.every(
+        ({ singlePass, singlePassModel }) => !singlePass && !singlePassModel,
+      ),
+    ).toBe(true);
+    const routes = cmoPrimaryWriterChunks(
+      posts,
+      getSokoBotVersion("cmo-v37"),
+      offers,
+    );
+    expect(
+      routes
+        .filter(({ singlePassModel }) => singlePassModel)
+        .map(({ chunk, singlePass, singlePassModel }) => [
+          singlePass,
+          singlePassModel,
+          chunk.map((p) => p.id),
+        ]),
+    ).toEqual([
+      ["buyer", "openai/gpt-6.2-sol", ["x1", "x2"]],
+      ["buyer", "openai/gpt-6.2-sol", ["x3"]],
+      ["buyer", "openai/gpt-6.2-sol", ["li"]],
+      ["carousel", "openai/gpt-6.2-sol", ["slides", "demo"]],
+      ["short", "openai/gpt-6.2-sol", ["reel"]],
+    ]);
+    expect(
+      routes
+        .flatMap(({ chunk }) => chunk)
+        .map((p) => p.id)
+        .sort(),
+    ).toEqual(posts.map((p) => p.id).sort());
+  });
+
+  it("writes a carousel and caption together without a second rewrite", async () => {
+    const post = piece("slides", {
+      channel: "instagram",
+      format: "carousel",
+      claim: "Which release can wait?",
+    });
+    const slides = [
+      "Which release can wait?",
+      "The demo expires tomorrow",
+      "Send the demo first",
+    ];
+    const slideHeadlines = ["Two releases", "One deadline", "Demo first"];
+    const caption = "Check which invitation expires before Friday.";
+    const plan = { ...strategy, calendar: [post] };
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: plan,
+        pending: [post],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: {
+          ...plan,
+          calendar: [{ ...post, draft: caption, slides, slideHeadlines }],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [
+          written(post.id, {
+            draft: caption,
+            slides,
+            slideHeadlines,
+            visual: "A launch calendar",
+          }),
+        ],
+      },
+    });
+    const tools = runtime();
+    await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+    expect(m.generateText).toHaveBeenCalledTimes(1);
+    const call = m.generateText.mock.calls[0]![0];
+    expect(call.providerOptions.openai.reasoningEffort).toBe("low");
+    expect(call.system).toContain("Each slide must advance the argument");
+    expect(call.system).toContain("sentence case");
+    expect(call.system).toContain("a practical test that adds to the image");
+    expect(call.prompt).toContain("carousel of 3 slides");
+    expect(call.prompt).not.toContain("one sentence per selected picture");
+    expect(call.prompt).not.toContain(
+      "slides (instagram/educational): format ",
+    );
+    expect(tools.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: "save_strategy",
+        input: expect.objectContaining({
+          strategy: expect.objectContaining({
+            calendar: [
+              expect.objectContaining({ id: post.id, slides, slideHeadlines }),
+            ],
+          }),
+        }),
+      }),
+    );
+    expect(tools.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: "update_social_post",
+        input: expect.objectContaining({ postId: post.id, text: caption }),
+      }),
+    );
+    expect(m.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "step.completed",
+        data: expect.objectContaining({ modelId: "openai/gpt-6.2-sol" }),
+      }),
+    );
+  });
+
+  it("keeps buyer and carousel guides separate in a mixed X and Instagram batch", async () => {
+    const posts = [
+      piece("notice", { claim: "When should a team announce a release?" }),
+      piece("gallery", {
+        channel: "instagram",
+        format: "carousel",
+        claim: "Which demo shows the fix?",
+      }),
+    ];
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar: posts },
+      pending: posts,
+      failedMedia: new Set(),
+    });
+    m.generateText.mockImplementation(async ({ prompt }) => ({
+      output: {
+        pieces: prompt.includes("- gallery ")
+          ? [
+              written("gallery", {
+                visual: "Two versions of a calendar",
+                slides: ["Before", "Change", "After"],
+              }),
+            ]
+          : [written("notice")],
+      },
+    }));
+    await writeCmoMonthPieces(writerRuntime(runtime()), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+    expect(m.generateText).toHaveBeenCalledTimes(2);
+    const systemFor = (id: string) =>
+      m.generateText.mock.calls.find(([call]) =>
+        call.prompt.includes(`- ${id} `),
+      )?.[0].system;
+    const buyer = systemFor("notice");
+    const carousel = systemFor("gallery");
+    expect(buyer).toContain("Use any assigned shape");
+    expect(buyer).not.toContain("Each slide must advance the argument");
+    expect(carousel).toContain("Each slide must advance the argument");
+    expect(carousel).not.toContain("Use any assigned shape");
+  });
+
+  it.each([
+    ["educational", "x", null, null],
+    ["product-led", "x", "file-home", null],
+    ["product-led", "x", "file-home", "Check the release date"],
+    ["product-led", "linkedin", "file-section", "Who approves the release?"],
+  ] as const)(
+    "writes %s copy for %s in one pass and grounds %s with headline %s",
+    async (approach, channel, capture, headline) => {
+      const post = piece("first", {
+        approach,
+        channel,
+        format: capture ? "image" : "post",
+        claim: "Who approves the release?",
+      });
+      const plan = {
+        ...strategy,
+        focus: {
+          segment: "Release managers",
+          problem: "Posts miss the launch while waiting for sign-off.",
+          objections: ["We need to verify the release date."],
+          where: ["X"],
+        } satisfies MarketingStrategyPlan["focus"],
+        calendar: [post],
+      };
+      const tools = runtime();
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: plan,
+          pending: [post],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: {
+            ...plan,
+            calendar: [{ ...post, draft: "Words of first" }],
+          },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written(
+              post.id,
+              capture
+                ? {
+                    visual: "A release date circled on a calendar",
+                    visualFileIds: [capture],
+                    headline,
+                  }
+                : {},
+            ),
+          ],
+        },
+        usage: { inputTokens: 1200, outputTokens: 400 },
+      });
+      await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v37" },
+      } as never);
+      expect(tools.executeTool).toHaveBeenCalledWith(
+        expect.objectContaining({
+          capability: "update_social_post",
+          input: expect.objectContaining({
+            postId: post.id,
+            text: "Words of first",
+          }),
+        }),
+      );
+      if (capture) {
+        const save = tools.executeTool.mock.calls.find(
+          ([call]) => call.capability === "save_strategy",
+        )?.[0];
+        expect(save?.input).toMatchObject({
+          strategy: {
+            calendar: [
+              {
+                id: post.id,
+                imageTreatment: headline ? "card" : "template",
+                visualFileIds: headline ? [capture] : [],
+              },
+            ],
+          },
+        });
+      }
+      expect(m.generateText).toHaveBeenCalledTimes(1);
+      const call = m.generateText.mock.calls[0]?.[0];
+      expect(
+        call.prompt.includes(`first (${channel}/${approach}): format `),
+      ).toBe(approach === "educational");
+      expect(call.system).toContain("Release managers");
+      expect(call.system).toContain('"kind":"homepage"');
+      expect(call.system).toContain("Use the editorial evidence privately");
+      expect(call.system).toContain(
+        "Plan the visual before writing the caption",
+      );
+      expect(call.system).toContain("Leave hookCandidates null");
+      expect(call.system).toContain("Use any assigned shape");
+      expect(call.system).toContain("internal research IDs");
+      expect(call.system).toContain('"first comment" on X');
+      expect(call.providerOptions.openai.reasoningEffort).toBe("low");
+      expect(m.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: expect.objectContaining({ modelId: "openai/gpt-6.2-sol" }),
+        }),
+      );
+    },
+  );
+});
+
 describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
   it("keeps frozen shipped versions on version.model at low effort and upgrades opted-in strongPostWriter to strongModel at medium", () => {
     const frozen = cmoWriterModelConfig({
@@ -3234,6 +4588,24 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
       }).modelId,
     ).toBe("openai/gpt-6-luna");
   });
+
+  it.each(["primary", "volume", "syndicated", null])(
+    "writes cmo-v45's %s posts on GPT-6.2 Sol at low effort, and cmo-v43's on DeepSeek",
+    async (role) => {
+      const { getSokoBotVersion } =
+        await vi.importActual<typeof import("@sokosumi/soko-bot")>(
+          "@sokosumi/soko-bot",
+        );
+      expect(cmoWriterModelConfig(getSokoBotVersion("cmo-v45"), role)).toEqual({
+        modelId: "openai/gpt-6.2-sol",
+        reasoningEffort: "low",
+        chunkTimeoutMs: 85_000,
+      });
+      expect(
+        cmoWriterModelConfig(getSokoBotVersion("cmo-v43"), role).modelId,
+      ).toBe("deepseek/deepseek-v4.1-flash");
+    },
+  );
 
   it("runs writeCmoMonthPieces chunks on strongModel at medium reasoningEffort when strongPostWriter is enabled", async () => {
     const sokoBot = await import("@sokosumi/soko-bot");
@@ -3417,7 +4789,7 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
     }
   });
 
-  it("prefers postWriterModel across all channel roles and keeps low reasoningEffort for plan stand-ins", async () => {
+  it("prefers postWriterModel across all channel roles and omits unsupported effort on DeepSeek", async () => {
     const version = {
       profile: "cmo" as const,
       model: "openai/gpt-6-luna",
@@ -3488,9 +4860,7 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
         }),
       );
       const chunkCall = m.generateText.mock.calls.at(-1)?.[0];
-      expect(chunkCall?.providerOptions?.openai).toEqual({
-        reasoningEffort: "low",
-      });
+      expect(chunkCall?.providerOptions?.openai).toBeUndefined();
       expect(m.append).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "step.completed",
@@ -3520,6 +4890,15 @@ describe("cmoWrittenChunkSchema", () => {
     expect([...(piece.required ?? [])].sort()).toEqual(
       Object.keys(piece.properties).sort(),
     );
+    expect(piece.properties.feedCopy).toMatchObject({
+      anyOf: [
+        {
+          required: ["kind", "kicker", "takeaway", "items"],
+          properties: { items: { items: { required: ["label", "text"] } } },
+        },
+        { type: "null" },
+      ],
+    });
   });
 });
 
@@ -4139,6 +5518,20 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     const compacted = compactSystemSitePageLines(verboseSitePages, 6_000);
     // Every page keeps its path, summary, and (shot ...) ID; later pages strip Facts: ...
     expect(compacted).toHaveLength(40);
+    expect(
+      compacted.map((line) => `- ${line}`).join("\n\n").length,
+    ).toBeLessThanOrEqual(6000);
+    const longSummaries = compactSystemSitePageLines(
+      Array.from(
+        { length: 40 },
+        (_, id) => `/page-${id}: ${"x".repeat(160)} (shot photo-${id})`,
+      ),
+    );
+    expect(longSummaries).toHaveLength(40);
+    expect(longSummaries[39]).toContain("(shot photo-39)");
+    expect(
+      longSummaries.map((line) => `- ${line}`).join("\n\n").length,
+    ).toBeLessThanOrEqual(6000);
     expect(compacted[0]).toContain("Facts:");
     expect(compacted[0]).toContain("(shot shot-file-0)");
     expect(compacted[39]).toContain("/page-39: Summary for page 39.");
@@ -4213,5 +5606,951 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     expect(liSkill.length).toBeLessThan(2_500);
     expect(xSkill).toContain("Channel rules (x):");
     expect(xSkill.length).toBeLessThan(2_500);
+  });
+
+  it("bounds the shared Brand Brain in cmoWriterSystem and injects topic-matched deep findings in cmoChunkPrompt", async () => {
+    const { selectBrandBrainFindingsForChunk } = await import(
+      "@/services/brand-brain.service"
+    );
+    const makeFindings = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        point: `${prefix} concrete product fact #${idx + 1} `.repeat(3).trim(),
+        evidence: "fact" as const,
+        confidence: "high" as const,
+        sourceUrl: `https://acme.io/${prefix}/${idx + 1}`,
+        implication: `Implication ${idx + 1}`,
+      }));
+    const richBrain = {
+      summary: "Acme automates event ticketing and multi-chain minting.",
+      voice: {
+        tone: "Sharp and practical.",
+        do: ["Lead with concrete numbers"],
+        dont: ["Use filler"],
+        examples: ["Mint 10,000 passes without gas spikes."],
+      },
+      audience: ["Event teams"],
+      products: Array.from({ length: 20 }, (_, i) => `Product ${i + 1}`),
+      offers: Array.from({ length: 16 }, (_, i) => ({
+        name: `Tier ${i + 1}`,
+        what: `Automated tier ${i + 1} package`,
+        price: `$${(i + 1) * 20}/mo`,
+      })),
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      questions: [],
+      profile: {
+        company: {
+          answer: "Built in Berlin.",
+          findings: makeFindings("Company", 10),
+          openQuestions: ["Should stay out of writer"],
+        },
+        technology: {
+          answer: "REST API and webhooks.",
+          findings: [
+            ...makeFindings("Tech", 6),
+            {
+              point:
+                "Idempotency keys guarantee zero duplicate mints under webhook retries.",
+              evidence: "fact" as const,
+              confidence: "high" as const,
+              sourceUrl: "https://docs.acme.io/idempotency",
+            },
+          ],
+          openQuestions: [],
+        },
+        team: {
+          answer: "Founded by protocol engineers.",
+          findings: [
+            ...makeFindings("Team", 5),
+            {
+              point:
+                "Co-founder Lena previously led checkout reliability at PayGrid.",
+              evidence: "fact" as const,
+              confidence: "high" as const,
+              sourceUrl: "https://acme.io/team",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+    } as never;
+
+    const systemPrompt = cmoWriterSystem({
+      businessName: "Acme",
+      strategy: {
+        month: "2026-12",
+        summary: "Summary",
+        goals: [],
+        pillars: [],
+        mix: [],
+        channels: [],
+        calendar: [],
+      } as never,
+      brain: richBrain,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+      versionSkills: getSokoBotVersion("cmo-v32").skills,
+    });
+    const brainMarker = "Brand Brain:\n";
+    const brainStart = systemPrompt.indexOf(brainMarker) + brainMarker.length;
+    const brainEnd = systemPrompt.indexOf("\n\n", brainStart);
+    const serializedBrain = systemPrompt.slice(brainStart, brainEnd);
+    expect(serializedBrain.length).toBeLessThanOrEqual(7_500);
+    expect(serializedBrain).not.toContain("openQuestions");
+    expect(serializedBrain).not.toContain("findingsStored");
+
+    const chunkPieces = [
+      piece("p-tech", {
+        pillar: "Reliability",
+        title: "How idempotency keys stop duplicate mints",
+        brief: "Walk through webhook retries and checkout reliability.",
+        approach: "product-led",
+      }),
+    ];
+    const selectedFindings = selectBrandBrainFindingsForChunk(
+      richBrain,
+      chunkPieces,
+    );
+    const chunkPrompt = cmoChunkPrompt(
+      chunkPieces,
+      new Set(),
+      new Map(),
+      [],
+      [],
+      { brandBrainContext: selectedFindings },
+    );
+    expect(chunkPrompt).toContain(
+      "Relevant Brand Brain details for this batch's topics",
+    );
+    expect(chunkPrompt).toContain(
+      "Co-founder Lena previously led checkout reliability",
+    );
+    expect(chunkPrompt).not.toContain(
+      "Idempotency keys guarantee zero duplicate mints",
+    );
+  });
+
+  it("cmo-v38 puts formatBrandBrainForWriter at the top of cmoWriterSystem, drops redundant foundation skills and format-mismatched rules, removes LOOK_WORDS, and raises site-page budget with priority paths", () => {
+    const v38 = getSokoBotVersion("cmo-v38");
+    expect(v38.editorialSocialV38).toBe(true);
+
+    // Foundation skills ("post-formatting", "hooks-and-endings", "brand-voice") are stripped,
+    // and reply-only X rules / multi-image LinkedIn rules are filtered out on text-only chunks.
+    const xTextSkill = cmoCompactChannelSkill("x", [], ["post"]);
+    expect(xTextSkill).not.toContain("post-formatting");
+    expect(xTextSkill).not.toContain("hooks-and-endings");
+    expect(xTextSkill.toLowerCase()).not.toContain("replying to another");
+    const liTextSkill = cmoCompactChannelSkill("linkedin", [], ["post"]);
+    expect(liTextSkill).not.toContain("hooks-and-endings");
+    expect(liTextSkill.toLowerCase()).not.toContain("swipe");
+
+    const brain = {
+      summary: "Northwind automates wire controls for finance teams.",
+      voice: {
+        tone: "Dry, precise, founder-to-founder",
+        do: ["Use concrete numbers"],
+        dont: ["No hype"],
+        examples: ["Every wire rule is auditable before a dollar moves."],
+      },
+      audience: ["Finance leads"],
+      products: ["Approval Rules"],
+      offers: [],
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      questions: [],
+      profile: {
+        customers: {
+          answer: "400+ finance teams use Northwind for monthly close.",
+          findings: [
+            {
+              point: "400+ finance teams run monthly close through Northwind.",
+              evidence: "fact",
+              confidence: "high",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+    } as never;
+
+    const manySitePages = [
+      ...Array.from(
+        { length: 18 },
+        (_, i) =>
+          `/blog/post-${i + 1}: Generic commentary number ${i + 1} ${"filler ".repeat(45)}`,
+      ),
+      "/pricing: Transparent tiers starting at $0/mo. Facts: Starter is $0/mo, Pro is $49/mo.",
+      "/customers: Verified teams. Facts: 400+ seed-to-Series-B teams.",
+    ];
+
+    const system = cmoWriterSystem({
+      businessName: "Northwind",
+      strategy: {
+        month: "2026-12",
+        summary: "Summary",
+        goals: [],
+        pillars: [],
+        mix: [],
+        channels: [],
+        calendar: [],
+      } as never,
+      brain,
+      proof: [],
+      brandPictures: [],
+      sitePages: manySitePages,
+      siteSignatureLines: ["Close the books before lunch."],
+      styles: false,
+      versionSkills: v38.skills,
+      editorialSocialV38: true,
+    });
+
+    // VOICE DNA sits immediately after the 1-line role sentence (top of system prompt).
+    const voiceIndex = system.indexOf("VOICE DNA");
+    const groundingIndex = system.indexOf("Grounding");
+    expect(voiceIndex).toBeGreaterThan(0);
+    expect(voiceIndex).toBeLessThan(250);
+    if (groundingIndex !== -1) {
+      expect(voiceIndex).toBeLessThan(groundingIndex);
+    }
+    // Uses siteSignatureLines and prioritizes /pricing and /customers within 12,000-char site budget.
+    expect(system).toContain("Close the books before lunch.");
+    expect(system).toContain("/pricing:");
+    expect(system).toContain("/customers:");
+    // Removes LOOK_WORDS self-sabotage from CMO_COMPACT_OUTPUT_GUIDE.
+    expect(system).not.toContain(
+      "minimalist magazine-cartoon or clean graphic aesthetic",
+    );
+  });
+
+  it("cmoPrimaryWriterChunks routes expanded cmo-v38 channels/formats onto openai/gpt-6.2-sol and preserves singlePass + reasoningEffort medium on repair", async () => {
+    const v38 = getSokoBotVersion("cmo-v38");
+    const items = [
+      piece("x-edu", { channel: "x", format: "post", approach: "educational" }),
+      piece("x-proof", {
+        channel: "x",
+        format: "post",
+        approach: "social-proof",
+      }),
+      piece("li-promo", {
+        channel: "linkedin",
+        format: "post",
+        approach: "promotional",
+      }),
+      piece("x-meme", {
+        channel: "x",
+        format: "image",
+        approach: "educational",
+        angle: "industry_humor",
+      }),
+      piece("fb-img", {
+        channel: "facebook",
+        format: "image",
+        approach: "educational",
+      }),
+      piece("ig-car", {
+        channel: "instagram",
+        format: "carousel",
+        approach: "product-led",
+      }),
+      piece("ig-img", {
+        channel: "instagram",
+        format: "image",
+        approach: "educational",
+      }),
+      piece("tt-short", {
+        channel: "tiktok",
+        format: "video",
+        approach: "educational",
+      }),
+    ];
+
+    const chunks = cmoPrimaryWriterChunks(
+      items,
+      v38,
+      new Map([["li-promo", "Starter Plan"]]),
+    );
+    const routeById = new Map<
+      string,
+      { singlePass?: string; model?: string }
+    >();
+    for (const ch of chunks) {
+      for (const p of ch.chunk) {
+        routeById.set(p.id, {
+          singlePass: ch.singlePass,
+          model: ch.singlePassModel,
+        });
+      }
+    }
+    expect(routeById.get("x-edu")).toEqual({
+      singlePass: "buyer",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("x-proof")).toEqual({
+      singlePass: "buyer",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("li-promo")).toEqual({
+      singlePass: "buyer",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("x-meme")).toEqual({
+      singlePass: "meme",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("fb-img")).toEqual({
+      singlePass: "facebook_image",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("ig-car")).toEqual({
+      singlePass: "carousel",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("ig-img")).toEqual({
+      singlePass: "visual_image",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("tt-short")).toEqual({
+      singlePass: "short",
+      model: "openai/gpt-6.2-sol",
+    });
+
+    // Repair round under editorialSocialV38 preserves gpt-6.2-sol + singlePass system + bumps to medium effort,
+    // and locks media on caption-only refusals. Also verifies read() forwards onlyForEntryIds from turnSnapshot.
+    const repairPiece = piece("v38-li", {
+      channel: "linkedin",
+      format: "image",
+      approach: "product-led",
+      angle: "teardown",
+      claim: "Dual approvals catch duplicate wires before settlement.",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "version-1",
+      approvedAtMs: Date.now() - 60_000,
+      entryIds: ["v38-li"],
+      postRevisions: {},
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "version-1" },
+        strategy: { ...strategy, calendar: [repairPiece] },
+        pending: [repairPiece],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "version-1" },
+        strategy: {
+          ...strategy,
+          calendar: [
+            { ...repairPiece, draft: "Opening shared with another post." },
+          ],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.draftProblems.mockResolvedValueOnce({
+      problems: [
+        "v38-li opens like an earlier post; give it its own first line.",
+      ],
+      costUsd: 0,
+    });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("v38-li", {
+              draft: "Opening shared with another post.",
+              headline: "Wire control check",
+              imageTreatment: "card",
+              visual: "Show the homepage wire approval threshold table.",
+              visualFileIds: ["file-home", "file-home"],
+              openingAngles: [
+                "First candidate line",
+                "Second candidate line",
+                "Third candidate line",
+              ],
+            }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("v38-li", {
+              draft:
+                "A duplicate wire stops at threshold two before a dollar leaves the account.",
+              headline: "Wire control check",
+              visual:
+                "Two finance leads reviewing an approval threshold table.",
+              visualFileIds: ["file-home"],
+              openingAngles: null,
+            }),
+          ],
+        },
+      });
+    const tools = runtime();
+    await writeCmoMonthPieces(tools as never, input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v38" },
+    } as never);
+
+    // readCmoProduction received onlyForEntryIds from turnSnapshot.
+    expect(m.readCmoProduction).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ onlyForEntryIds: ["v38-li"] }),
+    );
+    // visualFileIds deduplicated on save.
+    const calendarUpdate = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy");
+    expect(
+      calendarUpdate?.input.strategy?.calendar?.[0]?.visualFileIds,
+    ).toEqual(["file-home"]);
+    // Repair call stayed on gpt-6.2-sol (never downgraded to DeepSeek Flash), preserved singlePass system,
+    // and bumped reasoningEffort from low -> medium.
+    expect(m.modelRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "openai/gpt-6.2-sol" }),
+    );
+    const firstGenerateArgs = m.generateText.mock.calls[0]?.[0] as
+      | {
+          system?: string;
+          providerOptions?: { openai?: { reasoningEffort?: string } };
+        }
+      | undefined;
+    const repairGenerateArgs = m.generateText.mock.calls[1]?.[0] as
+      | {
+          system?: string;
+          providerOptions?: { openai?: { reasoningEffort?: string } };
+        }
+      | undefined;
+    expect(firstGenerateArgs?.providerOptions?.openai?.reasoningEffort).toBe(
+      "low",
+    );
+    expect(repairGenerateArgs?.providerOptions?.openai?.reasoningEffort).toBe(
+      "medium",
+    );
+    expect(repairGenerateArgs?.system).toBe(firstGenerateArgs?.system);
+    // Repair prompt locked media on caption-only refusal and omitted CMO_HOOK_OPENERS.
+    const firstPrompt = String(m.generateText.mock.calls[0]?.[0]?.prompt ?? "");
+    const repairPrompt = String(
+      m.generateText.mock.calls[1]?.[0]?.prompt ?? "",
+    );
+    expect(firstPrompt).not.toContain("Opening hook:");
+    expect(repairPrompt).toContain(
+      "already locked: return null for them and revise ONLY draft",
+    );
+    // product-led retains angle-aligned format blueprint under editorialSocialV38.
+    expect(firstPrompt).toContain("Assigned format blueprints");
+  });
+
+  it("clips verbose talking-video voice labels to <= 40 characters so save_strategy never rejects them", () => {
+    expect(clipTalkingVoice(null)).toBeUndefined();
+    expect(clipTalkingVoice("   \n\t  ")).toBeUndefined();
+    expect(clipTalkingVoice("  Warm   founder   voice  ")).toBe(
+      "Warm founder voice",
+    );
+    const verbose =
+      "Warm, confident male founder voice with crisp technical diction and energetic pacing";
+    const clipped = clipTalkingVoice(verbose);
+    expect(clipped).toBeDefined();
+    expect(clipped!.length).toBeLessThanOrEqual(40);
+    expect(clipped).toBe("Warm, confident male founder voice with");
+  });
+
+  it("preserves languageCode on SHORT_VIDEO_TEXT_FORMATS (slideshow) in cmoShortOf", () => {
+    const out = cmoShortOf(
+      {
+        shortFormat: "slideshow",
+        script:
+          "Drei Gruende warum automatisierte Kalender pro Woche vier Stunden sparen und Teams schneller liefern.",
+        hookLine: null,
+        languageCode: "de",
+      },
+      true,
+    );
+    expect(out).toEqual({
+      shortFormat: "slideshow",
+      script:
+        "Drei Gruende warum automatisierte Kalender pro Woche vier Stunden sparen und Teams schneller liefern.",
+      languageCode: "de",
+    });
+  });
+
+  it.each(["caption", "reply", "thread"])(
+    "refuses a prohibited X %s on both attempts after the text harness fails",
+    async (part) => {
+      vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_PIECE_HARNESS_MODE: "all",
+      });
+      const post = piece("x-text", { claim: "One API runs the mint." });
+      const banned = "A magic solution for creators.";
+      m.brain = {
+        profile: {},
+        questions: [],
+        voice: {
+          tone: "Direct",
+          do: [],
+          dont: [],
+          neverSay: ["Magic solution"],
+          examples: [],
+        },
+      };
+      m.readCmoProduction.mockResolvedValue({
+        strategy: { ...strategy, calendar: [post] },
+        pending: [post],
+        failedMedia: new Set(),
+      });
+      m.getSocialPost.mockResolvedValue({
+        revision: 3,
+        provider: "x",
+        firstComment: part === "reply" ? banned : null,
+        threadParts: part === "thread" ? [{ text: banned }] : [],
+      });
+      const draft = part === "caption" ? banned : "One API runs the mint.";
+      m.generateText.mockResolvedValue({
+        output: { pieces: [written(post.id, { draft })] },
+      });
+      m.runTextPieceHarness.mockRejectedValue(new Error("timeout"));
+      expectCoreLog("warn", "Text piece harness failed", 2);
+      const tools = runtime();
+      const result = await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v38" },
+      } as never);
+      expect(m.generateText.mock.calls[1]?.[0].prompt).toContain(
+        "Magic solution",
+      );
+      expect(result.refused[0]?.reason).toContain("Magic solution");
+      expect(tools.executeTool).not.toHaveBeenCalled();
+    },
+  );
+
+  it("routes text-only X posts through runTextPieceHarness when CMO_PIECE_HARNESS_MODE is all", async () => {
+    const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+      ...envMod.getEnv(),
+      CMO_CREATIVE_HARNESS_ENABLED: true,
+      CMO_PIECE_HARNESS_MODE: "all",
+    });
+    try {
+      m.brain = {
+        profile: {
+          company: {
+            answer: "NMKR mints NFTs via API.",
+            findings: [],
+            openQuestions: [],
+          },
+        },
+        questions: [],
+        voice: {
+          tone: "Direct",
+          do: [],
+          dont: [],
+          neverSay: ["Magic solution"],
+          examples: ["Build your own mint."],
+        },
+      };
+      m.runTextPieceHarness.mockReset();
+      m.runTextPieceHarness.mockResolvedValueOnce({
+        caption:
+          "Minting infrastructure should not eat three weeks of your launch. Connect one API and ship your Cardano drop today.",
+        firstComment: null,
+        drafts: 1,
+        review: "Clear to any cold reader.",
+        claudeReview: null,
+        totalUsd: 0.012,
+        settledUsd: 0.012,
+        charges: [],
+      });
+      const xPiece = piece("x-text-1", {
+        channel: "x",
+        format: "post",
+        title: "Skip custom minting code",
+        brief: "Explain why teams use one API instead of custom minting code.",
+        approach: "educational",
+        claim: "One API replaces custom minting code.",
+      });
+      m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+        versionId: "version-1",
+        approvedAtMs: Date.now() - 60_000,
+        entryIds: ["x-text-1"],
+        postRevisions: {},
+      });
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          version: { id: "version-1" },
+          strategy: { ...strategy, calendar: [xPiece] },
+          pending: [xPiece],
+          failedMedia: new Set<string>(),
+        })
+        .mockResolvedValue({
+          version: { id: "version-1" },
+          strategy: {
+            ...strategy,
+            calendar: [
+              {
+                ...xPiece,
+                draft:
+                  "Minting infrastructure should not eat three weeks of your launch. Connect one API and ship your Cardano drop today.",
+              },
+            ],
+          },
+          pending: [],
+          failedMedia: new Set<string>(),
+        });
+      m.getSocialPost.mockResolvedValue({
+        id: "x-text-1",
+        provider: "x",
+        revision: 1,
+        marketingStrategyId: "version-1",
+        planning: { format: "post" },
+        socialConnection: { subscriptionType: null },
+      });
+      m.generateText.mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("x-text-1", {
+              draft:
+                "Alexa says a link I sign runs the minting code on Cardano.",
+            }),
+          ],
+        },
+      });
+      const tools = runtime();
+      await writeCmoMonthPieces(tools as never, input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v38" },
+      } as never);
+
+      expect(m.runTextPieceHarness).toHaveBeenCalledTimes(1);
+      const harnessCall = m.runTextPieceHarness.mock.calls[0]?.[0];
+      expect(harnessCall?.channel).toBe("x");
+      expect(harnessCall?.format).toBe("post");
+      expect(harnessCall?.brand).toMatchObject({
+        contentLanguage: "English",
+        voiceTone: "Direct",
+        voiceNeverSay: ["Magic solution"],
+        voiceExamples: ["Build your own mint."],
+      });
+      expect(harnessCall?.captionLimit).toBe(255);
+      expect(harnessCall?.verifiedFacts).not.toContain(
+        "Alexa says a link I sign runs the minting code on Cardano.",
+      );
+      expect(harnessCall?.verifiedFacts).toContain(
+        "One API replaces custom minting code.",
+      );
+      expect(harnessCall?.verifiedFacts.join(" ")).not.toMatch(
+        /Magic solution|Build your own mint/,
+      );
+      expect(harnessCall?.seedCopy?.caption).toBe(
+        "Alexa says a link I sign runs the minting code on Cardano.",
+      );
+      const postUpdate = tools.executeTool.mock.calls
+        .map(([call]) => call)
+        .find((call) => call.capability === "update_social_post");
+      expect(postUpdate?.input.text).toBe(
+        "Minting infrastructure should not eat three weeks of your launch. Connect one API and ship your Cardano drop today.",
+      );
+      expect(m.chargeCheck).toHaveBeenCalledWith(
+        input,
+        expect.any(String),
+        0.012,
+      );
+    } finally {
+      envSpy.mockRestore();
+    }
+  });
+
+  it("preserves seed firstComment source URL when text harness returns null firstComment on a news post", async () => {
+    const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+      ...envMod.getEnv(),
+      CMO_CREATIVE_HARNESS_ENABLED: true,
+      CMO_PIECE_HARNESS_MODE: "all",
+    });
+    try {
+      m.brain = {
+        profile: {
+          company: {
+            answer: "NMKR mints NFTs via API.",
+            findings: [],
+            openQuestions: [],
+          },
+        },
+        questions: [],
+        voice: {
+          tone: "Direct",
+          do: [],
+          dont: [],
+          neverSay: ["Magic solution"],
+          examples: ["Build your own mint."],
+        },
+      };
+      m.runTextPieceHarness.mockReset();
+      m.runTextPieceHarness.mockResolvedValueOnce({
+        caption: "Cardano shipped CIP-113 on mainnet today. Link in the reply.",
+        firstComment: null,
+        drafts: 1,
+        review: "Clear news lead.",
+        claudeReview: null,
+        totalUsd: 0.01,
+        settledUsd: 0.01,
+        charges: [],
+      });
+      const post = piece("x-news-1", {
+        channel: "x",
+        format: "post",
+        angle: "news_share",
+        title: "Cardano CIP live",
+        brief: "Explain what changed and include source URL in firstComment.",
+        claim: "CIP-113 launched on Cardano mainnet today.",
+      });
+      const tools = runtime();
+      m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+        versionId: "version-1",
+        approvedAtMs: Date.now() - 60_000,
+        entryIds: [post.id],
+        postRevisions: {},
+      });
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          version: { id: "version-1" },
+          strategy: { ...strategy, calendar: [post] },
+          pending: [post],
+          failedMedia: new Set<string>(),
+        })
+        .mockResolvedValue({
+          version: { id: "version-1" },
+          strategy: {
+            ...strategy,
+            calendar: [
+              {
+                ...post,
+                draft:
+                  "Cardano shipped CIP-113 on mainnet today. Link in the reply.",
+                firstComment: "https://cardano.org/news/cip-113",
+              },
+            ],
+          },
+          pending: [],
+          failedMedia: new Set<string>(),
+        });
+      m.getSocialPost.mockResolvedValue({
+        id: post.id,
+        provider: "x",
+        revision: 1,
+        marketingStrategyId: "version-1",
+        planning: { format: "post" },
+        socialConnection: { subscriptionType: null },
+      });
+      m.generateText.mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written(post.id, {
+              draft:
+                "Cardano shipped CIP-113 on mainnet today. Link in the reply.",
+              firstComment: "https://cardano.org/news/cip-113",
+            }),
+          ],
+        },
+      });
+
+      await writeCmoMonthPieces(tools as never, input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v38" },
+      } as never);
+
+      expect(
+        tools.executeTool.mock.calls.map(([call]) => call.input),
+      ).toContainEqual(
+        expect.objectContaining({
+          postId: post.id,
+          firstComment: "https://cardano.org/news/cip-113",
+        }),
+      );
+    } finally {
+      envSpy.mockRestore();
+    }
+  });
+
+  function newsShareSetup(provider: string) {
+    const post = piece(`${provider}-news`, {
+      channel: provider,
+      format: "post",
+      angle: "news_share",
+      title: "UiPath self-hosted agents",
+      brief:
+        "NEWS: UiPath shipped agents in every self-hosted option. Put the source URL in the first comment: https://www.uipath.com/newsroom/automation-suite.",
+      claim: "UiPath Automation Suite 2.2610 adds agents to self-hosted.",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "version-1",
+      approvedAtMs: Date.now() - 60_000,
+      entryIds: [post.id],
+      postRevisions: {},
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "version-1" },
+        strategy: { ...strategy, calendar: [post] },
+        pending: [post],
+        failedMedia: new Set<string>(),
+      })
+      .mockResolvedValue({
+        version: { id: "version-1" },
+        strategy: { ...strategy, calendar: [post] },
+        pending: [],
+        failedMedia: new Set<string>(),
+      });
+    m.getSocialPost.mockResolvedValue({
+      id: post.id,
+      provider,
+      revision: 1,
+      marketingStrategyId: "version-1",
+      planning: { format: "post" },
+      socialConnection: { subscriptionType: null },
+    });
+    return post;
+  }
+
+  function writerReplies(firstComments: readonly (string | null)[]) {
+    const draft =
+      "UiPath now ships agents in every self-hosted Automation Suite option. Deciding what an agent may change is still your call.";
+    const prompts: string[] = [];
+    m.generateText.mockImplementation(async ({ prompt, telemetry }) => {
+      if (telemetry?.functionId === "cmo-post-humanizer")
+        return { output: { posts: [] } };
+      const id = /- (\S+-news) /.exec(prompt)?.[1] ?? "";
+      const firstComment = firstComments[prompts.length] ?? null;
+      prompts.push(prompt);
+      return { output: { pieces: [written(id, { draft, firstComment })] } };
+    });
+    return prompts;
+  }
+
+  const savedPosts = (tools: ReturnType<typeof runtime>) =>
+    tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post")
+      .map((call) => call.input);
+
+  it("saves the brief's source URL as the first comment when the writer leaves it out", async () => {
+    const post = newsShareSetup("linkedin");
+    writerReplies([null]);
+    const tools = runtime();
+
+    await writeCmoMonthPieces(tools as never, input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v38" },
+    } as never);
+
+    expect(savedPosts(tools)).toEqual([
+      expect.objectContaining({
+        postId: post.id,
+        firstComment: "https://www.uipath.com/newsroom/automation-suite",
+      }),
+    ]);
+  });
+
+  it("sends a first comment without the brief's source URL back to the writer", async () => {
+    const post = newsShareSetup("facebook");
+    const prompts = writerReplies([
+      "Source below.",
+      "https://www.uipath.com/newsroom/automation-suite",
+    ]);
+    const tools = runtime();
+
+    await writeCmoMonthPieces(tools as never, input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v38" },
+    } as never);
+
+    expect(prompts[1]).toContain(
+      "set firstComment to https://www.uipath.com/newsroom/automation-suite",
+    );
+    expect(savedPosts(tools)).toEqual([
+      expect.objectContaining({
+        postId: post.id,
+        firstComment: "https://www.uipath.com/newsroom/automation-suite",
+      }),
+    ]);
+  });
+});
+
+describe("cmoBriefFirstCommentUrl", () => {
+  const brief =
+    "NEWS: Bittensor rebuilt its Discord. Source: https://taodaily.io/bittensor-discord/ Put this source URL in firstComment.";
+
+  it("reads the first URL from a brief that asks for it in the first comment", () => {
+    for (const provider of ["x", "LinkedIn", "facebook"]) {
+      expect(cmoBriefFirstCommentUrl({ provider, brief, isOffer: false })).toBe(
+        "https://taodaily.io/bittensor-discord/",
+      );
+    }
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "x",
+        brief:
+          "Put the exact source URL in firstComment: https://sipo.tokyo/a.",
+        isOffer: false,
+      }),
+    ).toBe("https://sipo.tokyo/a");
+  });
+
+  it("skips the brand's own site when it comes before the source", () => {
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "linkedin",
+        brief:
+          "Tie it to https://www.daxeon.bot/features. Put the source URL in firstComment: https://taodaily.io/story.",
+        isOffer: false,
+        brandWebsiteUrl: "https://daxeon.bot",
+      }),
+    ).toBe("https://taodaily.io/story");
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "x",
+        brief: "See https://blog.daxeon.bot/post. Put it in the first comment.",
+        isOffer: false,
+        brandWebsiteUrl: "https://www.daxeon.bot/",
+      }),
+    ).toBeNull();
+  });
+
+  it("picks the URL nearest the first-comment instruction and drops trailing punctuation", () => {
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "facebook",
+        brief:
+          "Background: https://other.example/a, https://other.example/b. Source: https://news.example/c! Put this source URL in firstComment. Compare with https://far.example/d later in the month.",
+        isOffer: false,
+      }),
+    ).toBe("https://news.example/c");
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "x",
+        brief:
+          "Context https://old.example/x. Put the exact source URL in firstComment: https://news.example/y?ref=1;",
+        isOffer: false,
+      }),
+    ).toBe("https://news.example/y?ref=1");
+  });
+
+  it("returns null for offers, networks without first comments, and briefs that do not ask", () => {
+    expect(
+      cmoBriefFirstCommentUrl({ provider: "x", brief, isOffer: true }),
+    ).toBeNull();
+    expect(
+      cmoBriefFirstCommentUrl({ provider: "tiktok", brief, isOffer: false }),
+    ).toBeNull();
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "linkedin",
+        brief: "React to https://example.com/news in the post.",
+        isOffer: false,
+      }),
+    ).toBeNull();
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "linkedin",
+        brief: "Put the source URL in the first comment.",
+        isOffer: false,
+      }),
+    ).toBeNull();
   });
 });

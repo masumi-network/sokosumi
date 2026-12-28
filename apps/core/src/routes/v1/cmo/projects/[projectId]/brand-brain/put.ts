@@ -2,7 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireUserAuthContext } from "@/middleware/auth";
+import { requireFirstPartyUserAuthContext } from "@/middleware/auth";
 import { rethrow } from "@/routes/v1/cmo/helpers";
 import { mapBrandBrainForApi } from "@/routes/v1/projects/[id]/brand-brain/context";
 import {
@@ -38,12 +38,14 @@ const route = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    const { userId } = requireUserAuthContext(c.var.authContext);
+    const { userId } = requireFirstPartyUserAuthContext(c.var.authContext);
     const { projectId } = await requireCuso({
       userId,
       projectId: c.req.valid("param").projectId,
     }).catch(rethrow);
-    await saveBrandBrain(projectId, c.req.valid("json"));
+    await saveBrandBrain(projectId, c.req.valid("json"), undefined, {
+      by: "member",
+    });
     await trySeedProjectTrendWatchlist(projectId);
     return ok(c, mapBrandBrainForApi(await getBrandBrain(projectId)));
   });

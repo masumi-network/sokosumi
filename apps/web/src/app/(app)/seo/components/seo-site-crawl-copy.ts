@@ -1,4 +1,4 @@
-import type { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import type { useTranslations } from "next-intl";
 import type {
   SeoCrawlCheck,
   SeoCrawlItem,
@@ -7,9 +7,7 @@ import type {
   SeoCrawlStop,
 } from "./seo-site-crawl-model";
 
-export type SeoCrawlT = ReturnType<
-  typeof useSeoResultTranslations<"App.Seo.siteCrawl">
->;
+export type SeoCrawlT = ReturnType<typeof useTranslations<"App.Seo.siteCrawl">>;
 type Found = Extract<SeoCrawlRow, { state: "found" }>;
 
 /** The SEO bot's stop and kind words hold dots and spaces, which a message key cannot. */

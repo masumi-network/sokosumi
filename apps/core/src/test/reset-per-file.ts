@@ -57,7 +57,8 @@ for (const [id, node] of modules) {
 // evlog keeps `initLogger()`'s config (drain, silent, …) in one process-wide
 // record, shared on purpose by every evlog copy under this symbol. Files
 // that call `initCoreLogger` would hand their drain to later files, so each
-// file ends on the config a fresh process starts with.
+// file starts on the config a fresh process starts with. Restored here, not in
+// `afterAll`: Vitest runs no hooks for a file whose tests are all skipped.
 await import("evlog");
 const evlogConfig = (
   globalThis as Record<symbol, { config?: Record<string, unknown> } | undefined>
@@ -71,7 +72,7 @@ const freshEvlogKey = Symbol.for("sokosumi.test.freshEvlogConfig");
 const workerState = globalThis as Record<symbol, unknown>;
 // The first file in a worker sees the config before any test touched it.
 workerState[freshEvlogKey] ??= { ...evlogConfig };
-const freshEvlogConfig = workerState[freshEvlogKey] as Record<string, unknown>;
+Object.assign(evlogConfig, workerState[freshEvlogKey]);
 
 // Process-wide state outlives the file that set it. Vitest restores mocks
 // between files itself; these it does not.
@@ -79,5 +80,4 @@ afterAll(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
-  Object.assign(evlogConfig, freshEvlogConfig);
 });

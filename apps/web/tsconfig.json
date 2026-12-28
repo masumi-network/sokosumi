@@ -45,5 +45,11 @@
     "src/types/**/*.d.ts",
     ".next/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": [
+    "node_modules",
+    "vitest.browser.config.mts",
+    "src/test/setup.browser.ts",
+    "src/**/*.browser.test.ts",
+    "src/**/*.browser.test.tsx"
+  ]
 }

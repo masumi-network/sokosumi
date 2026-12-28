@@ -24,6 +24,7 @@ import {
 import { deliverSokoBotEffect } from "@/services/soko-bot-effect-outbox.service";
 import { expectCoreLog } from "@/test/core-log";
 import { drainWaitUntil } from "@/test/wait-until";
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 import {
   A2A_DELIVERY_ATTEMPTS,
   a2aCaseScope,
@@ -121,6 +122,7 @@ async function persistedQuestion(
       source: "CHAT",
       status: "COMPLETED",
       clientTurnId: randomUUID(),
+      contextSnapshot: ownerTurnSnapshot(),
       userMessage: "Ask Mira",
       finalAnswer: "Asked Mira",
       capabilityNames: [],

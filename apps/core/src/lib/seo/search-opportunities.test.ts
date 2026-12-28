@@ -103,3 +103,29 @@ describe("search opportunities", () => {
     expect(snippet.id).toBe(striking.id);
   });
 });
+
+it("prioritises comparison over pricing and reviews without suggesting navigation or own-brand pricing", () => {
+  const input = source([
+    { query: "rival.example" },
+    { query: "rival" },
+    { query: "Rival login" },
+    { query: "example pricing" },
+    { query: "Rival pricing", impressions: 100 },
+    { query: "Rival reviews", impressions: 300 },
+    { query: "Rival vs Example", impressions: 6 },
+    ...Array.from({ length: 10 }, (_, n) => ({
+      query: `battery ${n}`,
+      impressions: 500,
+    })),
+  ]);
+  const actions = searchOpportunities(input);
+  expect(actions.slice(0, 3).map((a) => a.title)).toEqual([
+    'Plan a side-by-side comparison for "Rival vs Example"',
+    'Review pricing information for "Rival pricing"',
+    'Consider a hands-on review for "Rival reviews"',
+  ]);
+  expect(
+    searchOpportunities({ ...input, rows: input.rows.slice(0, 4) }),
+  ).toEqual([]);
+  expect(actions[0].why).toContain("6 impressions");
+});

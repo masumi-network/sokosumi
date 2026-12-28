@@ -1,6 +1,5 @@
 import { useLocale, useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { MEDIUM_DIFFICULTY_FROM } from "./seo-keyword-recommendations";
 import { MIN_GAIN_AT_3 } from "./seo-keyword-shortlist";
 import { SeoFoldSummary } from "./seo-shared";
@@ -11,9 +10,9 @@ import { SeoTooltip } from "./seo-tooltip";
  * the criteria are not repeated on every idea.
  */
 export function SeoKeywordRecommendationHelp() {
-  const result = useSeoResultTranslations("App.Seo");
+  const result = useTranslations("App.Seo");
   return (
-    <details lang="en" className="min-w-0 flex-1 text-sm">
+    <details className="min-w-0 flex-1 text-sm">
       <SeoFoldSummary className="text-muted-foreground w-fit py-1 text-xs">
         {result("keywords.shortlist.help.title")}
       </SeoFoldSummary>

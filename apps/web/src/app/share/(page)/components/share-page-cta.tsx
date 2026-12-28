@@ -21,13 +21,15 @@ export default function SharePageCTA() {
           decoding="async"
           priority={false}
         />
-        <div className="absolute inset-0 bg-scrim-soft" />
+        <div className="absolute inset-0 bg-scrim" />
       </div>
 
-      <div className="relative flex flex-col items-start justify-between px-6 py-12 text-media-ground md:flex-row md:items-end md:px-12 md:py-16">
+      <div className="relative flex flex-col items-start justify-between px-6 py-12 text-on-media md:flex-row md:items-end md:px-12 md:py-16">
         <div className="mb-8 md:mb-0">
           <h2 className="font-regular mb-2 text-3xl">{t("title")}</h2>
-          <p className="text-lg font-light opacity-90">{t("description")}</p>
+          <p className="text-lg font-light text-on-media-muted">
+            {t("description")}
+          </p>
         </div>
         <Button
           asChild

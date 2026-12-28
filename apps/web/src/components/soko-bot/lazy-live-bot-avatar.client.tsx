@@ -31,7 +31,7 @@ export function LiveBotAvatarLazy({ className, ...props }: LiveBotAvatarProps) {
       </span>
       <LazyLiveBotAvatar
         {...props}
-        alt=""
+        alt={props.imageUrl ? "" : props.alt}
         className="absolute inset-0 size-full"
       />
     </span>

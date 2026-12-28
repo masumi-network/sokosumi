@@ -18,15 +18,10 @@ import {
   Wallet,
 } from "lucide-react";
 import { z } from "zod";
-import type { ViewContext } from "../shell/Shell.tsx";
+import type { ViewContext } from "../shell/BrandedShell.tsx";
+import { isUnderBase } from "../shell/links.ts";
 import { type MarkerSpec, StatusMarker } from "../shell/status.tsx";
-import {
-  formatDay,
-  isMessageKey,
-  isOverdue,
-  isUnderBase,
-  t,
-} from "../shell/text.ts";
+import { formatDay, isMessageKey, isOverdue, t } from "../shell/text.ts";
 
 /** What the Task views share: the assignee, status, priority, due day and the Web link. */
 
@@ -54,7 +49,7 @@ export function initials(name: string): string {
 }
 
 /** Web's word for a Task status, if it is one this package knows. */
-export function statusWord(status: string): string | undefined {
+function statusWord(status: string): string | undefined {
   const key = `task.status.${status}`;
   return isMessageKey(key) ? t(key) : undefined;
 }

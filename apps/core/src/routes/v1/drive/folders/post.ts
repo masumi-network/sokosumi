@@ -14,6 +14,7 @@ import {
   requireUserDriveFileUploadAccess,
 } from "@/helpers/drive-file-access";
 import { assertDriveFolderPathNotReserved } from "@/helpers/drive-folder-reserved-names";
+import { resolveDriveTasksWorkspace } from "@/helpers/drive-tasks-workspace";
 import {
   badRequest,
   conflict,
@@ -28,6 +29,7 @@ import {
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { createDriveFolderRequestSchema } from "@/schemas/drive-file.schema";
+import { ensureDriveFolder } from "@/services/drive-folder.service";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -80,9 +82,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     let markerPathname: string;
     let prefix: string;
+    let ownerId: string;
 
     if (body.scope === "me") {
-      const ownerId = userContext.userId;
+      ownerId = userContext.userId;
       await requireUserDriveFileUploadAccess(authContext, ownerId);
       markerPathname = buildUserDriveFolderMarkerPathname(ownerId, folderPath);
       prefix = buildUserDriveFolderPrefix(ownerId, folderPath);
@@ -90,7 +93,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       if (!body.organizationId) {
         throw unprocessableEntity("organizationId is required when scope=org");
       }
-      const ownerId = body.organizationId;
+      ownerId = body.organizationId;
       await requireOrganizationDriveFileUploadAccess(authContext, ownerId, {
         into: [folderPath],
       });
@@ -103,6 +106,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw badRequest("Invalid scope. Must be 'me' or 'org'.");
     }
 
+    // Leave room for the scope, tuple header and alignment in the B-tree key.
+    if (Buffer.byteLength(ownerId) + Buffer.byteLength(folderPath) > 2_600) {
+      throw badRequest(
+        "Folder path is too long. Use a shorter folder name or path.",
+      );
+    }
+
     if (await driveHasAny(prefix)) {
       throw conflict("Folder already exists");
     }
@@ -110,6 +120,23 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     if (await driveExists(prefix.slice(0, -1))) {
       throw conflict("A file with that name already exists");
     }
+
+    const workspace = await resolveDriveTasksWorkspace({
+      userContext,
+      scope: body.scope,
+      organizationId: body.organizationId,
+    });
+    // Before the marker: when the marker write fails, the retry gets past the
+    // checks above and writes both. The other order answers 409 on the retry
+    // and leaves a folder without a row.
+    const folder = {
+      workspaceId: workspace.workspaceId,
+      scope: body.scope === "me" ? "user" : "organization",
+      ownerId,
+      folderPath,
+      createdByUserId: userContext.userId,
+    } as const;
+    await ensureDriveFolder(folder);
 
     // Write the marker (one-byte blob; @vercel/blob requires non-empty body)
     try {
@@ -123,6 +150,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       }
       throw error;
     }
+
+    // Again after the marker: a folder delete that listed Blob before the
+    // marker was there removes the row above, and looks at Blob only once more.
+    await ensureDriveFolder(folder);
 
     return created(c, body);
   });

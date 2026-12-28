@@ -3,6 +3,7 @@ import { Prisma, TaskStatus, TaskVisibility } from "@sokosumi/database";
 import { calendarDateSchema } from "@sokosumi/utils";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import { badRequest } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
 import {
@@ -64,6 +65,26 @@ const taskStatusQuerySchema = z
     param: { name: "status", in: "query" },
     description: "Comma-separated status filters",
     example: "READY,COMPLETED",
+  });
+
+// A board that holds pages it loaded earlier asks again for the cards a
+// refresh could not place, under the same filters, to learn which still match.
+const taskIdsQuerySchema = z
+  .preprocess(
+    preprocessMultiValueQueryInput,
+    z
+      .array(z.uuid())
+      .min(1)
+      .max(50)
+      .optional()
+      .transform(deduplicateQueryValues),
+  )
+  .openapi({
+    param: { name: "ids", in: "query" },
+    description:
+      "Comma-separated Task ids, at most 50. Only these Tasks are listed, and only those that also match every other filter.",
+    example:
+      "01960001-0001-7001-8001-000000000001,01960001-0001-7001-8001-000000000002",
   });
 
 const taskNameQuerySchema = z
@@ -214,6 +235,7 @@ const query = z
       description: "Only Tasks with this visible topic tag.",
     }),
     status: taskStatusQuerySchema,
+    ids: taskIdsQuerySchema,
     scope: taskScopeQuerySchema,
     projectId: projectIdQuerySchema,
     sort: taskSortQuerySchema,
@@ -403,10 +425,21 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           })
         : false;
 
+      let requestNetwork: "mainnet" | "preprod" | undefined;
+      try {
+        requestNetwork = c.var.networkScope?.network;
+      } catch {
+        requestNetwork = "preprod";
+      }
+
       const listAccessFilter = buildCoworkerTaskListAccessFilter({
         coworkerId: authContext.coworkerId,
         vendorId: authContext.vendorId,
         hasWorkspaceGrant,
+        allowVendorSiblings: !isRestrictedThirdPartyCoworker(
+          authContext,
+          requestNetwork,
+        ),
       });
 
       if (authContext.context) {
@@ -499,6 +532,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       );
     }
 
+    if (queryParams.ids) {
+      where.id = { in: queryParams.ids };
+    }
     if (queryParams.workspaceTagId) {
       where.workspaceTags = { some: { labelId: queryParams.workspaceTagId } };
     }

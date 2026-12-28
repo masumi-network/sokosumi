@@ -37,7 +37,9 @@ const PAIRS: [string, string, number][] = [
   ["secondary-foreground", "secondary", TEXT],
   ["background-muted", "foreground", TEXT],
   ["input", "background", NON_TEXT],
+  ["input", "card-background", NON_TEXT],
   ["ring", "background", NON_TEXT],
+  ["social-x-link", "background", TEXT],
   ...[
     "status-warning",
     "status-info",

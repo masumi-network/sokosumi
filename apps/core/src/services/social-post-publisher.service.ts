@@ -26,6 +26,10 @@ import type {
   SocialPostPublishResult,
   TikTokPostSettings,
 } from "@/clients/social-post-providers/types";
+import {
+  findYouTubeUpload,
+  youTubeUploadTitle,
+} from "@/clients/social-post-providers/youtube";
 import { ZERNIO_TIKTOK_CREATE_POST } from "@/clients/social-post-providers/zernio-tiktok";
 import { getZernioAccountId } from "@/clients/zernio.client";
 import {
@@ -34,7 +38,16 @@ import {
   socialProviderProjectSelect,
   socialProviderWorkspaceForProject,
 } from "@/config/social-providers";
-import { badRequest, conflict, notFound } from "@/helpers/error";
+import {
+  CMO_MEDIA_HOLD_PREFIX,
+  cmoPostMediaProblem,
+  heldForHumanReview,
+  requireCompleteCmoPostMedia,
+  requireNotHeldForReview,
+} from "@/helpers/cmo-post-plan";
+import { computeNextRun } from "@/helpers/cron";
+import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { requireSocialPostPublishingAccess } from "@/helpers/social-post-access";
 import {
   parseSocialPostMedia,
@@ -42,11 +55,16 @@ import {
   SocialPostMediaError,
 } from "@/helpers/social-post-media";
 import {
+  CMO_PLAN_PAUSED_HOLD,
+  CONNECTION_GONE_KIND,
   classifyPublishError,
+  connectionGoneSummary,
+  DAILY_QUOTA_KIND,
   PLATFORM_PAUSED,
   type PublishErrorClassification,
   SocialPostTextLimitError,
   shouldRequestReauthorization,
+  YOUTUBE_QUOTA_TIME_ZONE,
 } from "@/helpers/social-post-publish-errors";
 import {
   flagSocialPostQuotes,
@@ -66,7 +84,11 @@ import { recordCoreError, recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { CoworkerAuthenticationContext } from "@/middleware/auth";
 import { isCmoSubscribed } from "@/services/cmo-billing.service";
-import { CMO_PAUSED, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
+import {
+  CMO_PAUSED,
+  findCusoOverviewForMember,
+  LIVE_CUSO_WHERE,
+} from "@/services/cmo-cuso.service";
 import { studioVideoOfMedia } from "@/services/image-studio-drive.service";
 import {
   connectionExecutorUserId,
@@ -92,6 +114,21 @@ export const RETRY_BACKOFF_MS = [60_000, 180_000] as const;
 export const PAUSED_RETRY_MS = 60 * 60_000;
 /** How long after its first try a paused post keeps waiting before it fails. */
 export const PAUSED_HOLD_MS = 24 * 60 * 60_000;
+/** Posts held for YouTube's daily quota spread over this much after the reset. */
+export const DAILY_QUOTA_JITTER_MS = 10 * 60_000;
+/** A post first tried longer than this before the next reset is missed. */
+export const DAILY_QUOTA_HOLD_MS = 26 * 60 * 60_000;
+/** An unconfirmed YouTube upload is looked up this long after it, before any retry. */
+export const UPLOAD_CHECK_DELAY_MS = 10 * 60_000;
+/** The attempt kind of a YouTube upload whose result never came back. */
+const UPLOAD_UNCONFIRMED_KIND = "upload_unconfirmed";
+const UPLOAD_CHECK_HOLD =
+  "Checking YouTube for this upload before trying again.";
+/** A post on a connection in one of these states waits for the owner's reconnect. */
+const AWAITING_RECONNECT_CONNECTION_STATUSES = [
+  "reauthorization_required" as const,
+  "disconnected" as const,
+];
 
 /** Leave time for session cleanup and durable settlement before runtime/lease expiry. */
 const PUBLISH_BUDGET_MS = 240_000;
@@ -128,6 +165,8 @@ export interface PublishDueSocialPostsResult {
   missed: number;
   /** Claim races lost to another worker plus leases lost mid-publish. */
   skipped: number;
+  /** Projects whose posts this run held for an unpaid CMO plan. */
+  pausedProjectIds?: string[];
 }
 
 export interface PublishSocialPostNowInput {
@@ -171,6 +210,8 @@ interface ClaimedPost {
   provider: string;
   text: string;
   firstComment: string | null;
+  marketingStrategyId: string | null;
+  planning: Prisma.JsonValue;
   /** Raw `media` Json column; parsed strictly at publish time. */
   media: unknown;
   threadParts: PublisherPostRecord["threadParts"];
@@ -308,6 +349,45 @@ async function nextAttemptNumber(postId: string): Promise<number> {
   return (_max.attempt ?? 0) + 1;
 }
 
+/** The attempt's summary keeps the title it uploaded, so an edit cannot hide the video. */
+const UPLOADED_AS = "Upload unconfirmed, uploaded as ";
+
+interface UnconfirmedUpload {
+  since: Date;
+  /** Null on attempts recorded before the title was kept. */
+  title: string | null;
+}
+
+function uploadedTitle(summary: string | null): string | null {
+  if (!summary?.startsWith(UPLOADED_AS)) return null;
+  try {
+    const title: unknown = JSON.parse(summary.slice(UPLOADED_AS.length));
+    return typeof title === "string" ? title : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This post's last unconfirmed YouTube upload, if it had one. */
+async function unconfirmedUpload(
+  postId: string,
+): Promise<UnconfirmedUpload | null> {
+  const unconfirmed = await prisma.socialPostPublishAttempt.findFirst({
+    where: { socialPostId: postId, errorKind: UPLOAD_UNCONFIRMED_KIND },
+    orderBy: { attempt: "desc" },
+    select: { startedAt: true, providerOutcome: true },
+  });
+  return unconfirmed
+    ? {
+        since: unconfirmed.startedAt,
+        title: uploadedTitle(unconfirmed.providerOutcome),
+      }
+    : null;
+}
+
+/** The late post's earlier upload is not on the channel: missed, not uploaded again. */
+class UploadCheckMissedError extends Error {}
+
 async function recordSkippedAttempt(
   post: ClaimedPost,
   options: AttemptOptions,
@@ -437,11 +517,19 @@ class ThreadPartPublishError extends Error {
 }
 
 function requireValidPublishMedia(
-  raw: unknown,
+  post:
+    | Pick<
+        ClaimedPost,
+        "id" | "media" | "planning" | "marketingStrategyId" | "provider"
+      >
+    | PublisherPostRecord["threadParts"][number],
   provider: SocialPostProvider,
-  id: string,
 ): SocialPostMediaRef[] {
-  const media = requireSocialPostMedia(raw, id);
+  const media = requireSocialPostMedia(post.media, post.id);
+  if ("planning" in post) {
+    const problem = cmoPostMediaProblem(post, media);
+    if (problem) throw new SocialPostMediaError("media_missing", problem);
+  }
   const requirement = socialPostMediaRequirementMessage(provider);
   if (requirement && !socialPostMeetsMediaRequirement(provider, media)) {
     throw new SocialPostMediaError("media_missing", requirement);
@@ -521,11 +609,7 @@ async function publishThread(
     let unconfirmed = current.publishingThreadPartPosition != null;
     try {
       if (unconfirmed) throw new ComposioPublishOutcomeUnknownError("X");
-      const media = requireValidPublishMedia(
-        part?.media ?? current.media,
-        "x",
-        part?.id ?? post.id,
-      );
+      const media = requireValidPublishMedia(part ?? current, "x");
       const owned = await prisma.socialPost.updateMany({
         where: {
           id: post.id,
@@ -657,6 +741,16 @@ async function attemptPublish(
             status: "PUBLISHED",
             publishedAt: previous.finishedAt,
             publishedExternalId: previous.externalId,
+            ...(post.firstComment?.trim() && {
+              firstCommentStatus: !previous.externalId
+                ? "manual"
+                : post.socialConnection &&
+                    !getZernioAccountId(
+                      post.socialConnection.composioConnectedAccountId,
+                    )
+                  ? "failed"
+                  : "unknown",
+            }),
             publishedUrl: previous.externalId
               ? socialPostPublishedUrl(
                   provider,
@@ -734,6 +828,34 @@ async function attemptPublish(
 
   const projectOutcome = await checkProjectPublishingAccess(post, options);
   if (projectOutcome) return projectOutcome;
+
+  if (post.planning && !post.publishedExternalId) {
+    const problem = cmoPostMediaProblem(
+      post,
+      parseSocialPostMedia(post.media, post.id),
+    );
+    if (problem) {
+      // Keep the intended slot. Production can finish a draft and move an overdue slot.
+      await settle(post, {
+        status: "DRAFT",
+        scheduledByUserId: null,
+        scheduledByCoworkerId: null,
+        attemptCount: 0,
+        lastError: CMO_MEDIA_HOLD_PREFIX + problem,
+      });
+      return "skipped";
+    }
+    // Scheduled before Alexa held it: a draft until she approves it.
+    if (heldForHumanReview(post.planning)) {
+      await settle(post, {
+        status: "DRAFT",
+        scheduledByUserId: null,
+        scheduledByCoworkerId: null,
+        attemptCount: 0,
+      });
+      return "skipped";
+    }
+  }
 
   const disabledProvider = [provider, post.socialConnection?.provider].find(
     (value): value is SocialPostProvider =>
@@ -851,13 +973,18 @@ async function attemptPublish(
           post.scheduledAt &&
           quoted.publishedAt > post.scheduledAt)),
   );
-  if (
+  const unconfirmed =
+    provider === "youtube" ? await unconfirmedUpload(post.id) : null;
+  const tooLate = Boolean(
     post.attemptCount === 0 &&
-    !post.publishedExternalId &&
-    !quoteWasDelayed &&
-    post.scheduledAt &&
-    now.getTime() - post.scheduledAt.getTime() > MISSED_AFTER_MS
-  ) {
+      !post.publishedExternalId &&
+      !quoteWasDelayed &&
+      post.scheduledAt &&
+      now.getTime() - post.scheduledAt.getTime() > MISSED_AFTER_MS,
+  );
+  // A late post whose earlier upload may be live is looked up first: the
+  // attempt below marks it published, or missed without uploading again.
+  if (tooLate && !unconfirmed && post.scheduledAt) {
     await recordSkippedAttempt(post, options, "missed", now);
     const settled = await settle(post, {
       status: "MISSED",
@@ -870,6 +997,22 @@ async function attemptPublish(
   if (accessOutcome) return accessOutcome;
 
   const connection = post.socialConnection;
+  if (
+    options.trigger === "scheduler" &&
+    connection &&
+    AWAITING_RECONNECT_CONNECTION_STATUSES.some(
+      (status) => status === connection.status,
+    ) &&
+    !post.publishedExternalId
+  ) {
+    // A claim that raced the account's sign-out: the post waits like the
+    // others on it and spends no attempt.
+    return settleRetry(post, {
+      status: "SCHEDULED",
+      attemptCount: 0,
+      lastError: CONNECTION_INACTIVE_ERROR,
+    });
+  }
   if (!connection || connection.status !== "active") {
     await recordSkippedAttempt(post, options, "connection_inactive", now);
     const settled = await settle(post, {
@@ -921,11 +1064,14 @@ async function attemptPublish(
     if (Date.now() >= deadlineMs)
       throw new DOMException("Publish deadline exceeded", "TimeoutError");
     signal.throwIfAborted();
-    media = requireValidPublishMedia(post.media, provider, post.id);
+    if (
+      !(provider === "x" && post.publishedExternalId && post.threadParts.length)
+    )
+      media = requireValidPublishMedia(post, provider);
     if (provider === "x") {
       subscriptionType = await resolveXSubscriptionType(
         { ...connection, provider, projectId: post.projectId },
-        { signal },
+        { signal, throwIfGone: true },
       );
       const limit = socialPostTextLimit(provider, subscriptionType);
       const account = connection.externalHandle
@@ -969,7 +1115,8 @@ async function attemptPublish(
     const context: SocialPostPublishContext = {
       // Zernio's idempotency key, and the first comment it posts itself.
       ...(zernio && { postId: post.id }),
-      ...(zernio && post.firstComment
+      // A CMO post needs a separate comment receipt. A bundled post only confirms the parent.
+      ...(zernio && !post.marketingStrategyId && post.firstComment
         ? { firstComment: post.firstComment }
         : {}),
       provider,
@@ -997,10 +1144,31 @@ async function attemptPublish(
         lastExternalId,
       } = await publishThread(post, context));
     } else {
-      published = await publishSocialPostToProvider(context);
+      // One quota unit settles a lost upload response before uploading again.
+      const found = unconfirmed
+        ? await findYouTubeUpload(
+            context,
+            unconfirmed.since,
+            unconfirmed.title ?? youTubeUploadTitle(post.text),
+          )
+        : null;
+      if (!found && tooLate) throw new UploadCheckMissedError();
+      published = found ?? (await publishSocialPostToProvider(context));
     }
   } catch (error) {
     if (error instanceof PublishLeaseLostError) return "skipped";
+    if (error instanceof UploadCheckMissedError && post.scheduledAt) {
+      const finishedAt = new Date();
+      await prisma.socialPostPublishAttempt.update({
+        where: { id: attempt.id },
+        data: { finishedAt, outcome: "missed" },
+      });
+      const settled = await settle(post, {
+        status: "MISSED",
+        lastError: `Missed: found ${minutesLate(post.scheduledAt, finishedAt)} minutes after the planned time`,
+      });
+      return settled ? "missed" : "skipped";
+    }
     const finishedAt = new Date();
     const classified =
       error instanceof ThreadPartPublishError
@@ -1021,6 +1189,19 @@ async function attemptPublish(
     // post its first part again.
     const paused =
       classified.kind === PLATFORM_PAUSED && post.threadParts.length === 0;
+    const reauthorize = shouldRequestReauthorization(providerError, classified);
+    // The account is gone or its sign-in no longer works: nothing of this
+    // post went out, so it waits for the owner to reconnect instead of
+    // failing. A thread whose head is already out keeps the usual path.
+    const awaitingReconnect = reauthorize && !post.publishedExternalId;
+    const awaitingQuota =
+      classified.kind === DAILY_QUOTA_KIND && post.threadParts.length === 0;
+    // YouTube may have the video though its answer was lost: the post is
+    // looked up before one more upload, never uploaded again blind.
+    const checkingUpload =
+      provider === "youtube" &&
+      providerError instanceof ComposioPublishOutcomeUnknownError &&
+      !unconfirmed;
     // The provider's error can quote the post, so content-free metadata only.
     recordCoreWarning(
       {
@@ -1029,12 +1210,24 @@ async function attemptPublish(
       },
       {
         message: "A Social post publish attempt failed",
-        why: retrying
-          ? "The provider call failed with a transient error"
-          : "The provider call failed and the post will not be retried",
-        fix: retrying
-          ? "Nothing to do: the publisher retries the post."
-          : "The post is marked failed with the reason on its publish attempt; the user can reschedule it.",
+        why: awaitingQuota
+          ? "The provider answered that our daily upload quota is used up"
+          : checkingUpload
+            ? "The upload's result never came back"
+            : retrying
+              ? "The provider call failed with a transient error"
+              : awaitingReconnect
+                ? "The provider answered that the connected account is gone or its sign-in no longer works"
+                : "The provider call failed and the post will not be retried",
+        fix: awaitingQuota
+          ? "Nothing to do for one day: the post waits for the quota reset at midnight Pacific. If it repeats daily, raise the Google project's YouTube upload quota."
+          : checkingUpload
+            ? "Nothing to do: the next attempt looks the video up on the channel first, and uploads once more only if it is not there."
+            : retrying
+              ? "Nothing to do: the publisher retries the post."
+              : awaitingReconnect
+                ? "Nothing to do: the connection is flagged for reconnect and its posts wait until the owner reconnects it."
+                : "The post is marked failed with the reason on its publish attempt; the user can reschedule it.",
       },
       {
         failure: messageSafeErrorFields(providerError),
@@ -1045,19 +1238,30 @@ async function attemptPublish(
       where: { id: attempt.id },
       data: {
         finishedAt,
-        outcome: retrying || paused ? "failed_transient" : "failed_permanent",
-        errorKind: classified.kind,
-        providerOutcome: classified.summary,
+        outcome:
+          retrying ||
+          paused ||
+          awaitingReconnect ||
+          awaitingQuota ||
+          checkingUpload
+            ? "failed_transient"
+            : "failed_permanent",
+        errorKind: checkingUpload ? UPLOAD_UNCONFIRMED_KIND : classified.kind,
+        providerOutcome: checkingUpload
+          ? `${UPLOADED_AS}${JSON.stringify(youTubeUploadTitle(post.text))}`
+          : classified.summary,
         externalId: null,
       },
     });
-    if (shouldRequestReauthorization(providerError, classified)) {
+    let flagged = true;
+    if (reauthorize) {
       try {
         await prisma.projectSocialConnection.updateMany({
           where: { id: connection.id, status: "active" },
           data: { status: "reauthorization_required" },
         });
       } catch (flagError) {
+        flagged = false;
         recordCoreWarning(
           {
             operation: SOCIAL_POST_PUBLISH_OPERATION,
@@ -1074,6 +1278,24 @@ async function attemptPublish(
       }
     }
     if (paused) return holdPausedPost(post, provider, finishedAt, classified);
+    if (awaitingQuota) return holdForDailyQuota(post, finishedAt, classified);
+    // Unflagged, the publisher would claim the waiting post again at once.
+    if (awaitingReconnect && flagged) {
+      return settleRetry(post, {
+        status: "SCHEDULED",
+        attemptCount: 0,
+        lastError: connectionGoneSummary(provider),
+      });
+    }
+    if (checkingUpload) {
+      return settleRetry(post, {
+        status: "SCHEDULED",
+        scheduledAt: new Date(finishedAt.getTime() + UPLOAD_CHECK_DELAY_MS),
+        nextAttemptAt: null,
+        attemptCount: 0,
+        lastError: UPLOAD_CHECK_HOLD,
+      });
+    }
     if (retrying) {
       return settleRetry(post, {
         status: "SCHEDULED",
@@ -1084,7 +1306,10 @@ async function attemptPublish(
     }
     const settled = await settle(post, {
       status: "FAILED",
-      lastError: classified.summary,
+      lastError:
+        classified.kind === CONNECTION_GONE_KIND
+          ? CONNECTION_INACTIVE_ERROR
+          : classified.summary,
       attemptCount,
     });
     if (!settled) return "skipped";
@@ -1105,8 +1330,16 @@ async function attemptPublish(
       externalId: published.externalId,
     },
   });
+  const firstComment = post.firstComment?.trim() ?? "";
   const settled = await settle(post, {
     status: "PUBLISHED",
+    ...(firstComment && {
+      firstCommentStatus: published.firstCommentIncluded
+        ? "sent"
+        : published.externalId
+          ? "unknown"
+          : "manual",
+    }),
     publishedAt: threadPublishedAt ?? finishedAt,
     publishedExternalId: published.externalId,
     publishedUrl: published.publishedUrl,
@@ -1114,44 +1347,175 @@ async function attemptPublish(
     needsAttentionReason: null,
     attemptCount,
   });
-  const firstComment = post.firstComment?.trim() ?? "";
   if (
     settled &&
     firstComment &&
     published.externalId &&
     !published.firstCommentIncluded
   ) {
-    try {
-      await publishSocialPostFirstComment({
-        provider,
-        subscriptionType,
-        connectedAccountId: connection.composioConnectedAccountId,
-        executorUserId: connectionExecutorUserId({
-          projectId: post.projectId,
-          executorProjectId: connection.executorProjectId,
-        }),
-        externalAccountId: connection.externalAccountId,
-        externalId: lastExternalId ?? published.externalId,
-        text: firstComment,
-        signal,
-      });
-    } catch (commentError) {
-      // The provider's error can quote the comment, so content-free metadata only.
+    await deliverFirstComment(
+      post,
+      provider,
+      connection,
+      lastExternalId ?? published.externalId,
+      firstComment,
+      subscriptionType,
+      signal,
+    );
+  }
+  return settled ? "published" : "skipped";
+}
+
+async function deliverFirstComment(
+  post: Pick<ClaimedPost, "id" | "projectId">,
+  provider: SocialPostProvider,
+  connection: NonNullable<ClaimedPost["socialConnection"]>,
+  externalId: string,
+  text: string,
+  subscriptionType: string | null,
+  signal: AbortSignal,
+) {
+  let status: "sent" | "failed" | "unknown" | "manual";
+  try {
+    status = await publishSocialPostFirstComment({
+      provider,
+      subscriptionType,
+      connectedAccountId: connection.composioConnectedAccountId,
+      executorUserId: connectionExecutorUserId({
+        projectId: post.projectId,
+        executorProjectId: connection.executorProjectId,
+      }),
+      externalAccountId: connection.externalAccountId,
+      externalId,
+      text,
+      signal,
+    });
+  } catch (commentError) {
+    status =
+      commentError instanceof ComposioPublishOutcomeUnknownError
+        ? "unknown"
+        : "failed";
+    // The provider's error can quote the comment, so content-free metadata only.
+    recordCoreWarning(
+      {
+        operation: SOCIAL_POST_PUBLISH_OPERATION,
+        socialPost: { id: post.id, provider },
+      },
+      {
+        message: "Published a Social post without its first comment",
+        why: "The provider call for the first comment failed",
+        fix: "The post is live; the user can add the comment by hand.",
+      },
+      { failure: messageSafeErrorFields(commentError) },
+    );
+  }
+  await prisma.socialPost
+    .updateMany({
+      where: {
+        id: post.id,
+        status: "PUBLISHED",
+        firstCommentStatus: "unknown",
+      },
+      data: { firstCommentStatus: status, revision: { increment: 1 } },
+    })
+    .catch((error) => {
       recordCoreWarning(
         {
           operation: SOCIAL_POST_PUBLISH_OPERATION,
           socialPost: { id: post.id, provider },
         },
         {
-          message: "Published a Social post without its first comment",
-          why: "The provider call for the first comment failed",
-          fix: "The post is live; the user can add the comment by hand.",
+          message: "Could not record first comment delivery",
+          why: "The post is live and its comment remains unconfirmed.",
+          fix: "Check the live post before adding a comment.",
         },
-        { failure: messageSafeErrorFields(commentError) },
+        { failure: messageSafeErrorFields(error) },
       );
-    }
-  }
-  return settled ? "published" : "skipped";
+    });
+}
+
+export async function retryCmoFirstComment(input: {
+  userId: string;
+  projectId: string;
+  postId: string;
+  revision: number;
+}) {
+  const found = await findCusoOverviewForMember(input);
+  if (!found) throw notFound("Cuso is not hired yet");
+  if (!isOrganizationOwnerOrAdmin(found.memberRole))
+    throw forbidden("Only an owner or admin can retry a public comment.");
+  if (!(await isCmoSubscribed({ projectId: input.projectId })))
+    throw conflict(CMO_PAUSED);
+  const workspaceId = found.cuso.workspaceId;
+  const { post, provider, connection, externalId, text } =
+    await serializableTransaction(async (tx) => {
+      const project = await requireLockedOpenProject(tx, {
+        projectId: input.projectId,
+        workspaceId,
+      });
+      if (project.testCopyOfProjectId)
+        throw conflict(TEST_COPY_NEVER_PUBLISHES);
+      const post = await tx.socialPost.findFirst({
+        where: {
+          id: input.postId,
+          projectId: input.projectId,
+          workspaceId,
+          marketingStrategyId: { not: null },
+          status: "PUBLISHED",
+          firstCommentStatus: "failed",
+          revision: input.revision,
+        },
+        include: publisherInclude,
+      });
+      if (!post)
+        throw conflict(
+          "This comment changed. Refresh the calendar before trying again.",
+        );
+      const provider = post.provider;
+      const connection = post.socialConnection;
+      const externalId = post.threadParts.length
+        ? post.threadParts.at(-1)?.externalPostId
+        : post.publishedExternalId;
+      const text = post.firstComment?.trim();
+      if (!externalId || !text || !isSocialPostProvider(provider))
+        throw conflict("Open the live post to add this comment by hand.");
+      if (
+        !connection ||
+        connection.status !== "active" ||
+        connection.provider !== provider
+      )
+        throw conflict(
+          "Reconnect the original account in Channels before retrying.",
+        );
+      requireSocialProviderEnabled(provider, post.project);
+      if (
+        (await isEvalWorkspaceNow(tx, workspaceId)) &&
+        !isEvalSocialAccount(connection.composioConnectedAccountId)
+      )
+        throw conflict(EVAL_REAL_ACCOUNT_NEVER_PUBLISHES);
+      const claimed = await tx.socialPost.updateMany({
+        where: {
+          id: post.id,
+          status: "PUBLISHED",
+          revision: input.revision,
+          firstCommentStatus: "failed",
+          socialConnectionId: connection.id,
+        },
+        data: { firstCommentStatus: "unknown", revision: { increment: 1 } },
+      });
+      if (!claimed.count)
+        throw conflict("This comment is already being handled.");
+      return { post, provider, connection, externalId, text };
+    }, "The post changed during the retry.");
+  await deliverFirstComment(
+    post,
+    provider,
+    connection,
+    externalId,
+    text,
+    connection.subscriptionType,
+    AbortSignal.timeout(30_000),
+  );
 }
 
 /**
@@ -1200,6 +1564,92 @@ async function holdPausedPost(
     attemptCount: 0,
     lastError: classified.summary,
   });
+}
+
+/**
+ * YouTube's daily upload quota of our Google project is used up: the post
+ * moves to just after the next reset (midnight Pacific, plus a jitter so held
+ * posts don't all upload at once) and starts its tries afresh. Held past a
+ * day since its first try, it is missed like any post found that late.
+ */
+async function holdForDailyQuota(
+  post: ClaimedPost,
+  finishedAt: Date,
+  classified: PublishErrorClassification,
+): Promise<AttemptOutcome> {
+  const first = await prisma.socialPostPublishAttempt.findFirst({
+    where: { socialPostId: post.id },
+    orderBy: { attempt: "asc" },
+    select: { startedAt: true },
+  });
+  const since = first?.startedAt ?? finishedAt;
+  const resetAt =
+    computeNextRun({
+      cron: "0 0 * * *",
+      timezone: YOUTUBE_QUOTA_TIME_ZONE,
+      from: finishedAt,
+    }) ?? new Date(finishedAt.getTime() + PAUSED_HOLD_MS);
+  const retryAt = new Date(
+    resetAt.getTime() + Math.floor(Math.random() * DAILY_QUOTA_JITTER_MS),
+  );
+  // Measured to the reset, not the jittered retry, with slack for tries that
+  // straddled midnight: every held post gets one try after a reset.
+  if (resetAt.getTime() - since.getTime() > DAILY_QUOTA_HOLD_MS) {
+    const settled = await settle(post, {
+      status: "MISSED",
+      lastError:
+        "Missed: YouTube's daily upload limit held it for more than a day",
+    });
+    return settled ? "missed" : "skipped";
+  }
+  return settleRetry(post, {
+    status: "SCHEDULED",
+    scheduledAt: retryAt,
+    attemptCount: 0,
+    lastError: classified.summary,
+  });
+}
+
+/**
+ * Due posts the publisher holds get the owner's reason in `lastError`, once:
+ * a paused CMO plan, or an account that needs a new sign-in. The post's own
+ * publish or miss replaces the reason later. The publish sync runs this
+ * after publishing, with the paused Projects that run found.
+ */
+export async function markHeldSocialPosts(
+  held: string[],
+  now = new Date(),
+): Promise<number> {
+  const due = { status: "SCHEDULED" as const, scheduledAt: { lte: now } };
+  const paused =
+    held.length > 0
+      ? await prisma.socialPost.updateMany({
+          where: {
+            ...due,
+            projectId: { in: held },
+            OR: [
+              { lastError: null },
+              { lastError: { not: CMO_PLAN_PAUSED_HOLD } },
+            ],
+          },
+          data: { lastError: CMO_PLAN_PAUSED_HOLD },
+        })
+      : { count: 0 };
+  const reconnect = await prisma.socialPost.updateMany({
+    where: {
+      ...due,
+      ...(held.length > 0 && { projectId: { notIn: held } }),
+      socialConnection: {
+        is: { status: { in: AWAITING_RECONNECT_CONNECTION_STATUSES } },
+      },
+      OR: [
+        { lastError: null },
+        { lastError: { not: { contains: "reconnect" } } },
+      ],
+    },
+    data: { lastError: CONNECTION_INACTIVE_ERROR },
+  });
+  return paused.count + reconnect.count;
 }
 
 type ClaimResult = { post: ClaimedPost } | "none" | "lost";
@@ -1265,6 +1715,13 @@ async function claimDuePost(held: string[]): Promise<ClaimResult> {
             testCopyOfProjectId: null,
           },
           ...(held.length > 0 && { projectId: { notIn: held } }),
+          // A post whose account waits for a new sign-in stays scheduled and
+          // spends no attempt; the reconnect releases it.
+          NOT: {
+            socialConnection: {
+              is: { status: { in: AWAITING_RECONNECT_CONNECTION_STATUSES } },
+            },
+          },
           scheduledAt: { lte: now },
           OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
         },
@@ -1297,6 +1754,8 @@ async function claimDuePost(held: string[]): Promise<ClaimResult> {
       provider: candidate.provider,
       text: candidate.text,
       firstComment: candidate.firstComment,
+      marketingStrategyId: candidate.marketingStrategyId,
+      planning: candidate.planning,
       media: candidate.media,
       threadParts: candidate.threadParts,
       publishedExternalId: candidate.publishedExternalId,
@@ -1369,7 +1828,7 @@ export async function publishDueSocialPosts(
     });
     result[outcome] += 1;
   }
-  return result;
+  return { ...result, pausedProjectIds: held };
 }
 
 /**
@@ -1411,6 +1870,7 @@ export async function publishSocialPostNow(
       if (post.revision !== input.revision) {
         throw conflict(REVISION_CONFLICT_MESSAGE);
       }
+      requireNotHeldForReview(post);
       if (post.publishingThreadPartPosition != null) {
         throw conflict(
           `Thread part ${post.publishingThreadPartPosition} has an unconfirmed publishing result. Check X before retrying to avoid a duplicate post.`,
@@ -1447,6 +1907,7 @@ export async function publishSocialPostNow(
       }
       if (isSocialPostProvider(post.provider)) {
         const media = parseSocialPostMedia(post.media, post.id);
+        requireCompleteCmoPostMedia(post, media);
         const mediaRequirement = socialPostMediaRequirementMessage(
           post.provider,
         );
@@ -1507,6 +1968,8 @@ export async function publishSocialPostNow(
       provider: post.provider,
       text: post.text,
       firstComment: post.firstComment,
+      marketingStrategyId: post.marketingStrategyId,
+      planning: post.planning,
       media: post.media,
       threadParts: post.threadParts,
       publishedExternalId: post.publishedExternalId,

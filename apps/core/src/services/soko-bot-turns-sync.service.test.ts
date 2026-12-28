@@ -2,6 +2,8 @@ import { SokoBotTurnStatus } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  cutoverMock,
+  endSwitchedOffPreprodTurnMock,
   expireTurnMock,
   getEnvMock,
   recoverStartingTurnMock,
@@ -10,6 +12,8 @@ const {
   turnFindManyMock,
   turnUpdateManyMock,
 } = vi.hoisted(() => ({
+  cutoverMock: vi.fn(),
+  endSwitchedOffPreprodTurnMock: vi.fn(),
   expireTurnMock: vi.fn(),
   getEnvMock: vi.fn(),
   recoverStartingTurnMock: vi.fn(),
@@ -42,6 +46,8 @@ vi.mock("@/services/soko-bot-control-plane.service", () => ({
   staleTurnLeaseWhere: () => ({}),
   startRecoveryEligibility: () => ({}),
   sokoBotControlPlane: {
+    endPreCutoverGuestTurn: cutoverMock,
+    endSwitchedOffPreprodTurn: endSwitchedOffPreprodTurnMock,
     expireTurn: expireTurnMock,
     recoverStartingTurn: recoverStartingTurnMock,
     reconcileTurn: reconcileTurnMock,
@@ -66,6 +72,7 @@ describe("SokoBotTurnsSyncService", () => {
     turnFindManyMock.mockResolvedValue([]);
     turnUpdateManyMock.mockResolvedValue({ count: 1 });
     expireTurnMock.mockResolvedValue(true);
+    endSwitchedOffPreprodTurnMock.mockResolvedValue(true);
     recoverStartingTurnMock.mockResolvedValue({
       turnId: "turn_abandoned",
       reconciliationLeaseToken: "recovered_lease",
@@ -100,17 +107,78 @@ describe("SokoBotTurnsSyncService", () => {
       sokoBotIds: ["bot_1", "bot_2"],
     });
 
-    expect(turnFindManyMock).toHaveBeenCalledTimes(4);
+    // Guest cleanup, Mainnet's four queues, then switched-off Preprod.
+    expect(turnFindManyMock).toHaveBeenCalledTimes(6);
     for (const [query] of turnFindManyMock.mock.calls)
       expect(query.where.sokoBotId).toEqual({ in: ["bot_1", "bot_2"] });
   });
 
-  it("expires overdue turns and releases their lease", async () => {
-    turnFindManyMock.mockResolvedValueOnce([{ id: "turn_1" }]);
+  it("ends a batch of active Preprod turns while Preprod is off, after Mainnet's queues", async () => {
+    turnFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "preprod_1" }, { id: "preprod_2" }]);
+    endSwitchedOffPreprodTurnMock
+      .mockResolvedValueOnce(true)
+      .mockRejectedValueOnce(new Error("settlement collided"));
 
     const result = await sokoBotTurnsSyncService.syncActiveTurns({
       abortSignal: new AbortController().signal,
-      shouldContinue: continueFor(1),
+      shouldContinue: () => true,
+    });
+
+    expect(turnFindManyMock.mock.calls[5]?.[0]).toMatchObject({
+      where: { network: "preprod" },
+      take: 20,
+    });
+    expect(endSwitchedOffPreprodTurnMock.mock.calls).toEqual([
+      ["preprod_1"],
+      ["preprod_2"],
+    ]);
+    // One ended; the other is tried again on the next tick.
+    expect(result.expired).toBe(1);
+  });
+
+  it("visits a guest after a full page of active owner turns before recovering starts", async () => {
+    const owners = Array.from({ length: 20 }, (_, id) => ({
+      id: String(id).padStart(2, "0"),
+    }));
+    turnFindManyMock
+      .mockResolvedValueOnce(owners)
+      .mockResolvedValueOnce([{ id: "guest" }]);
+    cutoverMock.mockImplementation(async (id: string) => id === "guest");
+    const result = await sokoBotTurnsSyncService.syncActiveTurns({
+      abortSignal: new AbortController().signal,
+      shouldContinue: () => true,
+    });
+    expect(result.expired).toBe(1);
+    expect(turnFindManyMock.mock.calls[1]?.[0].where.id).toEqual({ gt: "19" });
+    expect(cutoverMock).toHaveBeenCalledTimes(owners.length + 1);
+    expect(cutoverMock).toHaveBeenLastCalledWith("guest");
+  });
+
+  it("stops before the next page and expiry when the sweep exhausts its budget", async () => {
+    const page = Array.from({ length: 20 }, (_, id) => ({ id: String(id) }));
+    turnFindManyMock.mockResolvedValueOnce(page);
+    await sokoBotTurnsSyncService.syncActiveTurns({
+      abortSignal: new AbortController().signal,
+      shouldContinue: () => cutoverMock.mock.calls.length < page.length,
+    });
+    expect(cutoverMock).toHaveBeenCalledTimes(page.length);
+    expect(turnFindManyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("expires overdue turns and releases their lease", async () => {
+    turnFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "turn_1" }]);
+
+    const result = await sokoBotTurnsSyncService.syncActiveTurns({
+      abortSignal: new AbortController().signal,
+      shouldContinue: continueFor(2),
     });
 
     expect(result.expired).toBe(1);
@@ -120,6 +188,7 @@ describe("SokoBotTurnsSyncService", () => {
 
   it("promptly settles a cancellation that never received an Eve session", async () => {
     turnFindManyMock
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: "turn_cancelled_before_acceptance" }]);
 
@@ -133,7 +202,7 @@ describe("SokoBotTurnsSyncService", () => {
       "turn_cancelled_before_acceptance",
     );
     expect(recoverStartingTurnMock).not.toHaveBeenCalled();
-    expect(turnFindManyMock.mock.calls[1]?.[0]).toMatchObject({
+    expect(turnFindManyMock.mock.calls[2]?.[0]).toMatchObject({
       where: {
         status: SokoBotTurnStatus.CANCEL_REQUESTED,
         eveSessionId: null,
@@ -143,6 +212,7 @@ describe("SokoBotTurnsSyncService", () => {
 
   it("recovers abandoned STARTING turns that never received a session", async () => {
     turnFindManyMock
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: "turn_abandoned" }]);
@@ -170,10 +240,10 @@ describe("SokoBotTurnsSyncService", () => {
   it("only selects no-session STARTING turns for durable replay", async () => {
     await sokoBotTurnsSyncService.syncActiveTurns({
       abortSignal: new AbortController().signal,
-      shouldContinue: continueFor(3),
+      shouldContinue: continueFor(4),
     });
 
-    const abandonQuery = turnFindManyMock.mock.calls[2]?.[0] as {
+    const abandonQuery = turnFindManyMock.mock.calls[3]?.[0] as {
       where: { eveSessionId: null };
     };
     expect(abandonQuery.where.eveSessionId).toBeNull();
@@ -181,6 +251,7 @@ describe("SokoBotTurnsSyncService", () => {
 
   it("claims and resumes a stale active turn", async () => {
     turnFindManyMock
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
@@ -240,6 +311,7 @@ describe("SokoBotTurnsSyncService", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
           id: "turn_cas",
@@ -260,6 +332,7 @@ describe("SokoBotTurnsSyncService", () => {
 
   it("reconciles a claimed batch concurrently", async () => {
     turnFindManyMock
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
@@ -315,6 +388,7 @@ describe("SokoBotTurnsSyncService", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
           id: "turn_3",
@@ -361,6 +435,7 @@ describe("SokoBotTurnsSyncService", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
           id: "turn_keep",
@@ -376,7 +451,7 @@ describe("SokoBotTurnsSyncService", () => {
 
     const result = await sokoBotTurnsSyncService.syncActiveTurns({
       abortSignal: new AbortController().signal,
-      shouldContinue: continueFor(5),
+      shouldContinue: continueFor(6),
     });
 
     expect(result.claimed).toBe(1);

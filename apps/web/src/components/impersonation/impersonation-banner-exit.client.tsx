@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -20,8 +20,11 @@ export function ImpersonationBannerExit({
   className,
 }: ImpersonationBannerExitProps) {
   const [isExiting, setIsExiting] = useState(false);
+  const isExitingRef = useRef(false);
 
   async function handleExit() {
+    if (isExiting || isExitingRef.current) return;
+    isExitingRef.current = true;
     setIsExiting(true);
     try {
       const result = await stopImpersonation();
@@ -31,7 +34,10 @@ export function ImpersonationBannerExit({
       }
       // Full reload: the session switched back under every client cache.
       window.location.reload();
+    } catch {
+      toast.error(errorMessage);
     } finally {
+      isExitingRef.current = false;
       setIsExiting(false);
     }
   }
@@ -42,7 +48,7 @@ export function ImpersonationBannerExit({
       variant="outline"
       size="sm"
       onClick={handleExit}
-      disabled={isExiting}
+      loading={isExiting}
       className={cn("shrink-0", className)}
     >
       {label}

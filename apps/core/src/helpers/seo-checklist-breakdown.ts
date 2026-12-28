@@ -6,6 +6,12 @@ import { retainedResearchCoverage } from "./seo-research-coverage";
 type Checks = PublicSeoPayload["checks"];
 type Coverage = PublicSeoPayload["coverage"];
 const MAX_REASON_CHARS = 1200;
+// Legacy: reports from before seo-bot recommendation (masumi-network/seo-bot#676). Remove when no shown report predates it.
+// A generic not_checked status also covers captures with no field record. Only an audit that explicitly
+// recorded the CrUX skip marks the gap.
+const PUBLIC_FIELD_SKIP =
+  /Chrome UX Report field data was not collected by this public audit|did not check whether Google has real-user data for this URL|CrUX\) are excluded from this public audit worker|public worker excludes CrUX/i;
+const FIELD_DATA_ROWS = new Set(["EX-01", "EX-02", "EX-14"]);
 
 export function focusedRuleCoverage(
   checks: Checks,
@@ -116,16 +122,12 @@ export function scopedObservationChecks(
     gaps: checks
       .filter((c) => c.result === "not_checked" || c.result === "blocked")
       .map((c) => ({
-        rowId: c.rowId,
         pageUrl: c.pageUrl,
         device: c.device,
-        reason: (
-          c.reason ??
-          notes.get(c.rowId + " on " + c.device) ??
-          (c.result === "blocked"
-            ? "The check was blocked."
-            : "No reason was saved for this entry.")
-        ).slice(0, MAX_REASON_CHARS),
+        ...(FIELD_DATA_ROWS.has(c.rowId) &&
+          PUBLIC_FIELD_SKIP.test(
+            c.reason ?? notes.get(c.rowId + " on " + c.device) ?? "",
+          ) && { fieldDataSkipped: true as const }),
       })),
     research,
   };

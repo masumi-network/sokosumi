@@ -149,7 +149,7 @@ function guardState(): ConsoleGuardState {
       if (!set) continue;
       spy[name] = (...args: unknown[]) => {
         state.muted.push(`console.${method}.${name}`);
-        // It no longer watches: it is a replacement from here on.
+        // A replacement no longer watches.
         // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         state.watching.delete(spy as unknown as ConsoleFn);
         return set(...args);

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   createDataTableSchema,
@@ -14,6 +15,7 @@ import {
   tableQuerySchema,
   tableValuesSchema,
   tableViewDefinitionSchema,
+  validateTableValues as validateValues,
   withColumnDefaults,
 } from "@sokosumi/utils";
 import { z } from "zod";
@@ -21,14 +23,12 @@ import {
   type DataTableListOptions,
   readDataTablePage,
 } from "@/helpers/data-table-list";
-import { validateTableValues } from "@/helpers/data-table-values";
 import {
   conflict,
   forbidden,
   notFound,
   unprocessableEntity,
 } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { jsonInput, nullableJsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -40,6 +40,16 @@ import {
   tableRowSchema,
 } from "@/schemas/data-table.schema";
 import { requireNotCmoProject } from "@/services/cmo-cuso.service";
+
+function validateTableValues(...args: Parameters<typeof validateValues>): void {
+  try {
+    validateValues(...args);
+  } catch (error) {
+    throw unprocessableEntity(
+      error instanceof Error ? error.message : "Invalid table values",
+    );
+  }
+}
 
 export interface TableActor {
   workspaceId: string;
@@ -285,7 +295,8 @@ function changeData(
   after: unknown,
   rowId?: string,
   columnId?: string,
-  evidence: unknown = [],
+  // `persistChanges` serializes this itself, where `Prisma.JsonNull` becomes {}.
+  evidence: object = [],
 ) {
   return {
     tableId,

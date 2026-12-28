@@ -63,7 +63,7 @@ it("copies a checked opening text draft with its note, and nothing for a held-ba
       },
     }),
   ).toContain(
-    "This draft is only for the mobile page.\n\nCurrent opening:\nWidgets for every room.\n\nSuggested opening:\nExample Corp makes widgets for every room.\n\nSokosumi SEO compared",
+    "This draft is only for the mobile page.\n\nCurrent opening:\nWidgets for every room.\n\nSuggested opening:\nExample Corp makes widgets for every room.\n\nSokosumi SEO checked",
   );
   expect(
     instructions("<title>Old</title>", "title", {
@@ -108,4 +108,29 @@ it("writes a step the plan names no action for from its own text alone, with its
   expect(text).not.toMatch(
     /Expected effect|Alternative|Evidence|What to change/,
   );
+});
+
+it("keeps decision evidence readable without copying internal references", () => {
+  const text = instructions(null, "title", {
+    decision: {
+      kind: "internal_link_opportunity",
+      alternative: "Update the source article.",
+      nextCheck: "Check both pages after publication.",
+    },
+    evidence: [
+      "Guide links to /retired.",
+      "c".repeat(64),
+      "rankingData.page.ranked",
+    ],
+  });
+  expect(text).toContain("Guide links to /retired.");
+  expect(text).toContain(messages.App.Seo.actions.rankingEvidence);
+  expect(text).not.toContain("c".repeat(64));
+  expect(text).not.toContain("rankingData.page.ranked");
+});
+
+it("asks the agent for a proposal when a legacy fix has no replacement", () => {
+  const copy = instructions(null, "", { edit: null });
+  expect(copy).toContain("Ask before editing, publishing or spending credits.");
+  expect(copy).not.toContain("Make only the approved edit");
 });

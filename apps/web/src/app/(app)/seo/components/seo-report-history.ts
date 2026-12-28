@@ -15,6 +15,20 @@ const sameTopic = (item: Candidate, row: Signal) =>
   item.pageUrl === row.pageUrl &&
   item.queries?.some((query) => key(query) === key(row.query));
 
+/** Whether a plan step's season has passed: at seo-bot's instant when the report states it. */
+export function seoPlanSeasonPassed(
+  season: { country: string; through: string | Date; passedAt?: string | Date },
+  now: Date,
+) {
+  if (season.passedAt)
+    return now.getTime() >= new Date(season.passedAt).getTime();
+  // Legacy: reports from before seo-bot passedAt (masumi-network/seo-bot#678) and seasonalDecisions. Remove when no shown report predates them.
+  return seoSeasonalTiming(
+    { country: season.country, event: { date: season.through }, windows: [] },
+    now,
+  ).passed;
+}
+
 export function earlierPlanReports(data: ProjectSeoWorkspace, report: Report) {
   const time = +new Date(report.observedAt);
   return data.observations
@@ -119,15 +133,7 @@ export function reportHypotheses(
         currentSignals.some(
           (s) => s.source === "covered" && sameTopic(item, s),
         ) ||
-        (item.season &&
-          seoSeasonalTiming(
-            {
-              country: item.season.country,
-              event: { date: item.season.through },
-              windows: [],
-            },
-            asOf,
-          ).passed) ||
+        (item.season && seoPlanSeasonPassed(item.season, asOf)) ||
         candidates.some(
           (other) =>
             !!other.season === !!item.season &&
@@ -179,7 +185,7 @@ export function reportHypotheses(
         asOf,
       );
     const window =
-      today && !today.passed
+      today && !seoPlanSeasonPassed(season, asOf)
         ? season?.windows
             ?.filter((w) => w.month >= today.currentMonth)
             .toSorted((a, b) => a.month.localeCompare(b.month))[0]

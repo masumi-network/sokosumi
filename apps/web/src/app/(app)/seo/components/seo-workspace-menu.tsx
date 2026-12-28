@@ -215,7 +215,7 @@ export function SeoWorkspaceMenu({
               control is 40 px below md. */}
           <Button
             ref={manageTrigger}
-            variant="outline"
+            variant="ghost"
             size="sm"
             title={t("manage")}
             className="max-md:min-h-10 max-md:min-w-10"
@@ -351,13 +351,13 @@ export function SeoWorkspaceMenu({
             {...(fileView === "console"
               ? { "aria-describedby": undefined }
               : {})}
-            className="max-h-[85dvh] grid-cols-1 overflow-y-auto"
+            className="max-h-[85dvh] grid-cols-1 overflow-y-auto overscroll-contain"
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               manageTrigger.current?.focus();
             }}
           >
-            <DialogHeader>
+            <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
               <DialogTitle>
                 {fileView === "console"
                   ? t("reportFiles.consoleResults")

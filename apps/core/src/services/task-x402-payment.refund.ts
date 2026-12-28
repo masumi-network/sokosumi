@@ -4,11 +4,8 @@ import {
   TaskX402PaymentStatus,
 } from "@sokosumi/database";
 
-import {
-  COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
-  type RefundedCharge,
-  refund,
-} from "@/lib/credits/refund";
+import { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } from "@/helpers/compensating-refund";
+import { type RefundedCharge, refund } from "@/lib/credits/refund";
 import {
   type MainnetScope,
   type NetworkDb,
@@ -127,6 +124,9 @@ const OPERATOR_ACTION_SELECT = {
       amount: true,
       userId: true,
       organizationId: true,
+      coworkerId: true,
+      workspaceId: true,
+      taskId: true,
       ...COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
     },
   },

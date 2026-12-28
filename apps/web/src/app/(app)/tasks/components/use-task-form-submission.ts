@@ -2,6 +2,7 @@
 
 import { TaskPriority, TaskStatus } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { useTranslations } from "next-intl";
 import { useCallback } from "react";
 import { toast } from "sonner";
 import {
@@ -16,9 +17,11 @@ import { withBoardPreview } from "@/hooks/effects/use-pending-created-tasks";
 import { updateTask } from "@/lib/actions/task/action";
 import { toTaskContextSelectionInput } from "./task-context-attachments";
 
+import type { TaskBudgetState } from "./use-task-budget-state";
 import type { useTaskFormModel } from "./use-task-form-model";
 export function useTaskFormSubmission(
   model: ReturnType<typeof useTaskFormModel>,
+  taskBudget?: TaskBudgetState,
 ) {
   const {
     mode,
@@ -72,6 +75,7 @@ export function useTaskFormSubmission(
     expectedWorkspaceTagIds,
     reportConflict,
   } = workspaceSelection;
+  const tTasks = useTranslations("App.Tasks");
   const handleSave = useCallback(async () => {
     if (isSaveDisabled) return;
     if (
@@ -148,6 +152,7 @@ export function useTaskFormSubmission(
           ...(runAt ? { runAt } : {}),
           ...(priority !== TaskPriority.NONE ? { priority } : {}),
           ...(dueOn ? { dueOn } : {}),
+          ...(taskBudget ? taskBudget.resolveSubmitFields() : {}),
         });
         if (!result.ok) {
           toast.error(createFailedMessage);
@@ -221,7 +226,7 @@ export function useTaskFormSubmission(
         ...assigneeFields,
         ...(hasProjectSelection ? { projectId } : {}),
         context,
-        ...(sendsStatus ? { desiredStatus: status } : {}),
+        ...(sendsStatus ? { desiredStatus: status, openedStatus } : {}),
         ...(runAtWrite ? { runAt } : {}),
       });
       if (!result.ok) {
@@ -231,8 +236,13 @@ export function useTaskFormSubmission(
           reportConflict();
           return;
         }
-        toast.error(labels.saveError);
-        return;
+        if (result.error.kind !== CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT) {
+          toast.error(labels.saveError);
+          return;
+        }
+        // Everything else is saved: leave as after a save, to the fresh Task.
+        toast.error(tTasks("Errors.savedStatusChanged"));
+        router.refresh();
       }
       if (onSuccess) {
         onSuccess({ id: taskId, identifier: null, name: trimmedName });
@@ -260,6 +270,7 @@ export function useTaskFormSubmission(
     name,
     priority,
     dueOn,
+    taskBudget,
     createMore,
     onCreateMore,
     labels.taskCreated,
@@ -292,6 +303,7 @@ export function useTaskFormSubmission(
     labels.statusQueued,
     labels.statusReady,
     labels.saveError,
+    tTasks,
     labels.untitledTask,
     setCreatedTask,
     setIsProjectMissing,

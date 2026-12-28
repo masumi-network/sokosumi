@@ -248,6 +248,12 @@ const tx = {
   organization: {
     findUnique: organizationFindUniqueMock,
   },
+  workspace: {
+    findFirst: vi.fn().mockResolvedValue(null),
+  },
+  coworkerGrant: {
+    findUnique: vi.fn().mockResolvedValue(null),
+  },
   member: {
     findUnique: memberFindUniqueMock,
     findMany: memberFindManyMock,
@@ -273,6 +279,7 @@ function createApp(
 
 const userAuthContext: AuthVariables["authContext"] = {
   actor: "user",
+  authenticationMethod: "session",
   userId: USER_ID,
   organizationId: "org_1",
   role: "user",
@@ -525,6 +532,47 @@ afterEach(async () => {
 
 describe("POST /chats/rooms/{id}/messages", () => {
   it.each([
+    { authenticationMethod: "api_key" as const, delegated: true },
+    { authenticationMethod: "oauth" as const, delegated: true },
+    {
+      authenticationMethod: "oauth" as const,
+      firstPartyClient: true,
+      delegated: false,
+    },
+    {
+      authenticationMethod: "session" as const,
+      impersonatedBy: "admin",
+      delegated: true,
+    },
+    { authenticationMethod: "session" as const, delegated: false },
+  ])(
+    "stamps delegated posts from $authenticationMethod ($delegated)",
+    async ({ delegated, ...auth }) => {
+      roomFindFirstMock.mockResolvedValue(
+        roomWithMembers({
+          kind: "channel",
+          userMembers: [{ userId: USER_ID, user: { name: USER_ID } }],
+        }),
+      );
+      messageCreateMock.mockResolvedValue(
+        createdMessage({ senderUserId: USER_ID }),
+      );
+      const response = await createApp({ ...userAuthContext, ...auth }).request(
+        `/${ROOM_ID}/messages`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: "Hello" }),
+        },
+      );
+      expect(response.status).toBe(201);
+      expect(messageCreateMock.mock.calls[0]?.[0].data.metadata?.source).toBe(
+        delegated ? "delegated_user" : undefined,
+      );
+    },
+  );
+
+  it.each([
     { kind: "channel" as const, recipients: [ALICE_ID, BOB_ID] },
     { kind: "direct" as const, recipients: [ALICE_ID] },
     { kind: "direct" as const, recipients: [ALICE_ID, BOB_ID] },
@@ -643,6 +691,35 @@ describe("POST /chats/rooms/{id}/messages", () => {
     expect(publishChatRoomMessageRealtime).toHaveBeenCalled();
   });
 
+  it("answers 201 while the Ably publish is stalled (SOKOSUMI-CORE-60)", async () => {
+    roomFindFirstMock.mockResolvedValue(roomWithMembers());
+    messageCreateMock.mockResolvedValue(
+      createdMessage({ senderUserId: USER_ID }),
+    );
+    let release: () => void = () => {};
+    publishChatRoomMessageRealtimeMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const response = await createApp(userAuthContext).request(
+      `/${ROOM_ID}/messages`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: "Hello" }),
+      },
+    );
+    // Reached only if the route did not await the stalled publish.
+    expect(response.status).toBe(201);
+    expect(publishChatRoomMessageRealtime).toHaveBeenCalledWith(
+      expect.anything(),
+      "create",
+    );
+    release();
+    await Promise.all(waitUntilMock.mock.calls.map(([promise]) => promise));
+  });
+
   it.each([undefined, "11111111-1111-4111-8111-111111111111"])(
     "refuses a room or thread message to a Direct whose peer has left (parent %s)",
     async (parentMessageId) => {
@@ -730,7 +807,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
       // Jev reads people, not coworkers.
       expect(enqueueChatMessageSignalMock).not.toHaveBeenCalled();
       // The unfurl, and the room message the subscribed members asked for.
-      expect(waitUntilMock).toHaveBeenCalledTimes(2);
+      expect(waitUntilMock).toHaveBeenCalledTimes(3);
 
       // Membership is enforced in the room lookup itself.
       expect(roomFindFirstMock).toHaveBeenCalledWith(
@@ -796,7 +873,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
         }),
       );
       expect(membershipFindManyMock).toHaveBeenCalledTimes(1);
-      expect(waitUntilMock).toHaveBeenCalledTimes(3);
+      expect(waitUntilMock).toHaveBeenCalledTimes(4);
     });
 
     it("sends a named human a mention and the other human the direct row", async () => {
@@ -945,7 +1022,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
         memberUserIds: undefined,
         mentionedUserIds: [],
       });
-      expect(waitUntilMock).toHaveBeenCalledTimes(2);
+      expect(waitUntilMock).toHaveBeenCalledTimes(3);
     });
 
     it("rejects a coworker that is not a room member", async () => {
@@ -1079,7 +1156,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
       expect(enqueueChatMessageSignalMock).toHaveBeenCalledWith(MESSAGE_ID);
       // The unfurl, the room message the subscribed members asked for, and
       // Jev's read of it, none of them in front of the answer.
-      expect(waitUntilMock).toHaveBeenCalledTimes(3);
+      expect(waitUntilMock).toHaveBeenCalledTimes(4);
     });
   });
 
@@ -2005,6 +2082,42 @@ describe("POST /chats/rooms/{id}/messages", () => {
 
       expect(response.status).toBe(400);
       expect(prismaTransactionMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the sender's page for AI readers and out of the reply", async () => {
+      const page = {
+        title: "Calendar",
+        path: "/calendar",
+        summary: "The month's posts by day.",
+      };
+      roomFindFirstMock.mockResolvedValue(roomWithMembers());
+      messageCreateMock.mockResolvedValue(
+        createdMessage({
+          senderUserId: USER_ID,
+          metadata: { page_context: page },
+        }),
+      );
+
+      const app = createApp(userAuthContext);
+      const response = await app.request(`/${ROOM_ID}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          content: "move the second post",
+          pageContext: page,
+        }),
+      });
+
+      expect(response.status).toBe(201);
+      const body = await response.json();
+      expect(body.data.metadata).toBeNull();
+      expect(messageCreateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            metadata: { page_context: page },
+          }),
+        }),
+      );
     });
 
     it("refuses more than three skills", async () => {

@@ -19,7 +19,7 @@ export const cmoV31: SokoBotVersion = {
   whatsNew: [
     "Ask Cuso in chat to show, add, or remove accounts on your Trend Radar watchlist.",
     "Plan Facebook and Instagram ad angles with Cuso and save them straight to Calendar.",
-    "Create paused Meta campaign shells from Calendar or Results before launching in Meta.",
+    "Create paused Meta ads from Calendar or Results before a separate owner launch.",
   ],
   releaseNote:
     "You can now ask me in chat to view, add, or remove accounts on your Trend Radar watchlist, and plan Facebook and Instagram ad drafts in Calendar ready for paused Meta campaign creation.",

@@ -2,21 +2,28 @@
 
 import { useTranslations } from "next-intl";
 
-import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/common/error-state";
+import { useUnAuthenticatedErrorHandler } from "@/hooks/effects/use-unauthenticated-error-handler";
 
 export default function CompetitorsError({
+  error,
   reset,
 }: {
-  error: Error;
+  error: Error & { digest?: string };
   reset: () => void;
 }) {
   const t = useTranslations("App.Competitors");
+  const tError = useTranslations("App.Error");
+  const { renderIfAuthenticated } = useUnAuthenticatedErrorHandler(error);
 
-  return (
-    <div className="flex min-h-80 flex-col items-center justify-center gap-3 px-6 text-center">
-      <h1 className="text-lg font-semibold">{t("error.title")}</h1>
-      <p className="text-muted-foreground text-sm">{t("error.description")}</p>
-      <Button onClick={reset}>{t("error.retry")}</Button>
-    </div>
+  return renderIfAuthenticated(
+    <ErrorState
+      description={t("error.description")}
+      error={error}
+      onRetry={reset}
+      secondaryHref="/"
+      secondaryLabel={tError("goApp")}
+      title={t("error.title")}
+    />,
   );
 }

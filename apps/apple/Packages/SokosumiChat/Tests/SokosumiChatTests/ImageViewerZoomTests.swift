@@ -1,7 +1,7 @@
 import SokosumiChat
 import Testing
 
-/// Row 15a2a: web's image-viewer zoom (`image-viewer.tsx` `MIN_ZOOM` 0.25, `MAX_ZOOM` 4,
+/// Web's image-viewer zoom (`image-viewer.tsx` `MIN_ZOOM` 0.25, `MAX_ZOOM` 4,
 /// `ZOOM_STEP` 0.25, reset to 1, the limit buttons disabled). No clock or ids involved.
 struct ImageViewerZoomTests {
   /// Web opens every image at 100 %, with both directions available.

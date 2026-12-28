@@ -136,6 +136,8 @@ import {
 import { useHeaderRoomSlotHost } from "@/app/components/header/use-header-room-slot-host";
 import { getActiveRoomIdFromPathname } from "@/components/chat/active-room-id";
 import { applyChatMembershipRevokedUi } from "@/components/chat/apply-chat-membership-revoked-ui";
+import { CmoRoomProvider } from "@/components/chat/cmo-room-context";
+import { CmoRoomStrip } from "@/components/chat/cmo-room-strip";
 import {
   fetchRoomMessages,
   type RoomMessagesPage,
@@ -2882,324 +2884,342 @@ function RoomView({
       </>
     );
 
+    const cmoProjectId =
+      selectedRoom.sokoBotMembers.find(
+        (bot) => bot.sharedRoomId === selectedRoom.id && bot.cmoProjectId,
+      )?.cmoProjectId ?? null;
+
     return (
       <ChatCsvTableWorkspace workspaceId={csvTableWorkspace}>
-        {mobileHeaderPortaled && headerRoomSlotHost && roomHeaderChrome
-          ? createPortal(
-              // Portaled out of the room shell, so it carries the room's
-              // Escape itself: the header menu hands focus back to its
-              // trigger here.
-              <div className="contents" onKeyDown={handleRoomKeyDown}>
-                {roomHeaderChrome}
-              </div>,
-              headerRoomSlotHost,
-            )
-          : null}
-        <RoomShellLayout
-          // ROOM_SHELL_ROOT already includes no-tab-bar height (matches Instant).
-          rootClassName={ROOM_SHELL_ROOT_CLASSNAME}
-          beforeMain={
-            currentUserId ? (
-              <LazyAblyProvider>
-                <RoomMessageRealtimeBridge
-                  currentUserId={currentUserId}
-                  selectedRoomId={selectedRoomId}
-                  onMessage={handleChatRoomRealtimeMessage}
-                  onPinnedMessage={handlePinnedMessageRealtime}
-                  onRoomRead={readReceipts.applyReadEvent}
-                  onContinuityLost={handleContinuityLost}
-                  onSelectedRoomHealthChange={setSelectedRoomHealthy}
-                />
-              </LazyAblyProvider>
-            ) : null
-          }
-          reserveDesktopHeader
-          // Keep title in-column until after first paint (portal flips in
-          // useEffect). First real chrome frame = title + composer together.
-          desktopHeader={
-            !mobileHeaderPortaled && roomHeaderChrome ? roomHeaderChrome : null
-          }
-          wrapColumn={(columnBody) => (
-            <RoomFileDropZone
-              enabled={!selectedRoom.isReadOnly}
-              onFiles={(files) => {
-                roomComposerRef.current?.attachFiles(files);
-              }}
-              label={t("Toolbar.dropToAttach")}
-              className={ROOM_SHELL_COLUMN_CLASSNAME}
-            >
-              {columnBody}
-            </RoomFileDropZone>
-          )}
-          listScrollerRef={setScroller}
-          listContent={openRoomListBody}
-          composer={
-            <RoomTypingProvider
-              key={selectedRoom.id}
-              roomId={selectedRoom.id}
-              currentUserId={currentUserId}
-            >
-              {readOnlyNotice ? (
-                <ReadOnlyDirectNotice message={readOnlyNotice} />
-              ) : (
-                <RoomSessionComposer
-                  aboveCard={
-                    // Inside the composer, so a read-only Direct (bot gone)
-                    // drops the prompt with the composer it would sit on.
-                    isDirectRoom && selectedRoom.sokoBotMembers.length === 1 ? (
-                      <SokoBotConnectPrompt
-                        sokoBotId={selectedRoom.sokoBotMembers[0]!.id}
-                      />
-                    ) : (
-                      <>
-                        {/* Catch-up stays mounted: it reads the room once
+        <CmoRoomProvider projectId={cmoProjectId}>
+          {mobileHeaderPortaled && headerRoomSlotHost && roomHeaderChrome
+            ? createPortal(
+                // Portaled out of the room shell, so it carries the room's
+                // Escape itself: the header menu hands focus back to its
+                // trigger here.
+                <div className="contents" onKeyDown={handleRoomKeyDown}>
+                  {roomHeaderChrome}
+                </div>,
+                headerRoomSlotHost,
+              )
+            : null}
+          <RoomShellLayout
+            // ROOM_SHELL_ROOT already includes no-tab-bar height (matches Instant).
+            rootClassName={ROOM_SHELL_ROOT_CLASSNAME}
+            beforeMain={
+              currentUserId ? (
+                <LazyAblyProvider>
+                  <RoomMessageRealtimeBridge
+                    currentUserId={currentUserId}
+                    selectedRoomId={selectedRoomId}
+                    onMessage={handleChatRoomRealtimeMessage}
+                    onPinnedMessage={handlePinnedMessageRealtime}
+                    onRoomRead={readReceipts.applyReadEvent}
+                    onContinuityLost={handleContinuityLost}
+                    onSelectedRoomHealthChange={setSelectedRoomHealthy}
+                  />
+                </LazyAblyProvider>
+              ) : null
+            }
+            reserveDesktopHeader
+            // Keep title in-column until after first paint (portal flips in
+            // useEffect). First real chrome frame = title + composer together.
+            desktopHeader={
+              !mobileHeaderPortaled && roomHeaderChrome
+                ? roomHeaderChrome
+                : null
+            }
+            afterHeader={cmoProjectId ? <CmoRoomStrip /> : null}
+            wrapColumn={(columnBody) => (
+              <RoomFileDropZone
+                enabled={!selectedRoom.isReadOnly}
+                onFiles={(files) => {
+                  roomComposerRef.current?.attachFiles(files);
+                }}
+                label={t("Toolbar.dropToAttach")}
+                className={ROOM_SHELL_COLUMN_CLASSNAME}
+              >
+                {columnBody}
+              </RoomFileDropZone>
+            )}
+            listScrollerRef={setScroller}
+            listContent={openRoomListBody}
+            composer={
+              <RoomTypingProvider
+                key={selectedRoom.id}
+                roomId={selectedRoom.id}
+                currentUserId={currentUserId}
+              >
+                {readOnlyNotice ? (
+                  <ReadOnlyDirectNotice message={readOnlyNotice} />
+                ) : (
+                  <RoomSessionComposer
+                    aboveCard={
+                      // Inside the composer, so a read-only Direct (bot gone)
+                      // drops the prompt with the composer it would sit on.
+                      isDirectRoom &&
+                      selectedRoom.sokoBotMembers.length === 1 ? (
+                        <SokoBotConnectPrompt
+                          sokoBotId={selectedRoom.sokoBotMembers[0]!.id}
+                        />
+                      ) : (
+                        <>
+                          {/* Catch-up stays mounted: it reads the room once
                             per visit, before reading empties it. */}
-                        <RoomCatchUpLine
-                          key={selectedRoom.id}
-                          roomId={selectedRoom.id}
-                          unreadAtOpen={
-                            selectedRoom.channelUnreadCount ??
-                            selectedRoom.unreadCount
-                          }
-                          onJump={handleJumpToMessage}
-                        />
-                        {/* Right under the last message, which is mine. */}
-                        <SokoBotMentionHint
-                          sokoBot={unansweredSokoBot}
-                          onMention={(mention) =>
-                            roomComposerRef.current?.addMention(mention)
-                          }
-                        />
-                      </>
-                    )
+                          <RoomCatchUpLine
+                            key={selectedRoom.id}
+                            roomId={selectedRoom.id}
+                            unreadAtOpen={
+                              selectedRoom.channelUnreadCount ??
+                              selectedRoom.unreadCount
+                            }
+                            onJump={handleJumpToMessage}
+                          />
+                          {/* Right under the last message, which is mine. */}
+                          <SokoBotMentionHint
+                            sokoBot={unansweredSokoBot}
+                            onMention={(mention) =>
+                              roomComposerRef.current?.addMention(mention)
+                            }
+                          />
+                        </>
+                      )
+                    }
+                    ref={roomComposerRef}
+                    roomId={selectedRoom.id}
+                    draftKey={composeDraftKey.room(selectedRoom.id)}
+                    mentions={mentionRecords}
+                    usersById={usersById}
+                    usersBySlug={usersBySlug}
+                    coworkersById={coworkersById}
+                    coworkersBySlug={coworkersBySlug}
+                    sokoBotsById={sokoBotsById}
+                    sokoBotsBySlug={sokoBotsBySlug}
+                    channels={channelOptions}
+                    channelLinks={channelLinks}
+                    placeholder={
+                      selectedRoom.isSelfDirect
+                        ? t("SelfDirect.composerPlaceholder")
+                        : isDirectRoom
+                          ? t("directComposerPlaceholder", {
+                              member: selectedRoomDisplayName,
+                            })
+                          : t("composerPlaceholderWithChannel", {
+                              channel: selectedRoomDisplayName,
+                            })
+                    }
+                    isSending={isCoworkerStreaming}
+                    showMentionShortcut={shouldShowRoomMentionShortcut(
+                      selectedRoom,
+                    )}
+                    pendingQuote={pendingQuote}
+                    onClearPendingQuote={() => setPendingQuote(null)}
+                    onSetPendingQuote={setPendingQuote}
+                    onResolveMessageLink={handleResolveMessageLink}
+                    requireBody={isCoworkerStreamRoom}
+                    allowSkills={shouldAllowRoomSkills(selectedRoom)}
+                    // Autofocus only after history settles. Send stays enabled so
+                    // optimistic posts work during progressive open (merge into list).
+                    focusOnMount={!messagesPending}
+                    onBeforeSend={handleChannelBeforeSend}
+                    onSend={handleChannelSend}
+                    currentUserId={currentUserId}
+                    canOpenHumanDirect={canOpenHumanDirect}
+                    onOpenDirectMessage={
+                      stableMessageHandlers.onOpenDirectMessage
+                    }
+                    openingDirectParticipantKey={openingDirectKey}
+                  />
+                )}
+              </RoomTypingProvider>
+            }
+            onKeyDown={handleRoomKeyDown}
+            mainEnd={
+              threadParentMessage ? (
+                <ThreadPanel
+                  composerDisabledMessage={readOnlyNotice ?? undefined}
+                  parentMessage={
+                    displayThreadParentMessage ?? threadParentMessage
                   }
-                  ref={roomComposerRef}
-                  roomId={selectedRoom.id}
-                  draftKey={composeDraftKey.room(selectedRoom.id)}
-                  mentions={mentionRecords}
-                  usersById={usersById}
-                  usersBySlug={usersBySlug}
+                  onMuteChanged={() => {
+                    // Mute moves both numbers a Look moves: this room's unread
+                    // thread count, and the room's own attention chrome.
+                    bumpThreadUnread();
+                    void syncRoomAttentionAfterThreadLook(selectedRoom.id);
+                  }}
+                  viewportRef={threadViewportRef}
+                  holdOffBottom={searchHoldOffBottom}
+                  replies={displayThreadMessages}
+                  isLoading={isThreadLoading}
+                  olderNextCursor={threadOlderNextCursor}
+                  olderLoadStatus={threadOlderLoadStatus}
+                  onLoadOlder={handleLoadOlderThreadMessages}
                   coworkersById={coworkersById}
                   coworkersBySlug={coworkersBySlug}
                   sokoBotsById={sokoBotsById}
                   sokoBotsBySlug={sokoBotsBySlug}
-                  channels={channelOptions}
+                  usersById={usersById}
+                  usersBySlug={usersBySlug}
+                  mentionRecords={mentionRecords}
+                  channelOptions={channelOptions}
                   channelLinks={channelLinks}
-                  placeholder={
-                    selectedRoom.isSelfDirect
-                      ? t("SelfDirect.composerPlaceholder")
-                      : isDirectRoom
-                        ? t("directComposerPlaceholder", {
-                            member: selectedRoomDisplayName,
-                          })
-                        : t("composerPlaceholderWithChannel", {
-                            channel: selectedRoomDisplayName,
-                          })
-                  }
-                  isSending={isCoworkerStreaming}
-                  showMentionShortcut={shouldShowRoomMentionShortcut(
-                    selectedRoom,
+                  draftKey={composeDraftKey.thread(
+                    selectedRoom.id,
+                    threadParentMessage.id,
                   )}
-                  pendingQuote={pendingQuote}
-                  onClearPendingQuote={() => setPendingQuote(null)}
-                  onSetPendingQuote={setPendingQuote}
-                  onResolveMessageLink={handleResolveMessageLink}
-                  requireBody={isCoworkerStreamRoom}
-                  allowSkills={shouldAllowRoomSkills(selectedRoom)}
-                  // Autofocus only after history settles. Send stays enabled so
-                  // optimistic posts work during progressive open (merge into list).
-                  focusOnMount={!messagesPending}
-                  onBeforeSend={handleChannelBeforeSend}
-                  onSend={handleChannelSend}
+                  onBeforeSendReply={handleThreadBeforeSend}
+                  onSendReply={handleThreadSend}
+                  isSendingReply={
+                    isCoworkerStreaming &&
+                    threadStreamOverlayMessages.length > 0
+                  }
+                  onRetryOutbound={stableMessageHandlers.onRetryOutbound}
+                  onRetryMention={stableMessageHandlers.onRetryMention}
+                  onRemoveOutbound={
+                    isCoworkerStreamRoom
+                      ? undefined
+                      : stableMessageHandlers.onRemoveOutbound
+                  }
+                  onJumpToQuotedMessage={
+                    stableMessageHandlers.onJumpToQuotedMessage
+                  }
+                  isSelfDirect={selectedRoom.isSelfDirect}
+                  onSendToSelf={
+                    selectedRoom.isSelfDirect
+                      ? undefined
+                      : stableMessageHandlers.onSendToSelf
+                  }
+                  onReplyPrivately={stableMessageHandlers.onReplyPrivately}
+                  canReplyPrivately={canReplyPrivatelyTo}
+                  outboundSentTickIds={outboundSentTickIds}
+                  onBack={threadOpenedFromList ? backToThreadList : undefined}
+                  onClose={closeThreadAndRestoreFocus}
+                  onToggleReaction={
+                    selectedRoom.isReadOnly
+                      ? undefined
+                      : stableMessageHandlers.onToggleReaction
+                  }
+                  canQuote={!selectedRoom.isReadOnly}
                   currentUserId={currentUserId}
                   canOpenHumanDirect={canOpenHumanDirect}
                   onOpenDirectMessage={
                     stableMessageHandlers.onOpenDirectMessage
                   }
                   openingDirectParticipantKey={openingDirectKey}
+                  onStartEdit={stableMessageHandlers.onStartThreadEdit}
+                  onSaveTranscript={
+                    stableMessageHandlers.onSaveThreadTranscript
+                  }
+                  onDelete={stableMessageHandlers.onDelete}
+                  onRemoveUnfurl={stableMessageHandlers.onRemoveUnfurl}
+                  editSession={editSession?.inThread ? editSession : null}
+                  onEditDraftChange={stableMessageHandlers.onEditDraftChange}
+                  onCancelEdit={stableMessageHandlers.onCancelEdit}
+                  onSaveEdit={stableMessageHandlers.onSaveEdit}
+                  isSavingEdit={isSavingEdit}
+                  savingMessageIds={savingMessageIds}
+                  onResolveMessageLink={handleResolveMessageLink}
+                  requireBody={isCoworkerStreamRoom}
+                  allowSkills={shouldAllowRoomSkills(selectedRoom)}
+                  showMentionShortcut={shouldShowRoomMentionShortcut(
+                    selectedRoom,
+                  )}
+                  roomId={selectedRoom.id}
                 />
-              )}
-            </RoomTypingProvider>
-          }
-          onKeyDown={handleRoomKeyDown}
-          mainEnd={
-            threadParentMessage ? (
-              <ThreadPanel
-                composerDisabledMessage={readOnlyNotice ?? undefined}
-                parentMessage={
-                  displayThreadParentMessage ?? threadParentMessage
-                }
-                onMuteChanged={() => {
-                  // Mute moves both numbers a Look moves: this room's unread
-                  // thread count, and the room's own attention chrome.
-                  bumpThreadUnread();
-                  void syncRoomAttentionAfterThreadLook(selectedRoom.id);
-                }}
-                viewportRef={threadViewportRef}
-                holdOffBottom={searchHoldOffBottom}
-                replies={displayThreadMessages}
-                isLoading={isThreadLoading}
-                olderNextCursor={threadOlderNextCursor}
-                olderLoadStatus={threadOlderLoadStatus}
-                onLoadOlder={handleLoadOlderThreadMessages}
-                coworkersById={coworkersById}
-                coworkersBySlug={coworkersBySlug}
-                sokoBotsById={sokoBotsById}
-                sokoBotsBySlug={sokoBotsBySlug}
-                usersById={usersById}
-                usersBySlug={usersBySlug}
-                mentionRecords={mentionRecords}
-                channelOptions={channelOptions}
-                channelLinks={channelLinks}
-                draftKey={composeDraftKey.thread(
-                  selectedRoom.id,
-                  threadParentMessage.id,
-                )}
-                onBeforeSendReply={handleThreadBeforeSend}
-                onSendReply={handleThreadSend}
-                isSendingReply={
-                  isCoworkerStreaming && threadStreamOverlayMessages.length > 0
-                }
-                onRetryOutbound={stableMessageHandlers.onRetryOutbound}
-                onRetryMention={stableMessageHandlers.onRetryMention}
-                onRemoveOutbound={
-                  isCoworkerStreamRoom
-                    ? undefined
-                    : stableMessageHandlers.onRemoveOutbound
-                }
-                onJumpToQuotedMessage={
-                  stableMessageHandlers.onJumpToQuotedMessage
-                }
-                isSelfDirect={selectedRoom.isSelfDirect}
-                onSendToSelf={
-                  selectedRoom.isSelfDirect
-                    ? undefined
-                    : stableMessageHandlers.onSendToSelf
-                }
-                onReplyPrivately={stableMessageHandlers.onReplyPrivately}
-                canReplyPrivately={canReplyPrivatelyTo}
-                outboundSentTickIds={outboundSentTickIds}
-                onBack={threadOpenedFromList ? backToThreadList : undefined}
-                onClose={closeThreadAndRestoreFocus}
-                onToggleReaction={
-                  selectedRoom.isReadOnly
-                    ? undefined
-                    : stableMessageHandlers.onToggleReaction
-                }
-                canQuote={!selectedRoom.isReadOnly}
-                currentUserId={currentUserId}
-                canOpenHumanDirect={canOpenHumanDirect}
-                onOpenDirectMessage={stableMessageHandlers.onOpenDirectMessage}
-                openingDirectParticipantKey={openingDirectKey}
-                onStartEdit={stableMessageHandlers.onStartThreadEdit}
-                onSaveTranscript={stableMessageHandlers.onSaveThreadTranscript}
-                onDelete={stableMessageHandlers.onDelete}
-                onRemoveUnfurl={stableMessageHandlers.onRemoveUnfurl}
-                editSession={editSession?.inThread ? editSession : null}
-                onEditDraftChange={stableMessageHandlers.onEditDraftChange}
-                onCancelEdit={stableMessageHandlers.onCancelEdit}
-                onSaveEdit={stableMessageHandlers.onSaveEdit}
-                isSavingEdit={isSavingEdit}
-                savingMessageIds={savingMessageIds}
-                onResolveMessageLink={handleResolveMessageLink}
-                requireBody={isCoworkerStreamRoom}
-                allowSkills={shouldAllowRoomSkills(selectedRoom)}
-                showMentionShortcut={shouldShowRoomMentionShortcut(
-                  selectedRoom,
-                )}
-                roomId={selectedRoom.id}
-              />
-            ) : threadListOpen ? (
-              <ThreadListPanel
-                roomId={selectedRoom.id}
-                userId={currentUserId}
-                mentionNames={roomMentionNames}
-                onOpenThread={handleOpenThreadFromList}
-                onClose={() => closePaneAndRestoreFocus()}
-                onAllThreadsLooked={(stillUnreadParentIds) => {
-                  bumpThreadUnread();
-                  // Mark all skips muted threads, so a mention still unread
-                  // in one keeps its reply bar.
-                  clearThreadUnreadReplies(
-                    (id) => !stillUnreadParentIds.includes(id),
-                  );
-                  void syncRoomAttentionAfterThreadLook(selectedRoom.id);
-                }}
-                labels={{
-                  title: t("UnreadThreads.title"),
-                  markAllRead: t("UnreadThreads.markAllRead"),
-                  empty: t("UnreadThreads.empty"),
-                  // A read-only Direct takes no new Thread: no hint to start one.
-                  emptyHint: selectedRoom.isReadOnly
-                    ? undefined
-                    : t("UnreadThreads.emptyHint"),
-                  loading: t("UnreadThreads.loading"),
-                  error: t("UnreadThreads.error"),
-                  markAllReadError: t("UnreadThreads.markAllReadError"),
-                  loadOlder: t("UnreadThreads.loadOlder"),
-                  groupUnread: t("UnreadThreads.groupUnread"),
-                  groupEarlier: t("UnreadThreads.groupEarlier"),
-                  groupUnreadEmpty: t("UnreadThreads.groupUnreadEmpty"),
-                  startedBy: (name) => t("UnreadThreads.startedBy", { name }),
-                  newReplies: (count) =>
-                    t("UnreadThreads.newReplies", { count }),
-                  replies: (count) => t("Thread.replyCount", { count }),
-                  close: t("UnreadThreads.close"),
-                  muted: t("Thread.muted"),
-                }}
-              />
-            ) : pinnedOpen && selectedRoom.kind === "channel" ? (
-              <PinnedMessagesPanel
-                roomId={selectedRoom.id}
-                listGeneration={pinnedListGeneration}
-                coworkersById={coworkersById}
-                coworkersBySlug={coworkersBySlug}
-                sokoBotsById={sokoBotsById}
-                sokoBotsBySlug={sokoBotsBySlug}
-                usersById={usersById}
-                usersBySlug={usersBySlug}
-                channelLinks={channelLinks}
-                currentUserId={currentUserId}
-                canOpenHumanDirect={canOpenHumanDirect}
-                onOpenDirectMessage={stableMessageHandlers.onOpenDirectMessage}
-                openingDirectParticipantKey={openingDirectKey}
-                onClose={() => closePaneAndRestoreFocus()}
-                onJump={handleJumpToMessage}
-                onUnpin={(messageId) =>
-                  handleUnpinFromPanel(selectedRoom.id, messageId)
-                }
-                labels={{
-                  title: t("PinnedMessages.title"),
-                  close: t("PinnedMessages.close"),
-                  empty: t("PinnedMessages.empty"),
-                  emptyHint: t("PinnedMessages.emptyHint"),
-                  loading: t("PinnedMessages.loading"),
-                  error: t("PinnedMessages.error"),
-                  couldNotLoad: t("PinnedMessages.couldNotLoad"),
-                  unpin: t("PinnedMessages.unpin"),
-                  loadOlder: t("loadOlder"),
-                  jumping: t("PinnedMessages.jumping"),
-                }}
-              />
-            ) : showRoomRosterControl && rosterOpen ? (
-              <RoomMembersPanel
-                room={selectedRoom}
-                currentUserId={currentUserId}
-                isOrgOwnerOrAdmin={isOrgOwnerOrAdmin}
-                organizationMembers={organizationMembers}
-                // shortcut: a Room visit's picker offers no Coworkers because this list is the active workspace's and Core refuses them, read them by room once someone needs to add a Coworker during a visit (.scratch/room-visits/issues/06-add-a-coworker-during-a-room-visit.md)
-                coworkers={isRoomVisit ? [] : coworkers}
-                sokoBots={sokoBots}
-                membersLoadFailed={membersLoadFailed}
-                readStateFor={readReceipts.readStateFor}
-                canOpenHumanDirect={canOpenHumanDirect}
-                onOpenDirect={stableMessageHandlers.onOpenDirectMessage}
-                openingDirectKey={openingDirectKey}
-                onClose={() => closePaneAndRestoreFocus()}
-              />
-            ) : null
-          }
-        />
+              ) : threadListOpen ? (
+                <ThreadListPanel
+                  roomId={selectedRoom.id}
+                  userId={currentUserId}
+                  mentionNames={roomMentionNames}
+                  onOpenThread={handleOpenThreadFromList}
+                  onClose={() => closePaneAndRestoreFocus()}
+                  onAllThreadsLooked={(stillUnreadParentIds) => {
+                    bumpThreadUnread();
+                    // Mark all skips muted threads, so a mention still unread
+                    // in one keeps its reply bar.
+                    clearThreadUnreadReplies(
+                      (id) => !stillUnreadParentIds.includes(id),
+                    );
+                    void syncRoomAttentionAfterThreadLook(selectedRoom.id);
+                  }}
+                  labels={{
+                    title: t("UnreadThreads.title"),
+                    markAllRead: t("UnreadThreads.markAllRead"),
+                    empty: t("UnreadThreads.empty"),
+                    // A read-only Direct takes no new Thread: no hint to start one.
+                    emptyHint: selectedRoom.isReadOnly
+                      ? undefined
+                      : t("UnreadThreads.emptyHint"),
+                    loading: t("UnreadThreads.loading"),
+                    error: t("UnreadThreads.error"),
+                    markAllReadError: t("UnreadThreads.markAllReadError"),
+                    loadOlder: t("UnreadThreads.loadOlder"),
+                    groupUnread: t("UnreadThreads.groupUnread"),
+                    groupEarlier: t("UnreadThreads.groupEarlier"),
+                    groupUnreadEmpty: t("UnreadThreads.groupUnreadEmpty"),
+                    startedBy: (name) => t("UnreadThreads.startedBy", { name }),
+                    newReplies: (count) =>
+                      t("UnreadThreads.newReplies", { count }),
+                    replies: (count) => t("Thread.replyCount", { count }),
+                    close: t("UnreadThreads.close"),
+                    muted: t("Thread.muted"),
+                  }}
+                />
+              ) : pinnedOpen && selectedRoom.kind === "channel" ? (
+                <PinnedMessagesPanel
+                  roomId={selectedRoom.id}
+                  listGeneration={pinnedListGeneration}
+                  coworkersById={coworkersById}
+                  coworkersBySlug={coworkersBySlug}
+                  sokoBotsById={sokoBotsById}
+                  sokoBotsBySlug={sokoBotsBySlug}
+                  usersById={usersById}
+                  usersBySlug={usersBySlug}
+                  channelLinks={channelLinks}
+                  currentUserId={currentUserId}
+                  canOpenHumanDirect={canOpenHumanDirect}
+                  onOpenDirectMessage={
+                    stableMessageHandlers.onOpenDirectMessage
+                  }
+                  openingDirectParticipantKey={openingDirectKey}
+                  onClose={() => closePaneAndRestoreFocus()}
+                  onJump={handleJumpToMessage}
+                  onUnpin={(messageId) =>
+                    handleUnpinFromPanel(selectedRoom.id, messageId)
+                  }
+                  labels={{
+                    title: t("PinnedMessages.title"),
+                    close: t("PinnedMessages.close"),
+                    empty: t("PinnedMessages.empty"),
+                    emptyHint: t("PinnedMessages.emptyHint"),
+                    loading: t("PinnedMessages.loading"),
+                    error: t("PinnedMessages.error"),
+                    couldNotLoad: t("PinnedMessages.couldNotLoad"),
+                    unpin: t("PinnedMessages.unpin"),
+                    loadOlder: t("loadOlder"),
+                    jumping: t("PinnedMessages.jumping"),
+                  }}
+                />
+              ) : showRoomRosterControl && rosterOpen ? (
+                <RoomMembersPanel
+                  room={selectedRoom}
+                  currentUserId={currentUserId}
+                  isOrgOwnerOrAdmin={isOrgOwnerOrAdmin}
+                  organizationMembers={organizationMembers}
+                  // shortcut: a Room visit's picker offers no Coworkers because this list is the active workspace's and Core refuses them, read them by room once someone needs to add a Coworker during a visit (.scratch/room-visits/issues/06-add-a-coworker-during-a-room-visit.md)
+                  coworkers={isRoomVisit ? [] : coworkers}
+                  sokoBots={sokoBots}
+                  membersLoadFailed={membersLoadFailed}
+                  readStateFor={readReceipts.readStateFor}
+                  canOpenHumanDirect={canOpenHumanDirect}
+                  onOpenDirect={stableMessageHandlers.onOpenDirectMessage}
+                  openingDirectKey={openingDirectKey}
+                  onClose={() => closePaneAndRestoreFocus()}
+                />
+              ) : null
+            }
+          />
+        </CmoRoomProvider>
       </ChatCsvTableWorkspace>
     );
   }

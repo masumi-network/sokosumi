@@ -70,6 +70,35 @@ export async function readSeoCheckSnapshot(
             },
           })
         : [];
+      const terminalTaskIds = tasks
+        .filter(
+          (task) => task.status === "FAILED" || task.status === "CANCELED",
+        )
+        .map((task) => task.id);
+      const terminalEvents = terminalTaskIds.length
+        ? await tx.taskEvent.findMany({
+            where: {
+              taskId: { in: terminalTaskIds },
+              status: { in: ["FAILED", "CANCELED"] },
+            },
+            orderBy: [{ taskId: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+            distinct: ["taskId"],
+            select: { taskId: true, status: true, comment: true },
+          })
+        : [];
+      const terminalEventByTaskId = new Map(
+        terminalEvents.map((event) => [event.taskId, event]),
+      );
+      const tasksWithFailureDetail = tasks.map((task) => {
+        const latestEvent = terminalEventByTaskId.get(task.id);
+        return {
+          ...task,
+          failureDetail:
+            latestEvent && latestEvent.status === task.status
+              ? (latestEvent.comment ?? null)
+              : null,
+        };
+      });
       const batches = await loadSeoAnalysisBatches(
         tx,
         actor,
@@ -80,11 +109,17 @@ export async function readSeoCheckSnapshot(
         view.includePrivateIndexing,
         {
           ids: new Set(snapshotTaskIds),
-          tasks,
+          tasks: tasksWithFailureDetail,
           slotTaskIds: new Set((slots ?? []).map((slot) => slot.taskId)),
         },
       );
-      return { slots, analyses, taskIds, tasks, batches };
+      return {
+        slots,
+        analyses,
+        taskIds,
+        tasks: tasksWithFailureDetail,
+        batches,
+      };
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,

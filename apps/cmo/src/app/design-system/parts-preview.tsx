@@ -5,11 +5,8 @@ import "../../components/onboarding/onboarding.css";
 import { CusoStatus } from "../../components/app/cuso-status";
 import { Sidebar } from "../../components/app/sidebar";
 import { CusoFace } from "../../components/cuso";
-import { Checklist, SkeletonTile } from "../../components/onboarding/checklist";
-import {
-  AssumptionChip,
-  QuestionCard,
-} from "../../components/onboarding/questions";
+import { Checklist } from "../../components/onboarding/checklist";
+import { QuestionCard } from "../../components/onboarding/questions";
 import { StepMarkers } from "../../components/onboarding/step-markers";
 import { GoalBlock, SidePanel, Tile } from "../../components/onboarding/tiles";
 import { AGENT_NAME } from "../../lib/agent";
@@ -133,7 +130,7 @@ export function PartsPreview() {
       </div>
 
       <div className="ds-part">
-        <p className="ds-t-small muted">Checklist and skeleton tile</p>
+        <p className="ds-t-small muted">Checklist</p>
         <Checklist
           items={[
             { label: "Your website", state: "done" },
@@ -141,7 +138,6 @@ export function PartsPreview() {
             { label: "Your Brand Brain", state: "next" },
           ]}
         />
-        <SkeletonTile />
       </div>
 
       <div className="ds-part">
@@ -151,6 +147,11 @@ export function PartsPreview() {
           question={{ question: "Are households your largest customer group?" }}
           index={1}
           answered={[true, false, false]}
+          sizeTo={[
+            "Do you sell to companies?",
+            "Are households your largest customer group?",
+            "Do most of your customers find you through a friend, a review or a search for your product category?",
+          ]}
           onAnswer={noop}
           onSkip={() => {}}
         />
@@ -183,15 +184,6 @@ export function PartsPreview() {
       </div>
 
       <div className="ds-part">
-        <p className="ds-t-small muted">Assumption chip</p>
-        <AssumptionChip
-          question="Is €200 a month OK for ads?"
-          yes={{ onClick: () => {} }}
-          other={{ label: "Change", onClick: () => {} }}
-        />
-      </div>
-
-      <div className="ds-part">
         <p className="ds-t-small muted">Goal block</p>
         <GoalBlock
           label="The goal"
@@ -209,6 +201,7 @@ export function PartsPreview() {
         <p className="ds-t-small muted">The sidebar, as the app renders it</p>
         <div className="ds-side">
           <Sidebar
+            onSearch={noop}
             overview={overview}
             view="strategy"
             onSelect={noop}

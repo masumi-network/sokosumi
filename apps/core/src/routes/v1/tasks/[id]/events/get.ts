@@ -26,13 +26,7 @@ import {
 } from "@/schemas/pagination.schema";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskEventApiInclude } from "@/types/task";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 /**
  * Pagination is opt-in. Omitting both `limit` and `cursor` keeps the pre-pagination
@@ -87,7 +81,7 @@ const route = createRoute({
     "List task events (oldest first). Paginate with limit/cursor; omit both for the full list.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
     query: taskEventsQuerySchema,
   },
   responses: {

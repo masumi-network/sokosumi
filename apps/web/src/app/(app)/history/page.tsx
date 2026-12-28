@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/auth.server";
 import { getProjectFilterOptions } from "@/lib/helpers/project-filter-options";
+import { coworkerService } from "@/lib/services/coworker.service";
 import { historyService } from "@/lib/services/history.service";
 import { taskService } from "@/lib/services/task.service";
 
@@ -27,6 +28,7 @@ interface HistoryPageProps {
     scope?: string | string[];
     type?: string | string[];
     projectId?: string | string[];
+    coworkerId?: string | string[];
     taskId?: string | string[];
   }>;
 }
@@ -58,10 +60,18 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
     rawSearchParams,
     activeOrganizationId,
   );
-  const projectOptions = await getProjectFilterOptions(parsedFilters.projectId);
+  const [projectOptions, coworkers] = await Promise.all([
+    getProjectFilterOptions(parsedFilters.projectId),
+    coworkerService.listCoworkers().catch(() => []),
+  ]);
+  const coworkerOptions = coworkers.map((coworker) => ({
+    id: coworker.id,
+    name: coworker.name,
+  }));
   const filters = applyHistoryProjectAllowlist(parsedFilters, projectOptions);
   const listParams = {
     projectId: filters.projectId ?? undefined,
+    coworkerId: filters.coworkerId ?? undefined,
     q: filters.q ?? undefined,
     scope: filters.scope,
     taskId: filters.taskId ?? undefined,
@@ -99,33 +109,36 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
   };
 
   return (
-    <div className="content-in w-full">
-      <div className="mx-auto flex w-full flex-col gap-6 pb-6">
-        <HistoryToolbar
-          activeOrganizationId={activeOrganizationId}
-          filters={filters}
-          projectOptions={projectOptions}
-          resultsCountLabel={resultsCountLabel}
-          labels={{
-            search: {
-              placeholder: t("Search.placeholder"),
-              clear: t("Search.clear"),
-            },
-            filters: {
-              title: t("Filters.title"),
-              searchPlaceholder: t("Filters.searchPlaceholder"),
-              emptyResults: t("Filters.emptyResults"),
-              all: t("Filters.all"),
-              scopeLabel: t("Filters.scopeLabel"),
-              scopeOwned: t("Filters.scopeOwned"),
-              scopeWorkspace: t("Filters.scopeWorkspace"),
-              typeLabel: t("Filters.typeLabel"),
-              projectLabel: t("Filters.projectLabel"),
-              typeOptions: kindLabels,
-            },
-          }}
-        />
-
+    <div className="content-in w-full pb-6">
+      <HistoryToolbar
+        title={t("title")}
+        firstUse={historyPage.history.length === 0 && !emptyState.clearFilters}
+        activeOrganizationId={activeOrganizationId}
+        filters={filters}
+        projectOptions={projectOptions}
+        coworkerOptions={coworkerOptions}
+        resultsCountLabel={resultsCountLabel}
+        labels={{
+          search: {
+            placeholder: t("Search.placeholder"),
+            clear: t("Search.clear"),
+          },
+          filters: {
+            title: t("Filters.title"),
+            searchPlaceholder: t("Filters.searchPlaceholder"),
+            emptyResults: t("Filters.emptyResults"),
+            all: t("Filters.all"),
+            scopeLabel: t("Filters.scopeLabel"),
+            scopeOwned: t("Filters.scopeOwned"),
+            scopeWorkspace: t("Filters.scopeWorkspace"),
+            typeLabel: t("Filters.typeLabel"),
+            projectLabel: t("Filters.projectLabel"),
+            coworkerLabel: t("Filters.coworkerLabel"),
+            typeOptions: kindLabels,
+          },
+        }}
+      />
+      <div className="flex w-full flex-col gap-6">
         {filters.taskId ? (
           <div className="flex min-w-0 items-center gap-2 text-sm">
             <p className="text-muted-foreground min-w-0 truncate">
@@ -167,6 +180,10 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
               credits: t("Row.credits"),
               noDescription: t("Row.noDescription"),
               consumed: t("Row.consumed"),
+              viaCoworker: t.raw("Row.viaCoworker"),
+              disputeWindowOpen: t("Row.disputeWindowOpen"),
+              disputeRequested: t("Row.disputeRequested"),
+              disputeRefunded: t("Row.disputeRefunded"),
               kind: kindLabels,
             },
           }}

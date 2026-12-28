@@ -47,10 +47,10 @@ export default function AuthBackground() {
 
   return (
     <aside
-      className="relative hidden h-full w-1/2 lg:block"
+      className="relative hidden w-1/2 lg:flex"
       aria-labelledby="auth-aside-title"
     >
-      <div className="relative size-full">
+      <div className="relative w-full flex-1">
         <Image
           alt=""
           src={backgroundImage}

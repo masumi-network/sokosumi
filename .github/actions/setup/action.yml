@@ -37,6 +37,6 @@ runs:
     - name: Set up Turborepo Remote Cache
       if: ${{ inputs.turbo_team != '' }}
       continue-on-error: true
-      uses: vercel/setup-turborepo-remote-cache-action@v1.0.0
+      uses: vercel/setup-turborepo-remote-cache-action@v1.1.0
       with:
         team: ${{ inputs.turbo_team }}

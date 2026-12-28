@@ -21,13 +21,7 @@ import { organizationProductSeatMiddleware } from "@/middleware/organization-pro
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { jobSummariesSchema } from "@/schemas/job.schema.js";
 import { cursorPaginationQuerySchema } from "@/schemas/pagination.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmaeygqwa000e8i0s9s7wif8i",
-  }),
-});
+import { agentParamsSchema } from "../../params";
 
 const query = z.object({
   ...cursorPaginationQuerySchema.shape,
@@ -55,7 +49,7 @@ const route = withCoworkerContextHeaderParameters(
     // document is unchanged.
     middleware: [organizationProductSeatMiddleware],
     request: {
-      params,
+      params: agentParamsSchema,
       query,
     },
     responses: {

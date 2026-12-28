@@ -404,7 +404,6 @@ export function SeoTrendUpdateTimelineRow({
   activeUpdate,
   pinnedUpdate,
   trackWidth,
-  hasMarkers = false,
   onHoverUpdate,
   onLeaveUpdate,
   onTogglePinUpdate,
@@ -420,7 +419,6 @@ export function SeoTrendUpdateTimelineRow({
   activeUpdate: string | null;
   pinnedUpdate: string | null;
   trackWidth: number;
-  hasMarkers?: boolean;
   onHoverUpdate: (name: string) => void;
   onLeaveUpdate: (name: string) => void;
   onTogglePinUpdate: (name: string) => void;
@@ -453,7 +451,7 @@ export function SeoTrendUpdateTimelineRow({
       data-layout={inline ? "inline" : "wrap"}
       className={cn(
         inline
-          ? "relative h-5 min-w-0"
+          ? "relative h-6 min-w-0"
           : "flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1",
       )}
     >
@@ -490,11 +488,7 @@ export function SeoTrendUpdateTimelineRow({
                   data-testid="seo-trend-update-toggle"
                   data-highlighted={highlighted ? "true" : undefined}
                   className={cn(
-                    "focus-visible:ring-ring text-2xs relative inline-flex max-w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left leading-tight whitespace-nowrap transition-colors outline-none focus-visible:ring-2",
-                    alignedUnderDot &&
-                      (hasMarkers
-                        ? "before:absolute before:-top-16 before:right-0 before:-left-2.5 before:h-16"
-                        : "before:absolute before:-top-10 before:right-0 before:-left-2.5 before:h-10"),
+                    "focus-visible:ring-ring focus-visible:ring-offset-background relative inline-flex min-h-6 max-w-full cursor-pointer items-center gap-1 rounded px-1 py-1 text-left text-xs leading-tight whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
                     highlighted
                       ? "bg-accent text-foreground font-medium"
                       : "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -563,7 +557,7 @@ export function SeoTrendUpdateTimelineRow({
                   {explainUpdate(update)}
                 </p>
                 {update.clippedStart ? (
-                  <p className="text-muted-foreground text-2xs">
+                  <p className="text-muted-foreground text-xs">
                     {clippedStartNote}
                   </p>
                 ) : null}

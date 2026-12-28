@@ -68,6 +68,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     const stream = view.csv({
       ...range,
+      coworkerId: filters.coworkerId,
       kinds: filters.types,
       projectId: projectId === "null" ? null : projectId,
       q: filters.q,

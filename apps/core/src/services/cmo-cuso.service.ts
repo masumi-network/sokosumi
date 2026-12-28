@@ -52,16 +52,21 @@ export class CmoForbiddenError extends CmoError {}
 export async function cmoPayer(
   cuso: Pick<Cuso, "workspaceId">,
 ): Promise<{ organizationId: string; referenceId: string }> {
+  const organizationId = await cmoOrganizationId(cuso);
+  if (!organizationId)
+    throw new CmoConflictError("Cuso's workspace has no organization");
+  return { organizationId, referenceId: organizationId };
+}
+
+/** The organization of Cuso's workspace; null for a workspace without one. */
+export async function cmoOrganizationId(
+  cuso: Pick<Cuso, "workspaceId">,
+): Promise<string | null> {
   const row = await prisma.workspace.findUnique({
     where: { id: cuso.workspaceId },
     select: { organizationId: true },
   });
-  if (!row?.organizationId)
-    throw new Error("Cuso's workspace has no organization");
-  return {
-    organizationId: row.organizationId,
-    referenceId: row.organizationId,
-  };
+  return row?.organizationId ?? null;
 }
 
 /** "https://www.acme.io/about" → "acme.io"; falls back to the raw input. */
@@ -223,6 +228,8 @@ const CUSO_SELECT = {
       workspaceId: true,
       websiteUrl: true,
       cmoPendingAdBudget: true,
+      cmoProductionPausedAt: true,
+      cmoPostsByHandSince: true,
       workspace: { select: { organizationId: true } },
       name: true,
       logo: true,
@@ -258,6 +265,10 @@ export interface Cuso {
   brandBrainConfirmedAt: Date | null;
   /** An ad budget the owner set while he was busy, still to plan. */
   pendingAdBudget?: CmoPendingAdBudget | null;
+  /** When the owner paused the month in chat; null or absent while it is made. */
+  productionPausedAt?: Date | null;
+  /** When the owner chose to post by hand; null or absent while Cuso posts. */
+  postsByHandSince?: Date | null;
 }
 
 /** An ad budget set while Cuso was busy: he plans it when his turn ends. */
@@ -294,11 +305,14 @@ function cusoView({ id, createdAt, project }: CusoRow): Cuso | null {
     brandBrainUpdatedAt: project.brandBrain?.updatedAt ?? null,
     brandBrainConfirmedAt: project.brandBrain?.confirmedAt ?? null,
     pendingAdBudget: pendingAdBudgetOf(project.cmoPendingAdBudget),
+    productionPausedAt: project.cmoProductionPausedAt,
+    postsByHandSince: project.cmoPostsByHandSince,
   };
 }
 
 /** One Cuso a person can work with, as the Cuso picker shows him. */
 export interface CusoListItem {
+  sokoBotId: string;
   projectId: string;
   businessName: string;
   websiteUrl: string;
@@ -345,12 +359,13 @@ export async function listCusosForUser(
     },
     orderBy: { createdAt: "desc" },
   });
-  return bots.flatMap(({ createdAt, project }) => {
+  return bots.flatMap(({ id, createdAt, project }) => {
     const organization = project?.workspace.organization;
     if (!project || !organization) return [];
     const websiteUrl = project.websiteUrl ?? "";
     return [
       {
+        sokoBotId: id,
         projectId: project.id,
         businessName: cmoBusinessNameFromUrl(websiteUrl),
         websiteUrl,
@@ -417,6 +432,8 @@ interface CusoOverviewLookupRow {
   projectWorkspaceId: string;
   websiteUrl: string | null;
   cmoPendingAdBudget: Prisma.JsonValue | null;
+  cmoProductionPausedAt: Date | null;
+  cmoPostsByHandSince: Date | null;
   projectName: string;
   projectLogo: string | null;
   designMdUrl: string | null;
@@ -424,6 +441,7 @@ interface CusoOverviewLookupRow {
   presenterFileId: string | null;
   presenterConsentAt: Date | null;
   cmoVideoSettings: Prisma.JsonValue | null;
+  cmoChannelReviews: Prisma.JsonValue | null;
   testCopyOfProjectId: string | null;
   organizationId: string;
   organizationSlug: string;
@@ -456,6 +474,8 @@ export async function findCusoOverviewForMember(
       p."workspaceId" AS "projectWorkspaceId",
       p."websiteUrl",
       p."cmoPendingAdBudget",
+      p."cmoProductionPausedAt",
+      p."cmoPostsByHandSince",
       p."name" AS "projectName",
       p."logo" AS "projectLogo",
       p."designMdUrl",
@@ -463,6 +483,7 @@ export async function findCusoOverviewForMember(
       p."presenterFileId",
       p."presenterConsentAt",
       p."cmoVideoSettings",
+      p."cmoChannelReviews",
       p."testCopyOfProjectId",
       w."organizationId",
       o."slug" AS "organizationSlug",
@@ -492,6 +513,8 @@ export async function findCusoOverviewForMember(
       workspaceId: row.projectWorkspaceId,
       websiteUrl: row.websiteUrl,
       cmoPendingAdBudget: row.cmoPendingAdBudget,
+      cmoProductionPausedAt: row.cmoProductionPausedAt,
+      cmoPostsByHandSince: row.cmoPostsByHandSince,
       workspace: { organizationId: row.organizationId },
       name: row.projectName,
       logo: row.projectLogo,
@@ -500,6 +523,7 @@ export async function findCusoOverviewForMember(
       presenterFileId: row.presenterFileId,
       presenterConsentAt: row.presenterConsentAt,
       cmoVideoSettings: row.cmoVideoSettings,
+      cmoChannelReviews: row.cmoChannelReviews,
       testCopyOfProjectId: row.testCopyOfProjectId,
       brandBrain:
         row.brandBrainBody !== null ||
@@ -534,6 +558,8 @@ export async function findCusoOverviewForMember(
       brandBrainUpdatedAt: project.brandBrain?.updatedAt ?? null,
       brandBrainConfirmedAt: project.brandBrain?.confirmedAt ?? null,
       pendingAdBudget: pendingAdBudgetOf(project.cmoPendingAdBudget),
+      productionPausedAt: project.cmoProductionPausedAt,
+      postsByHandSince: project.cmoPostsByHandSince,
     };
     return {
       cuso,
@@ -559,11 +585,24 @@ export async function findCusoForBot(
   return bot ? cusoView(bot) : null;
 }
 
-/** Every live Cuso whose Project has an approved Marketing strategy. */
+/** The live, unarchived Cuso of `projectId`, or null when none exists. */
+export async function findLiveCusoByProjectId(
+  projectId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<Cuso | null> {
+  const bot = await db.sokoBot.findFirst({
+    where: { ...LIVE_CUSO_WHERE, projectId },
+    select: CUSO_SELECT,
+  });
+  return bot ? cusoView(bot) : null;
+}
+
+/** Every live, unpaused Cuso whose Project has an approved Marketing strategy. */
 export async function listCusosWithApprovedStrategy(): Promise<Cuso[]> {
   const bots = await prisma.sokoBot.findMany({
     where: {
       ...LIVE_CUSO_WHERE,
+      adminPausedAt: null,
       project: {
         marketingStrategies: { some: { approvedAt: { not: null } } },
       },
@@ -577,7 +616,14 @@ export async function listCusosWithApprovedStrategy(): Promise<Cuso[]> {
 /** Paid and approved: Cuso makes the whole month now (cmo-production.service). */
 export async function startCmoProduction(
   sokoBotId: string,
-  options?: { onlyIfPending?: boolean; onlyForEntryIds?: readonly string[] },
+  options?: {
+    onlyIfPending?: boolean;
+    onlyForEntryIds?: readonly string[];
+    harnessChain?: {
+      startedAtMs: number;
+      lambdaBudgetMs?: number;
+    };
+  },
 ): Promise<void> {
   const { kickCmoProduction } = await import(
     "@/services/cmo-production.service"
@@ -592,12 +638,23 @@ export async function startCmoProduction(
 /** A Project's Cuso, if it has one, makes its newly approved month. */
 export async function startCmoProductionForProject(
   projectId: string,
+  options?: {
+    harnessChain?: {
+      startedAtMs: number;
+      lambdaBudgetMs?: number;
+    };
+  },
 ): Promise<void> {
   const cuso = await prisma.sokoBot.findFirst({
     where: { ...LIVE_CUSO_WHERE, projectId },
     select: { id: true },
   });
-  if (cuso) await startCmoProduction(cuso.id);
+  if (!cuso) return;
+  if (options) {
+    await startCmoProduction(cuso.id, options);
+  } else {
+    await startCmoProduction(cuso.id);
+  }
 }
 
 /**
@@ -771,6 +828,45 @@ export async function requireCuso(
       : await findCusoForProject(where, db);
   if (!cuso) throw new CmoNotFoundError("Cuso is not hired yet");
   return cuso;
+}
+
+/**
+ * Memory revision source written by `resetForInPlaceRestart` so post-restart
+ * onboarding, strategy, and hire-time queries ignore pre-restart turns without
+ * colliding with a regular memory-only `admin_reset`.
+ */
+export const CMO_ADMIN_RESTART_MEMORY_SOURCE = "cmo_admin_restart";
+
+/**
+ * When an admin last restarted this Cuso in place, or `null` if never.
+ * Queries that read onboarding, strategy, or hire turns filter to
+ * `createdAt >= lastCmoAdminRestartAt` so pre-restart runs never mask a fresh
+ * restart.
+ */
+export async function lastCmoAdminRestartAt(
+  sokoBotId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<Date | null> {
+  if (typeof db.sokoBotMemoryRevision?.findFirst !== "function") return null;
+  const row = await db.sokoBotMemoryRevision.findFirst({
+    where: { sokoBotId, source: CMO_ADMIN_RESTART_MEMORY_SOURCE },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  return row?.createdAt ?? null;
+}
+
+/**
+ * The oldest turn Cuso's chat shows work from: `days` back, or his last
+ * restart in place when that is later, so a restarted chat opens empty.
+ */
+export async function cmoChatWorkSince(
+  sokoBotId: string,
+  days: number,
+): Promise<Date> {
+  const window = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const restartedAt = await lastCmoAdminRestartAt(sokoBotId);
+  return restartedAt && restartedAt > window ? restartedAt : window;
 }
 
 /**

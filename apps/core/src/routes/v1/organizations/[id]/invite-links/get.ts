@@ -9,14 +9,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { organizationInviteLinkSchema } from "@/schemas/organization-invite-link.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "get",
@@ -25,7 +18,7 @@ const route = createRoute({
     "List shareable invite links for an organization. Owners and admins only. Sorted by createdAt descending (newest first).",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(

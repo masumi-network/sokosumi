@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { workspaceCalendarQuerySchema } from "@/schemas/workspace-calendar.schema";
+import { recordStatements } from "@/test/record-statements";
 import {
   cleanScheduleReadersWorld,
   type ScheduleReadersWorld,
@@ -592,6 +593,64 @@ describe.runIf(enabled)("Calendar Layer visibility and entry details", () => {
           scheduledAt: "2026-03-03T09:00:00.000Z",
         }),
       ]);
+    } finally {
+      await prisma.marketingStrategy.delete({ where: { id: strategy.id } });
+    }
+  });
+
+  it("reads an approved plan once per version and sees an edit at once", async () => {
+    const entry = {
+      id: "cached-piece",
+      title: "First title",
+      channel: "newsletter",
+      format: "newsletter",
+      date: "2026-06-04",
+      time: "09:00",
+      status: "draft",
+    };
+    const plan = {
+      month: "2026-06",
+      summary: "Plan read once",
+      goals: ["Grow"],
+      pillars: [],
+      channels: [],
+      calendar: [entry],
+    };
+    const strategy = await prisma.marketingStrategy.create({
+      data: {
+        projectId,
+        approvedAt: FROM,
+        approvedByUserId: world.memberId,
+        plan,
+      },
+    });
+    const planReads = (texts: string[]) =>
+      texts.filter((text) => /SELECT id, "updatedAt", plan/.test(text)).length;
+    try {
+      const first = recordStatements();
+      try {
+        expect((await read({ types: ["marketing"] })).items).toEqual([
+          expect.objectContaining({ title: "First title" }),
+        ]);
+        await read({ types: ["marketing"] });
+        expect(planReads(first.texts)).toBe(1);
+      } finally {
+        first.restore();
+      }
+
+      await prisma.marketingStrategy.update({
+        where: { id: strategy.id },
+        data: { plan: { ...plan, calendar: [{ ...entry, title: "Edited" }] } },
+      });
+      const second = recordStatements();
+      try {
+        expect((await read({ types: ["marketing"] })).items).toEqual([
+          expect.objectContaining({ title: "Edited" }),
+        ]);
+        expect(planReads(second.texts)).toBe(1);
+      } finally {
+        second.restore();
+      }
     } finally {
       await prisma.marketingStrategy.delete({ where: { id: strategy.id } });
     }

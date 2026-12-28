@@ -892,4 +892,121 @@ describe("seoRunBatches", () => {
       { day: "2026-11-30", actions: null, issues: 3, pageCheckOnly: false },
     ]);
   });
+
+  it("keeps Core run actionsCount on loaded audits so moved workspace actions do not create false deltas", () => {
+    const obsNew = {
+      id: "obs-dec-19",
+      kind: "audit_full",
+      observedAt: new Date("2026-12-19T12:00:00Z"),
+      issues: 21,
+      auditPlan: {
+        summary: "Summary",
+        strategy: "Strategy",
+        steps: [
+          {
+            pageUrl: "https://example.com/",
+            kind: "fix",
+            priority: "high",
+            action: "Fix title",
+            why: "Why",
+            nextCheck: "Check",
+            actionIds: ["a1"],
+          },
+          {
+            pageUrl: "https://example.com/",
+            kind: "content",
+            priority: "medium",
+            action: "Add FAQ",
+            why: "Why",
+            nextCheck: "Check",
+            actionIds: [],
+          },
+        ],
+      },
+    };
+    const obsPrev = {
+      id: "obs-dec-18",
+      kind: "audit_full",
+      observedAt: new Date("2026-12-18T12:00:00Z"),
+      issues: 18,
+      auditPlan: {
+        summary: "Summary",
+        strategy: "Strategy",
+        steps: [
+          {
+            pageUrl: "https://example.com/",
+            kind: "fix",
+            priority: "high",
+            action: "Fix title",
+            why: "Why",
+            nextCheck: "Check",
+            actionIds: [],
+          },
+        ],
+      },
+    };
+    const obsLegacy = {
+      id: "obs-dec-15",
+      kind: "audit_full",
+      observedAt: new Date("2026-12-15T12:00:00Z"),
+      issues: 18,
+      auditPlan: null,
+    };
+    const { days } = seoRunDays(
+      {
+        runs: [
+          {
+            ...run("2026-12-19T12:00:00Z", 21, "audit_full"),
+            observationId: "obs-dec-19",
+            actionsCount: 21,
+          },
+          {
+            ...run("2026-12-18T12:00:00Z", 18, "audit_full"),
+            observationId: "obs-dec-18",
+            actionsCount: 17,
+          },
+          {
+            ...run("2026-12-15T12:00:00Z", 18, "audit_full"),
+            observationId: "obs-dec-15",
+            actionsCount: null,
+          },
+        ],
+        observations: [obsNew, obsPrev, obsLegacy] as never,
+        // Recurring open actions moved forward to obs-dec-19, leaving obs-dec-18 with only 1 row.
+        actions: [
+          ...Array.from({ length: 22 }, (_, index) => ({
+            id: `a${index + 1}`,
+            observationId: "obs-dec-19",
+            status: "recommended",
+            dismissed: false,
+            pageUrl: "https://example.com/",
+          })),
+          {
+            id: "old-only",
+            observationId: "obs-dec-18",
+            status: "recommended",
+            dismissed: false,
+            pageUrl: "https://example.com/",
+          },
+          {
+            id: "legacy-only",
+            observationId: "obs-dec-15",
+            status: "recommended",
+            dismissed: false,
+            pageUrl: "https://example.com/",
+          },
+        ] as never,
+      },
+      none,
+    );
+    expect(days.map(({ day, actions }) => ({ day, actions }))).toEqual([
+      { day: "2026-12-19", actions: 21 },
+      { day: "2026-12-18", actions: 17 },
+      { day: "2026-12-15", actions: 1 },
+    ]);
+    expect(seoRunDayDeltas(days)["2026-12-19"]).toEqual({
+      delta: 4,
+      since: "2026-12-18",
+    });
+  });
 });

@@ -1,5 +1,6 @@
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
+import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
 import { CMO_CHANNELS } from "@sokosumi/utils";
 
 import prisma from "@/lib/db/prisma";
@@ -32,12 +33,62 @@ interface MarketingStrategyFileRow {
 interface MarketingStrategyCandidateRow {
   id: string;
   projectId: string;
-  plan: unknown;
+  updatedAt: Date;
   projectName: string;
   approverId: string | null;
   approverName: string | null;
   approverImage: string | null;
   files: MarketingStrategyFileRow[] | null;
+}
+
+/**
+ * Parsed approved plans by strategy and version (`updatedAt`; every plan write
+ * goes through Prisma, which bumps it). A plan is up to 600 KB of JSON, and
+ * reading and parsing a workspace's on every Calendar read cost more than all
+ * its other layers. `null` is a plan that failed validation.
+ */
+const planCache = new Map<string, MarketingStrategyPlan | null>();
+export const PLAN_CACHE_SIZE = 200;
+
+/** The plans of these strategies, parsed: from the cache, else read once. */
+export async function readPlans(
+  rows: Pick<MarketingStrategyCandidateRow, "id" | "updatedAt">[],
+): Promise<Map<string, MarketingStrategyPlan | null>> {
+  const key = (row: { id: string; updatedAt: Date }) =>
+    `${row.id}:${row.updatedAt.getTime()}`;
+  // The answer is built here, not from the cache: caching a fetched plan may
+  // evict one this request already found there.
+  const plans = new Map<string, MarketingStrategyPlan | null>();
+  const missing: string[] = [];
+  for (const row of rows) {
+    const cached = planCache.get(key(row));
+    if (cached === undefined) missing.push(row.id);
+    else plans.set(row.id, cached);
+  }
+  if (missing.length === 0) return plans;
+  const read = await prisma.$queryRaw<
+    { id: string; updatedAt: Date; plan: unknown }[]
+  >`
+    SELECT id, "updatedAt", plan
+    FROM ${sharedTable("marketing_strategy")}
+    WHERE id = ANY(${missing}::uuid[])
+  `;
+  for (const row of read) {
+    // A plan written since the first read is newer; it is cached by its own version.
+    const plan = parseMarketingPlan(row.plan);
+    plans.set(row.id, plan);
+    // Oldest first out; a Map keeps insertion order.
+    if (planCache.size >= PLAN_CACHE_SIZE) {
+      planCache.delete(planCache.keys().next().value as string);
+    }
+    planCache.set(key(row), plan);
+  }
+  return plans;
+}
+
+/** Forget every parsed plan (tests). */
+export function clearMarketingPlanCache() {
+  planCache.clear();
 }
 
 /**
@@ -60,7 +111,7 @@ export const readMarketing: CalendarReader = async (ctx) => {
       SELECT
         ms.id,
         ms."projectId",
-        ms.plan,
+        ms."updatedAt",
         p.name AS "projectName",
         u.id AS "approverId",
         u.name AS "approverName",
@@ -88,7 +139,7 @@ export const readMarketing: CalendarReader = async (ctx) => {
     SELECT
       c.id,
       c."projectId",
-      c.plan,
+      c."updatedAt",
       c."projectName",
       c."approverId",
       c."approverName",
@@ -112,8 +163,9 @@ export const readMarketing: CalendarReader = async (ctx) => {
       GROUP BY msf."marketingStrategyId"
     ) f ON f."marketingStrategyId" = c.id
   `;
+  const plans = await readPlans(rows);
   const parsedStrategies = rows.flatMap((row) => {
-    const plan = parseMarketingPlan(row.plan);
+    const plan = plans.get(row.id);
     return plan ? [{ row, plan }] : [];
   });
   if (parsedStrategies.length === 0) {
@@ -139,15 +191,21 @@ export const readMarketing: CalendarReader = async (ctx) => {
           }
         : null;
       return plan.calendar.flatMap((entry) => {
-        const scheduledAt = plannedAt(entry, timeZone);
+        // The cheap checks first: most entries are Social posts, and
+        // placing one in its time zone is the costly part.
         if (
-          !scheduledAt ||
-          scheduledAt < query.from ||
-          scheduledAt >= query.to ||
           entry.socialPostId ||
           socialPostProvider(entry.channel) ||
           entry.status === "skipped" ||
           (query.agendaOnly && !AGENDA_STATUSES.includes(entry.status))
+        ) {
+          return [];
+        }
+        const scheduledAt = plannedAt(entry, timeZone);
+        if (
+          !scheduledAt ||
+          scheduledAt < query.from ||
+          scheduledAt >= query.to
         ) {
           return [];
         }

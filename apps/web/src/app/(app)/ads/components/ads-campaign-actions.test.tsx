@@ -1,4 +1,4 @@
-import type { AdCampaign } from "@sokosumi/core-client";
+import type { AdCampaign, ProjectAdProvider } from "@sokosumi/core-client";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
@@ -51,7 +51,11 @@ const ENDED: AdCampaign = {
   status: "ENDED",
 };
 
-function renderActions(campaign: AdCampaign = ACTIVE, currency = "USD") {
+function renderActions(
+  campaign: AdCampaign = ACTIVE,
+  currency = "USD",
+  provider: ProjectAdProvider = "google_ads",
+) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <AdsCampaignActions
@@ -59,15 +63,20 @@ function renderActions(campaign: AdCampaign = ACTIVE, currency = "USD") {
         campaign={campaign}
         currency={currency}
         projectId="project-1"
-        provider="google_ads"
+        provider={provider}
       />
     </NextIntlClientProvider>,
   );
 }
 
-async function choose(campaign: AdCampaign, item: string, currency = "USD") {
+async function choose(
+  campaign: AdCampaign,
+  item: string,
+  currency = "USD",
+  provider: ProjectAdProvider = "google_ads",
+) {
   const user = userEvent.setup();
-  renderActions(campaign, currency);
+  renderActions(campaign, currency, provider);
   await user.click(
     screen.getByRole("button", { name: `Actions for ${campaign.name}` }),
   );
@@ -182,8 +191,17 @@ describe("AdsCampaignActions", () => {
   });
 
   describe("daily budget", () => {
-    async function openBudget(currency = "USD", campaign = ACTIVE) {
-      const user = await choose(campaign, "Change daily budget", currency);
+    async function openBudget(
+      currency = "USD",
+      campaign = ACTIVE,
+      provider: ProjectAdProvider = "google_ads",
+    ) {
+      const user = await choose(
+        campaign,
+        "Change daily budget",
+        currency,
+        provider,
+      );
       const input = screen.getByLabelText(`Daily budget (${currency})`);
       return { user, input };
     }
@@ -201,6 +219,18 @@ describe("AdsCampaignActions", () => {
 
       expect(input).toHaveAttribute("step", "1");
     });
+
+    it.each([
+      ["TWD", "1"],
+      ["BHD", "0.01"],
+    ])(
+      "steps a Meta %s budget by %s, as Meta counts it",
+      async (currency, step) => {
+        const { input } = await openBudget(currency, ACTIVE, "meta_ads");
+
+        expect(input).toHaveAttribute("step", step);
+      },
+    );
 
     it("disables saving while the budget is unchanged", async () => {
       const { user, input } = await openBudget();

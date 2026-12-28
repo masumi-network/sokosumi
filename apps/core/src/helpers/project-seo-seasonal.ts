@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { hasSeasonalDemandRise } from "@sokosumi/utils";
+import {
+  hasSeasonalDemandRise,
+  seasonalUpdateHasPassed,
+} from "@sokosumi/utils";
 import { z } from "zod";
 import type { PublicSeoPayload } from "@/helpers/project-seo-report";
 import {
@@ -77,6 +80,15 @@ export function readSeasonalInsight(raw: unknown): SeasonalIdea | null {
     ...idea
   } = parsed.data;
   const months = observedMonths(raw, idea);
+  // seo-bot already rechecked the windows and Trends rows of a planned idea.
+  if (isPlannedSeasonalIdea(idea))
+    return {
+      ...idea,
+      ...(months && { observedMonths: months }),
+      ...(contentPlan && !idea.origin && { contentPlan }),
+      ...(trendComparison?.length && !idea.marketBasis && { trendComparison }),
+    };
+  // Legacy: reports from before seo-bot passedAt (masumi-network/seo-bot#678). Remove when no shown report predates it.
   const supported = validateEarlierCycles(
     idea,
     months ?? [],
@@ -100,8 +112,40 @@ export function readSeasonalInsight(raw: unknown): SeasonalIdea | null {
   };
 }
 
+/** An idea seo-bot planned carries `passedAt`, even as null. */
+function isPlannedSeasonalIdea(idea: Pick<SeasonalIdea, "passedAt">) {
+  return idea.passedAt !== undefined;
+}
+
+/** True once the update of the idea can no longer be drafted. */
+export function seasonalIdeaHasPassed(
+  idea: Pick<
+    SeasonalIdea,
+    "passedAt" | "draftableUntil" | "country" | "event" | "windows"
+  >,
+  now: Date,
+) {
+  if (isPlannedSeasonalIdea(idea))
+    return (
+      idea.draftableUntil != null &&
+      now.getTime() >= Date.parse(idea.draftableUntil)
+    );
+  // Legacy: reports from before seo-bot passedAt (masumi-network/seo-bot#678). Remove when no shown report predates it.
+  return seasonalUpdateHasPassed(idea, now);
+}
+
 /** Only an update to the audited page with a measured rise, and no open doubt besides timing, becomes work. */
 export function seasonalIdeaAction(idea: SeasonalIdea) {
+  if (isPlannedSeasonalIdea(idea))
+    return idea.seasonalAction
+      ? {
+          ...idea.seasonalAction,
+          pageUrl: idea.url,
+          edit: null,
+          findingIds: [],
+        }
+      : null;
+  // Legacy: reports from before seo-bot passedAt (masumi-network/seo-bot#678). Remove when no shown report predates it.
   const experiment = idea.contentPlan?.experiment;
   if (
     (!experiment &&

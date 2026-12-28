@@ -17,7 +17,13 @@ import {
   sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { publicDriveUrl } from "@/lib/drive-blob";
+import {
+  cachedPublicDriveUrl,
+  NO_PUBLIC_URLS,
+  type PublicUrlSources,
+} from "@/lib/drive-public-url";
+import { tryUseLiveLogger } from "@/lib/evlog";
+import { ADMIN_POST_MESSAGE_ACTION } from "@/schemas/admin-soko-bot-post.schema";
 import type { CmoChatSeoSuggestion } from "@/schemas/cmo.schema";
 import {
   type CmoChatPerson,
@@ -33,9 +39,11 @@ import {
   listCmoChatSeoWork,
   readCmoChatSeoText,
 } from "@/services/cmo-chat-seo.service";
+import { CMO_COMMERCIAL_PREFIX } from "@/services/cmo-commercial";
 import {
   CmoNotFoundError,
   type CusoTarget,
+  cmoChatWorkSince,
   requireCuso,
 } from "@/services/cmo-cuso.service";
 import {
@@ -104,8 +112,12 @@ export interface CmoChatWorkItem {
   steps: CmoChatStep[];
   /** A background run's own turn: its report in the room is this card. */
   turnId: string | null;
+  /** The turn that created this work item, when tied to a turn in Cuso's room. */
+  sourceTurnId?: string | null;
   /** seo_saved: compact summary of what Cuso saved to the SEO page. */
   suggestions?: CmoChatSeoSuggestion[];
+  /** Weekly commercial job id when this work item also appears on the Calendar. */
+  commercialId?: string;
 }
 
 /** How many of the newest items the chat shows. */
@@ -121,6 +133,7 @@ const CMO_CHAT_WORK_FILES = 6;
 const STUDIO_KIND = {
   generate_image: "image",
   generate_video: "video",
+  generate_edited_video: "video",
   generate_talking_video: "video",
 } as const satisfies Record<string, CmoChatWorkItem["kind"]>;
 
@@ -231,17 +244,6 @@ function agentState(status: string): CmoChatWorkItem["state"] {
 /** The Job a `hire_agent` call started, from its receipt. */
 function hiredJobId(call: WorkCall): string | null {
   return hiredSchema.safeParse(call.result).data?.resultingEntityId ?? null;
-}
-
-/** Public addresses never change, so each is looked up once per process. */
-const urlByPathname = new Map<string, string>();
-
-async function publicUrl(pathname: string): Promise<string | null> {
-  const known = urlByPathname.get(pathname);
-  if (known) return known;
-  const url = await publicDriveUrl(pathname).catch(() => null);
-  if (url) urlByPathname.set(pathname, url);
-  return url;
 }
 
 const TASK_SELECT = {
@@ -372,6 +374,117 @@ const NOT_HANDED = {
   files: [],
 };
 
+const postedFileSchema = z.object({
+  roomId: z.string(),
+  fileId: z.string().nullable(),
+});
+
+/**
+ * Files a platform admin posted as Cuso (`POST_MESSAGE`, after a failed turn),
+ * shown under that message as his own work is. Read from the admin audit
+ * rows, which are few, rather than from his messages.
+ */
+async function adminPostedWork(
+  cuso: { sokoBotId: string; workspaceId: string },
+  userId: string,
+  since: Date,
+): Promise<CmoChatWorkItem[]> {
+  const [posts, bot] = await Promise.all([
+    prisma.sokoBotAdminAction.findMany({
+      where: {
+        sokoBotId: cuso.sokoBotId,
+        action: ADMIN_POST_MESSAGE_ACTION,
+        status: "SUCCEEDED",
+        createdAt: { gte: since },
+      },
+      orderBy: { createdAt: "desc" },
+      take: CMO_CHAT_WORK_SHOWN,
+      select: { targetId: true, createdAt: true, after: true },
+    }),
+    prisma.sokoBot.findUnique({
+      where: { id: cuso.sokoBotId },
+      select: { sharedRoomId: true },
+    }),
+  ]);
+  // Only posts into CMO's chat, Cuso's shared room: one into another room
+  // of his is not this chat's work.
+  const roomId = bot?.sharedRoomId;
+  if (!roomId) return [];
+  const posted = posts.flatMap(({ targetId, createdAt, after }) => {
+    const post = postedFileSchema.safeParse(after).data;
+    return targetId && post?.fileId && post.roomId === roomId
+      ? [{ messageId: targetId, fileId: post.fileId, createdAt }]
+      : [];
+  });
+  if (posted.length === 0) return [];
+  const [live, files] = await Promise.all([
+    prisma.chatRoomMessage.findMany({
+      where: {
+        id: { in: posted.map((post) => post.messageId) },
+        roomId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    }),
+    liveFiles(
+      await driveOf(cuso, userId),
+      posted.map((post) => post.fileId),
+    ),
+  ]);
+  const shown = new Set(live.map((message) => message.id));
+  const urls: PublicUrlSources = { ...NO_PUBLIC_URLS };
+  const items = await Promise.all(
+    posted.map(async (post): Promise<CmoChatWorkItem | null> => {
+      const file = files.find((item) => item.id === post.fileId);
+      if (!file || !shown.has(post.messageId)) return null;
+      const url = await cachedPublicDriveUrl(file.sourceId, urls);
+      const mime = file.mimeType ?? "";
+      return {
+        id: post.messageId,
+        at: post.createdAt,
+        sourceTurnId: null,
+        ...NOT_HANDED,
+        kind: mime.startsWith("video/")
+          ? "video"
+          : mime.startsWith("image/")
+            ? "image"
+            : "file",
+        state: url ? "ready" : "failed",
+        title: file.displayName,
+        url,
+      };
+    }),
+  );
+  return items.filter((item): item is CmoChatWorkItem => item !== null);
+}
+
+/**
+ * The newest finished work calls of Cuso's turns since `since`. The turns are
+ * read first: joined in one statement, PostgreSQL hash-joined a scan of every
+ * tool call of every Cuso for a busy one (4,987 buffers on a production-sized
+ * set), while the turn ids reach the calls through their `turnId` index.
+ */
+async function recentWorkCalls(
+  sokoBotId: string,
+  since: Date,
+): Promise<WorkCall[]> {
+  const turns = await prisma.sokoBotTurn.findMany({
+    where: { sokoBotId, createdAt: { gte: since } },
+    select: { id: true },
+  });
+  if (turns.length === 0) return [];
+  return (await prisma.sokoBotToolCall.findMany({
+    where: {
+      status: "COMPLETED",
+      capability: { in: CAPABILITIES },
+      turnId: { in: turns.map((turn) => turn.id) },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: CMO_CHAT_WORK_SHOWN,
+    select: CALL_SELECT,
+  })) as WorkCall[];
+}
+
 /**
  * What Cuso made, or is making, for the owner in chat, newest first: the
  * pictures, videos, voice-overs and files his chat turns made, and the work
@@ -384,28 +497,15 @@ export async function listCmoChatWork(
   slim = false,
 ): Promise<CmoChatWorkItem[]> {
   const cuso = await requireCuso(input);
-  const [calls, chatRecords, seoWork] = await Promise.all([
-    prisma.sokoBotToolCall.findMany({
-      where: {
-        status: "COMPLETED",
-        capability: { in: CAPABILITIES },
-        turn: {
-          sokoBotId: cuso.sokoBotId,
-          createdAt: {
-            gte: new Date(
-              Date.now() - CMO_CHAT_WORK_DAYS * 24 * 60 * 60 * 1000,
-            ),
-          },
-        },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: CMO_CHAT_WORK_SHOWN,
-      select: CALL_SELECT,
-    }) as Promise<WorkCall[]>,
-    listCmoChatRecords(cuso),
-    listCmoChatSeoWork(cuso, undefined, slim),
+  const since = await cmoChatWorkSince(cuso.sokoBotId, CMO_CHAT_WORK_DAYS);
+  const [calls, chatRecords, seoWork, adminPosted] = await Promise.all([
+    recentWorkCalls(cuso.sokoBotId, since),
+    listCmoChatRecords(cuso, since),
+    listCmoChatSeoWork(cuso, undefined, slim, since),
+    adminPostedWork(cuso, input.userId, since),
   ]);
   const records = [
+    ...adminPosted,
     ...chatRecords.map(
       (record): CmoChatWorkItem => ({ ...record, url: null, files: [] }),
     ),
@@ -418,11 +518,45 @@ export async function listCmoChatWork(
       }),
     ),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
-  if (calls.length === 0) return records;
-  const drive = await driveOf(cuso, input.userId);
   const keyOf = (call: WorkCall) =>
     `soko-bot:${call.turnId}:${call.toolCallId}`;
   const studioCalls = calls.filter((call) => call.capability in STUDIO_KIND);
+  const studioJobs = await prisma.projectImageJob.findMany({
+    where: {
+      projectId: cuso.projectId,
+      OR: [
+        {
+          idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
+          createdAt: { gte: since },
+          kind: "TALKING_VIDEO",
+        },
+        ...studioCalls.map((call) => ({
+          idempotencyKey: { startsWith: keyOf(call) },
+        })),
+      ],
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      status: true,
+      prompt: true,
+      error: true,
+      asset: { select: { id: true } },
+      idempotencyKey: true,
+      referenceLibraryIds: true,
+      createdAt: true,
+    },
+  });
+  const commercials = studioJobs.filter((job) =>
+    job.idempotencyKey.startsWith(CMO_COMMERCIAL_PREFIX),
+  );
+  if (calls.length === 0 && commercials.length === 0) {
+    tryUseLiveLogger()?.set({
+      cmoChatWork: { calls: 0, urls: NO_PUBLIC_URLS },
+    });
+    return records;
+  }
+  const drive = await driveOf(cuso, input.userId);
   const taskIds = calls.flatMap((call) =>
     HANDED_TASK.includes(call.capability) && call.targetId
       ? [call.targetId]
@@ -435,28 +569,7 @@ export async function listCmoChatWork(
       ? [spoken.data.id]
       : [];
   });
-  const [studioJobs, tasks, jobs, files] = await Promise.all([
-    studioCalls.length
-      ? (prisma.projectImageJob.findMany({
-          where: {
-            projectId: cuso.projectId,
-            OR: studioCalls.map((call) => ({
-              idempotencyKey: { startsWith: keyOf(call) },
-            })),
-          },
-          orderBy: { createdAt: "asc" },
-          select: {
-            id: true,
-            status: true,
-            prompt: true,
-            error: true,
-            asset: { select: { id: true } },
-            idempotencyKey: true,
-            referenceLibraryIds: true,
-            createdAt: true,
-          },
-        }) as Promise<StudioJob[]>)
-      : [],
+  const [tasks, jobs, files] = await Promise.all([
     taskIds.length
       ? (prisma.task.findMany({
           where: {
@@ -488,9 +601,49 @@ export async function listCmoChatWork(
     firstCallOf.has(call.targetId) &&
     firstCallOf.get(call.targetId) !== call.id;
 
-  const items = await Promise.all(
-    calls.map(async (call): Promise<CmoChatWorkItem | null> => {
-      const base = { id: call.id, at: call.createdAt };
+  const urls: PublicUrlSources = { ...NO_PUBLIC_URLS };
+  async function studioItem(
+    job: StudioJob,
+    kind: "image" | "video",
+    base: Pick<CmoChatWorkItem, "id" | "at" | "sourceTurnId" | "commercialId">,
+  ): Promise<CmoChatWorkItem> {
+    const state = studioState(job);
+    const file =
+      state === "ready" && job.asset
+        ? await ensureStudioAssetDriveFile({
+            ...drive,
+            projectId: cuso.projectId,
+            assetId: job.asset.id,
+            prompt: job.prompt,
+            jobId: job.id,
+          }).catch(() => null)
+        : null;
+    const url = file ? await cachedPublicDriveUrl(file.pathname, urls) : null;
+    return {
+      ...base,
+      ...NOT_HANDED,
+      kind,
+      // Finished, but its file cannot be shown: say so rather than wait.
+      state: state === "ready" && !url ? "failed" : state,
+      title: base.sourceTurnId ? job.prompt : "Weekly commercial draft",
+      url,
+    };
+  }
+  const items = await Promise.all([
+    ...commercials.map((job) =>
+      studioItem(job, "video", {
+        id: job.id,
+        at: job.createdAt,
+        sourceTurnId: null,
+        commercialId: job.id,
+      }),
+    ),
+    ...calls.map(async (call): Promise<CmoChatWorkItem | null> => {
+      const base = {
+        id: call.id,
+        at: call.createdAt,
+        sourceTurnId: call.turnId,
+      };
       if (HANDED_TASK.includes(call.capability)) {
         const task = tasks.find((item) => item.id === call.targetId);
         // A Task with no Coworker on it is a note for a person, not work
@@ -548,7 +701,7 @@ export async function listCmoChatWork(
         const file = files.find((item) => item.id === call.targetId);
         // A file the owner deleted since is no longer theirs to open.
         if (!file || repeats(call)) return null;
-        const url = await publicUrl(file.sourceId);
+        const url = await cachedPublicDriveUrl(file.sourceId, urls);
         return {
           ...base,
           ...NOT_HANDED,
@@ -564,7 +717,7 @@ export async function listCmoChatWork(
         const file = files.find((item) => item.id === saved?.id);
         // A voice-over the owner deleted since is no longer theirs to hear.
         if (!saved || !file) return null;
-        const url = await publicUrl(file.sourceId);
+        const url = await cachedPublicDriveUrl(file.sourceId, urls);
         const words = spokenSchema.safeParse(call.input);
         return {
           ...base,
@@ -586,29 +739,10 @@ export async function listCmoChatWork(
         .at(-1);
       if (!job) return null;
       const kind = STUDIO_KIND[call.capability as keyof typeof STUDIO_KIND];
-      const state = studioState(job);
-      const file =
-        state === "ready" && job.asset
-          ? await ensureStudioAssetDriveFile({
-              ...drive,
-              projectId: cuso.projectId,
-              assetId: job.asset.id,
-              prompt: job.prompt,
-              jobId: job.id,
-            }).catch(() => null)
-          : null;
-      const url = file ? await publicUrl(file.pathname) : null;
-      return {
-        ...base,
-        ...NOT_HANDED,
-        kind,
-        // Finished, but its file cannot be shown: say so rather than wait.
-        state: state === "ready" && !url ? "failed" : state,
-        title: job.prompt,
-        url,
-      };
+      return studioItem(job, kind, base);
     }),
-  );
+  ]);
+  tryUseLiveLogger()?.set({ cmoChatWork: { calls: calls.length, urls } });
   return [
     ...items.filter((item): item is CmoChatWorkItem => item !== null),
     ...records,

@@ -44,14 +44,77 @@ const SEO_DOMAIN_MARKETS: Record<string, SeoMarket> = {
   uk: { countryCode: "GB", languageCode: "en" },
 };
 
+/** Page language codes a search knows under another code: old Hebrew, and both written forms of Norwegian. */
+const SEARCH_LANGUAGE_CODES: Record<string, string> = {
+  iw: "he",
+  nb: "no",
+  nn: "no",
+};
+
+/** The country where most readers of a language live, if a check can search there: `ja` names Japan. */
+function likelyCountry(languageCode: string) {
+  try {
+    const { region } = new Intl.Locale(languageCode).maximize();
+    return SEO_COUNTRIES.find((country) => country === region);
+  } catch {
+    // A code Intl does not accept names no country.
+    return undefined;
+  }
+}
+
+/**
+ * The market a page locale names: its own region, then the site's country domain. A language alone gives only a
+ * likely country, which the reader has to check.
+ */
+export function localeMarket(
+  value: string,
+  domain = "",
+): { market: SeoMarket; countryGuessed: boolean } {
+  const [code, region] = value.split("-");
+  const languageCode = SEARCH_LANGUAGE_CODES[code] ?? code;
+  const countryCode =
+    SEO_COUNTRIES.find((country) => country === region) ??
+    SEO_DOMAIN_MARKETS[domain]?.countryCode;
+  return {
+    market: {
+      countryCode:
+        countryCode ??
+        likelyCountry(languageCode) ??
+        SEO_FALLBACK_MARKET.countryCode,
+      languageCode,
+    },
+    countryGuessed: !countryCode,
+  };
+}
+
+export interface SeoMarketDefault {
+  market: SeoMarket;
+  /** What names the market: an earlier check, the page's language, the site's country domain, or nothing. */
+  source:
+    | "check"
+    | "page"
+    | "domain"
+    | "default"
+    | "shipping"
+    | "traffic"
+    | "outcomes";
+  /** The page names a language, and neither its region nor the site's domain names a supported country. */
+  countryGuessed?: boolean;
+}
+
 /**
  * The market a check opens on when no saved keyword names one, so the reader
- * does not have to choose: the newest check's market, then the country of the
- * first selected page's domain, then US English.
+ * does not have to choose: the newest check's market, then the page's own
+ * language, then the country of that page's domain, then US English.
+ * The automatic first page check stores US English without asking, so an earlier
+ * check in US English never outranks what the page says.
  */
-export function seoDefaultMarket(
+export function seoMarketDefault(
   workspace: Pick<ProjectSeoWorkspace, "observations" | "pages" | "scope">,
-): SeoMarket {
+  primaryLocale?: string,
+  /** The page the check starts on. */
+  pageUrl = seoScopePage(workspace)?.url,
+): SeoMarketDefault {
   let last: SeoMarket | null = null;
   let lastAt = Number.NEGATIVE_INFINITY;
   for (const row of workspace.observations) {
@@ -68,16 +131,27 @@ export function seoDefaultMarket(
       lastAt = at;
     }
   }
-  if (last) return last;
+  if (last && marketKey(last) !== marketKey(SEO_FALLBACK_MARKET))
+    return { market: last, source: "check" };
   let domain = "";
   try {
-    domain =
-      new URL(seoScopePage(workspace)?.url ?? "").hostname.split(".").at(-1) ??
-      "";
+    domain = new URL(pageUrl ?? "").hostname.split(".").at(-1) ?? "";
   } catch {
     // A page without a readable address names no country.
   }
-  return SEO_DOMAIN_MARKETS[domain] ?? SEO_FALLBACK_MARKET;
+  if (primaryLocale)
+    return { ...localeMarket(primaryLocale, domain), source: "page" };
+  if (last) return { market: last, source: "default" };
+  const named = SEO_DOMAIN_MARKETS[domain];
+  return named
+    ? { market: named, source: "domain" }
+    : { market: SEO_FALLBACK_MARKET, source: "default" };
+}
+
+export function seoDefaultMarket(
+  ...args: Parameters<typeof seoMarketDefault>
+): SeoMarket {
+  return seoMarketDefault(...args).market;
 }
 
 export function initialSeoAnalysisMarket(
@@ -104,7 +178,6 @@ const languageSchema = z.string().regex(SEO_LANGUAGE_CODE);
 export interface SeoAnalysisSavedOptions {
   countryCode?: (typeof SEO_COUNTRIES)[number];
   languageCode?: string;
-  includeGoogle?: boolean;
 }
 
 export function seoAnalysisOptionsStorageKey(
@@ -147,9 +220,6 @@ export function readSeoAnalysisOptions(
     if (country.success) result.countryCode = country.data;
     const language = languageSchema.safeParse(record.languageCode);
     if (language.success) result.languageCode = language.data;
-    if (typeof record.includeGoogle === "boolean") {
-      result.includeGoogle = record.includeGoogle;
-    }
     return Object.keys(result).length > 0 ? result : undefined;
   } catch {
     return undefined;
@@ -161,7 +231,6 @@ export function saveSeoAnalysisOptions(
   patch: Partial<{
     countryCode: string;
     languageCode: string;
-    includeGoogle: boolean;
   }>,
 ) {
   if (typeof window === "undefined") return;
@@ -177,10 +246,6 @@ export function saveSeoAnalysisOptions(
         next.languageCode = language.data;
         changed = true;
       }
-    }
-    if (typeof patch.includeGoogle === "boolean") {
-      next.includeGoogle = patch.includeGoogle;
-      changed = true;
     }
     if (!changed) return;
     window.localStorage.setItem(key, JSON.stringify(next));

@@ -311,9 +311,9 @@ describe("ChatUnreadNavRows", () => {
     renderRows(rooms, { unreadOnly: true });
     const toggle = screen.getByRole("button", { name: "Unreads" });
     expect(toggle).toHaveAttribute("aria-pressed", "true");
-    // A mode, not the page the reader is on: tinted, never the grey fill.
+    // On reads as on: a filled pill, not a text tint.
     expect(toggle).toHaveAttribute("data-filter-on", "true");
-    expect(toggle.className).toContain("bg-quinary");
+    expect(toggle.className).toContain("bg-foreground");
     await userEvent.click(
       screen.getByRole("button", { name: "Mark all as read" }),
     );

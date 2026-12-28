@@ -66,9 +66,7 @@ it("prioritizes slow mobile lab paint once, including when a saved device-specif
       {
         pageUrl,
         device: "mobile",
-        rowId: "EX-01",
-        reason:
-          "Chrome UX Report field data was not collected by this public audit.",
+        fieldDataSkipped: true as const,
       },
     ],
   };
@@ -120,8 +118,7 @@ it("joins a home page measurement to rows that name the page without its root sl
   const gap = {
     pageUrl: bare,
     device: "mobile" as const,
-    rowId: "EX-01",
-    reason: skip,
+    fieldDataSkipped: true as const,
   };
   const breakdown = (gaps: (typeof gap)[]) => ({
     passed: 0,
@@ -464,14 +461,14 @@ it("names each recommendation as Core does, and moves a dismissed one from the l
     ),
   ).toEqual(["strategy_action"]);
   // The step that counts the strategy rows counts the ones left.
-  expect(seoStrategyRows(data.strategy, dismissals.has)).toMatchObject({
-    count: 2,
-    places: false,
-  });
-  expect(seoStrategyRows(data.strategy)).toMatchObject({
-    count: 3,
-    places: false,
-  });
+  expect(seoStrategyRows(data.strategy, dismissals.has)).toEqual([
+    { count: 1, places: true },
+    { count: 1, places: false },
+  ]);
+  expect(seoStrategyRows(data.strategy)).toEqual([
+    { count: 2, places: true },
+    { count: 1, places: false },
+  ]);
 });
 
 it("omits promotion places from active and dismissed evidence when includePlaces is false", () => {
@@ -555,4 +552,118 @@ it("omits promotion places from active and dismissed evidence when includePlaces
       includePlaces: false,
     }).map((row) => row.title),
   ).toEqual(["Write a comparison page"]);
+});
+
+it("plans slow lab paint from the SEO bot's recommendation, and keeps the cited-finding dedupe", () => {
+  const data = seoTestWorkspace(),
+    pageUrl = data.pages[0].url,
+    audit = seoTestObservation(data);
+  const verdict = {
+    verdict: "over" as const,
+    source: "lab" as const,
+    vitals: [],
+    over: ["lcp" as const],
+    worst: "poor" as const,
+    trend: {},
+  };
+  // Real visitors are measured, so the legacy rules would plan nothing for this device.
+  const measurement = {
+    device: "mobile" as const,
+    pageUrl,
+    testedUrl: pageUrl,
+    lab: {
+      status: "measured" as const,
+      median: { lcp: 7350, cls: 0, tbt: 18, fcp: 1200, si: 2680 },
+      lighthouse: "13.6.0",
+      ok: 1,
+      runs: 1,
+    },
+    field: {
+      status: "measured" as const,
+      level: "url" as const,
+      url: pageUrl,
+      p75: { lcp: 3000, cls: 0, fcp: null, inp: null, ttfb: null },
+      period: null,
+    },
+  };
+  data.observations = [
+    { ...audit, kind: "audit_full", pageSpeed: [measurement] },
+  ];
+  expect(seoWorklistEvidence(data, undefined, [], t)).toHaveLength(0);
+  data.observations[0].pageSpeed = [
+    {
+      ...measurement,
+      verdict,
+      recommendation: {
+        action: "fixLcp",
+        priority: "low",
+        labLcpMs: 6200,
+        insight: null,
+      },
+    },
+  ];
+  const [row, ...others] = seoWorklistEvidence(data, undefined, [], t);
+  expect(others).toHaveLength(0);
+  expect(row).toMatchObject({ bucket: "low", url: pageUrl });
+  expect(row.title.toLowerCase()).toContain("mobile");
+  expect(row.facts[0]).toContain("6.2 s");
+  expect(row.facts[1]).toBe(t("planning.trace"));
+  // A verdict without a recommendation is the bot's word that there is none.
+  data.observations[0].pageSpeed = [
+    { ...measurement, field: { status: "not_checked" }, verdict },
+  ];
+  expect(seoWorklistEvidence(data, undefined, [], t)).toHaveLength(0);
+  data.observations[0].pageSpeed = [
+    {
+      ...measurement,
+      verdict,
+      recommendation: {
+        action: "retest",
+        priority: "suggestion",
+        labLcpMs: 6200,
+        insight: { detail: "Render delay", action: "Inline the hero" },
+      },
+    },
+  ];
+  expect(seoWorklistEvidence(data, undefined, [], t)).toMatchObject([
+    {
+      bucket: "suggestions",
+      title: "Retest mobile loading",
+      facts: [
+        expect.any(String),
+        "Render delay",
+        "Inline the hero",
+        expect.any(String),
+      ],
+    },
+  ]);
+  const finding = {
+    id: "paint",
+    observationId: audit.id,
+    pageUrl,
+    rowId: "EX-14",
+    device: "mobile" as const,
+    severity: "minor" as const,
+    evidence: [],
+    title: "Slow lab paint",
+    sourceRef: "psi",
+    observedAt: audit.observedAt,
+  };
+  data.findings = [finding];
+  const action = {
+    id: "speed",
+    observationId: audit.id,
+    pageUrl,
+    findingIds: [finding.id],
+    kind: "fix" as const,
+    title: "Reduce mobile LCP",
+    why: "Slow paint",
+    effort: "medium" as const,
+    expectedEffect: "Faster paint",
+    edit: null,
+    taskId: null,
+    status: "recommended" as const,
+    evidence: [],
+  };
+  expect(seoWorklistEvidence(data, undefined, [action], t)).toHaveLength(0);
 });

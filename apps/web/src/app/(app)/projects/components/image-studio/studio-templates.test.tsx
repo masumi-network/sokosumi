@@ -165,6 +165,15 @@ function mount(websiteUrl?: string) {
   );
 }
 
+// A loading Button stays natively enabled and ignores clicks, so `toBeEnabled`
+// alone passes while the click would be dropped.
+async function waitUntilClickable(button: () => HTMLElement) {
+  await waitFor(() => {
+    expect(button()).toBeEnabled();
+    expect(button()).not.toHaveAttribute("aria-disabled");
+  });
+}
+
 function pickTemplate(name: string) {
   fireEvent.click(screen.getByRole("button", { name: "templates" }));
   fireEvent.click(screen.getByRole("button", { name }));
@@ -652,10 +661,9 @@ describe("starting from a template", () => {
     const tone = await screen.findByLabelText("BrandKit.tone");
     await waitFor(() => expect(tone).toBeEnabled());
     fireEvent.change(tone, { target: { value: "Clear and warm" } });
-    const findLogo = () =>
-      fireEvent.click(
-        screen.getByRole("button", { name: "BrandKit.findWebsiteLogo" }),
-      );
+    const findButton = () =>
+      screen.getByRole("button", { name: "BrandKit.findWebsiteLogo" });
+    const findLogo = () => fireEvent.click(findButton());
     findLogo();
     const preview = await screen.findByRole("img", {
       name: "BrandKit.websiteLogoPreview",
@@ -673,11 +681,12 @@ describe("starting from a template", () => {
     expect(preview).not.toBeInTheDocument();
     expect(mocks.saveWebsiteLogo).not.toHaveBeenCalled();
 
+    await waitUntilClickable(findButton);
     findLogo();
     const approve = await screen.findByRole("button", {
       name: "BrandKit.useWebsiteLogo",
     });
-    await waitFor(() => expect(approve).toBeEnabled());
+    await waitUntilClickable(() => approve);
     fireEvent.click(approve);
     await screen.findByText("BrandKit.logoSaved");
     expect(
@@ -1132,6 +1141,57 @@ describe("website brand visuals", () => {
       look: { colors, fonts: ["Georgia"] },
       lookRevision: 2,
     });
+  });
+
+  // A save handler returns early while any brand-kit work is pending, so its
+  // button must say so. An enabled one swallows the click.
+  it("disables saving the look while the website logo is still saving", async () => {
+    const save = Promise.withResolvers<{ logo: string }>();
+    mocks.saveWebsiteLogo.mockClear().mockReturnValueOnce(save.promise);
+    mocks.prepareWebsiteDraft.mockResolvedValueOnce({
+      brandCopy: null,
+      products: null,
+      visual: {
+        logo: "https://blob.example/project/wordmark.png",
+        colors: ["#000000"],
+        fonts: [],
+      },
+    });
+    mocks.loadBrandKit.mockResolvedValueOnce({
+      logo: null,
+      colors: [],
+      fonts: [],
+      summary: "",
+      tone: "",
+      audience: [],
+      approvedLines: [],
+      version: null,
+      lookRevision: 0,
+    });
+    mount("https://ceramics.example");
+    fireEvent.click(screen.getByRole("button", { name: "prepare" }));
+    const review = await screen.findByRole("button", {
+      name: "WebsiteDraft.reviewBrand",
+    });
+    await waitFor(() => expect(review).toBeEnabled());
+    fireEvent.click(review);
+    const useLogo = await screen.findByRole("button", {
+      name: "BrandKit.useWebsiteLogo",
+    });
+    await waitFor(() => expect(useLogo).toBeEnabled());
+    const saveLook = screen.getByRole("button", { name: "BrandKit.saveLook" });
+    await waitFor(() => expect(saveLook).toBeEnabled());
+    fireEvent.click(useLogo);
+    try {
+      await waitFor(() => expect(saveLook).toBeDisabled());
+    } finally {
+      // A failed assertion must not leave the transition pending for later tests.
+      await act(async () =>
+        save.resolve({ logo: "https://blob.example/project/wordmark.png" }),
+      );
+    }
+    await screen.findByText("BrandKit.logoSaved");
+    await waitFor(() => expect(saveLook).toBeEnabled());
   });
 });
 

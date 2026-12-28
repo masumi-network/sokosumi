@@ -51,17 +51,25 @@ export const SEO_LEVER_STEP_KINDS: Record<
   measurement: ["measure"],
 };
 
-const CONTENT_ROW_PREFIXES = new Set(["C", "O", "K", "MC"]);
+const CONTENT_ROW_PREFIXES = new Set(["C", "O", "K", "MC", "VA"]);
+
+/** True for a check about the page's content (its text, its topic, its proof), by the prefix of the check's row. */
+export function seoIsContentRow(rowId: string): boolean {
+  return CONTENT_ROW_PREFIXES.has(rowId.split("-")[0]?.toUpperCase() ?? "");
+}
 const INTERNAL_LINK_ROW_PREFIXES = new Set(["IL"]);
 const AUTHORITY_ROW_PREFIXES = new Set(["BL", "OF", "AU"]);
 const MEASUREMENT_ROW_PREFIXES = new Set(["ME", "GA", "SC"]);
 const AUTHORITY_STRATEGY_KIND =
   /offsite|promote|outreach|director|list|backlink/i;
 
-/** Returns the strategic focus lever owning a plan step kind, if any. */
+/** The strategic focus lever of a plan step: the SEO worker's, else the one owning its kind. */
 export function seoPlanStepLever(
-  kind: PlanStep["kind"] | undefined,
+  step: Pick<PlanStep, "kind" | "lever">,
 ): SeoPlanLeverKey | null {
+  if (step.lever) return step.lever;
+  // Legacy: reports from before seo-bot lever (masumi-network/seo-bot#675). Remove when no shown report predates it.
+  const kind = step.kind;
   if (!kind) return null;
   return (
     SEO_PLAN_LEVERS.find((lever) =>
@@ -71,14 +79,16 @@ export function seoPlanStepLever(
 }
 
 /**
- * Classifies a saved action into one of the 5 strategic focus levers using
- * its plan-step link (when present), decision kind, linked finding rule prefix, and action kind.
+ * Classifies a saved action into one of the 5 strategic focus levers: the SEO worker's lever when the action has
+ * one, else its plan-step link (when present), decision kind, linked finding rule prefix, and action kind.
  */
 export function seoActionLever(
   action: ProjectSeoAction,
   findings: readonly ProjectSeoFinding[],
   stepLeverByActionKey?: ReadonlyMap<string, SeoPlanLeverKey>,
 ): SeoPlanLeverKey {
+  if (action.lever) return action.lever;
+  // Legacy: reports from before seo-bot lever (masumi-network/seo-bot#675). Remove when no shown report predates it.
   const fromPlan = stepLeverByActionKey?.get(seoActionKey(action));
   if (fromPlan) return fromPlan;
   if (action.decision?.kind === "content_opportunity") return "content";
@@ -107,6 +117,8 @@ export function seoActionLever(
 
 /** Classifies a worklist evidence recommendation into one of the 5 strategic focus levers. */
 export function seoEvidenceLever(action: SeoEvidenceAction): SeoPlanLeverKey {
+  if (action.strategy?.lever) return action.strategy.lever;
+  // Legacy: reports from before seo-bot lever (masumi-network/seo-bot#675). Remove when no shown report predates it.
   if (
     action.place ||
     action.strategy?.place ||
@@ -132,7 +144,7 @@ export function seoStepLeverMap(
   const map = new Map<string, SeoPlanLeverKey>();
   if (!planMessage) return map;
   for (const step of [...planMessage.steps, ...planMessage.dismissedSteps]) {
-    const lever = seoPlanStepLever(step.kind);
+    const lever = seoPlanStepLever(step);
     if (!lever) continue;
     for (const action of step.actions) {
       map.set(seoActionKey(action), lever);
@@ -365,6 +377,46 @@ export interface SeoPlanMessageStep extends PlanStep {
   state: "done" | "started" | "open";
 }
 
+/**
+ * Why a step is in the plan, as short tags: the worker rated it high, or every action behind it is low effort.
+ * Both come from the audit's own data; a step with neither shows no tag.
+ */
+export function seoPlanStepReasons(
+  step: Pick<SeoPlanMessageStep, "priority" | "actions">,
+): ("highPriority" | "quickFix")[] {
+  return [
+    step.priority === "high" ? ("highPriority" as const) : null,
+    step.actions.length > 0 &&
+    step.actions.every((action) => action.effort === "low")
+      ? ("quickFix" as const)
+      : null,
+  ].filter((reason) => reason !== null);
+}
+
+/**
+ * Why an action is outside the plan, where the worker said so: the plan left the action's focus area out for
+ * now. The text is the worker's own reason for the area. Null for an action a plan step names, and for an
+ * area the plan holds or did not weigh.
+ *
+ * An action whose area the plan does hold is later work: the plan's steps come first. It gets the step count.
+ */
+export function seoActionHeldReason(
+  data: Pick<ProjectSeoWorkspace, "observations" | "findings">,
+  action: ProjectSeoAction,
+): { kind: "area"; why: string } | { kind: "later"; steps: number } | null {
+  const plan = data.observations.find(
+    (row) => row.id === action.observationId,
+  )?.auditPlan;
+  if (!plan || plan.steps.some((step) => step.actionIds.includes(action.id)))
+    return null;
+  const lever = seoActionLever(action, data.findings);
+  const weighed = plan.levers?.find((row) => row.lever === lever);
+  if (!weighed) return null;
+  return weighed.status === "not_now"
+    ? { kind: "area", why: weighed.why }
+    : { kind: "later", steps: plan.steps.length };
+}
+
 function seoPlanStepTarget(
   report: Pick<Report, "id" | "auditPlanAudience">,
   stepIndex: number,
@@ -435,10 +487,16 @@ export function seoPlanLead(
   const brief = thesis?.trim();
   if (brief) {
     const own = (text: string) => (text && text !== brief ? text : "");
+    // The worker's code openings ("The audit checked N pages." / "Follow these N steps in order.") say nothing
+    // about the thesis above them, so under a thesis they are left out.
     return {
       lead: brief,
-      summaryRest: own(cleanSummary),
-      directionRest: own(cleanStrategy),
+      summaryRest: MECHANICAL_SUMMARY.test(cleanSummary)
+        ? ""
+        : own(cleanSummary),
+      directionRest: MECHANICAL_STRATEGY.test(cleanStrategy)
+        ? ""
+        : own(cleanStrategy),
     };
   }
   const evidence = seoPlanSentences(cleanSummary, 1);

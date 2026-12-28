@@ -179,6 +179,7 @@ export function ContractsTable({
   const [isPending, startTransition] = useTransition();
   const [appliedFilters, setAppliedFilters] = useQueryStates(
     enterpriseContractFilterParsers,
+    { shallow: false },
   );
   const [prevAppliedSlug, setPrevAppliedSlug] = useState(
     appliedFilters.organizationSlug,
@@ -294,7 +295,7 @@ export function ContractsTable({
           <Button
             type="button"
             onClick={applyFilters}
-            disabled={isPending}
+            loading={isPending}
             className="w-full sm:w-auto"
           >
             {t("Filters.apply")}
@@ -310,7 +311,6 @@ export function ContractsTable({
         tableHeaderClassName="bg-card-background"
         showPagination={contracts.length > 10}
         showRowsPerPage={false}
-        enableRowSelection={false}
         initialPageSize={10}
       />
     </div>

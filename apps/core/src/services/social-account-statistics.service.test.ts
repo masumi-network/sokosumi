@@ -45,6 +45,7 @@ import {
   listSocialAccountStatistics,
   listSuggestedPostingTimes,
   refreshSocialAccountStatistics,
+  selectDueXPostIdsForRefresh,
 } from "./social-account-statistics.service";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
@@ -406,7 +407,7 @@ describe("Social account statistics", () => {
     mocks.storedPosts.mockResolvedValue([
       {
         externalId: providerPost.externalId,
-        metrics: { ...metrics, likes: 7 },
+        metrics: { ...metrics, likes: 7, clicks: 14 },
         additionalMetrics: [],
       },
     ]);
@@ -433,14 +434,14 @@ describe("Social account statistics", () => {
         contentType: "video",
         postKind: "quote",
         media,
-        metrics: { impressions: 0, likes: 7 },
+        metrics: { impressions: 0, likes: 7, clicks: 14 },
       });
     }
     expect(mocks.published).toHaveBeenCalledWith(
       expect.objectContaining({
         data: {
           statistics: expect.objectContaining({
-            metrics: { ...metrics, impressions: 0, likes: 7 },
+            metrics: { ...metrics, impressions: 0, likes: 7, clicks: 14 },
           }),
         },
       }),
@@ -1021,5 +1022,162 @@ describe("listSuggestedPostingTimes", () => {
       },
     });
     expect(mocks.provider).not.toHaveBeenCalled();
+  });
+});
+
+describe("cost-minimal X sync age-decay and incremental head refresh", () => {
+  const now = new Date("2026-12-14T12:00:00.000Z");
+  const hoursAgo = (hours: number) =>
+    new Date(now.getTime() - hours * 3_600_000);
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+
+  it("filters stored X posts by age-decay tiers (0-3d, 4-14d, 15-30d, >30d frozen) and excludes reposts", () => {
+    const due = selectDueXPostIdsForRefresh(
+      [
+        // 0-3d: due at >= 18h
+        {
+          externalId: "1001",
+          publishedAt: daysAgo(1),
+          fetchedAt: hoursAgo(18),
+          postKind: "post",
+        },
+        // 0-3d: skipped at 17h
+        {
+          externalId: "1002",
+          publishedAt: daysAgo(2),
+          fetchedAt: hoursAgo(17),
+          postKind: "post",
+        },
+        // 0-3d: fresh post (fetchedAt <= publishedAt) is due
+        {
+          externalId: "1003",
+          publishedAt: hoursAgo(2),
+          fetchedAt: hoursAgo(2),
+          postKind: "quote",
+        },
+        // 4-14d: skipped at 71h
+        {
+          externalId: "1004",
+          publishedAt: daysAgo(7),
+          fetchedAt: hoursAgo(71),
+          postKind: "post",
+        },
+        // 4-14d: due at 72h
+        {
+          externalId: "1005",
+          publishedAt: daysAgo(10),
+          fetchedAt: hoursAgo(72),
+          postKind: "post",
+        },
+        // 15-30d: skipped at 167h
+        {
+          externalId: "1006",
+          publishedAt: daysAgo(20),
+          fetchedAt: hoursAgo(167),
+          postKind: "post",
+        },
+        // 15-30d: due at 168h (7d)
+        {
+          externalId: "1007",
+          publishedAt: daysAgo(25),
+          fetchedAt: hoursAgo(168),
+          postKind: "post",
+        },
+        // >30d: frozen even if last fetched 300h ago
+        {
+          externalId: "1008",
+          publishedAt: daysAgo(31),
+          fetchedAt: hoursAgo(300),
+          postKind: "post",
+        },
+        // Reposts are excluded
+        {
+          externalId: "1009",
+          publishedAt: daysAgo(1),
+          fetchedAt: hoursAgo(24),
+          postKind: "repost",
+        },
+      ],
+      now,
+    );
+
+    expect(due).toEqual(["1001", "1003", "1005", "1007"]);
+  });
+
+  it("passes xIncrementalSync with max sinceId and due refreshIds on steady-state X head sync and stamps today's fetchedAt", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(now);
+      mocks.posts
+        .mockResolvedValueOnce([
+          { externalId: "1900000000000000005" },
+          { externalId: "1900000000000000012" },
+          { externalId: "1900000000000000009" },
+        ])
+        .mockResolvedValueOnce([
+          {
+            externalId: "1900000000000000012",
+            publishedAt: daysAgo(1),
+            fetchedAt: hoursAgo(24),
+            postKind: "post",
+          },
+          {
+            externalId: "1900000000000000005",
+            publishedAt: daysAgo(6),
+            fetchedAt: hoursAgo(48),
+            postKind: "post",
+          },
+        ]);
+      mocks.provider.mockResolvedValue({
+        accountMetrics: [{ ...metric, key: "followers_count", value: 1520 }],
+        subscriptionType: null,
+        accountError: null,
+        posts: [
+          {
+            ...providerPost,
+            externalId: "1900000000000000012",
+            publishedAt: daysAgo(1).toISOString(),
+          },
+        ],
+        nextCursor: null,
+        historyError: null,
+        metricWarning: null,
+      });
+
+      await refreshSocialAccountStatistics({
+        ...scope,
+        connectionId,
+        userId: "social-performance-sync",
+        refreshHead: true,
+      });
+
+      expect(mocks.provider).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "x",
+          includeProfile: true,
+          xIncrementalSync: {
+            sinceId: "1900000000000000012",
+            refreshIds: ["1900000000000000012"],
+          },
+        }),
+      );
+      // Snapshot & upserted post get today's UTC fetchedAt (not the stale historyFetchedAt).
+      expect(mocks.snapshot).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          connectionId,
+          fetchedAt: now,
+        }),
+      );
+      expect(mocks.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({
+            fetchedAt: now,
+          }),
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

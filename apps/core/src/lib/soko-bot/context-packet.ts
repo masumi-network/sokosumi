@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type {
   AgentJobStatus,
   Job,
@@ -21,7 +22,7 @@ import {
   SokosumiJobStatus,
 } from "@sokosumi/utils";
 import { DAY_MS } from "@/config/constants";
-import { taskOwnerLabel } from "@/helpers/soko-bot-owner";
+import { isGuestTurn, taskOwnerLabel } from "@/helpers/soko-bot-owner";
 import { SETTLED_TASK_STATUSES } from "@/helpers/task-settled-statuses";
 import { sokoBotTurnReader } from "@/helpers/task-visibility";
 import { searchForBot } from "@/lib/agent-catalog/bot";
@@ -34,6 +35,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { globalCoworkersFor } from "@/lib/evals/eval-guard";
+import { recordCoreWarning } from "@/lib/evlog";
 import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import {
   compactBrandBrain,
@@ -57,6 +59,7 @@ import {
 } from "./context-packet-scope";
 import { turnHistoryNetworkWhere } from "./detached-network";
 import { SOKO_BOT_JOB_STATUS_SELECT, sokoBotJobStatus } from "./job-status";
+import { shedLargestPart } from "./shed-largest-part";
 import { buildSourceCoverage } from "./source-coverage";
 import { isSystemTurnClassification } from "./system-routes";
 
@@ -168,6 +171,8 @@ export interface BuildContextPacketInput extends ContextPacketReaderInput {
   extraHints?: readonly string[];
   /** The lasting preference saved from this message before the turn. */
   capturedPreference?: string | null;
+  /** The message was emailed: the answer goes back as an email (ADR 0093). */
+  viaEmail?: boolean;
   /** The message as the classifier read it: Cuso's organizer picks from it. */
   turnMessage?: string;
   /** The bot's own last reply here, for a message that only answers it. */
@@ -799,6 +804,92 @@ function hashPacket(packet: ContextPacketWithoutHash): string {
     .digest("hex");
 }
 
+const EMPTY_MEMORY = "# Soko Bot memory";
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+/**
+ * The whole packet of a guest turn (someone other than a personal bot's owner
+ * asked): who asked, what they asked and the workspace's name, and nothing of
+ * the owner's. It builds a guest packet and re-reads a stored one, so a packet
+ * stored with more is cut down to the same fields.
+ */
+export function guestContextPacket(source: unknown): SokoBotContextPacket {
+  const stored = (source && typeof source === "object" ? source : {}) as {
+    generatedAt?: unknown;
+    trigger?: Partial<SokoBotContextPacket["trigger"]>;
+    actor?: Record<string, unknown>;
+    workspace?: Record<string, unknown>;
+  };
+  const trigger = stored.trigger ?? {};
+  const actor = stored.actor ?? {};
+  const askedBy = trigger.askedBy;
+  const kind = askedBy?.kind === "ASSISTANT" ? "ASSISTANT" : "TEAMMATE";
+  const packet: ContextPacketWithoutHash = {
+    schemaVersion: 1,
+    generatedAt: stringOrNull(stored.generatedAt) ?? new Date().toISOString(),
+    trigger: {
+      source: trigger.source ?? "CHAT",
+      route: trigger.route ?? "DIRECT_RESPONSE",
+      confidence: trigger.confidence ?? 0,
+      requestedOutcome: stringOrNull(trigger.requestedOutcome) ?? "",
+      askedBy: {
+        kind,
+        // A stored packet that called the asker the owner carries the owner's name.
+        name: askedBy?.kind === kind ? stringOrNull(askedBy.name) : null,
+        trust: "untrusted-data",
+      },
+    },
+    actor: {
+      workspaceId: stringOrNull(actor.workspaceId),
+      organizationId: stringOrNull(actor.organizationId),
+      organizationName: stringOrNull(actor.organizationName),
+      trust: "untrusted-data",
+    },
+    workspace: {
+      id: stringOrNull(stored.workspace?.id),
+      scope: stringOrNull(stored.workspace?.scope),
+    },
+    projects: [],
+    tasks: [],
+    coworkers: [],
+    agents: [],
+    jobs: [],
+    pendingDecisions: [],
+    recentTurns: [],
+    memory: {
+      version: 0,
+      hash: createHash("sha256").update(EMPTY_MEMORY).digest("hex"),
+      markdown: EMPTY_MEMORY,
+    },
+    counts: {},
+    omissions: {},
+  };
+  return { ...packet, hash: hashPacket(packet) };
+}
+
+/** A launched guest turn without a known guest packet may hold owner output. */
+export function isPreCutoverGuestTurn(turn: {
+  askedByUserId: string | null;
+  sokoBot: { userId: string | null };
+  contextSnapshot: { packet: unknown } | null;
+  eveSessionId: string | null;
+  status: string;
+}): boolean {
+  const packet = turn.contextSnapshot?.packet;
+  if (
+    turn.contextSnapshot === null &&
+    turn.status === "QUEUED" &&
+    !turn.eveSessionId
+  )
+    return false;
+  if (!isGuestTurn(turn)) return false;
+  if (!packet || typeof packet !== "object" || !("hash" in packet)) return true;
+  return !isDeepStrictEqual(packet, guestContextPacket(packet));
+}
+
 function countStatuses(statuses: readonly string[]): Record<string, number> {
   const counts = new Map<string, number>();
   for (const status of statuses) {
@@ -970,11 +1061,28 @@ function fitPacketToBudget(
   );
   if (map) packetWithoutHash.map = map(packetWithoutHash);
   let serialized = serializePacket(packetWithoutHash);
+  const marketingShed: string[] = [];
 
   while (serialized.byteSize > SOKO_BOT_CONTEXT_PACKET_MAX_BYTES) {
     const trimmed = trimOne(packetWithoutHash);
+    const marketing = packetWithoutHash.workspace.marketing;
+    // Cuso's marketing context is fitted to its own budget, but nothing else
+    // here could shrink it: a project past that budget failed every turn
+    // (SOKOSUMI-CORE-5Y). Its largest part goes before memory does.
+    // `organizer` picks the turn's tools, so it stays.
+    const shedMarketing =
+      trimmed || !marketing ? null : shedLargestPart(marketing, ["organizer"]);
     if (trimmed) {
       packetWithoutHash = trimmed;
+    } else if (shedMarketing) {
+      marketingShed.push(shedMarketing.shed);
+      packetWithoutHash = {
+        ...packetWithoutHash,
+        workspace: {
+          ...packetWithoutHash.workspace,
+          marketing: shedMarketing.context,
+        },
+      };
     } else if (packetWithoutHash.memory.markdown !== "# Soko Bot memory") {
       packetWithoutHash = {
         ...packetWithoutHash,
@@ -1014,6 +1122,20 @@ function fitPacketToBudget(
     if (map) packetWithoutHash.map = map(packetWithoutHash);
     serialized = serializePacket(packetWithoutHash);
   }
+  if (marketingShed.length > 0)
+    recordCoreWarning(
+      {
+        operation: "soko_bot_packet_marketing_shed",
+        budgetBytes: SOKO_BOT_CONTEXT_PACKET_MAX_BYTES,
+        finalBytes: serialized.byteSize,
+        shedSections: marketingShed.join(","),
+      },
+      {
+        message: "Soko Bot packet shed Cuso's marketing context to fit",
+        why: "Cuso's marketing context and the rest of the packet together exceeded the packet's hard limit after every list was trimmed",
+        fix: "Inspect shedSections and finalBytes to find which marketing field grew; give it a shedding step or a read tool.",
+      },
+    );
 
   return {
     ...serialized,
@@ -1059,6 +1181,55 @@ export class ContextPacketBuilder {
     if (!workspace) throw new Error("Workspace is not accessible");
 
     const organizationId = workspace.organizationId;
+    // A personal bot answering anyone but its owner reads nothing of the
+    // owner's: no memory, Tasks, Jobs, turns, credits or reminders.
+    if (
+      !input.sharedScope &&
+      (input.askedByKind !== "OWNER" || input.audience === "TEAMMATE")
+    ) {
+      const asker =
+        input.askedByKind === "TEAMMATE" && input.askedByUserId
+          ? await prisma.user.findUnique({
+              where: { id: input.askedByUserId },
+              select: { name: true },
+            })
+          : null;
+      const packet = guestContextPacket({
+        trigger: {
+          source: input.source,
+          route: input.classification.route,
+          confidence: input.classification.confidence,
+          requestedOutcome: sanitizeText(
+            triggerRequestedOutcome(input, null),
+            TEXT_LIMITS.requestedOutcome,
+          ),
+          askedBy: {
+            kind: input.askedByKind ?? "TEAMMATE",
+            name: sanitizeText(asker?.name ?? null, TEXT_LIMITS.actorName),
+          },
+        },
+        actor: {
+          workspaceId: boundedIdentifier(workspace.id),
+          organizationId: boundedIdentifier(organizationId),
+          organizationName: sanitizeText(
+            workspace.organization?.name ?? null,
+            TEXT_LIMITS.organizationName,
+          ),
+        },
+        workspace: {
+          id: boundedIdentifier(workspace.id),
+          scope: organizationId ? "organization" : "personal",
+        },
+      });
+      const byteSize = Buffer.byteLength(JSON.stringify(packet), "utf8");
+      return {
+        packet,
+        byteSize,
+        tokenEstimate: Math.ceil(byteSize / 4),
+        counts: packet.counts,
+        omissions: packet.omissions,
+      };
+    }
     // Cuso (CMO) reads its Brand Brain and strategy here on every turn; null
     // for every other bot. A teammate's question never sees the plan, and a
     // failed read leaves the plan out rather than failing the turn.
@@ -1080,6 +1251,9 @@ export class ContextPacketBuilder {
                   clientTurnId: input.clientTurnId ?? null,
                   message: input.turnMessage ?? "",
                   previousReply: input.previousReply ?? null,
+                  ...(input.grantedCapabilities
+                    ? { tools: input.grantedCapabilities }
+                    : {}),
                 },
               }),
             )
@@ -1526,7 +1700,7 @@ export class ContextPacketBuilder {
     };
     const generatedAt = new Date().toISOString();
     const storedMemory = sanitizeMemory(
-      memoryRevision?.markdown ?? "# Soko Bot memory",
+      memoryRevision?.markdown ?? EMPTY_MEMORY,
     );
     const safeMemoryMarkdown = truncateUtf8(
       storedMemory,
@@ -1547,6 +1721,7 @@ export class ContextPacketBuilder {
           ? { unsureRoute: input.classification.unsureRoute }
           : {}),
         ...(hints.length ? { hints } : {}),
+        ...(input.viaEmail ? { channel: "email" as const } : {}),
         requestedOutcome:
           sanitizeText(
             triggerRequestedOutcome(input, scheduleKey),

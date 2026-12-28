@@ -1,6 +1,6 @@
 "use client";
 
-import { CornerDownRight, Lock, Users } from "lucide-react";
+import { Lock, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   ROOM_COMPOSER_TEXTAREA_CLASSNAME,
@@ -21,16 +21,13 @@ function SeoPromptChips({
   prompts,
   onPick,
   hidden,
-  outside = false,
   scrollable = false,
 }: {
   prompts: readonly SeoChatPrompt[];
   onPick: (question: string) => void;
   /** The reader types: the chips fade out and their row closes; an empty field brings them back. */
   hidden: boolean;
-  /** Placed above a compact inline composer card instead of inflating the input box itself. */
-  outside?: boolean;
-  /** Keep chips on a single horizontally scrollable row in narrow sheet panels. */
+  /** The narrow sheet panel: the one row of chips has no "Try asking" label before it. */
   scrollable?: boolean;
 }) {
   const t = useTranslations("App.Seo");
@@ -53,25 +50,15 @@ function SeoPromptChips({
           key={prompts.join()}
           role="group"
           aria-label={t("chat.suggestions")}
-          className={cn(
-            "content-rise",
-            !scrollable &&
-              (outside ? "space-y-1.5 pb-1.5" : "space-y-1.5 px-4 pt-3 pb-1"),
-          )}
+          className="content-rise"
         >
-          {!scrollable ? (
-            <p className="text-muted-foreground text-2xs px-0.5 font-medium">
-              {t("chat.tryAsking")}
-            </p>
-          ) : null}
-          <div
-            className={cn(
-              "flex gap-1.5",
-              scrollable
-                ? "app-scrollbar flex-nowrap overflow-x-auto pb-2 [scrollbar-width:none]"
-                : "flex-wrap",
-            )}
-          >
+          {/* One row on every surface: more chips than fit scroll sideways, so the thread keeps its height. */}
+          <div className="app-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 py-1.5 pb-2 [scrollbar-width:none]">
+            {!scrollable ? (
+              <p className="text-muted-foreground text-2xs shrink-0 px-0.5 font-medium whitespace-nowrap">
+                {t("chat.tryAsking")}
+              </p>
+            ) : null}
             {prompts.map((prompt) => (
               <button
                 key={prompt}
@@ -79,14 +66,10 @@ function SeoPromptChips({
                 // A quiet pill. On a phone an invisible band widens the hit area to 40px.
                 className={cn(
                   "bg-card-background border-border hover:bg-card-background-hover hover:border-control-border text-foreground focus-visible:ring-ring press relative inline-flex min-h-7 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']",
-                  scrollable ? "shrink-0 whitespace-nowrap" : "max-w-full",
+                  "shrink-0 whitespace-nowrap",
                 )}
                 onClick={() => onPick(t(`agent.prompts.${prompt}`))}
               >
-                <CornerDownRight
-                  aria-hidden
-                  className="text-muted-foreground size-3 shrink-0"
-                />
                 <span>{t(`agent.prompts.${prompt}`)}</span>
               </button>
             ))}
@@ -106,8 +89,9 @@ export function SeoChatComposer({
   busy = false,
   sharing,
   prompts = [],
-  compact = false,
   scrollableChips = false,
+  errorId,
+  invalid = false,
 }: {
   inputId: string;
   value: string;
@@ -117,10 +101,12 @@ export function SeoChatComposer({
   sharing: "organization" | "personal";
   /** Shown in the card while the field is empty. */
   prompts?: readonly SeoChatPrompt[];
-  /** Compact layout: keeps suggested questions outside the input card and tightens editor height. */
-  compact?: boolean;
-  /** Keep suggested prompt chips on one horizontally scrollable row (used in the floating sheet). */
+  /** Leave the "Try asking" label off the one row of suggested prompt chips (used in the floating sheet). */
   scrollableChips?: boolean;
+  /** ID of the visible error alert describing a failed send, wired into aria-describedby. */
+  errorId?: string;
+  /** Marks the question field invalid while an error alert is shown. */
+  invalid?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const Sharing = sharing === "organization" ? Users : Lock;
@@ -140,7 +126,6 @@ export function SeoChatComposer({
       hidden={Boolean(value)}
       prompts={prompts}
       onPick={pickPrompt}
-      outside={compact}
       scrollable={scrollableChips}
     />
   );
@@ -156,8 +141,7 @@ export function SeoChatComposer({
         attachments={[]}
         onRemoveAttachment={() => {}}
         removeAttachmentLabel={(name) => name}
-        aboveCard={compact ? chips : undefined}
-        aboveEditor={compact ? undefined : chips}
+        aboveCard={chips}
         isSending={busy}
         sendDisabled={!value.trim()}
         sendAriaLabel={t("chat.send")}
@@ -176,23 +160,24 @@ export function SeoChatComposer({
                 )}
               </span>
             </span>
-            {compact ? (
-              <span className="text-muted-foreground">
-                {"· "}
-                {t("chat.usagePricing")}
-              </span>
-            ) : null}
+            <span className="text-muted-foreground">
+              {"· "}
+              {t("chat.usagePricing")}
+            </span>
           </span>
         }
       >
         <Textarea
           id={inputId}
           aria-label={t("chat.question")}
-          aria-describedby={`${inputId}-sharing`}
+          aria-invalid={invalid || undefined}
+          aria-describedby={
+            errorId ? `${errorId} ${inputId}-sharing` : `${inputId}-sharing`
+          }
           placeholder={t("chat.placeholder")}
           className={cn(
             ROOM_COMPOSER_TEXTAREA_CLASSNAME,
-            compact && "min-h-10 py-2.5 md:py-2.5",
+            "min-h-10 py-2.5 md:py-2.5",
           )}
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -240,11 +225,6 @@ export function SeoChatComposer({
           required
         />
       </RoomMessageComposer>
-      {!compact ? (
-        <p className="text-muted-foreground pb-2 text-xs">
-          {t("chat.usagePricing")}
-        </p>
-      ) : null}
       {/* Hidden text still describes the field, and is not read a second time. */}
       <p id={`${inputId}-sharing`} hidden>
         {t(sharing === "organization" ? "chat.shared" : "chat.private")}

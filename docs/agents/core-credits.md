@@ -36,6 +36,10 @@ It always throws the original error, so the transaction's retry sees a conflict.
 
 The caller keeps who may spend, the price, the transaction and its own receipt. All application payers use this entry point. Record the previous payer's result, rows and statements when changing its writer (`src/services/competitor-check-spend.postgres.test.ts`).
 
+## Balance
+
+What is left in a bucket is `amount - "consumedCents"`. The trigger `credit_consumption_consumed_cents` keeps `consumedCents` equal to the sum of the bucket's consumptions in the writer's transaction, on insert and delete, cascades included. It refuses an update of a consumption's `amount` or `bucketId` and of a bucket's `id` (`feature_not_supported`): correct a consumption by deleting it and inserting another. Read a balance from the column and never write it from the application; sum `credit_consumption` only for a dated figure such as a period's usage. A write that takes several buckets locks them in spend order (`creditBucketSpendOrderSql`), as a spend does, so two writers cannot deadlock on them. `src/lib/credits/consumed-cents.postgres.test.ts` checks the column after every writer and every delete cascade, and that those updates are refused.
+
 ## Preprod costs no credits
 
 `src/lib/credits/policy.ts` is the one place that tells the Networks apart; `src/lib/db/__tests__/credits-network-branch.test.ts` fails on a second Network comparison in a payer or reader.

@@ -1,4 +1,6 @@
+import type { ChatRoom } from "@sokosumi/core-client";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -7,7 +9,10 @@ import {
 } from "@testing-library/react";
 import Link from "next/link";
 import type { ComponentProps } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { publishMembershipVisibleRooms } from "@/components/chat/membership-visible-rooms-store";
 import { Sidebar, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { SIDEBAR_ROW_LINK_CLASS } from "@/components/ui/sidebar-classes";
 import { SIDEBAR_COMPACT_MEDIA_QUERY } from "@/lib/ui-preferences/sidebar-state";
@@ -35,9 +40,14 @@ beforeEach(() => {
     pathname = new URL(href, window.location.origin).pathname;
   });
   localStorage.clear();
+  publishMembershipVisibleRooms(
+    [workspaceRoom("test", SCOPE.organizationId)],
+    SCOPE.organizationId,
+  );
   pathname = "/chat/rooms/test";
   mobile = false;
   compact = false;
+  sidebarAlreadyCompact = false;
   vi.spyOn(window, "matchMedia").mockImplementation(
     (query) =>
       ({
@@ -49,6 +59,32 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+function workspaceRoom(id: string, organizationId: string): ChatRoom {
+  return {
+    id,
+    organizationId,
+    kind: "channel",
+    discoverability: "public",
+    myAccess: "member",
+    coworkerMembers: [],
+    sokoBotMembers: [],
+  } as unknown as ChatRoom;
+}
+
+let sidebarAlreadyCompact = false;
+vi.mock("@/components/ui/sidebar", async (importOriginal) => {
+  const sidebar =
+    await importOriginal<typeof import("@/components/ui/sidebar")>();
+  return {
+    ...sidebar,
+    useSidebar: () => {
+      const context = sidebar.useSidebar();
+      return sidebarAlreadyCompact
+        ? { ...context, isCompact: true, open: false }
+        : context;
+    },
+  };
+});
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
   useRouter: () => ({ prefetch: vi.fn(), push: pushMock }),
@@ -102,7 +138,7 @@ function Shell({ railProps }: { railProps: RailProps }) {
       <output>{open || openMobile ? "open" : "closed"}</output>
       {!mobile && <GlobalRail {...railProps} />}
       <Sidebar>
-        {mobile && <GlobalRail mobile />}
+        {mobile && <GlobalRail mobile mailboxes={railProps.mailboxes} />}
         <SidebarContextPanel
           chats={
             <>
@@ -138,6 +174,28 @@ function Fixture({ railProps = { scope: SCOPE } }: { railProps?: RailProps }) {
   );
 }
 
+// The rail has its own Suspense boundary, so it can first hydrate after the
+// provider's layout effects have already read the compact media query.
+it("hydrates the server rail when the sidebar is already compact", async () => {
+  const container = document.createElement("div");
+  container.innerHTML = renderToString(<Fixture />);
+  document.body.append(container);
+  sidebarAlreadyCompact = true;
+  const onRecoverableError = vi.fn();
+
+  const root = await act(async () =>
+    hydrateRoot(container, <Fixture />, { onRecoverableError }),
+  );
+
+  expect(onRecoverableError).not.toHaveBeenCalled();
+  // Once hydrated, the compact rail takes over.
+  expect(
+    within(container).getByRole("button", { name: "groups.marketing" }),
+  ).toBeInTheDocument();
+  act(() => root.unmount());
+  container.remove();
+});
+
 it("opens the desktop destination and preserves the composer draft", () => {
   const { rerender } = render(<Fixture />);
   const composer = screen.getByRole("textbox", { name: "Composer" });
@@ -150,9 +208,9 @@ it("opens the desktop destination and preserves the composer draft", () => {
   expect(screen.getByRole("status")).toHaveTextContent("open");
   expect(marketing).toHaveAttribute("data-panel-active");
   expect(marketing).toHaveAttribute("aria-current", "location");
-  const chats = screen.getByRole("button", { name: "chats" });
+  const chats = screen.getByRole("link", { name: "chats" });
   expect(chats).not.toHaveAttribute("aria-current");
-  expect(chats).toHaveAttribute("aria-pressed", "false");
+  expect(chats).toHaveAttribute("href", "/chat/rooms/test");
   expect(marketing).toHaveClass("bg-sidebar-accent");
   expect(marketing).not.toHaveClass("border-sidebar-border");
   expect(screen.getByText("marketing links")).toBeVisible();
@@ -201,8 +259,8 @@ it("keeps Chats out of the phone rail and provides an All chats destination", ()
   const drawer = screen.getByRole("dialog");
   expect(within(drawer).queryByRole("button", { name: "chats" })).toBeNull();
   const rail = within(drawer).getByRole("navigation");
-  // Work, Calendar, Records, Company, Marketing and the close control.
-  expect(within(rail).getAllByRole("button")).toHaveLength(6);
+  // Work, Calendar, Records, Company, Marketing.
+  expect(within(rail).getAllByRole("button")).toHaveLength(5);
   expect(
     within(drawer).getByRole("link", { name: "allChats" }),
   ).toHaveAttribute("href", "/chat/rooms");
@@ -236,7 +294,8 @@ it("keeps compact icon clicks on the page and closes the overlay when a row comm
   expect(marketing).not.toHaveAttribute("data-panel-active");
 });
 
-it("hands keyboard focus directly to the open Chats panel", async () => {
+it("hands keyboard focus directly to the open compact Chats panel", async () => {
+  compact = true;
   render(<Fixture />);
   fireEvent.click(screen.getByRole("button", { name: "chats" }), {
     detail: 0,
@@ -256,7 +315,7 @@ it("keeps rail icons distinct from destination icons except Work", () => {
 it("starts unknown and Home routes in Chats with Home first", () => {
   pathname = "/chat";
   render(<Fixture />);
-  const chats = screen.getByRole("button", { name: "chats" });
+  const chats = screen.getByRole("link", { name: "chats" });
   expect(chats).toHaveAttribute("aria-current", "location");
   fireEvent.click(chats);
   const [home] = within(
@@ -336,4 +395,122 @@ it("uses panel controls until the loading shell has a workspace scope", () => {
 
   expect(pathname).toBe("/chat/rooms/test");
   expect(screen.getByText("marketing links")).toBeVisible();
+});
+
+it("reopens the last chat from Chats after another section and a reload", () => {
+  const { rerender, unmount } = render(<Fixture />);
+  pathname = "/company/holidays";
+  rerender(<Fixture />);
+  unmount();
+  render(<Fixture />);
+
+  fireEvent.click(screen.getByLabelText("chats"));
+
+  expect(pathname).toBe("/chat/rooms/test");
+  expect(screen.getByText("Room list")).toBeVisible();
+});
+
+it("keeps the workspace's last chat when an Elsewhere room of another workspace opens", () => {
+  const { rerender } = render(<Fixture />);
+  pathname = "/chat/rooms/elsewhere";
+  rerender(<Fixture />);
+  pathname = "/company";
+  rerender(<Fixture />);
+
+  expect(screen.getByRole("link", { name: "chats" })).toHaveAttribute(
+    "href",
+    "/chat/rooms/test",
+  );
+});
+
+it.each([
+  ["nothing to open or manage", false, [], false],
+  [
+    "a Mailbox to open",
+    true,
+    [
+      {
+        id: "mb-1",
+        displayName: "Support",
+        address: "support@mail.test",
+        unreadThreadCount: 0,
+      },
+    ],
+    false,
+  ],
+  ["only Mailboxes to manage", true, [], true],
+])(
+  "gives Mailboxes a section by what the reader has: %s",
+  (_, open, openable, manages) => {
+    const mailboxes = { openable, manages };
+    render(<Fixture railProps={{ mailboxes }} />);
+
+    const rail = screen.getByRole("navigation");
+    const labels = within(rail)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    const calendar = labels.indexOf("groups.calendar");
+    expect(labels[calendar + 1]).toBe(
+      open ? "groups.mailboxes" : "groups.records",
+    );
+    if (open) {
+      fireEvent.click(
+        within(rail).getByRole("button", { name: "groups.mailboxes" }),
+      );
+      expect(pushMock).toHaveBeenLastCalledWith("/mailboxes");
+    }
+  },
+);
+
+it.each([false, true])(
+  "marks Mailboxes with a dot, and no number, while one has unread mail (phone: %s)",
+  (phone) => {
+    mobile = phone;
+    const rail = (unreadThreadCount: number) => ({
+      mailboxes: {
+        openable: [
+          {
+            id: "mb-1",
+            displayName: "Support",
+            address: "support@mail.test",
+            unreadThreadCount: 0,
+          },
+          {
+            id: "mb-2",
+            displayName: "Sales",
+            address: "sales@mail.test",
+            unreadThreadCount,
+          },
+        ],
+        manages: false,
+      },
+    });
+    const { rerender } = render(<Fixture railProps={rail(12)} />);
+    if (phone)
+      fireEvent.click(screen.getByRole("button", { name: "Open drawer" }));
+    const icon = screen.getByRole("button", {
+      name: "groups.mailboxes, unreadMail",
+    });
+    expect(icon.querySelector(".rounded-full")).not.toBeNull();
+    expect(icon).not.toHaveTextContent("12");
+
+    rerender(<Fixture railProps={rail(0)} />);
+    expect(
+      screen
+        .getByRole("button", { name: "groups.mailboxes" })
+        .querySelector(".rounded-full"),
+    ).toBeNull();
+  },
+);
+
+it("shows the phone rail's Mailboxes icon to a manager who can open none", () => {
+  mobile = true;
+  render(
+    <Fixture railProps={{ mailboxes: { openable: [], manages: true } }} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open drawer" }));
+
+  expect(
+    screen.getByRole("button", { name: "groups.mailboxes" }),
+  ).toBeInTheDocument();
 });

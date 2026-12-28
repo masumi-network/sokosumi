@@ -7,11 +7,16 @@ import { cn } from "@/lib/utils"
 function Table({
   className,
   containerClassName,
+  containerProps,
   ...props
-}: React.ComponentProps<"table"> & { containerClassName?: string }) {
+}: React.ComponentProps<"table"> & {
+  containerClassName?: string
+  containerProps?: Omit<React.ComponentProps<"div">, "className">
+}) {
   return (
     <div
       data-slot="table-container"
+      {...containerProps}
       className={cn(
         "app-scrollbar relative w-full overflow-x-auto",
         containerClassName
@@ -51,7 +56,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "hover:bg-accent data-[state=selected]:bg-muted border-b transition-colors",
+        "hover:bg-accent data-[state=selected]:bg-quinary border-b transition-colors",
         className
       )}
       {...props}

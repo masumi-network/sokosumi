@@ -32,6 +32,26 @@ interface NotificationCenterViewFilterProps {
    * the list as the tab's content.
    */
   children: ReactNode;
+  /**
+   * The page's frame. It puts the tabs in the page header as the segmented
+   * control every other page has there, and the list below it. Without it,
+   * the strip sits on the list.
+   */
+  renderPage?: (tabs: ReactNode, panel: ReactNode) => ReactNode;
+}
+
+/** What waits on the reader, by the number the Needs you tab shows. */
+export function useNeedsYouCount(): number {
+  const { needsActionCount } = useNotifications();
+  const { notice } = useAccountNotice();
+  const { data: waitingTasks } = useNeedsYouTasks();
+  const { data: waitingQuestions } = useNeedsYouDataRoomQuestions();
+  return (
+    needsActionCount +
+    (waitingTasks?.count ?? 0) +
+    (waitingQuestions?.pages[0]?.total ?? 0) +
+    (notice !== null ? 1 : 0)
+  );
 }
 
 /**
@@ -41,7 +61,7 @@ interface NotificationCenterViewFilterProps {
  * lens, not a write: switching refetches under the new view and never marks
  * anything read.
  *
- * A strip of tabs rather than a segmented pill, because it sits directly on
+ * In the bell panel, a strip of tabs rather than a segmented pill, because it sits directly on
  * the list it narrows and its bottom edge is the line above the first row.
  * The active tab's underline takes the unread colour, the same purple as
  * the rail on an unread row, so the strip and the rows say "unread" in one
@@ -57,18 +77,11 @@ interface NotificationCenterViewFilterProps {
 export function NotificationCenterViewFilter({
   className,
   children,
+  renderPage,
 }: NotificationCenterViewFilterProps) {
   const t = useTranslations("Components.NotificationCenter");
-  const { view, setView, unreadCount, needsActionCount, mentionsCount } =
-    useNotifications();
-  const { notice } = useAccountNotice();
-  const { data: waitingTasks } = useNeedsYouTasks();
-  const { data: waitingQuestions } = useNeedsYouDataRoomQuestions();
-  const needsYouCount =
-    needsActionCount +
-    (waitingTasks?.count ?? 0) +
-    (waitingQuestions?.pages[0]?.total ?? 0) +
-    (notice !== null ? 1 : 0);
+  const { view, setView, unreadCount, mentionsCount } = useNotifications();
+  const needsYouCount = useNeedsYouCount();
   const listRef = useRef<HTMLDivElement>(null);
 
   // Four labels do not fit the bell panel in every locale, so the strip
@@ -90,46 +103,64 @@ export function NotificationCenterViewFilter({
     }
   }
 
+  const triggerClassName = renderPage ? undefined : TRIGGER_CLASS_NAME;
+  const tabs = (
+    <TabsList
+      ref={listRef}
+      aria-label={t("filterLabel")}
+      className={
+        renderPage
+          ? undefined
+          : "shadow-border h-auto w-full justify-start gap-4 overflow-x-auto rounded-none bg-transparent p-0 px-4 shadow-[inset_0_-1px_0] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      }
+    >
+      <TabsTrigger value="all" className={triggerClassName}>
+        {t("filterAll")}
+      </TabsTrigger>
+      <TabsTrigger value="unread" className={triggerClassName}>
+        {t("filterUnread")}
+        {unreadCount > 0 ? (
+          <span className={COUNT_CLASS_NAME}>{unreadCount}</span>
+        ) : null}
+      </TabsTrigger>
+      <TabsTrigger value="needs-action" className={triggerClassName}>
+        {t("filterNeedsYou")}
+        {needsYouCount > 0 ? (
+          <span className={COUNT_CLASS_NAME}>{needsYouCount}</span>
+        ) : null}
+      </TabsTrigger>
+      <TabsTrigger value="mentions" className={triggerClassName}>
+        {t("filterMentions")}
+        {mentionsCount > 0 ? (
+          <span className={COUNT_CLASS_NAME}>{mentionsCount}</span>
+        ) : null}
+      </TabsTrigger>
+    </TabsList>
+  );
+  // One panel for whichever view is on: the views are one list under
+  // four lenses, not four lists. Out of the Tab order, because the rows
+  // inside it are the stops and a focus ring on the whole list says
+  // nothing.
+  const panel = (
+    <TabsContent value={view} tabIndex={-1}>
+      {children}
+    </TabsContent>
+  );
+
   return (
     <Tabs
       value={view}
       onValueChange={handleValueChange}
       className={cn("gap-0", className)}
     >
-      <TabsList
-        ref={listRef}
-        aria-label={t("filterLabel")}
-        className="shadow-border h-auto w-full justify-start gap-4 overflow-x-auto rounded-none bg-transparent p-0 px-4 shadow-[inset_0_-1px_0] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        <TabsTrigger value="all" className={TRIGGER_CLASS_NAME}>
-          {t("filterAll")}
-        </TabsTrigger>
-        <TabsTrigger value="unread" className={TRIGGER_CLASS_NAME}>
-          {t("filterUnread")}
-          {unreadCount > 0 ? (
-            <span className={COUNT_CLASS_NAME}>{unreadCount}</span>
-          ) : null}
-        </TabsTrigger>
-        <TabsTrigger value="needs-action" className={TRIGGER_CLASS_NAME}>
-          {t("filterNeedsYou")}
-          {needsYouCount > 0 ? (
-            <span className={COUNT_CLASS_NAME}>{needsYouCount}</span>
-          ) : null}
-        </TabsTrigger>
-        <TabsTrigger value="mentions" className={TRIGGER_CLASS_NAME}>
-          {t("filterMentions")}
-          {mentionsCount > 0 ? (
-            <span className={COUNT_CLASS_NAME}>{mentionsCount}</span>
-          ) : null}
-        </TabsTrigger>
-      </TabsList>
-      {/* One panel for whichever view is on: the views are one list under
-          four lenses, not four lists. Out of the Tab order, because the rows
-          inside it are the stops and a focus ring on the whole list says
-          nothing. */}
-      <TabsContent value={view} tabIndex={-1}>
-        {children}
-      </TabsContent>
+      {renderPage ? (
+        renderPage(tabs, panel)
+      ) : (
+        <>
+          {tabs}
+          {panel}
+        </>
+      )}
     </Tabs>
   );
 }

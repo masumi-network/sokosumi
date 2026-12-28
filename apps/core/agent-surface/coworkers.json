@@ -23,6 +23,31 @@
       "mcp": false,
       "reason": "Answers only a Coworker's own API key; an MCP caller is a person."
     },
+    "GET /coworkers/me/chat-runtime": {
+      "cli": "runtime serve",
+      "mcp": false,
+      "reason": "Answers only a Coworker's chat runtime key from the runtime process; an MCP caller is a person."
+    },
+    "POST /coworkers/me/chat-runtime/claim": {
+      "cli": "runtime serve",
+      "mcp": false,
+      "reason": "Answers only a Coworker's chat runtime key from the runtime process; an MCP caller is a person."
+    },
+    "POST /coworkers/me/chat-runtime/turns/{mentionId}/renew": {
+      "cli": "runtime serve",
+      "mcp": false,
+      "reason": "Answers only a Coworker's chat runtime key from the runtime process; an MCP caller is a person."
+    },
+    "POST /coworkers/me/chat-runtime/turns/{mentionId}/start": {
+      "cli": "runtime serve",
+      "mcp": false,
+      "reason": "Answers only a Coworker's chat runtime key from the runtime process; an MCP caller is a person."
+    },
+    "POST /coworkers/me/chat-runtime/turns/{mentionId}/finish": {
+      "cli": "runtime serve",
+      "mcp": false,
+      "reason": "Answers only a Coworker's chat runtime key from the runtime process; an MCP caller is a person."
+    },
     "GET /coworkers/{id}": {
       "cli": "coworkers get",
       "mcp": "coworkers_get"

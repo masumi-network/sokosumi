@@ -5,7 +5,9 @@ import { jsonInput } from "@/helpers/prisma-json";
 import { buildSeoProductCompetitors } from "@/helpers/project-seo-product-competitors";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { tryUseLiveLogger } from "@/lib/evlog";
 import { findSeoAnalysisExecutor } from "@/lib/seo/analysis-dispatch";
+import type { AuditDiscoveryRead } from "@/lib/seo/audit-page-discovery";
 import { preserveAuditPerformance } from "@/lib/seo/audit-performance-retry";
 import {
   SEO_DATA_VISIBILITY,
@@ -35,7 +37,6 @@ import {
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { listTrackedCompetitors } from "./competitors.service";
 import { withSeoActionImpact } from "./project-seo-action-impact";
-import { seoActiveCheck } from "./project-seo-analysis-concurrency";
 import { readSeoCheckSnapshot } from "./project-seo-check-snapshot";
 import { listProjectSeoMonitors } from "./project-seo-monitor.service";
 import { seoMonitorOfTasks } from "./project-seo-monitor-runs";
@@ -64,10 +65,23 @@ import {
 import { readSeoActionState } from "./seo-action-review-store";
 import { readAuditPerformanceSummaries } from "./seo-audit-performance-summary";
 import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
+import { visibleSeoCheck } from "./seo-check-progress";
 import { seoDispatchInputs } from "./seo-crawl-next.service";
+import { queueAuditDiscoveryDerivation } from "./seo-derived-audit-discovery";
+import {
+  derivationBrandNames,
+  queueSearchConsoleDerivation,
+} from "./seo-derived-claims";
+import {
+  derivationGa4Account,
+  queueGa4FollowupDerivations,
+} from "./seo-derived-ga4-followup";
+import { queueIndexInspectionDerivation } from "./seo-derived-index";
+import { loadSeoDerivations } from "./seo-derived-reads";
 import { loadPrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
 import { privateTopicQueries } from "./seo-private-topic-queries";
 import { loadSeoReviewHistory } from "./seo-recommendation-history";
+import { loadSiteIndexLinkRows } from "./seo-site-search-console";
 import { loadSeoWorkspaceObservations } from "./seo-workspace-observations";
 
 export async function addProjectSeoPage(
@@ -252,12 +266,16 @@ export async function recordNativeSeoMetrics(
   options: SeoMutationHooks & {
     client?: Prisma.TransactionClient;
     auditTaskId?: string;
+    /** The audit's lists for seo-bot's page discovery, read in this collection. */
+    auditDiscovery?: AuditDiscoveryRead;
     outcomes?: PrivateLandingOutcomes;
     outcomeAccountKey?: string;
     scope?: { id: string | null; version: number; pageIds: string[] };
   } = {},
 ) {
   const payload = nativeSeoMetricsSchema.parse(input);
+  const brandNames = await derivationBrandNames(actor, payload);
+  const ga4Account = await derivationGa4Account(actor, payload);
   const write = async (client: Prisma.TransactionClient) => {
     await requireLockedSeoOwner(client, actor);
     await options.authorize?.(client);
@@ -342,6 +360,15 @@ export async function recordNativeSeoMetrics(
           }
         : {},
     });
+    await queueSearchConsoleDerivation(client, result.id, saved, brandNames);
+    await queueIndexInspectionDerivation(client, result.id, saved);
+    if (options.auditTaskId && options.auditDiscovery)
+      await queueAuditDiscoveryDerivation(
+        client,
+        result.id,
+        options.auditDiscovery,
+        brandNames,
+      );
     const named = options.outcomes
       ? privateLandingOutcomeSchema.parse(options.outcomes)
       : null;
@@ -431,6 +458,14 @@ export async function recordNativeSeoMetrics(
         update: {},
       });
     }
+    await queueGa4FollowupDerivations(
+      client,
+      actor,
+      ga4Account,
+      pages,
+      result.id,
+      saved,
+    );
     return commitSeoMutation(client, result, options);
   };
   return options.client
@@ -455,14 +490,31 @@ export async function getProjectSeoWorkspace(
     actionImpact?: { days?: number; ownerId?: string };
   } = {},
 ) {
+  // Milliseconds per phase on the request event, so production shows where a slow read spends its time.
+  const phases: Record<string, number> = {};
+  let phaseStarted = performance.now();
+  const lap = (phase: string) => {
+    const now = performance.now();
+    phases[phase] = Math.round(now - phaseStarted);
+    phaseStarted = now;
+  };
   await requireSeoOwner(actor);
   const scope = await resolveSeoScope(actor, query);
   const privateMetricsAllowed = await canReadPrivateSeoMetrics(actor);
   const executor = await findSeoAnalysisExecutor(actor);
+  lap("accessMs");
   const [
     pages,
     scopes,
-    { observations, historyLimited, evidenceLimited, diffBaselines, taskPlans },
+    {
+      observations,
+      historyLimited,
+      evidenceLimited,
+      diffBaselines,
+      taskPlans,
+      parseMs,
+      baselineReports,
+    },
     keywords,
     competitors,
     actionTasks,
@@ -501,17 +553,15 @@ export async function getProjectSeoWorkspace(
     loadSeoRankSources(actor, scope.pageIds, query),
     loadSeoBrandTerms(actor),
   ]);
+  const siteIndexRows = await loadSiteIndexLinkRows(
+    actor,
+    actionTasks,
+    observations,
+    privateMetricsAllowed && options.includePrivateIndexing !== false,
+  );
+  lap("loadMs");
   // One snapshot for the active check, the checks and their Tasks and batches: they never disagree.
-  const {
-    slots,
-    analyses,
-    taskIds,
-    tasks: snapshot,
-    batches: {
-      batches: analysisBatches,
-      pageCheckTaskIds: batchPageCheckTasks,
-    },
-  } = await readSeoCheckSnapshot(actor, {
+  const checkSnapshot = readSeoCheckSnapshot(actor, {
     pageIds: scope.pageIds,
     taskIds: [
       // A source Task shows its id only to a reader who can open it.
@@ -526,13 +576,27 @@ export async function getProjectSeoWorkspace(
     includeActiveCheck: options.includeActiveCheck !== false,
     includePrivateIndexing: options.includePrivateIndexing !== false,
   });
+  const [
+    {
+      slots,
+      analyses,
+      taskIds,
+      tasks: snapshot,
+      batches: {
+        batches: analysisBatches,
+        pageCheckTaskIds: batchPageCheckTasks,
+      },
+    },
+    derivations,
+  ] = await Promise.all([checkSnapshot, loadSeoDerivations(observations)]);
   const taskRows = snapshot.filter((task) => taskIds.includes(task.id));
-  const activeCheck = slots && seoActiveCheck(slots, snapshot);
+  const activeCheck = slots && visibleSeoCheck(slots, snapshot);
   const tasks = taskRows.map((task) => ({
     id: task.id,
     status: task.status,
     completedAt: task.events[0]?.createdAt ?? null,
     archivedAt: task.archivedAt,
+    failureDetail: task.failureDetail,
   }));
   const visibleTasks = new Set(tasks.map((task) => task.id));
   const origins = actionTasks
@@ -576,6 +640,12 @@ export async function getProjectSeoWorkspace(
       ? listTrackedCompetitors(linkedProjectId)
       : null,
   ]);
+  const dispatch = await seoDispatchInputs(actor, executor, {
+    query,
+    scope,
+    pages,
+  });
+  lap("contextMs");
   const workspace = projectSeoProjection({
     project: currentOwner,
     sharing: seoSharingFor(actor),
@@ -583,7 +653,8 @@ export async function getProjectSeoWorkspace(
     scope,
     pages,
     scopes,
-    observations,
+    observations: [...observations, ...siteIndexRows],
+    ...derivations,
     historyLimited,
     evidenceLimited,
     diffBaselines,
@@ -612,9 +683,10 @@ export async function getProjectSeoWorkspace(
         .map((task) => task.id),
     ),
     privateMetricsAllowed,
-    ...(await seoDispatchInputs(actor, executor, { query, scope, pages })),
+    ...dispatch,
     monitors,
   });
+  lap("projectionMs");
   const reviewed = await readSeoActionState(actor, workspace, privateReviews);
   const impact =
     options.actionImpact ??
@@ -623,6 +695,7 @@ export async function getProjectSeoWorkspace(
     impact && privateMetricsAllowed
       ? await withSeoActionImpact(actor, reviewed, impact)
       : reviewed;
+  lap("actionsMs");
   const sourceTask = new Map(
     observations.map((row) => [row.id, row.sourceTaskId]),
   );
@@ -671,7 +744,7 @@ export async function getProjectSeoWorkspace(
         new Set(scope.pages.map((page) => page.url)),
       ))),
     ...(topicQueries && { privateTopicQueries: topicQueries }),
-    activeCheck,
+    activeCheck: await activeCheck,
     analysisBatches,
     actions,
     runs: workspace.runs?.map((run) => {
@@ -684,10 +757,18 @@ export async function getProjectSeoWorkspace(
       };
     }),
   };
+  lap("performanceMs");
   const productCompetitors = buildSeoProductCompetitors(
     monitored.strategy,
     trackedProductCompetitors ?? [],
   );
+  // The history loads its own rows; those the workspace load or the run-diff baselines also read keep that parse.
+  const parsed = new Map([
+    ...baselineReports,
+    ...observations.flatMap((row) =>
+      row.report !== undefined ? [[row.id, row.report] as const] : [],
+    ),
+  ]);
   const ranked = withSeoRankings(
     {
       ...monitored,
@@ -695,9 +776,20 @@ export async function getProjectSeoWorkspace(
         ? { productCompetitors }
         : {}),
     },
-    rankSources,
+    rankSources.map((row) =>
+      parsed.has(row.id) ? { ...row, report: parsed.get(row.id) } : row,
+    ),
     await loadSeoRankPoints(actor, seoRankKeys(monitored), query),
   );
+  lap("rankingsMs");
+  tryUseLiveLogger()?.set({
+    // loadMs includes parseMs: the load parses each public Report once.
+    seoWorkspaceRead: {
+      ...phases,
+      parseMs: Math.round(parseMs),
+      observations: observations.length,
+    },
+  });
   return {
     ...ranked,
     ...(brandTerms

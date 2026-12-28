@@ -150,6 +150,21 @@ describe("ad image vision judge", () => {
     expect(judge.issues).toContain("wrong subject count");
   });
 
+  it("requires a legible CTA for finished ads and exempts restricted copy", async () => {
+    const model = mockModel();
+    await judgeAdImage(INPUT);
+    const system = model.doGenerateCalls[0]?.prompt[0];
+    expect(system).toMatchObject({
+      role: "system",
+      content: expect.stringContaining(
+        "If the CTA is missing, illegible or clipped",
+      ),
+    });
+    expect(system).toMatchObject({
+      content: expect.stringContaining("exact-copy-only briefs without a CTA"),
+    });
+  });
+
   it("identifies each reference panel in the judge instructions", async () => {
     const model = mockModel();
     await judgeAdImage({

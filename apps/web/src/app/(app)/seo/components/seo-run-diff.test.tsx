@@ -6,6 +6,7 @@ import { createFormats } from "@/i18n/time-format";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import german from "../../../../../messages/de.json";
 import english from "../../../../../messages/en.json";
+import { SeoRecheck } from "./seo-recheck";
 import { SeoRunDiff } from "./seo-run-diff";
 import { SeoRunDiffBaseline, SeoRunDiffCard } from "./seo-run-diff-card";
 
@@ -31,10 +32,7 @@ const diff = (patch: Partial<ProjectSeoRunDiff>): ProjectSeoRunDiff => ({
   numbers: { issues: { from: null, to: null }, moves: [], moveCount: 0 },
   ...patch,
 });
-const show = (
-  value: ProjectSeoRunDiff,
-  node = <SeoRunDiff diff={value} titled />,
-) =>
+const show = (value: ProjectSeoRunDiff, node = <SeoRunDiff diff={value} />) =>
   render(
     <NextIntlClientProvider
       locale="de"
@@ -61,8 +59,7 @@ it("lists new, fixed and still open issues under headings that carry the full co
     }),
   );
   expect(
-    screen.getByRole("heading", {
-      level: 3,
+    screen.getByRole("region", {
       name: "Since the check on Nov 1, 2026",
     }),
   ).toBeInTheDocument();
@@ -103,7 +100,7 @@ it.each(["market", "rulebook", "pages"] as const)(
 it("names the day of the earlier check when the date arrives as JSON text", () => {
   show(diff({ from: "2026-11-21T18:46:23.491Z" as unknown as Date }));
   expect(
-    screen.getByRole("heading", { name: "Since the check on Nov 21, 2026" }),
+    screen.getByRole("region", { name: "Since the check on Nov 21, 2026" }),
   ).toBeTruthy();
 });
 
@@ -170,7 +167,7 @@ it("shows the counts and the first new issues open on the Agent tab, and says wh
   expect(
     within(within(card).getByRole("list", { name: "Fix first" }))
       .getAllByRole("listitem")
-      .map((item) => item.firstChild?.textContent),
+      .map((item) => item.querySelector("p")?.textContent),
   ).toEqual(["Title of A"]);
   expect(
     within(card).getByText("The previous check found no issue with this rule."),
@@ -442,4 +439,39 @@ it("leaves out the comparison fold when the runs are not comparable", () => {
   show(notComp, <SeoRunDiffCard diff={notComp} />);
   expect(screen.queryByTestId("seo-agent-run-diff")).toBeNull();
   expect(screen.queryByTestId("seo-agent-run-diff-card")).toBeNull();
+});
+
+it("keeps historical rechecks tied to their report and includes unverified actions in the total", () => {
+  const run = {
+    kind: "audit_full",
+    observationId: "a",
+    observedAt: new Date(),
+    issues: 1,
+    seconds: 10,
+    recheck: {
+      baselineId: "prior",
+      baselineAt: new Date("2026-10-25T10:00:00Z"),
+      actions: { passed: 2, partial: 1, stillOpen: 0, unverified: 4 },
+      findings: { passed: 3, stillOpen: 1, unverified: 2 },
+    },
+  };
+  const workspace = {
+    runs: [run, { ...run, observationId: "b", recheck: undefined }],
+  };
+  show(
+    diff({}),
+    <>
+      <SeoRecheck workspace={workspace} observationId="a" />
+      <SeoRecheck workspace={workspace} observationId="b" />
+    </>,
+  );
+  expect(
+    screen.getAllByText(/Follow-up on the Oct 25, 2026 audit/),
+  ).toHaveLength(1);
+  expect(
+    screen.getByText(/Previous actions .7.*4 unverified/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Previous issues .6.*2 unverified/),
+  ).toBeInTheDocument();
 });

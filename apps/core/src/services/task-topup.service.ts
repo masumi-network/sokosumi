@@ -11,7 +11,10 @@ import {
   cancelNotificationEmails,
   EMAILED_NOTIFICATION_COLUMNS,
 } from "@/helpers/notification-email-dispatch";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 
 /**
  * Flip OUT_OF_CREDITS tasks to CREDITS_TOPPED_UP after a credit grant, scoped
@@ -54,23 +57,25 @@ export async function markOutOfCreditsTasksAsToppedUp(
 
   for (const task of tasks) {
     try {
-      await params.tx.task.update({
-        where: {
-          id: task.id,
-          status: TaskStatus.OUT_OF_CREDITS,
-        },
-        data: {
-          status: TaskStatus.CREDITS_TOPPED_UP,
-          events: {
-            create: {
-              status: TaskStatus.CREDITS_TOPPED_UP,
-              channel: Channel.SOKOSUMI,
-              userId: params.userId,
-              coworkerId: null,
+      requireWrittenRow(
+        await params.tx.task.update({
+          where: {
+            id: task.id,
+            status: TaskStatus.OUT_OF_CREDITS,
+          },
+          data: {
+            status: TaskStatus.CREDITS_TOPPED_UP,
+            events: {
+              create: {
+                status: TaskStatus.CREDITS_TOPPED_UP,
+                channel: Channel.SOKOSUMI,
+                userId: params.userId,
+                coworkerId: null,
+              },
             },
           },
-        },
-      });
+        }),
+      );
     } catch (error) {
       if (isPrismaRecordNotFoundError(error)) {
         continue;

@@ -9,6 +9,7 @@ import { v7 as uuidv7 } from "uuid";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
+import { requireDirectCoworkerBillingAllowed } from "@/helpers/coworker-credit-safety";
 import { assertCoworkerUserContextBinding } from "@/helpers/coworker-user-context-binding";
 import { badRequest, conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -94,8 +95,12 @@ async function spendUsage(input: {
   userId: string;
   organizationId: string | null;
   cents: bigint;
+  attribution: {
+    coworkerId: string;
+    workspaceId: string | null;
+  };
 }): Promise<string> {
-  const { scope, tx, userId, organizationId, cents } = input;
+  const { scope, tx, userId, organizationId, cents, attribution } = input;
   let charge: SpendResult<"in_full_or_zero">;
   try {
     charge = await spend({
@@ -105,6 +110,7 @@ async function spendUsage(input: {
       payer: { userId, organizationId, projectId: null },
       quotedCents: cents,
       mode: "in_full_or_zero",
+      attribution,
     });
   } catch (error) {
     // `@sokosumi/database` throws no HTTPException: only the scope's refusal is one.
@@ -147,6 +153,7 @@ async function findUsage(
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const authContext = requireCoworkerAuthContext(c.var.authContext);
+    requireDirectCoworkerBillingAllowed(authContext);
     // The Network the call names, before any read: its replay is looked up
     // there. Preprod while it is off is refused here.
     const named = namedPaymentScope(c);
@@ -231,6 +238,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         billed: { userId, organizationId },
         db: tx,
       });
+      const workspace = await tx.workspace.findFirst({
+        where: organizationId ? { organizationId } : { userId },
+        select: { id: true },
+      });
       const cents = convertCreditsToCents(credits);
       const transactionId = await spendUsage({
         scope,
@@ -238,6 +249,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         userId,
         organizationId,
         cents,
+        attribution: {
+          coworkerId,
+          workspaceId: workspace?.id ?? null,
+        },
       });
 
       // On the debit's Network, in its transaction. The id and times as

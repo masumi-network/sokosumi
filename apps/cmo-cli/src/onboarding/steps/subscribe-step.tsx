@@ -1,18 +1,29 @@
 import { Box, Text, useInput } from "ink";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
 import type { CmoHarness } from "../../harness/engine.js";
+import { IRIS, SPINNER_FRAMES } from "../../tui/theme.js";
 import { formatPlanRow } from "../formatters.js";
 import type { OnboardingOverview, PlanCatalogEntry } from "../state.js";
+import { useCusoWait } from "./use-cuso-wait.js";
 
-const IRIS = "#FF51FF";
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-export interface SubscribeStepProps {
+interface SubscribeStepProps {
   harness: CmoHarness;
   projectId: string;
   openUrl?: (url: string) => void;
   noOpen?: boolean;
   onRefresh: () => Promise<OnboardingOverview | null>;
+}
+
+function isSubscribed(
+  next: OnboardingOverview | null,
+  reached: boolean,
+): boolean {
+  return (
+    reached ||
+    next?.subscriptionActive === true ||
+    next?.billing?.status === "active" ||
+    next?.billing?.hasTesterCredits === true
+  );
 }
 
 export function SubscribeStep({
@@ -34,7 +45,7 @@ export function SubscribeStep({
   useEffect(() => {
     if (!waitingPayment && !busy) return;
     const t = setInterval(() => {
-      setSpinnerIdx((i) => (i + 1) % SPINNER.length);
+      setSpinnerIdx((i) => (i + 1) % SPINNER_FRAMES.length);
     }, 90);
     return () => clearInterval(t);
   }, [waitingPayment, busy]);
@@ -61,53 +72,15 @@ export function SubscribeStep({
   }, [loadPlans]);
 
   // Wait loop after opening Polar checkout
-  useEffect(() => {
-    if (!waitingPayment) return;
-    let cancelled = false;
-    const controller = new AbortController();
-
-    const loop = async () => {
-      while (!cancelled) {
-        try {
-          const waitRes = await harness.client.callTool<{
-            reached?: boolean;
-          }>(
-            "cuso_wait",
-            {
-              projectId,
-              target: "subscription",
-              timeoutSeconds: 18,
-            },
-            { signal: controller.signal },
-          );
-          if (cancelled) return;
-          if (waitRes.data?.reached) {
-            await onRefresh();
-            return;
-          }
-          const next = await onRefresh();
-          if (
-            next &&
-            (next.subscriptionActive ||
-              next.billing?.status === "active" ||
-              next.billing?.hasTesterCredits)
-          ) {
-            return;
-          }
-        } catch (err) {
-          if (cancelled) return;
-          setError(err instanceof Error ? err.message : String(err));
-          await new Promise((r) => setTimeout(r, 3_000));
-        }
-      }
-    };
-
-    void loop();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [waitingPayment, harness, onRefresh, projectId]);
+  useCusoWait({
+    harness,
+    projectId,
+    target: "subscription",
+    enabled: waitingPayment,
+    onRefresh,
+    isDone: isSubscribed,
+    onError: setError,
+  });
 
   const startCheckout = async () => {
     if (busy || waitingPayment) return;
@@ -202,7 +175,7 @@ export function SubscribeStep({
           gap={1}
         >
           <Box gap={1}>
-            <Text color={IRIS}>{SPINNER[spinnerIdx]}</Text>
+            <Text color={IRIS}>{SPINNER_FRAMES[spinnerIdx]}</Text>
             <Text bold>Waiting for Polar checkout confirmation...</Text>
           </Box>
           {checkoutUrl ? (

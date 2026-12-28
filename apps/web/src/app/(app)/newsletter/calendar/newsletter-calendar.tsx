@@ -3,7 +3,7 @@ import { CalendarDays } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { calendarUrl } from "@/app/calendar/calendar-url";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -83,20 +83,19 @@ export function NewsletterCalendar({
 
   if (!issues.length) {
     return (
-      <div className={HOLDER_CLASS}>
-        <EmptyState
-          icon={CalendarDays}
-          title={t("emptyTitle")}
-          description={t("emptyDescription")}
-          action={
-            <Button asChild variant="outline">
-              <Link href={newsletterHref("/newsletter/issues", projectId)}>
-                {t("goToIssues")}
-              </Link>
-            </Button>
-          }
-        />
-      </div>
+      <PageEmpty
+        kind="first"
+        icon={CalendarDays}
+        title={t("emptyTitle")}
+        description={t("emptyDescription")}
+        action={
+          <Button asChild variant="outline">
+            <Link href={newsletterHref("/newsletter/issues", projectId)}>
+              {t("goToIssues")}
+            </Link>
+          </Button>
+        }
+      />
     );
   }
 

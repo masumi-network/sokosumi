@@ -716,10 +716,20 @@ export const adminSokoBotActionRequestSchema = z
       "RETRY_SCHEDULE_RUN",
       "DISABLE_SCHEDULE",
       "SET_VERSION",
+      "NOTIFY_OWNER",
     ]),
     targetId: z.string().uuid().optional(),
     /** `SET_VERSION` only: the version to move this bot onto. */
     versionId: sokoBotVersionSlugSchema.optional(),
+    /** `NOTIFY_OWNER` only: a dialog each member of this Cuso's business sees once in CMO. */
+    notice: z
+      .object({
+        title: z.string().trim().min(1).max(80),
+        lines: z.array(z.string().trim().min(1).max(240)).min(1).max(5),
+      })
+      .strict()
+      .optional()
+      .describe("NOTIFY_OWNER only: what the one-time dialog in CMO says."),
     reason: z.string().trim().min(1).max(2_000),
   })
   .strict()
@@ -751,6 +761,16 @@ export const adminSokoBotActionRequestSchema = z
         code: "custom",
         path: ["versionId"],
         message: "versionId is only valid for SET_VERSION",
+      });
+    }
+    if ((input.action === "NOTIFY_OWNER") !== Boolean(input.notice)) {
+      context.addIssue({
+        code: "custom",
+        path: ["notice"],
+        message:
+          input.action === "NOTIFY_OWNER"
+            ? "NOTIFY_OWNER requires notice"
+            : "notice is only valid for NOTIFY_OWNER",
       });
     }
   })

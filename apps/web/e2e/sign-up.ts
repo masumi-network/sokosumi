@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
-import type { Page } from "playwright";
+import { type Page, errors as playwrightErrors } from "playwright";
 
-import { createMailbox } from "./mailbox.ts";
+import { CONSENT_COOKIE, parseConsent } from "../src/lib/analytics/consent.ts";
 
 const MAIL_API = "https://api.mail.tm";
 
@@ -52,55 +52,48 @@ async function waitForCode(token: string): Promise<string> {
   throw new Error("No sign-up code arrived");
 }
 
-/** The Organization's invite link from setup's last step, once it fills in. */
-async function readInviteLink(page: Page, baseUrl: string): Promise<string> {
-  const field = page.getByRole("textbox", { name: "Invite link" });
-  let link = await field.inputValue();
-  for (let poll = 0; poll < 50 && !link; poll++) {
-    await page.waitForTimeout(200);
-    link = await field.inputValue();
+// A fresh visitor's banner can cover the form on phone.
+export async function rejectNonEssentialCookies(page: Page) {
+  const cookies = await page.context().cookies(page.url());
+  if (
+    cookies.some(
+      ({ name, value }) => name === CONSENT_COOKIE && parseConsent(value),
+    )
+  )
+    return;
+  const reject = page.getByRole("button", { name: "Reject non-essential" });
+  try {
+    await reject.waitFor({ state: "visible", timeout: 3_000 });
+  } catch (error) {
+    if (error instanceof playwrightErrors.TimeoutError) return;
+    throw error;
   }
-  const url = URL.canParse(link) ? new URL(link) : null;
-  // The link carries a join token, so a failure names what is wrong, never
-  // the link itself; its actual and expected values are only booleans.
-  const sameOrigin = url?.origin === new URL(baseUrl).origin;
-  const joinPath = url?.pathname.startsWith("/join/") === true;
-  assert.ok(
-    sameOrigin && joinPath,
-    `setup showed no usable invite link (parsed: ${url != null}, same origin: ${sameOrigin}, join path: ${joinPath})`,
+  await reject.click();
+  await reject.waitFor({ state: "hidden" });
+}
+
+export async function openSignUp(page: Page, baseUrl: string) {
+  await page.goto(`${baseUrl}/signup`);
+  await rejectNonEssentialCookies(page);
+}
+
+export async function waitForSetup(page: Page, baseUrl: string) {
+  // Home forwards to /chat; either, on this preview, is the end of setup.
+  const origin = new URL(baseUrl).origin;
+  await page.waitForURL(
+    (url) =>
+      url.origin === origin &&
+      (url.pathname === "/" || url.pathname === "/chat"),
   );
-  return link;
 }
 
 /**
  * Signs a brand-new user up with a disposable mail.tm inbox and creates their
- * Organization, landing on Welcome home. With `inviteLink`, also returns the
- * Organization's invite link, which lets a teammate join without an email
- * invite.
+ * Organization, landing on Welcome home.
  */
-export async function signUpWithOrganization(
-  page: Page,
-  baseUrl: string,
-): Promise<void>;
-export async function signUpWithOrganization(
-  page: Page,
-  baseUrl: string,
-  options: { inviteLink: true },
-): Promise<string>;
-export async function signUpWithOrganization(
-  page: Page,
-  baseUrl: string,
-  options?: { inviteLink: true },
-): Promise<string | void> {
+export async function signUpWithOrganization(page: Page, baseUrl: string) {
   const inbox = await createInbox();
-  await page.goto(`${baseUrl}/signup`);
-  // The cookie banner covers the form's buttons on a phone. It shows once the
-  // page has hydrated, so waiting for it also keeps the email typed below:
-  // React resets a field typed into before hydration.
-  await page
-    .getByRole("button", { name: "Reject non-essential" })
-    .click({ timeout: 15_000 })
-    .catch(() => {});
+  await openSignUp(page, baseUrl);
   await page.locator('[data-testid="auth-field-email"]').fill(inbox.address);
   await page.getByRole("button", { name: "Continue with email" }).click();
   await page.getByRole("textbox", { name: "First name" }).fill("Ada");
@@ -119,38 +112,7 @@ export async function signUpWithOrganization(
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Skip for now" }).click();
   await page.getByRole("button", { name: "Finish setup" }).click();
-  const inviteLink = options?.inviteLink
-    ? await readInviteLink(page, baseUrl)
-    : undefined;
   await page.getByRole("button", { name: "Go to workspace" }).click();
   await page.getByRole("link", { name: "Later" }).click();
-  // Home forwards to /chat; either, on this preview, is the end of setup.
-  const origin = new URL(baseUrl).origin;
-  await page.waitForURL(
-    (url) =>
-      url.origin === origin &&
-      (url.pathname === "/" || url.pathname === "/chat"),
-  );
-  return inviteLink;
-}
-
-/** Signs a new teammate up through the invite link and joins the Organization. */
-export async function joinByInviteLink(page: Page, inviteLink: string) {
-  const mailbox = await createMailbox();
-  await page.goto(inviteLink);
-  await page.getByRole("button", { name: "Create an account" }).click();
-  await page
-    .getByRole("button", { name: "Reject non-essential" })
-    .click({ timeout: 15_000 })
-    .catch(() => {});
-  await page.locator('[data-testid="auth-field-email"]').fill(mailbox.address);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await page.getByRole("textbox", { name: "First name" }).fill("Jonas");
-  await page.getByRole("textbox", { name: "Last name" }).fill("Weber");
-  await page
-    .getByRole("textbox", { name: "Code from the email" })
-    .fill(await mailbox.nextCode());
-  await page.getByRole("button", { name: "Register" }).click();
-  await page.getByRole("button", { name: /^Join / }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/join"));
+  await waitForSetup(page, baseUrl);
 }

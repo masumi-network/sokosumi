@@ -66,7 +66,7 @@ export function NotificationPreferences({
   };
 
   return (
-    // No card of its own: the page's gray panel is the surface, and the
+    // No card of its own: the page is the surface, and the
     // groups below sit on it as white bordered blocks, like every other
     // settings page. A card here put four layers between the edge and a row.
     <div className="flex flex-col gap-6">

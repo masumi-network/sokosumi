@@ -104,7 +104,7 @@ export function SocialAccounts({
           <Button
             disabled={loading}
             variant={account ? "ghost" : "default"}
-            className={cn("shrink-0", loading && "animate-pulse")}
+            className={cn("shrink-0", loading && "motion-safe:animate-pulse")}
             aria-label={t(account ? "disconnect" : "connect", {
               provider: SOCIAL_PROVIDER_NAMES[provider],
             })}

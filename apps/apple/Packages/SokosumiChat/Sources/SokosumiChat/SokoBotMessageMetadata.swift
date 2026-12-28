@@ -66,7 +66,7 @@ public struct SokoBotTurnMetadata: Equatable, Sendable {
   }
 
   /// Web `SokoBotMessageFooter`'s `previewedTaskIds`: a Task whose result card already shows drops its small
-  /// Task button (row 38e1).
+  /// Task button.
   public func footerTaskIds(excluding previewed: Set<String>) -> [String] {
     taskIds.filter { !previewed.contains($0) }
   }

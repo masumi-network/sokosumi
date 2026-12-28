@@ -61,14 +61,22 @@ export async function prepareTaskListSearch({
     mode: "insensitive",
   } as const;
   const ref = parseTaskRef(search);
+  // Both lookups are independent, so neither waits for the other.
+  const [refId, [descriptionMatch]] = await Promise.all([
+    ref?.kind === "identifier" && workspaceId
+      ? resolveTaskRefToId(search, workspaceId, prisma)
+      : null,
+    // A hit inside a full audit's hidden `seo_audit` line is no hit for this reader.
+    taskDescriptionMatches([text.contains], where, { rawReaderCoworkerId }),
+  ]);
   const primaryMatches: Prisma.TaskWhereInput[] = [{ name: text }];
   if (ref?.kind === "id") primaryMatches.push({ id: ref.id.toLowerCase() });
   if (ref?.kind === "identifier") {
     if (workspaceId) {
       // A current identifier, retired prefix or former number finds the same
       // Task as its URL. The list's access predicate still applies.
-      const id = await resolveTaskRefToId(search, workspaceId, prisma);
-      if (id !== search) primaryMatches.push({ id });
+      if (refId !== null && refId !== search)
+        primaryMatches.push({ id: refId });
     } else {
       primaryMatches.push({
         projectId: { not: null },
@@ -79,12 +87,6 @@ export async function prepareTaskListSearch({
   }
 
   const primary = { OR: primaryMatches };
-  // A hit inside a full audit's hidden `seo_audit` line is no hit for this reader.
-  const [descriptionMatch] = await taskDescriptionMatches(
-    [text.contains],
-    where,
-    { rawReaderCoworkerId },
-  );
   const secondary: Prisma.TaskWhereInput = {
     OR: [
       descriptionMatch,
@@ -118,15 +120,22 @@ export async function prepareTaskListSearch({
       )
         rank++;
     }
+    // A rare term fills no page, so every rank gets read. Reading them side by side costs
+    // the slowest rank, not their sum. Each rank keeps only what the earlier ones left room for.
+    const pages = await Promise.all(
+      ranks
+        .slice(rank)
+        .map((match, offset) =>
+          readPage(match, take, offset === 0 ? cursor : undefined),
+        ),
+    );
     const rows: { id: string }[] = [];
-    for (let at = rank; at < ranks.length && rows.length < take; at++) {
-      const page = await readPage(
-        ranks[at],
-        take - rows.length,
-        at === rank ? cursor : undefined,
-      );
-      if (at === resultRank) for (const row of page) resultIds.add(row.id);
-      rows.push(...page);
+    for (const [offset, page] of pages.entries()) {
+      if (rows.length >= take) break;
+      const kept = page.slice(0, take - rows.length);
+      if (rank + offset === resultRank)
+        for (const row of kept) resultIds.add(row.id);
+      rows.push(...kept);
     }
     return rows;
   }

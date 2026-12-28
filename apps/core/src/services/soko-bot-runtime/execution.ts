@@ -18,11 +18,9 @@ import { readTableOperation } from "@/helpers/data-table";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
-  ACTION_CAPABILITIES,
   actionInputHash,
   actionOperationKey,
   externalActionReceipt,
-  isExternalEffectToolCall,
   verifyTaskArchiveReceipt,
 } from "@/lib/soko-bot/action-receipts";
 import {
@@ -35,6 +33,10 @@ import {
   assertEvaluationTool,
 } from "@/lib/soko-bot/evaluation-dispatch";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
+import {
+  ACTION_CAPABILITIES,
+  isExternalEffectToolCall,
+} from "@/lib/soko-bot/tool-effects";
 import { markUncertainToolOutcome } from "@/lib/soko-bot/tool-errors";
 import { chatResultSnapshotSchema } from "@/schemas/chat-result-preview.schema";
 import { socialPostSchema } from "@/schemas/social-post.schema";
@@ -50,6 +52,7 @@ import {
   SokoBotRuntimeConflictError,
 } from "../soko-bot-runtime.service";
 import { actingMemberOf, actionPrincipalId } from "./acting-scope";
+import { guestCalendarResult } from "./calendar";
 import { replayWriteStrategyResult } from "./cmo-strategy-step";
 import { requireAnnouncementBot } from "./dispatch-announcements";
 import {
@@ -450,6 +453,11 @@ export async function executeTool(
       if (isSkillRead(input.capability))
         return readSkillAgain(authorized, input.capability, input.input);
       let replayResult: unknown = existing.result;
+      // A guest never replays a stored result it would not get fresh.
+      if (authorized.guest && input.capability === "refresh_context")
+        return runtime.getContext(input);
+      if (authorized.guest && input.capability === "list_calendar_events")
+        replayResult = guestCalendarResult(existing.result);
       if (input.capability === "preview_result") {
         if (authorized.askedByKind !== "OWNER")
           throw new SokoBotRuntimeAuthorizationError(
@@ -732,6 +740,7 @@ export async function executeTool(
   if (
     input.capability === "generate_image" ||
     input.capability === "generate_video" ||
+    input.capability === "generate_edited_video" ||
     input.capability === "generate_talking_video"
   ) {
     try {
@@ -758,6 +767,12 @@ export async function executeTool(
             },
           };
         }
+      } else if (input.capability === "generate_edited_video") {
+        await runtime.checkEditedVideoRequest(
+          authorized,
+          input.input,
+          input.toolCallId,
+        );
       } else if (input.capability === "generate_video") {
         const checked = await runtime.checkVideoRequest(
           authorized,

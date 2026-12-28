@@ -88,7 +88,7 @@ function withArticleIdeas() {
 const RESTORE = "Restore recommended order";
 const NO_ESTIMATES =
   "No idea with a high chance to convert and low competition has a click estimate yet.";
-const SEARCHES = /Searches a month/;
+const SEARCHES = /Est. searches a month/;
 const GAIN = /Est\. gain at #10/;
 
 const model = {
@@ -169,7 +169,7 @@ describe("SEO keyword idea sorting", () => {
     expect(screen.getByText(NO_ESTIMATES)).toBeVisible();
     expect(screen.queryByText(/room to gain/)).toBeNull();
     // The audit has a recommended idea: the topic is not difficult, and the article ideas stay out of the way.
-    expect(screen.queryByText("Difficult topic")).toBeNull();
+    expect(screen.queryByText("No recommendations")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Show the article ideas" }),
     ).toBeNull();
@@ -221,9 +221,12 @@ describe("SEO keyword idea sorting", () => {
         </NextIntlClientProvider>
       </NuqsTestingAdapter>,
     );
-    // Result text stays English; the control follows the app language.
-    expect(screen.getByText("Difficult topic")).toBeVisible();
-    expect(screen.getByText(NO_ESTIMATES)).toBeVisible();
+    expect(
+      screen.getByText(deMessages.App.Seo.keywords.shortlist.missingEstimate),
+    ).toBeVisible();
+    expect(
+      screen.getByText(deMessages.App.Seo.keywords.shortlist.noEstimates),
+    ).toBeVisible();
     await user.click(
       screen.getByRole("button", { name: "Artikelideen anzeigen" }),
     );
@@ -395,7 +398,9 @@ it("lists only the recommended ideas, and their file says so", async () => {
   );
   expect(order(table)).toEqual([APP]);
   // The hint speaks for ideas without an estimate, not for recommended ones.
-  expect(screen.queryByText(/^No check has estimated/)).toBeNull();
+  expect(
+    screen.queryByText(/^We haven’t estimated conversion potential/),
+  ).toBeNull();
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ideas");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   const click = vi
@@ -509,6 +514,11 @@ describe("SEO keyword ideas toolbar, seasonal highlight, and Actions handoff", (
         ],
       },
     ];
+    // A seasonal move whose keyword is no idea: it has no row, so the strip names it.
+    data.seasonalIdeas.push({
+      ...data.seasonalIdeas[0],
+      keyword: "macbook spring cleaning",
+    });
     const moveIdeas = keywordGroups([
       idea("macbook winter battery", {
         volume: 1200,
@@ -582,11 +592,11 @@ describe("SEO keyword ideas toolbar, seasonal highlight, and Actions handoff", (
     );
     expect(screen.getByText("Why this idea is seasonal")).toBeVisible();
     expect(
-      screen.getByText("Start the brief now for November 2026"),
+      screen.getByText("Start the draft now for November 2026"),
     ).toBeVisible();
     expect(
       screen.getByText(
-        "Searches jumped 300% above typical months in November 2025 (based on 1 year of search data).",
+        "Searches rose 300% above a typical month in November 2025. This is one year of data, so the rise may not repeat.",
       ),
     ).toBeVisible();
 
@@ -600,8 +610,10 @@ describe("SEO keyword ideas toolbar, seasonal highlight, and Actions handoff", (
 
     const strip = screen.getByTestId("seo-ideas-moves-strip");
     expect(strip).toHaveTextContent(
-      "2 content & seasonal moves ready to brief",
+      "3 content & seasonal moves ready to brief",
     );
+    expect(strip).toHaveTextContent("macbook spring cleaningprepare now");
+    expect(strip).not.toHaveTextContent("macbook winter battery");
     await user.click(
       within(strip).getByRole("button", { name: "View in actions" }),
     );

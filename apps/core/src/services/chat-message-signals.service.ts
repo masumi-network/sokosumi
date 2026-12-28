@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as Sentry from "@sentry/node";
 import type { Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { publishChatRoomsChanged } from "@/lib/ably/publish";
 import { aiGatewayApiKey } from "@/lib/ai-gateway-purpose";
 import {

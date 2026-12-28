@@ -87,7 +87,11 @@ function company(entities: unknown): ExaCompany | undefined {
  */
 export async function searchExa(
   input: ExaSearchInput,
-  options: { userIdentifier?: string } = {},
+  options: {
+    userIdentifier?: string;
+    /** False: a rate-limited search fails at once. Each request can bill. */
+    retry?: boolean;
+  } = {},
 ): Promise<ExaSearchResult> {
   // An eval lane's turn searches its fixed web, free and the same every run.
   if (evalWorldWorkspace()) {
@@ -123,7 +127,7 @@ export async function searchExa(
     });
   let response = await request();
   // Exa's limits are shared per team; one short wait clears most bursts.
-  if (response.status === 429) {
+  if (response.status === 429 && options.retry !== false) {
     const wait = Number(response.headers.get("retry-after")) * 1000;
     await new Promise((resolve) =>
       setTimeout(resolve, Number.isFinite(wait) && wait > 0 ? wait : RETRY_MS),

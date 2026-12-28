@@ -65,6 +65,8 @@ it("passes a page without INP data and keeps the gap in the vitals", () => {
     metric: "inp",
     value: null,
     status: "too_little_data",
+    good: 200,
+    poor: 500,
   });
 });
 
@@ -488,4 +490,112 @@ it("sorts measured pages before unmeasured pages, keeps the slowest load, and de
       new Set(["/blog/*"]),
     ),
   ).toEqual({ kind: "unknown" });
+});
+
+/** A device verdict of the SEO bot that the legacy rules would not reach, so a test sees which one Web used. */
+const botVerdict = {
+  verdict: "over" as const,
+  source: "lab" as const,
+  vitals: [
+    {
+      metric: "lcp" as const,
+      value: 1000,
+      status: "poor" as const,
+      good: 500,
+      poor: 900,
+    },
+  ],
+  over: ["lcp" as const],
+  worst: "poor" as const,
+  trend: { lcp: "worse" as const },
+};
+
+it("shows the SEO bot's device verdict, and the legacy rules for a report from before it", () => {
+  const row = seoTestSpeedDevice({
+    field: field({ lcp: 2000, inp: 150, cls: 0.05 }),
+  });
+  expect(seoDeviceVerdict(row)).toMatchObject({
+    verdict: "pass",
+    source: "field",
+  });
+  expect(seoDeviceVerdict({ ...row, verdict: botVerdict })).toEqual({
+    device: "mobile",
+    verdict: "over",
+    source: "lab",
+    vitals: botVerdict.vitals,
+    over: ["lcp"],
+    worst: "poor",
+  });
+});
+
+it("shows the SEO bot's page verdict only when the caller gives it", () => {
+  const row = seoTestSpeedDevice({
+    field: field({ lcp: 2000, inp: 150, cls: 0.05 }),
+  });
+  const given = {
+    verdict: "over" as const,
+    over: ["inp" as const],
+    worst: "poor" as const,
+    worstLcp: 2000,
+    source: "mixed" as const,
+    passOn: null,
+    trend: "worse" as const,
+  };
+  expect(seoPageVerdict([row], given)).toMatchObject({
+    verdict: "over",
+    over: ["inp"],
+    source: "mixed",
+  });
+  expect(seoPageVerdict([row], given)).not.toHaveProperty("trend");
+  expect(seoPageVerdict([row])).toMatchObject({
+    verdict: "pass",
+    source: "field",
+  });
+});
+
+it("reads the trend of a device from the SEO bot, and from its history in a report from before it", () => {
+  const plain = seoTestSpeedDevice({ field: field({ lcp: 2000 }) });
+  expect(seoPageTrend([plain])).toBeNull();
+  expect(seoPageTrend([{ ...plain, verdict: botVerdict }])).toBe("worse");
+  expect(
+    seoPageTrend([{ ...plain, verdict: { ...botVerdict, trend: {} } }]),
+  ).toBeNull();
+});
+
+it("shows a site row's verdict and trend from the SEO bot when Core kept it", () => {
+  const device = seoTestSpeedDevice({
+    field: field({ lcp: 2000, inp: 150, cls: 0.05 }),
+  });
+  type SiteRow = Parameters<typeof seoSiteSpeedRows>[0]["rows"][number];
+  const base: SiteRow = {
+    url: "https://example.com/",
+    audited: false,
+    group: "/",
+    devices: [device],
+  };
+  const read = (row: SiteRow) =>
+    seoSiteSpeedRows({
+      dropped: 0,
+      observationId: "obs_1",
+      observedAt: new Date("2026-12-06T00:00:00Z"),
+      rows: [row],
+    })[0];
+  expect(read(base)).toMatchObject({
+    verdict: { verdict: "pass" },
+    trend: null,
+  });
+  expect(
+    read({
+      ...base,
+      verdict: {
+        verdict: "over",
+        over: ["lcp"],
+        worst: "poor",
+        worstLcp: 2000,
+        source: "field",
+        passOn: null,
+        trend: "better",
+      },
+    }),
+  ).toMatchObject({ verdict: { verdict: "over" }, trend: "better" });
 });

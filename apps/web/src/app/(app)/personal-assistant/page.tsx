@@ -1,8 +1,10 @@
 import { hasAdminRole } from "@sokosumi/utils";
+import { Bot } from "lucide-react";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { PageEmpty } from "@/components/common/page-empty";
+import { PageHeader } from "@/components/page-header";
 import { getSessionOrRedirect } from "@/lib/auth/auth.server";
 import { CoreApiRequestError } from "@/lib/clients/core.client";
 import { sokoBotService } from "@/lib/services/soko-bot.service";
@@ -86,23 +88,27 @@ export default async function SokoBotPage({ searchParams }: SokoBotPageProps) {
 
   if (load.kind === "disabled") {
     return (
-      <div className="content-in w-full py-6">
-        <Alert>
-          <AlertTitle>{t("Disabled.title")}</AlertTitle>
-          <AlertDescription>
-            {load.reason ?? t("Disabled.description")}
-          </AlertDescription>
-        </Alert>
+      <div className="content-in w-full">
+        <PageHeader title={t("Metadata.title")} />
+        <PageEmpty
+          kind="none"
+          icon={Bot}
+          title={t("Disabled.title")}
+          description={load.reason ?? t("Disabled.description")}
+        />
       </div>
     );
   }
   if (load.kind === "unavailable") {
     return (
-      <div className="w-full py-6">
-        <Alert>
-          <AlertTitle>{t("Unavailable.title")}</AlertTitle>
-          <AlertDescription>{t("Unavailable.description")}</AlertDescription>
-        </Alert>
+      <div className="w-full">
+        <PageHeader title={t("Metadata.title")} />
+        <PageEmpty
+          kind="none"
+          icon={Bot}
+          title={t("Unavailable.title")}
+          description={t("Unavailable.description")}
+        />
       </div>
     );
   }

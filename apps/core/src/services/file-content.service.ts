@@ -17,16 +17,11 @@ import {
 /**
  * A validator that changes when the bytes change, and reveals nothing.
  *
- * This used to be `checksum ?? etag ?? objectKey`. Neither `checksum` nor
- * `etag` has a writer anywhere in the repository, so it was not a fallback
- * chain — it was always the object key, on every response. That was wrong
- * twice over. It put a storage coordinate in a header the web proxy
- * forwards verbatim, contradicting this module's own claim below; and
- * because a re-upload to the same pathname keeps the object key while
- * bumping `contentRevision`, the validator was *identical across content
- * revisions*. Nothing serves a 304 yet, so no stale bytes have been served
- * — but a validator that cannot invalidate is worse than none, because the
- * moment someone adds conditional requests, caches believe it.
+ * Not the object key: that would put a storage coordinate in a header the web
+ * proxy forwards verbatim, and because a re-upload to the same pathname keeps
+ * the object key while bumping `contentRevision`, it would be *identical
+ * across content revisions*. A validator that cannot invalidate is worse than
+ * none, because once someone adds conditional requests, caches believe it.
  *
  * The resource id is already public (the caller just asked with it) and
  * `contentRevision` is exactly what a new upload moves.
@@ -67,11 +62,7 @@ export const CONTENT_TAG_GENERATION = "-b";
  *
  * What this route adds is an access-checked way in, and the detail page uses
  * it. It is not the only surface in the product that can expose a storage
- * URL, so the proxy **narrows** the exposure rather than ending it. An
- * earlier version of this comment claimed the product had stopped handing
- * those URLs out and that a reader without access never learns one; that was
- * checked against the running application and is not true, so it is
- * withdrawn rather than softened.
+ * URL, so the proxy **narrows** the exposure rather than ending it.
  *
  * Closing the remaining hole means moving the drive store to private access,
  * which is a migration of every existing object and is not this change.
@@ -116,21 +107,14 @@ export function isInlineRenderable(mimeType: string | null): boolean {
  * `sandbox` with no tokens gives the response an opaque origin and no
  * scripting. Every content type gets it, including PDF.
  *
- * ## Why PDF is not special-cased any more
+ * ## Why PDF is not special-cased
  *
- * It was, briefly. A PDF rendered in an `<iframe>` came out as an empty grey
- * box under the strict policy, so this granted `allow-scripts` and then
- * `allow-scripts allow-same-origin` to let Chrome's viewer run — the two
- * together being, in effect, no sandbox at all.
- *
- * It never worked. In a browser where `navigator.pdfViewerEnabled` is true,
- * where the viewer plugin is present, and where the very same URL renders
- * correctly when opened top-level, the sandboxed frame still showed the
- * broken-document icon under both relaxations. So the widening bought
- * nothing demonstrable, and the honest trade was to take it back: user
- * supplied bytes keep the strict policy, and the detail view offers "Open"
- * and "Download" for a PDF rather than an embedded frame that does not
- * render.
+ * Under the strict policy a PDF in an `<iframe>` renders as an empty grey box.
+ * `allow-scripts`, even with `allow-same-origin` (in effect no sandbox at
+ * all), does not fix that: the sandboxed frame still shows the broken-document
+ * icon where the same URL renders when opened top-level. So user supplied
+ * bytes keep the strict policy, and the detail view offers "Open" and
+ * "Download" for a PDF rather than an embedded frame that does not render.
  */
 export function contentSecurityPolicyFor(): string {
   return "sandbox; default-src 'none'";

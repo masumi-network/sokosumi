@@ -1,6 +1,7 @@
 import { OPEN_STRATEGY } from "@/schemas/project-seo-action.schema";
 import type { ResearchCoverage } from "@/schemas/seo-audit-coverage.schema";
 import {
+  seoCrawlerViews,
   seoFirstScreen,
   seoKeywordTrends,
 } from "@/schemas/seo-research-details.schema";
@@ -124,9 +125,11 @@ export function pageResearchCoverage(
   pageUrl: string,
 ): ResearchCoverage {
   const report = reportObject(raw) ?? {};
+  const views = seoCrawlerViews.safeParse(report.crawlerViews);
   const firstScreen = seoFirstScreen.safeParse(report.strategyInvestigation);
   const trends = seoKeywordTrends.safeParse(report.trends);
   return {
+    ...(views.success && { crawlerViews: views.data }),
     ...(firstScreen.success && { firstScreen: firstScreen.data }),
     ...(trends.success && { trends: trends.data }),
     pageUrl,

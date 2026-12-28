@@ -2,6 +2,7 @@ import {
   type AgentWithPricing,
   type CreditCost,
   PricingType,
+  type UnitValue,
 } from "@sokosumi/database";
 import {
   isEvmNamespacedUnit,
@@ -38,7 +39,11 @@ export interface AgentCost {
  * @returns The cost for the agent.
  */
 export const getAgentCost = (
-  agent: AgentWithPricing,
+  agent: {
+    pricing: Pick<AgentWithPricing["pricing"], "pricingType"> & {
+      fixedPricing: { amounts: Pick<UnitValue, "unit" | "amount">[] } | null;
+    };
+  },
   creditCosts: CreditCost[],
 ): AgentCost => {
   switch (agent.pricing.pricingType) {

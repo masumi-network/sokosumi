@@ -3,8 +3,10 @@ import { mkdir, rm, truncate, writeFile } from "node:fs/promises";
 import { SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES } from "@sokosumi/soko-bot";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { extractPageLinks } from "../lib/site-links";
 import {
   citableSources,
+  fetchWebPage,
   htmlToText,
   readWorkspaceFile,
   readWorkspaceUpload,
@@ -216,5 +218,109 @@ describe("citableSources", () => {
 
   it("gives nothing for tools that read no web page", () => {
     expect(citableSources("bash", { stdout: "https://x.example" })).toEqual([]);
+  });
+});
+
+describe("extractPageLinks and fetchWebPage structured links", () => {
+  it("treats only direct approved children of the supplied host as first party", () => {
+    const links = extractPageLinks(
+      `<a href="https://docs.other.github.io/">Other tenant</a>
+       <a href="https://docs.github.io/">Sibling tenant</a>
+       <a href="https://docs.acme.github.io/">Docs</a>
+       <a href="https://acme.github.io//other.example/pricing">Path</a>`,
+      "https://acme.github.io/",
+    );
+    expect(links.map(({ url }) => url)).toEqual([
+      "https://docs.acme.github.io/",
+    ]);
+  });
+
+  it("extracts internal and first-party subdomain links with placement and skips junk", () => {
+    const html = `<html><body>
+      <header>
+        <nav>
+          <a href="/pricing?ref=nav">Pricing</a>
+          <a href="https://docs.acme.io/api/quickstart">API Docs</a>
+          <a href="https://studio.acme.io/">Studio</a>
+          <a href="/login">Log in</a>
+          <a href="https://external.example.com/partner">External</a>
+        </nav>
+      </header>
+      <main>
+        <a href="/use-cases/enterprise">Enterprise Workflows</a>
+        <a href="/pricing">Pricing duplicate</a>
+        <a href="/deck.pdf">Brochure</a>
+        <a href="mailto:hi@acme.io">Email</a>
+      </main>
+      <footer>
+        <a href="/privacy-policy">Privacy</a>
+        <a href="/about">About Us</a>
+        <a href="https://blog.acme.io/release-notes">Blog</a>
+      </footer>
+    </body></html>`;
+
+    const links = extractPageLinks(html, "https://acme.io/");
+    expect(links).toEqual([
+      { url: "https://acme.io/pricing", text: "Pricing", placement: "nav" },
+      { url: "https://studio.acme.io/", text: "Studio", placement: "nav" },
+      {
+        url: "https://docs.acme.io/api/quickstart",
+        text: "API Docs",
+        placement: "nav",
+      },
+      {
+        url: "https://acme.io/use-cases/enterprise",
+        text: "Enterprise Workflows",
+        placement: "main",
+      },
+      { url: "https://acme.io/about", text: "About Us", placement: "footer" },
+      {
+        url: "https://blog.acme.io/release-notes",
+        text: "Blog",
+        placement: "footer",
+      },
+    ]);
+  });
+
+  it("returns structured links alongside profiles and text from fetchWebPage", async () => {
+    const html = `<html><body>
+      <nav>
+        <a href="/de">Deutsch</a>
+        <a href="/ja/">Japanese</a>
+        <a href="/es?ref=nav">Español</a>
+        <a href="/pt-BR/">Brasil</a>
+        <a href="/agents-privacy">Privacy</a>
+        <a href="/products/api">API</a>
+        <a href="https://developers.acme.io/guides">Developer Guides</a>
+        <a href="/de/services">Leistungen</a>
+      </nav>
+      <main><p>Build faster with Acme.</p></main>
+      <footer><a href="https://x.com/acme">X</a></footer>
+    </body></html>`;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(html, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+    );
+    onTestFinished(() => fetchSpy.mockRestore());
+
+    const result = await fetchWebPage({ url: "https://acme.io/" });
+    expect(result.status).toBe(200);
+    expect(result.text).toContain("Build faster with Acme.");
+    expect(result.profiles).toEqual(["https://x.com/acme"]);
+    expect(result.links).toEqual([
+      { url: "https://acme.io/products/api", text: "API", placement: "nav" },
+      {
+        url: "https://acme.io/de/services",
+        text: "Leistungen",
+        placement: "nav",
+      },
+      {
+        url: "https://developers.acme.io/guides",
+        text: "Developer Guides",
+        placement: "nav",
+      },
+    ]);
   });
 });

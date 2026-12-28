@@ -215,6 +215,11 @@ export function useTaskFormModel(
     if (fromTask) {
       return fromTask;
     }
+    // A form opened Private (a meeting follow-up) starts unassigned: the first
+    // option can be a teammate, which would publish owner-only details.
+    if (initialValues?.visibility === "PRIVATE") {
+      return "";
+    }
     const elenaCoworker = coworkerOptions.find(
       (option) =>
         option.slug.trim().toLowerCase() === "elena" ||
@@ -228,6 +233,7 @@ export function useTaskFormModel(
     initialValues?.assigneeId,
     initialValues?.assigneeSokoBotId,
     initialValues?.assigneeUserId,
+    initialValues?.visibility,
   ]);
 
   const knownSokoBotId = useMemo(
@@ -583,9 +589,13 @@ export function useTaskFormModel(
       isQueuedSelectable,
     ],
   );
-  // While a copy is Private, other people cannot be picked: picking one must
-  // not publish it. Turning Private off first is the explicit choice.
-  const blocksOtherPeople = isCopy && canCreatePrivateTask && isPrivate;
+  // While a copy, or any form its caller opened Private (a meeting follow-up
+  // with owner-only notes), is Private, other people cannot be picked: picking
+  // one must not publish it. Turning Private off first is the explicit choice.
+  const openedPrivate =
+    mode === "create" && initialValues?.visibility === "PRIVATE";
+  const blocksOtherPeople =
+    (isCopy || openedPrivate) && canCreatePrivateTask && isPrivate;
   const showPrivateControl =
     mode === "create" &&
     canCreatePrivateTask &&

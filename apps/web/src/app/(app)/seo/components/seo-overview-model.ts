@@ -234,65 +234,21 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
 export type SeoActionBucket = "high" | "low" | "suggestions";
 
 export function seoActionBucket(
-  action: Pick<ProjectSeoWorkspace["actions"][number], "kind">,
+  action: Pick<ProjectSeoWorkspace["actions"][number], "kind" | "priority">,
   severity: SeoIssueSeverity | null,
 ): SeoActionBucket {
   if (action.kind === "opportunity") return "suggestions";
+  if (action.priority) return action.priority;
+  // Legacy: reports from before seo-bot priority (masumi-network/seo-bot#675). Remove when no shown report predates it.
   return severity === "critical" || severity === "major" ? "high" : "low";
 }
 
-/** The filters of the worklist: All, then each group with rows. */
-export const SEO_ACTION_FILTERS = [
-  "all",
-  "high",
-  "low",
-  "suggestions",
-  "reviews",
-] as const;
-/** The message key of each filter's label: the two fix groups name what they hold, not an impact or a severity. */
+/** The message key of each group's label: the two fix groups name what they hold, not an impact or a severity. */
 export const SEO_ACTION_FILTER_LABEL = {
-  all: "actions.filter.all",
   high: "actions.filter.high",
   low: "actions.filter.low",
   suggestions: "actions.filter.suggestions",
-  reviews: "actions.reviewAgain",
-} as const satisfies Record<(typeof SEO_ACTION_FILTERS)[number], string>;
-
-export type SeoActionFilter = (typeof SEO_ACTION_FILTERS)[number];
-
-/**
- * The worklist of the Actions tab: the count of each group, and the filters worth offering. A filter that
- * shows every row or none says nothing, so only the filters that split the list are offered.
- */
-export function seoActionWorklist<
-  Action extends { kind: string; followUpReview?: unknown },
->(actions: readonly Action[], bucket: (action: Action) => SeoActionBucket) {
-  const reviewRows = actions.filter((action) => action.followUpReview);
-  const ordered = reviewRows.length
-    ? [...reviewRows, ...actions.filter((action) => !action.followUpReview)]
-    : actions;
-  const counts = {
-    all: actions.length,
-    high: 0,
-    low: 0,
-    suggestions: 0,
-    reviews: reviewRows.length,
-  };
-  for (const action of actions) counts[bucket(action)] += 1;
-  const filters = SEO_ACTION_FILTERS.filter(
-    (key) => key === "all" || (counts[key] > 0 && counts[key] < actions.length),
-  );
-  return {
-    counts,
-    filters,
-    rows: (filter: SeoActionFilter) =>
-      filter === "all"
-        ? ordered
-        : filter === "reviews"
-          ? reviewRows
-          : ordered.filter((action) => bucket(action) === filter),
-  };
-}
+} as const satisfies Record<SeoActionBucket, string>;
 
 /** The fixes that wait for the reader: the count the Agent tab and the Keywords card lead with. */
 export function seoOpenFixes(
@@ -471,11 +427,27 @@ const PLAIN_NOTES = {
   "K-13": "twoForKeyword",
   "O-15": "noH1",
   "AC-22": "aiSearchBots",
+  "VA-01": "formulaicProse",
+  "VA-02": "firstHandProof",
+  "VA-03": "noAddedSubtopic",
 } as const;
 type PlainNoteKey = (typeof PLAIN_NOTES)[keyof typeof PLAIN_NOTES];
 /** Every plain-note message key, so a test can check each language has its words. */
 export const PLAIN_NOTE_KEYS: readonly PlainNoteKey[] =
   Object.values(PLAIN_NOTES);
+/**
+ * Notes whose lines from the check list what the check looks for, not what the page holds: the title and the why say
+ * what to do, and the list stays out of the page.
+ */
+const CRITERIA_NOTES: readonly PlainNoteKey[] = [
+  "formulaicProse",
+  "firstHandProof",
+  "noAddedSubtopic",
+];
+/** Whether a plain note keeps the check's own lines out of the page. */
+export function plainNoteHidesLines(key: PlainNoteKey) {
+  return CRITERIA_NOTES.includes(key);
+}
 /** Notes whose first line counts items ("6 of 23 …"): their heading says that count in words. */
 const SHARE_NOTES = ["cameraFileNames", "brokenLinks"] as const;
 type ShareNoteKey = (typeof SHARE_NOTES)[number];

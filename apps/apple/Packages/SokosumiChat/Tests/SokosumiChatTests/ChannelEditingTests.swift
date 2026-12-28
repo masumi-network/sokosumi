@@ -36,9 +36,9 @@ struct ChannelEditingTests {
     }
   }
 
-  /// SOK-1258: Guests and Coworkers for any host member, host members for owners/admins only, a Soko Bot for its
+  /// Guests and Coworkers for any host member, host members for owners/admins only, a Soko Bot for its
   /// owner only, never yourself; guests and matched channels remove nobody. A shared Soko Bot has no owner, so it is
-  /// nobody's to remove here (SOK-1356, until Apple manages shared Soko Bots).
+  /// nobody's to remove here (until Apple manages shared Soko Bots).
   @Test func removalMatrixMatchesCore() {
     let channel = room()
     let member = ChannelEditPermissions(room: channel, isOwnerOrAdmin: false)
@@ -58,7 +58,7 @@ struct ChannelEditingTests {
     }
   }
 
-  /// SOK-1356: Core sends a shared Soko Bot with a null `ownerUserId` and its scope.
+  /// Core sends a shared Soko Bot with a null `ownerUserId` and its scope.
   @Test func decodesSharedSokoBotWithoutOwner() throws {
     let json = #"{"id":"team-bot","name":"Team assistant","caption":"Workspace assistant","image":null,"avatarSeed":"orb:team-bot","ownerUserId":null,"scope":"project","presence":"online"}"#
     let bot = try JSONDecoder().decode(Components.Schemas.ChatRoomSokoBotParticipant.self, from: Data(json.utf8))

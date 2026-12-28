@@ -115,6 +115,8 @@ export function useHistorySearchCorpus({
     history: data ?? [],
     error: isError ? errorLabel : null,
     isLoading: open && (isPending || isFetching),
+    /** The read for `debouncedQuery` has no rows yet; a background refetch is not this. */
+    isSearchPending: open && isPending,
     reset,
   };
 }

@@ -48,6 +48,7 @@ import {
   chargeLinkNetwork,
   transactionsWithoutChargeLinks,
 } from "@/test/charge-link";
+import { backendPid, untilBlockedBy } from "@/test/lock-wait";
 import { recordedCursorReviver } from "@/test/network-cursors";
 import {
   baseFile,
@@ -66,7 +67,10 @@ const outside = vi.hoisted(() => ({
   /** The next charge throws once, after its debit, inside its transaction. */
   failAfterCharge: false,
   /** Projects whose first charge waits for its release after its debit. */
-  held: new Map<string, { reached: () => void; release: Promise<void> }>(),
+  held: new Map<
+    string,
+    { reached: (pid: number) => void; release: Promise<void> }
+  >(),
   /**
    * `observing` of the recorder instance every pool reports to. The mock's
    * factory runs once and survives `vi.resetModules()`, so a recorder
@@ -136,7 +140,7 @@ vi.mock("@/helpers/task-event-charge", async (importOriginal) => {
         : undefined;
       if (held && params.projectId) {
         outside.held.delete(params.projectId);
-        held.reached();
+        held.reached(await backendPid(params.tx));
         await held.release;
       }
       return charge;
@@ -1561,15 +1565,12 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
 
     // Before Network-scoped payments this case had the following restriction.
     // Not on the split layout: there no request reaches the charge.
-    it.each(["first", "second"] as const)(
-      "lets one of two payments spend the same credits when the %s commits first",
-      (winner) =>
+    it(
+      "lets one of two payments spend the same credits: the second waits at the bucket until the first commits",
+      () =>
         withWorld(async (world) => {
           // Three credits: one payment of two fits, two do not.
-          const payer = await world.person(
-            `racing person, ${winner} first`,
-            2n,
-          );
+          const payer = await world.person("racing person", 2n);
           const second = {
             ...payer,
             projectId: (
@@ -1585,41 +1586,25 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
           world.made.projectIds.push(second.projectId);
           world.labels.set(second.projectId, "<second racing Project>");
           const tasks = {
-            first: await world.task(
-              payer,
-              `first racing Task, ${winner} first`,
-            ),
-            second: await world.task(
-              second,
-              `second racing Task, ${winner} first`,
-            ),
+            first: await world.task(payer, "first racing Task"),
+            second: await world.task(second, "second racing Task"),
           };
-          const projects = { first: payer.projectId, second: second.projectId };
           const agent = await world.x402Agent("Agent", "Mainnet");
           outside.payX402.mockImplementation((request) =>
             agent.signed(request),
           );
-          const loser = winner === "first" ? "second" : "first";
-          const gates = Object.fromEntries(
-            (["first", "second"] as const).map((name) => {
-              let reached = () => {};
-              let release = () => {};
-              const atGate = new Promise<void>((resolve) => {
-                reached = resolve;
-              });
-              const released = new Promise<void>((resolve) => {
-                release = resolve;
-              });
-              outside.held.set(projects[name], { reached, release: released });
-              return [name, { atGate, release }];
-            }),
-          ) as Record<
-            "first" | "second",
-            { atGate: Promise<void>; release: () => void }
-          >;
+          let reached = (_pid: number) => {};
+          let release = () => {};
+          const atGate = new Promise<number>((resolve) => {
+            reached = resolve;
+          });
+          const released = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          outside.held.set(payer.projectId, { reached, release: released });
           const bodies = {
-            first: agent.pay(`first racing, ${winner} first`),
-            second: agent.pay(`second racing, ${winner} first`),
+            first: agent.pay("first racing"),
+            second: agent.pay("second racing"),
           };
 
           const observed = await observe(
@@ -1627,31 +1612,30 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
             world,
             async () => {
               const keyLock = await lockCoworkerKeyUse(world);
-              const answers = {
-                first: pay(loaded, world, tasks.first, bodies.first),
-                second: pay(loaded, world, tasks.second, bodies.second),
-              };
+              const first = pay(loaded, world, tasks.first, bodies.first);
+              let second: ReturnType<typeof pay> | undefined;
               try {
-                // Both have chosen the same buckets and written their debit,
-                // or one ended before it: then the comparison shows that.
-                await Promise.all(
-                  (["first", "second"] as const).map((name) =>
-                    Promise.race([gates[name].atGate, answers[name]]),
-                  ),
-                );
-                gates[winner].release();
-                const won = await answers[winner];
-                gates[loser].release();
-                const lost = await answers[loser];
+                // The first has written its debit, and so moved the bucket's
+                // consumedCents: the second's debit waits for that row.
+                const firstPid = await Promise.race([
+                  atGate,
+                  first.then(() => {
+                    throw new Error("The first payment ended before its gate");
+                  }),
+                ]);
+                second = pay(loaded, world, tasks.second, bodies.second);
+                await untilBlockedBy(firstPid);
+                release();
+                const won = await first;
+                const lost = await second;
                 expect([won.status, lost.status]).toEqual([200, 422]);
-                return { [winner]: won, [loser]: lost };
+                return { first: won, second: lost };
               } finally {
                 // Nothing stays held or running past the case's cleanup.
-                gates.first.release();
-                gates.second.release();
+                release();
                 outside.held.clear();
                 await keyLock.end();
-                await Promise.allSettled([answers.first, answers.second]);
+                await Promise.allSettled([first, second]);
               }
             },
             { interleaved: true },
@@ -1659,13 +1643,13 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
           if (onSplitLayout) {
             const rows = await world.rows();
             expect(rows.payments).toHaveLength(1);
-            expect(rows.payments[0]?.taskId).toBe(tasks[winner]);
+            expect(rows.payments[0]?.taskId).toBe(tasks.first);
             expect(
               rows.transactions.filter((debit) => debit.amount < 0n),
             ).toHaveLength(1);
           } else {
             base.expectAsOnBase(
-              key(`two payments, the ${winner} commits first`),
+              key("two payments, the second waits for the first"),
               observed,
             );
           }

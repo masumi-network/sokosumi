@@ -192,25 +192,111 @@ describe("image generation tools", () => {
     expect(startGeneration).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["Make one square 1K PNG for Vela.", "1K"],
+    ["Create a square 1K product ad.", "1K"],
+    ["A 1K paid social ad.", "1K"],
+    ["1K", "1K"],
+    ["Use 1K instead of 2K.", "1K"],
+    ["Celebrate 1K followers in a square ad.", "2K"],
+    ["Render the headline “First 1K” on our ad.", "2K"],
+    ["Use the placement minimum, not 1K.", "2K"],
+  ])(
+    "resolves the planner's 2K selection against %s",
+    async (content, resolution) => {
+      await generate.execute(
+        { ...base, resolution: "2K" },
+        { ...ctx, messages: [{ role: "user", content }] },
+      );
+      expect(startGeneration).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ resolution }),
+      );
+    },
+  );
+
+  it("routes integrated lettering on referenced mascot artwork to Gemini", async () => {
+    const input = {
+      ...base,
+      prompt: "Keep our mascot and integrate the headline",
+      modelId: "ideogram-v3" as const,
+      route: "text_heavy" as const,
+    };
+    await generate.execute(
+      { ...input, brandAssetIds: ["c843f54c-d935-4692-8b64-259caed68523"] },
+      ctx,
+    );
+    expect(startGeneration).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ modelId: "gemini-pro", route: "photo_ad" }),
+    );
+    await refine.execute({ ...input, sourceVersionId: "previous" }, ctx);
+    expect(startGeneration).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ modelId: "gemini-pro", route: "edit" }),
+    );
+    await generate.execute(input, ctx);
+    expect(startGeneration).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ modelId: "ideogram-v3", route: "text_heavy" }),
+    );
+  });
+
+  it.each([
+    "Use Ideogram v3 for my headline",
+    "Use Ideogram3 for my headline",
+    "ideogramv3 please",
+    "Try Ideo-gram",
+  ])("never replaces a model named as %s, for either tool", async (wording) => {
+    const input = {
+      ...base,
+      prompt: "Keep our mascot and integrate the headline",
+      modelId: "ideogram-v3" as const,
+      route: "text_heavy" as const,
+    };
+    const named = {
+      ...ctx,
+      messages: [
+        { role: "user" as const, content: wording },
+        { role: "user" as const, content: "Now make it warmer" },
+      ],
+    };
+    await generate.execute(
+      { ...input, brandAssetIds: ["c843f54c-d935-4692-8b64-259caed68523"] },
+      named,
+    );
+    await refine.execute({ ...input, sourceVersionId: "previous" }, named);
+    expect(startGeneration.mock.calls.map((call) => call[1])).toEqual([
+      expect.objectContaining({ modelId: "ideogram-v3", route: "text_heavy" }),
+      expect.objectContaining({ modelId: "ideogram-v3", route: "text_heavy" }),
+    ]);
+  });
+
   it("forwards chosen model, placement, output format and seed to Core without changing scope", async () => {
     const input = {
       ...base,
       modelId: "ideogram-v3" as const,
       route: "text_heavy" as const,
-      placementId: "pinterest-pin",
+      placementId: "pinterest-pin" as const,
       outputFormat: "jpeg" as const,
       seed: 17,
+      useProductCutout: true,
+      groundedProduct: true,
+      backdropPrompt: "Empty ivory tabletop.",
     };
     const result = await generate.execute(input, ctx);
     expect(startGeneration).toHaveBeenCalledWith(
       { userId: "user-1", projectId: "project-1" },
       expect.objectContaining({
         modelId: "ideogram-v3",
-        placementId: "pinterest-pin",
+        placementId: "pinterest-pin" as const,
         route: "text_heavy",
         experimentArm: "router:sonnet-5",
         outputFormat: "jpeg",
         seed: 17,
+        useProductCutout: true,
+        groundedProduct: true,
+        backdropPrompt: "Empty ivory tabletop.",
         parentAssetId: null,
         referenceAssetIds: [],
       }),
@@ -219,6 +305,21 @@ describe("image generation tools", () => {
       jobId: "job-1",
       model: "fal-ai/flux-2-pro",
     });
+  });
+
+  it("sends a placement without inventing an explicit shape", async () => {
+    const schema = generate.inputSchema as z.ZodType<
+      Parameters<typeof generate.execute>[0]
+    >;
+    const input = schema.parse({ prompt: "Coffee", placementId: "story" });
+    await generate.execute(input, ctx);
+    expect(startGeneration.mock.calls.at(-1)?.[1]).toMatchObject({
+      placementId: "story",
+      aspectRatio: undefined,
+    });
+    expect(
+      schema.safeParse({ prompt: "Coffee", placementId: "guess" }).success,
+    ).toBe(false);
   });
 
   it("starts make_realistic with one Core request", async () => {
@@ -287,7 +388,10 @@ describe("image generation tools", () => {
       ],
     });
     for (const [changes, expected] of [
-      [{}, { aspectRatio: "4:5", resolution: "2K" }],
+      [
+        { useProductCutout: false },
+        { useProductCutout: false, aspectRatio: "4:5", resolution: "2K" },
+      ],
       [{ aspectRatio: "16:9" }, { aspectRatio: "16:9", resolution: "2K" }],
       [{ resolution: "1K" }, { aspectRatio: "4:5", resolution: "1K" }],
     ] as const) {
@@ -319,7 +423,10 @@ describe("image generation tools", () => {
       for (const modelId of ["gemini-pro", "ideogram-v3"]) {
         expect(schema.safeParse({ ...input, modelId }).success).toBe(true);
       }
-      for (const modelId of ["muse-image", "gemini-flash", "flux-2-pro"]) {
+      expect(
+        schema.safeParse({ ...input, modelId: "muse-image" }).success,
+      ).toBe(tool === generate);
+      for (const modelId of ["gemini-flash", "flux-2-pro"]) {
         expect(schema.safeParse({ ...input, modelId }).success).toBe(false);
       }
     }
@@ -341,7 +448,11 @@ describe("image generation tools", () => {
       catalog: {
         ...catalog,
         defaultModelId: "gemini-pro",
-        models: [{ id: "gemini-pro" }, { id: "ideogram-v3" }],
+        models: [
+          { id: "muse-image" },
+          { id: "gemini-pro" },
+          { id: "ideogram-v3" },
+        ],
       },
     });
     expect(startGeneration).not.toHaveBeenCalled();

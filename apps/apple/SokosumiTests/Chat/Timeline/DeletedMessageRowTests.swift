@@ -8,7 +8,7 @@
   import SwiftUI
   import Testing
 
-  /// Row 19a: a deleted message leaves the transcript; only a deleted thread
+  /// A deleted message leaves the transcript; only a deleted thread
   /// root still renders "This message was deleted".
   @MainActor struct DeletedMessageRowTests {
     private let base = Date(timeIntervalSince1970: 1_767_268_800)

@@ -21,6 +21,11 @@ export async function startCusoRoomMention(
     content: string;
     /** The case result's own key, so a rerun finds its message again. */
     clientMessageId: string;
+    /**
+     * Tag the message as the inbound pipeline tags an email. No email row
+     * backs it, so Cuso's answer is never sent as mail (ADR 0093).
+     */
+    viaEmail?: boolean;
   },
 ): Promise<string> {
   const { sharedRoomId: roomId } = await prisma.sokoBot.findUniqueOrThrow({
@@ -69,6 +74,7 @@ export async function startCusoRoomMention(
           input.asker === "owner" ? lane.userId : lane.world.alexUserId,
         content: input.content,
         clientMessageId: input.clientMessageId,
+        ...(input.viaEmail ? { metadata: { source: "email" } } : {}),
         mentionsAsSource: {
           create: [
             {

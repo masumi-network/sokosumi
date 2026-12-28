@@ -1,5 +1,6 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { afterResponse } from "@/helpers/after-response";
 
 import {
   expireStalePendingInvitations,
@@ -28,16 +29,7 @@ import {
   requireChatRoomUserAccess,
 } from "../../../helpers";
 import { recordChannelMembershipStatus } from "../../../membership-status";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -47,7 +39,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Leave a chat room. Removes only the caller's membership and read marker; the room and its messages stay for everyone else. Any member can leave. The last member of an organization room cannot leave (ask an owner/admin to archive). The last member of an org-less matched channel may leave; the room is soft-archived in the same transaction. Direct rooms cannot be left.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(leftChatRoomSchema, "Left the room"),
@@ -221,10 +213,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     // After commit: the mentions this leave failed are now stale on every
     // open client until their status is republished.
-    await publishChatRoomMentionStatuses(leftBehindMentionMessageIds);
+    afterResponse(() =>
+      publishChatRoomMentionStatuses(leftBehindMentionMessageIds),
+    );
 
     // Membership already committed. Status timeline and multi-tab revoke must
     // not gate each other (or fail the leave after the row is gone).
+    // awaited-publish: Revocation notice: the removed member's open tabs must drop the room
+    // awaited-publish: before this answer says the removal happened.
     const [statusResults, revokeResult] = await Promise.allSettled([
       Promise.all(
         statusMessages.map((message) =>

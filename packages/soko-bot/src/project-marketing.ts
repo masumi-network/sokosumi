@@ -41,6 +41,8 @@ const draftText = z.string().trim().min(1).max(4_000);
 export const CMO_BRAND_SECTION_KEYS = [
   "company",
   "offer",
+  "useCases",
+  "technology",
   "problems",
   "customers",
   "buyers",
@@ -53,6 +55,7 @@ export const CMO_BRAND_SECTION_KEYS = [
   "content",
   "proof",
   "reputation",
+  "team",
   "momentum",
   "opportunities",
 ] as const;
@@ -81,7 +84,7 @@ export const cmoBrandSectionSchema = z.object({
   /** The section's answer in one or two sentences. */
   answer: shortText,
   /** Left out or empty on a save, the stored findings stay. */
-  findings: z.array(cmoBrandFindingSchema).max(6).default([]),
+  findings: z.array(cmoBrandFindingSchema).max(10).default([]),
   /** What still needs the owner or a source to confirm. */
   openQuestions: z.array(shortText).max(3).default([]),
   /**
@@ -104,6 +107,8 @@ const section = cmoBrandSectionSchema.optional();
 export const cmoBrandProfileSchema = z.object({
   company: section,
   offer: section,
+  useCases: section,
+  technology: section,
   problems: section,
   customers: section,
   buyers: section,
@@ -116,6 +121,7 @@ export const cmoBrandProfileSchema = z.object({
   content: section,
   proof: section,
   reputation: section,
+  team: section,
   momentum: section,
   opportunities: section,
 } satisfies Record<CmoBrandSectionKey, typeof section>);
@@ -231,19 +237,19 @@ export const cmoBrandQuestionSchema = z.object({
   section: z.enum(CMO_BRAND_SECTION_KEYS),
   answer: z.enum(CMO_BRAND_ANSWERS).optional(),
   /**
-   * The owner's own words: after a no, what is true instead; on a Brand Brain
-   * question, details to any answer.
+   * The owner's own words: after a no, what is true instead; otherwise what
+   * they added to their answer.
    */
   note: shortText.optional(),
   /**
-   * Set by Core on a no: false until the section is rewritten to match it,
-   * then true. Anything a save sends here is ignored.
+   * Set by Core on a no or a note: false until the section is rewritten to
+   * match it, then true. Anything a save sends here is ignored.
    */
   corrected: z.boolean().optional(),
 });
 export type CmoBrandQuestion = z.infer<typeof cmoBrandQuestionSchema>;
 
-/** A yes/no check of one plan assumption, answered after the plan; a no changes it. */
+/** A yes/no check of one plan assumption, answered after the plan; a no or a note changes it. */
 export const cmoPlanQuestionSchema = cmoBrandQuestionSchema.omit({
   section: true,
   corrected: true,
@@ -279,11 +285,12 @@ const brandBrainFields = {
     tone: shortText,
     do: z.array(shortText).max(12),
     dont: z.array(shortText).max(12),
+    neverSay: z.array(shortText).optional(),
     /** Real or approved lines that sound like the brand. */
     examples: z.array(longText).max(8),
   }),
   audience: z.array(shortText).max(8),
-  products: z.array(shortText).max(12),
+  products: z.array(shortText).max(20),
   /** What the business sells, main offer first, with its published price. */
   offers: z
     .array(
@@ -297,7 +304,7 @@ const brandBrainFields = {
         url: z.string().url().max(500).optional(),
       }),
     )
-    .max(10),
+    .max(16),
   competitors: z.array(cmoCompanyLinkSchema).max(10),
   /**
    * Customers' exact words from reviews, forums and the site, so hooks and
@@ -399,7 +406,8 @@ export const CMO_CONTENT_APPROACHES = [
 /**
  * Timeless editorial framing angles assigned per slot so a 30-day calendar
  * varies tension, hooks, and perspective instead of repeating polite checklists,
- * plus `trend_adapted` when a slot dynamically binds to a live Trend Radar format.
+ * plus `trend_adapted` when a slot dynamically binds to a live Trend Radar format,
+ * and `news_share` / `breaking_news` for self-contained daily news posts.
  */
 export const CMO_POST_ANGLES = [
   "contrarian",
@@ -411,6 +419,8 @@ export const CMO_POST_ANGLES = [
   "walkthrough",
   "industry_humor",
   "trend_adapted",
+  "news_share",
+  "breaking_news",
 ] as const;
 export type CmoPostAngle = (typeof CMO_POST_ANGLES)[number];
 
@@ -526,6 +536,11 @@ export const cmoCalendarEntrySchema = z.object({
    */
   notSent: z.string().trim().min(1).max(300).optional(),
   /**
+   * The owner posted it himself and ticked Posted. Set by Core; Cuso never
+   * sends it.
+   */
+  postedBy: z.literal("owner").optional(),
+  /**
    * What the piece's picture or video shows, for a format that has one. Core
    * makes it from this, attaches it and makes each carousel slide.
    */
@@ -548,6 +563,22 @@ export const cmoCalendarEntrySchema = z.object({
    * is what keeps a month's pictures varied.
    */
   pictureKind: z.enum(PICTURE_KINDS).optional(),
+  imageTreatment: z.enum(["card", "photo", "template"]).optional(),
+  feedCopy: z
+    .object({
+      kind: z.enum(["insight", "stat", "comparison", "steps"]),
+      kicker: z.string().trim().min(1).max(32),
+      takeaway: z.string().trim().min(1).max(104),
+      items: z
+        .array(
+          z.object({
+            label: z.string().trim().min(1).max(24),
+            text: z.string().trim().min(1).max(76),
+          }),
+        )
+        .max(3),
+    })
+    .optional(),
   /**
    * The few words lettered into a styled picture, spelled exactly; left out,
    * the picture carries no words.
@@ -639,14 +670,51 @@ export const cmoCalendarEntrySchema = z.object({
   sourceIds: z.array(z.string().trim().min(1).max(24)).max(6).optional(),
   /** The topic (pillar) it covers. */
   pillar: shortText.optional(),
+  /**
+   * The brand's main topic it serves, or "product" for a piece about the
+   * business's own products or offers. Core checks the piece names it.
+   */
+  topic: z.string().trim().min(1).max(60).optional(),
   /** The funnel step it serves (cmo-v20): every network carries every step. */
   stage: z.enum(CMO_AIDA_STAGES).optional(),
   /** Incremented by Core when the owner requests a fresh picture or video. */
   mediaRegenVersion: z.number().int().min(0).max(20).optional(),
   /** Optional owner direction applied to the next visual remake. */
   mediaRegenNote: z.string().trim().min(1).max(400).optional(),
+  /**
+   * Set by Core when the Piece Harness wrote this post's words and designed
+   * its picture together: the poster archetype it used, the visual key the
+   * picture was made under and the key the piece has with the new words, so
+   * the picture is not read as outdated by the harness's own rewrite.
+   */
+  coAuthored: z
+    .object({
+      archetypeUsed: z.string().trim().min(1).max(40),
+      sourceVisualKey: z.string().trim().min(1).max(16),
+      visualKey: z.string().trim().min(1).max(16),
+    })
+    .optional(),
 });
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
+
+export const socialPostHumanReviewSchema = z.object({
+  /**
+   * `flagged`: Studio's reviewers still saw problems in the made video, so
+   * the post waits for a person instead of being scheduled (`findings`).
+   */
+  status: z.enum(["approved", "regenerating", "flagged"]),
+  reviewerName: z.string().trim().min(1).max(80),
+  reviewedAt: z.string().max(40),
+  note: z.string().trim().max(400).nullable().optional(),
+  /** The reviewer changed the post's words or first comment before approving. */
+  edited: z.boolean().optional(),
+  requestedRevision: z.number().int().min(0).optional(),
+  requestedTarget: z.enum(["copy", "visual", "both"]).optional(),
+  /** Where the post stood before a remake; approving it puts it back there. */
+  previousStatus: z.enum(["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"]).optional(),
+  findings: z.array(z.string().max(400)).max(8).optional(),
+});
+export type SocialPostHumanReview = z.infer<typeof socialPostHumanReviewSchema>;
 
 /**
  * What the plan intends with a Social post made from its calendar (ADR
@@ -662,13 +730,19 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     brief: true,
     why: true,
     approach: true,
+    angle: true,
+    trendFormat: true,
+    sourceIds: true,
     pillar: true,
+    topic: true,
     stage: true,
     campaignId: true,
     visual: true,
     visualFileIds: true,
     styleReferenceId: true,
     pictureKind: true,
+    imageTreatment: true,
+    feedCopy: true,
     headline: true,
     slides: true,
     slideHeadlines: true,
@@ -685,14 +759,20 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     claim: true,
     mediaRegenVersion: true,
     mediaRegenNote: true,
+    coAuthored: true,
   })
   .extend({
+    /** The completed commercial that this post delivers, independent of its attachments. */
+    commercialJobId: z.string().uuid().optional(),
     /** The owner's change op that last wrote it (design v5): recovery finds it by this. */
     applyOpId: z.string().optional(),
     /** The owner's change op that made it; later writes keep it, so a replayed create finds it. */
     applyCreateOpId: z.string().optional(),
     /** True when the post text is an explicit approved/authored caption rather than a placeholder brief/title. */
     textAuthored: z.boolean().optional(),
+    /** Human quality review state (Alexa-In-The-Loop). */
+    humanReview: socialPostHumanReviewSchema.nullable().optional(),
+    postedBy: cmoCalendarEntrySchema.shape.postedBy,
   });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
 
@@ -824,6 +904,17 @@ const strategyPlanShape = {
       monthly: z.number().min(0).max(10_000_000),
       /** ISO 4217, such as "EUR". */
       currency: z.string().trim().length(3),
+      /**
+       * Set by Core: the monthly budget the owner gave their own Meta ad
+       * account, in its currency. The owner pays Meta directly; this is
+       * apart from `monthly`, the managed budget.
+       */
+      meta: z
+        .object({
+          monthly: z.number().min(0).max(10_000_000),
+          currency: z.string().trim().length(3),
+        })
+        .optional(),
       expect: shortText,
       without: shortText,
       /** The owner set the amount; Cuso keeps it. */
@@ -1109,6 +1200,8 @@ export const cmoPillarsSchema = z.preprocess(
         share: z.number().int().min(5).max(100),
         /** What these pieces do for this business, in one plain line. */
         why: shortText.optional(),
+        /** Internal industry research provenance ids (e.g. "i3"), kept out of founder-facing copy. */
+        sourceIds: z.array(z.string().trim().min(1).max(24)).max(12).optional(),
       }),
     )
     .max(6),
@@ -1146,6 +1239,12 @@ export const cmoMonthWriterSchema = z.object({
     .optional(),
   /** Writes started for this approval; a failed one is retried. */
   attempts: z.number().int().min(0).max(1000).default(0),
+  /**
+   * Writes in a row that added no post. Core waits between tries only once
+   * these run out; a write that adds posts sets it back to none. Absent on a
+   * writer saved before Core counted them, which reads as none.
+   */
+  stalled: z.number().int().min(0).max(1000).optional(),
   /** When the last write started (ISO), so a stale one is retried. */
   startedAt: z.string().max(40).optional(),
   /** When the last write ended (ISO), whole or short. */

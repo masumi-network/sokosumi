@@ -53,12 +53,24 @@ it("offers Ask the marketing council on Strategy and Chat starters, prefilling C
 
   await act(async () => askCouncil?.click());
 
-  expect(container.querySelector(".nav a.active")?.textContent).toBe("Chat");
+  expect(container.querySelector(".chat-dock[open]")).not.toBeNull();
   const textarea = container.querySelector<HTMLTextAreaElement>(
     "form.composer textarea",
   );
   expect(textarea?.value).toBe(MARKETING_COUNCIL_STRATEGY_PROMPT);
+  // A draft folds the suggestions away; an empty field brings them back.
+  expect(container.querySelector(".suggest")?.hasAttribute("inert")).toBe(true);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set?.call(textarea, "");
+    textarea?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 
+  expect(container.querySelector(".suggest")?.hasAttribute("inert")).toBe(
+    false,
+  );
   const chips = [...container.querySelectorAll(".suggest button.chip")].map(
     (chip) => chip.textContent?.trim(),
   );

@@ -138,7 +138,7 @@ export function DesignMdUploadTrigger({
                   {uploadDescription}
                 </p>
               </div>
-              <FileUploadTrigger asChild>
+              <FileUploadTrigger asChild disabled={disabled || isUploading}>
                 <Button
                   type="button"
                   variant="outline"
@@ -162,7 +162,7 @@ export function DesignMdUploadTrigger({
                 <p className="text-muted-foreground text-sm">
                   {uploadDescription}
                 </p>
-                <FileUploadTrigger asChild>
+                <FileUploadTrigger asChild disabled={disabled || isUploading}>
                   <Button
                     type="button"
                     variant="outline"

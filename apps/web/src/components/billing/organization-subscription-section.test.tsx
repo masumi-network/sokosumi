@@ -509,4 +509,122 @@ describe("OrganizationSubscriptionSection", () => {
     });
     expect(beginCheckoutMock).not.toHaveBeenCalled();
   });
+
+  it("shows an error toast and re-enables plans when upgrade rejects", async () => {
+    upgradeOrganizationSubscriptionMock.mockRejectedValueOnce(
+      new Error("network down"),
+    );
+
+    render(
+      <OrganizationSubscriptionSection
+        assignedCount={1}
+        isEnterpriseConsumable={false}
+        isEnterpriseContract={false}
+        scheduledCancelDate={null}
+        scheduledReduction={null}
+        currentSeats={2}
+        memberCount={2}
+        organizationId="org-1"
+        plans={createPlans()}
+        returnPath="/billing?tab=subscription"
+      />,
+    );
+
+    const standardPlanProps = subscriptionPlanCardMock.mock.calls
+      .map((call) => call[0])
+      .find(
+        (props) =>
+          props &&
+          typeof props === "object" &&
+          "plan" in props &&
+          props.plan?.name === "standard",
+      );
+
+    await act(async () => standardPlanProps?.onAction("standard"));
+
+    expect(toast.error).toHaveBeenCalledWith("Errors.general");
+    expect(subscriptionPlanCardMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        isAnyPlanPending: false,
+      }),
+    );
+  });
+
+  it("keeps plans pending while redirecting to Stripe Checkout", async () => {
+    render(
+      <OrganizationSubscriptionSection
+        assignedCount={1}
+        isEnterpriseConsumable={false}
+        isEnterpriseContract={false}
+        scheduledCancelDate={null}
+        scheduledReduction={null}
+        currentSeats={2}
+        memberCount={2}
+        organizationId="org-1"
+        plans={createPlans()}
+        returnPath="/billing?tab=subscription"
+      />,
+    );
+
+    const standardPlanProps = subscriptionPlanCardMock.mock.calls
+      .map((call) => call[0])
+      .find(
+        (props) =>
+          props &&
+          typeof props === "object" &&
+          "plan" in props &&
+          props.plan?.name === "standard",
+      );
+
+    await act(async () => standardPlanProps?.onAction("standard"));
+
+    expect(subscriptionPlanCardMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        isAnyPlanPending: true,
+        isPlanPending: true,
+      }),
+    );
+  });
+
+  it("resets checkout seats when switching organizations with the same currentSeats", () => {
+    const freePlans = createPlans().map((plan) => ({
+      ...plan,
+      isCurrent: plan.name === "free",
+    }));
+
+    const { getByRole, rerender } = render(
+      <OrganizationSubscriptionSection
+        assignedCount={0}
+        isEnterpriseConsumable={false}
+        isEnterpriseContract={false}
+        scheduledCancelDate={null}
+        scheduledReduction={null}
+        currentSeats={1}
+        memberCount={2}
+        organizationId="org-a"
+        plans={freePlans}
+        returnPath="/billing?tab=subscription"
+      />,
+    );
+
+    fireEvent.change(getByRole("spinbutton"), { target: { value: "5" } });
+    expect(getByRole("spinbutton")).toHaveValue(5);
+
+    rerender(
+      <OrganizationSubscriptionSection
+        assignedCount={0}
+        isEnterpriseConsumable={false}
+        isEnterpriseContract={false}
+        scheduledCancelDate={null}
+        scheduledReduction={null}
+        currentSeats={1}
+        memberCount={2}
+        organizationId="org-b"
+        plans={freePlans}
+        returnPath="/billing?tab=subscription"
+      />,
+    );
+
+    expect(getByRole("spinbutton")).toHaveValue(1);
+  });
 });

@@ -2,12 +2,13 @@ import type { ProjectSeoAction } from "@sokosumi/core-client";
 
 import { seoResultFormat } from "@/i18n/seo-result-messages";
 
-const day = (value: Date) =>
-  seoResultFormat.dateTime(new Date(value), { dateStyle: "medium" });
 export function seoFollowUpText(
   review: NonNullable<ProjectSeoAction["followUpReview"]>,
   t: IntlTranslation<"App.Seo">,
+  format = seoResultFormat,
 ) {
+  const day = (value: Date) =>
+    format.dateTime(new Date(value), { dateStyle: "medium", timeZone: "UTC" });
   if ("beforePeriod" in review) {
     const values = {
       before: review.before,
@@ -39,10 +40,11 @@ export function seoFollowUpText(
     : t("actions.demandReview", {
         ...values,
         month: review.period
-          ? seoResultFormat.dateTime(
-              new Date(review.period + "-01T00:00:00Z"),
-              { month: "long", year: "numeric" },
-            )
+          ? format.dateTime(new Date(review.period + "-01T00:00:00Z"), {
+              month: "long",
+              year: "numeric",
+              timeZone: "UTC",
+            })
           : "",
       });
 }

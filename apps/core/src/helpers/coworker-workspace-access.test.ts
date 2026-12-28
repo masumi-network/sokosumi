@@ -392,7 +392,7 @@ describe("coworker-workspace-access helpers", () => {
       });
       expect(coworkerFindFirst).toHaveBeenCalledWith({
         where: { id: "coworker-1", archivedAt: null },
-        select: { id: true, vendorId: true },
+        select: { id: true, vendorId: true, chatRuntimeOwnerUserId: true },
       });
     });
 

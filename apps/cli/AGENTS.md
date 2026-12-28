@@ -37,6 +37,10 @@ Use local fixtures or a non-production environment for CLI verification of produ
 
 The CLI is released only through its Release PR and the CLI publish workflow; see [Release](./README.md#release). Never bump `package.json`, push a `cli-v*` tag or run `npm publish` by hand. Merging the Release PR publishes to GitHub and npm, so it needs the release owner's yes on the exact version.
 
+## Waiting on Tasks
+
+`tasks wait --task` polls the Task's events, not notifications: Core writes no notification for a comment or for a change the Task owner makes, and a CLI agent acts as its owner. Check which reads actually see a change before building a wait or watcher on them.
+
 ## Portable skill
 
 The consumer skill for headless CLI work lives at [`skills/sokosumi/`](./skills/sokosumi/) (`npx skills add https://github.com/masumi-network/sokosumi --full-depth --skill sokosumi`). Keep it there as the single source. Repo-root `.agents/skills/sokosumi` and `.claude/skills/sokosumi` are symlinks to it; never install a copy at the repo root.

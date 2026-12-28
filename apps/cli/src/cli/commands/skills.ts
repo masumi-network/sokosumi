@@ -34,7 +34,7 @@ export const SKILL_AGENTS = [
   },
 ] as const;
 
-export type SkillAgent = (typeof SKILL_AGENTS)[number];
+type SkillAgent = (typeof SKILL_AGENTS)[number];
 
 // Every bundled SKILL.md carries this in its frontmatter metadata.
 const SKILL_MARKER = /^\s+source:\s*["']?masumi-network["']?\s*$/m;
@@ -217,7 +217,7 @@ function writeSkill(
 }
 
 /** Installs `skills` for `agents` under `base`. Running it again is safe. */
-export function installSkills({
+function installSkills({
   bundledDir,
   base,
   agents,

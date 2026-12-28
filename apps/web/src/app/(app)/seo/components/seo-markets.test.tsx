@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, expect, it, vi } from "vitest";
 import messages from "../../../../../messages/en.json";
 import { SeoMarkets } from "./seo-markets";
+import { seoMarketEvidence } from "./seo-markets-model";
 import { seoTestCheckedAudit, seoTestStrategy } from "./seo-test-fixture";
 
 afterEach(cleanup);
@@ -21,7 +22,9 @@ it("shows a regional version without claiming rival demand or recommending trans
     </NextIntlClientProvider>,
   );
   expect(screen.getByText("Germany · German")).toBeDefined();
-  expect(screen.getByText(/no competitor comparison/i)).toBeDefined();
+  expect(
+    screen.getByText(/did not compare your markets with competitors/i),
+  ).toBeDefined();
   expect(screen.queryByText(/check local queries/i)).toBeNull();
 });
 
@@ -36,7 +39,7 @@ it("explains a skipped comparison when the audit has no keyword rows", () => {
   expect(screen.getByText(/local business/i)).toBeDefined();
 });
 
-it("shows competitor estimates, the qualifying set, ask CTA, and keeps non-candidates folded", async () => {
+it("compares a qualifying market with the starting market and limits the CTA to candidates", async () => {
   const onAsk = vi.fn();
   const data = seoTestCheckedAudit();
   data.strategy = {
@@ -105,9 +108,7 @@ it("shows competitor estimates, the qualifying set, ask CTA, and keeps non-candi
   expect(screen.getByText(/Check local queries/).textContent).toContain(
     "Germany · German",
   );
-  expect(
-    screen.getByText("United States · English").closest("details")?.open,
-  ).toBe(false);
+  expect(within(candidate).getByText("United States · English")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Ask agent" }));
   expect(onAsk).toHaveBeenCalledWith(
     expect.stringContaining("Germany · German"),
@@ -240,4 +241,104 @@ it("counts impressions without a country when there is no split to show, and nam
   ).toBeVisible();
   expect(screen.getByText("Germany")).toBeVisible();
   expect(screen.getByText("Kosovo")).toBeVisible();
+});
+
+it("shows delivered ranking evidence separately from an uncharged market", async () => {
+  const data = seoTestCheckedAudit();
+  data.observations[0] = {
+    ...data.observations[0],
+    kind: "audit_full",
+    countryCode: "DE",
+    sourceTaskId: "austria",
+  };
+  data.auditSearchConsole = [
+    {
+      taskId: "austria",
+      propertyId: "example.com",
+      pageUrls: [data.pages[0].url],
+      measuredPages: [],
+      from: new Date("2026-01-01"),
+      to: new Date("2026-01-28"),
+      opportunities: [],
+      previous: null,
+      queries: null,
+      coverage: "complete",
+      impressions: 100,
+      clicks: 10,
+      ctr: 0.1,
+      averagePosition: 5,
+      countries: {
+        rows: [
+          {
+            key: "AT",
+            impressions: 50,
+            clicks: 4,
+            averagePosition: 4,
+            ctr: 0.08,
+          },
+        ],
+        truncated: false,
+        rowLimit: 50,
+      },
+    },
+  ];
+  data.strategy = {
+    ...seoTestStrategy(),
+    observationId: data.observations[0].id,
+    rankingMarkets: [
+      {
+        countryCode: "AT",
+        languageCode: "de",
+        visibility: { top10: 8, next10: 13, visits: 55 },
+        targeting: "regional",
+        rows: [
+          {
+            intent: "navigational",
+            difficulty: 0,
+            formats: ["video", "local_pack"],
+            demand: { through: "2026-06", previous: 0, recent: 120 },
+            primary: { countryCode: "DE", position: 12, volume: 35 },
+            keyword: "beispiel",
+            position: 8,
+            volume: 0,
+            url: "https://example.com/de/",
+          },
+          {
+            keyword: "another",
+            position: 9,
+            url: "https://example.com/",
+            volume: null,
+            otherLanguage: true,
+          },
+        ],
+      },
+      { countryCode: "FR", languageCode: "fr", rows: [] },
+    ],
+  };
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoMarkets data={data} />
+    </NextIntlClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByText(/Organic rankings in Austria/, { selector: "summary" }),
+  );
+  expect(screen.getByRole("cell", { name: /beispiel/ })).toBeDefined();
+  expect(screen.getByText(/4 clicks from 50 impressions/)).toBeVisible();
+  expect(screen.getByText(/8 keywords in the top 10/)).toBeVisible();
+  expect(screen.getByText(/regional version for de-AT/)).toBeVisible();
+  expect(screen.getByText(/Difficulty 0/)).toBeVisible();
+  expect(screen.getByText(/video, local listings/)).toBeVisible();
+  expect(screen.getByText(/120 searches.*compared with 0/)).toBeVisible();
+  expect(screen.getByText(/Germany at position 12/)).toBeVisible();
+  expect(screen.getByText(/Skip other brands/)).toBeVisible();
+  expect(screen.getByText(/may be in another language/)).toBeVisible();
+  data.auditSearchConsole[0].taskId = "another-task";
+  expect(seoMarketEvidence(data).rankingSearch).toBeUndefined();
+  expect(screen.getByRole("cell", { name: "0" })).toBeDefined();
+  await user.click(
+    screen.getByText(/Organic rankings in France/, { selector: "summary" }),
+  );
+  expect(screen.getByText(/No extra charge for this market/)).toBeDefined();
 });

@@ -78,7 +78,7 @@ export function SeoSearchConsoleWarning({
       }}
     >
       <DialogContent>
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle>{t("analysis.coverage.title")}</DialogTitle>
           <DialogDescription>
             {t(`analysis.coverage.${mode}`)}

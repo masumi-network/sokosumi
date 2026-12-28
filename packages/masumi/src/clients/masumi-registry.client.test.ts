@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createRegistryClient } from "./masumi-registry.client.js";
 
+const getPaymentInformationMock = vi.fn();
 const postRegistryDiffMock = vi.fn();
 const postRegistryEntryMock = vi.fn();
 
 vi.mock("./openapi/generated/registry/index.js", () => ({
+  getPaymentInformation: (...args: unknown[]) =>
+    getPaymentInformationMock(...args),
   postRegistryDiff: (...args: unknown[]) => postRegistryDiffMock(...args),
   postRegistryEntry: (...args: unknown[]) => postRegistryEntryMock(...args),
 }));
@@ -210,5 +213,89 @@ describe("createRegistryClient.listEntries", () => {
         }),
       }),
     );
+  });
+});
+
+describe("createRegistryClient.getPaymentInformation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getPaymentInformationMock.mockResolvedValue({
+      data: {
+        status: "success",
+        data: {
+          agentIdentifier: "a".repeat(64),
+          sellerWallet: {
+            address: "addr_test1seller",
+            vkey: "b".repeat(56),
+          },
+        },
+      },
+      error: undefined,
+      response: { status: 200 },
+    });
+  });
+
+  it("queries GET /payment-information/ with agentIdentifier and forwards abort signal", async () => {
+    const registry = createRegistryClient(
+      "Preprod",
+      "https://registry.example.com",
+      "api-key",
+    );
+    const abortSignal = AbortSignal.timeout(10_000);
+    const agentIdentifier = "a".repeat(64);
+
+    const result = await registry.getPaymentInformation(agentIdentifier, {
+      signal: abortSignal,
+    });
+
+    expect(result.isOk()).toBe(true);
+    expect(result._unsafeUnwrap().sellerWallet).toEqual({
+      address: "addr_test1seller",
+      vkey: "b".repeat(56),
+    });
+    expect(getPaymentInformationMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: { agentIdentifier },
+        signal: abortSignal,
+      }),
+    );
+  });
+
+  it("returns a capped error when the registry responds with an error", async () => {
+    getPaymentInformationMock.mockResolvedValue({
+      data: undefined,
+      error: { error: { message: "E".repeat(20_000) } },
+      response: { status: 502 },
+    });
+    const registry = createRegistryClient(
+      "Mainnet",
+      "https://registry.example.com",
+      "secret-api-key",
+    );
+
+    const result = await registry.getPaymentInformation("a".repeat(64));
+
+    expect(result.isErr()).toBe(true);
+    const message = result._unsafeUnwrapErr();
+    expect(message.length).toBeLessThanOrEqual(300);
+    expect(message).toContain("truncated from");
+  });
+
+  it("returns Unknown error when the registry returns a non-200 status without error payload", async () => {
+    getPaymentInformationMock.mockResolvedValue({
+      data: undefined,
+      error: undefined,
+      response: { status: 404 },
+    });
+    const registry = createRegistryClient(
+      "Mainnet",
+      "https://registry.example.com",
+      "api-key",
+    );
+
+    const result = await registry.getPaymentInformation("a".repeat(64));
+
+    expect(result.isErr()).toBe(true);
+    expect(result._unsafeUnwrapErr()).toBe("Unknown error");
   });
 });

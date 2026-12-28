@@ -2,7 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireUserAuthContext } from "@/middleware/auth";
+import { hasAdminRole, requireUserAuthContext } from "@/middleware/auth";
 import { requireOverview, rethrow } from "@/routes/v1/cmo/helpers";
 import {
   cmoDraftParamsSchema,
@@ -39,12 +39,21 @@ const route = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    const { userId } = requireUserAuthContext(c.var.authContext);
+    const auth = requireUserAuthContext(c.var.authContext);
     const { projectId, postId } = c.req.valid("param");
     const { revision } = c.req.valid("json");
-    await declineCmoDraft({ userId, projectId, postId, revision }).catch(
-      rethrow,
+    await declineCmoDraft({
+      userId: auth.userId,
+      projectId,
+      postId,
+      revision,
+    }).catch(rethrow);
+    return ok(
+      c,
+      await requireOverview(
+        { userId: auth.userId, projectId },
+        { canAdminRestart: hasAdminRole(auth.role) },
+      ),
     );
-    return ok(c, await requireOverview({ userId, projectId }));
   });
 }

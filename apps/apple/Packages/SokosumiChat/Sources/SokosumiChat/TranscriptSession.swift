@@ -15,7 +15,7 @@ public final class TranscriptSession: ObservableObject {
     /// Nil until the prepared row is ready to land. Its hold must not consume a pending jump. A covered target is
     /// marked at once and keeps no mark once that hold has run out.
     public fileprivate(set) var mark: JumpMark?
-    /// Marked while something covers the row (row 25c: the Thread's parent behind the open Thread); the list lands on
+    /// Marked while something covers the row (the Thread's parent behind the open Thread); the list lands on
     /// it once nothing does, without restarting the mark.
     public fileprivate(set) var isCovered = false
     /// Whether the list has reached the row.
@@ -47,7 +47,7 @@ public final class TranscriptSession: ObservableObject {
 
   @Published public private(set) var jumpTarget: JumpTarget?
   /// Whether the reader is at the end of this Transcript: the list follows the latest message outside a jump window,
-  /// the state that hides Jump to latest. A room counts as read only there (SOK-1481). Every open starts away from it,
+  /// the state that hides Jump to latest. A room counts as read only there. Every open starts away from it,
   /// so opening reads nothing until the list reports reaching it, and a jump leaves it.
   public private(set) var isAtEnd = false
   /// The room opened at its Unread divider and the list has not placed it yet. An explicit target replaces it.
@@ -58,7 +58,7 @@ public final class TranscriptSession: ObservableObject {
   public var hooks = Hooks(access: { nil }, failed: { _ in false }, pageLanded: { _ in })
   /// The page load in flight. Only one runs; gap pages queue on `gapTask` instead.
   public private(set) var loadTask: Task<Bool, Never>?
-  /// The chained history gap loads (row 04a).
+  /// The chained history gap loads.
   public private(set) var gapTask: Task<Void, Never>?
   private var gapRequest = 0
   private var transcriptObservation: AnyCancellable?

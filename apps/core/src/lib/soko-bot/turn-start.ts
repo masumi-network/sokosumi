@@ -18,6 +18,7 @@ export interface StartSokoBotTurnInput {
   clientTurnId: string;
   message: string;
   source?: "CHAT" | "SCHEDULE" | "ADMIN_RETRY" | "EVENT" | "INGEST";
+  productionRecovery?: boolean;
   /** Trusted occurrence batch supplied by the internal sync workers. */
   eventBatch?: {
     eventId: string;
@@ -51,6 +52,14 @@ export interface StartSokoBotTurnInput {
    * time a person's request gets, though no chat message carries it.
    */
   personStarted?: boolean;
+  /**
+   * Core's turn that writes one recovery email to a Cuso's hirer
+   * (docs/features/cmo-recovery-emails.md). Never set from a request body.
+   * The packet marks it `trigger.channel: "email"`, it gets only
+   * `presetRoute.capabilities` (`write_owner_email`, which no other turn
+   * gets), and at checkout it runs past the pause as free hiring.
+   */
+  cmoRecoveryEmail?: boolean;
   /**
    * Verified personal owner-authored custom schedule policy pinned from the
    * occurrence's frozen prompt. Grants `OWNER_SCHEDULE_DEADLINE_MS` (30 min /
@@ -115,6 +124,11 @@ export interface StartSokoBotTurnInput {
     question?: string;
     /** Bot-to-bot hops behind this turn; see lib/soko-bot/chat-chain.ts. */
     chainDepth?: number;
+    /**
+     * The message was emailed to the bot (`metadata.source` `email`), so the
+     * answer also goes back by email (ADR 0093). The packet says so.
+     */
+    viaEmail?: boolean;
   };
   /**
    * Runtime events persisted atomically in the turn-creation transaction

@@ -266,6 +266,7 @@ describe("HistoryToolbar search reset", () => {
 
   function renderToolbar() {
     const props = {
+      title: "Transactions",
       activeOrganizationId: "org-1",
       filters: {
         q: null,

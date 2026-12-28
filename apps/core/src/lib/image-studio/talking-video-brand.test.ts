@@ -1,9 +1,10 @@
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   fitEndCardLogo,
   fitSitePage,
+  loadTalkingVideoEndCard,
   siteAddress,
 } from "./talking-video-brand";
 
@@ -88,5 +89,39 @@ describe("siteAddress", () => {
   it("is null without a usable address", () => {
     expect(siteAddress(null)).toBeNull();
     expect(siteAddress("not a url")).toBeNull();
+  });
+});
+
+describe("loadTalkingVideoEndCard", () => {
+  it("strips the internal CMO.xyz prefix when falling back to project.name without websiteUrl", async () => {
+    const projectId = "01960001-0001-7001-8001-000000000088";
+    const logoBytes = await picture(200, 100, { r: 20, g: 20, b: 20 });
+    const ownedLogo = `https://abc.public.blob.vercel-storage.com/projects/${projectId}/logos/logo.png`;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(new Uint8Array(logoBytes), {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        }),
+    );
+    try {
+      const cmoCard = await loadTalkingVideoEndCard({
+        id: projectId,
+        name: "CMO.xyz · nmkr.io",
+        logo: ownedLogo,
+        websiteUrl: null,
+      });
+      expect(cmoCard?.text).toBe("nmkr.io");
+
+      const regularCard = await loadTalkingVideoEndCard({
+        id: projectId,
+        name: "Roastery",
+        logo: ownedLogo,
+        websiteUrl: null,
+      });
+      expect(regularCard?.text).toBe("Roastery");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

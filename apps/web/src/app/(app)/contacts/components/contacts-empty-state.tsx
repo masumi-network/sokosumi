@@ -6,9 +6,11 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { SOKO_BOT_PROVIDER_LOGOS } from "@/components/soko-bot/provider-logos";
 import { Button } from "@/components/ui/button";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import type { ContactsSyncState } from "@/lib/soko-bot/connect-prompt";
 import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
 import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
+import { cn } from "@/lib/utils";
 
 /**
  * No contacts yet. They arrive on their own, but only through a Soko Bot's
@@ -42,16 +44,21 @@ export function ContactsEmptyState({
   }
 
   return (
-    <div className="content-rise mx-auto flex max-w-md flex-col items-center gap-5 px-6 py-16 text-center">
+    <div
+      className={cn(
+        LIST_BOX_CLASS,
+        "content-rise flex min-h-60 flex-col items-center justify-center gap-4 px-6 py-10 text-center",
+      )}
+    >
       <span
         aria-hidden
-        className="bg-muted text-foreground flex size-12 items-center justify-center rounded-full"
+        className="bg-quinary text-muted-foreground flex size-10 items-center justify-center rounded-full"
       >
-        <Users className="size-6" />
+        <Users className="size-5" />
       </span>
-      <div className="grid gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">{t("title")}</h2>
-        <p className="text-muted-foreground text-sm">
+      <div className="grid justify-items-center gap-1">
+        <h2 className="text-base font-semibold text-balance">{t("title")}</h2>
+        <p className="text-muted-foreground max-w-[44ch] text-sm text-pretty">
           {sync?.kind === "noBot"
             ? t("needsBot")
             : sync?.kind === "connect"
@@ -69,7 +76,7 @@ export function ContactsEmptyState({
           </Link>
         </Button>
       ) : sync?.kind === "connect" ? (
-        <div className="grid w-full gap-2">
+        <div className="grid w-full max-w-md gap-2">
           {sync.offers.map((offer) => {
             const Logo = SOKO_BOT_PROVIDER_LOGOS[offer.provider];
             return (

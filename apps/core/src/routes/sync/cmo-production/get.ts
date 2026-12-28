@@ -17,11 +17,18 @@ export default function mount(app: Hono) {
       c,
       CMO_PRODUCTION_SYNC_LOCK_KEY,
       async (context) => {
+        // The invocation's clock: short videos started by the sync must end
+        // inside it, teardown included.
+        const startedAtMs = Date.now();
         // First, so no test copy outlives the six hours it may live.
         const testCopies = await tearDownExpiredTestCopies(
           context.shouldContinue,
         );
-        const result = await syncCmoProduction(context.shouldContinue);
+        const result = await syncCmoProduction(
+          context.shouldContinue,
+          new Date(),
+          startedAtMs,
+        );
         context.log.set({ result, testCopies });
         context.reportWork({ done: result.checked, failed: result.skipped });
       },

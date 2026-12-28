@@ -1,4 +1,5 @@
 import type { NewsletterSendingDomain } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   CloudflareApiError,
   type CloudflareZone,
@@ -19,7 +20,7 @@ import {
 } from "@/helpers/error";
 import {
   isPrismaRecordNotFoundError,
-  isPrismaUniqueViolation,
+  requireWrittenRow,
 } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma, { type DbClient } from "@/lib/db/prisma";
@@ -117,17 +118,19 @@ async function refreshSendingDomain(
   );
   const status = toSendingDomainStatus(remote.status);
   const now = new Date();
-  const update = (client: Pick<DbClient, "newsletterSendingDomain">) =>
-    client.newsletterSendingDomain.update({
-      where: { id: row.id },
-      data: {
-        status,
-        dnsRecords: jsonInput(dnsRecords),
-        lastCheckedAt: now,
-        failureReason:
-          status === "FAILED" ? sendingDomainFailureReason(dnsRecords) : null,
-      },
-    });
+  const update = async (client: Pick<DbClient, "newsletterSendingDomain">) =>
+    requireWrittenRow(
+      await client.newsletterSendingDomain.update({
+        where: { id: row.id },
+        data: {
+          status,
+          dnsRecords: jsonInput(dnsRecords),
+          lastCheckedAt: now,
+          failureReason:
+            status === "FAILED" ? sendingDomainFailureReason(dnsRecords) : null,
+        },
+      }),
+    );
   try {
     if (
       status === "VERIFIED" &&

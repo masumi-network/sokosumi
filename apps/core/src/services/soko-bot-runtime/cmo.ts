@@ -14,6 +14,7 @@ import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
 import { ComposioToolError } from "@/clients/social-post-providers/tools";
 import { jsonInput } from "@/helpers/prisma-json";
+import { cmoRequestedLanguage } from "@/lib/cmo-strategy-language";
 import { COMPETITOR_CHECK_MODEL } from "@/lib/competitors/model";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -26,6 +27,7 @@ import {
 } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { inflatedCopyProblems } from "@/lib/social-post-writing";
 import { commitActionReceipt } from "@/lib/soko-bot/action-receipts";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
@@ -71,6 +73,7 @@ import {
   cmoDistinctClaims,
   cmoDraftProblems,
   cmoNewNetworkProblems,
+  cmoOldReasonProblems,
   cmoPillarFactProblems,
   cmoPillarFacts,
   cmoPlanDrift,
@@ -105,6 +108,7 @@ import {
 import {
   approvedMarketingStrategy,
   cmoChangeKind,
+  cmoStrategyBrief,
   isMarketingFilePiece,
   parseMarketingPlan,
   parseSocialPostPlanning,
@@ -166,6 +170,17 @@ export async function handleCmoComment(
     const comment = await socialCommentText(scope.projectId, parsed.commentId);
     if (comment === null)
       throw new SokoBotRuntimeValidationError("No such comment.");
+    if (/[—–]/.test(parsed.reply ?? "")) {
+      throw new SokoBotRuntimeValidationError(
+        "Rewrite the reply without em dashes or en dashes; use a comma, period, or colon instead.",
+      );
+    }
+    const inflated = inflatedCopyProblems(parsed.reply ?? "");
+    if (inflated.length > 0) {
+      throw new SokoBotRuntimeValidationError(
+        `Rewrite the reply: it ${inflated.join("; it ")}.`,
+      );
+    }
     const check = await cmoReplySafety({
       brain: parseBrandBrain(scope.brandBrain),
       comment,
@@ -260,6 +275,7 @@ export async function reviewCmoPlan(
     planSent: boolean;
     /** This save is part calendar. */
     calendarSent: boolean;
+    requestedLanguage?: string;
     /** The version this save landed in. */
     versionId?: string;
   },
@@ -304,10 +320,51 @@ export async function reviewCmoPlan(
     2 * budget +
     (weekly && plan.calendarSent ? CMO_WEEKLY_EXTRA_REVIEWS : 0) +
     (rules.claims && plan.calendarSent ? CMO_WEEKLY_EXTRA_REVIEWS : 0);
+  // The plan this turn built on, as it was before the turn touched it.
+  const before =
+    (input.cmoBaseVersionId
+      ? await prisma.marketingStrategy.findFirst({
+          where: {
+            id: input.cmoBaseVersionId,
+            projectId: plan.projectId,
+          },
+          select: { plan: true },
+        })
+      : null) ??
+    (plan.executing ? await approvedMarketingStrategy(plan.projectId) : null) ??
+    (await prisma.marketingStrategy.findFirst({
+      where: {
+        projectId: plan.projectId,
+        OR: [
+          { authorTurnId: null },
+          { authorTurnId: { not: authorized.turn.id } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      select: { plan: true },
+    }));
+  const earlier = parseMarketingPlan(before?.plan);
+  // A new month (a plan or finish turn, not an owner's change) is held to
+  // the top volume whatever the month before it had.
+  const turn = await prisma.sokoBotTurn.findUnique({
+    where: { id: authorized.turn.id },
+    select: { clientTurnId: true, userMessage: true, source: true },
+  });
+  const fresh =
+    turn?.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX) === true &&
+    cmoChangeKind(turn.clientTurnId) === null &&
+    !turn.userMessage.includes("The owner asked: ");
+  const midMonthPatch = Boolean(
+    !fresh && earlier && earlier.calendar.length > 0,
+  );
   // cmo-v8: once the month is in, Core gives each repeated claim's later
   // pieces their own claim on the saved version, on every save: a month of
   // twenty saves once used up the reviews before its fourth week was in.
+  // Never on an owner's change to a month: LCX's note about their wallet
+  // changed 8 posts, and Core moved 62 others nobody had named. Cuso still
+  // hears about each repeat his change brings.
   if (
+    !midMonthPatch &&
     rules.claims &&
     plan.versionId &&
     cmoCalendarWeeks(strategy.calendar) >= 4
@@ -347,40 +404,6 @@ export async function reviewCmoPlan(
     }
   }
   if (reviewed >= ruleChecks) return null;
-  // The plan this turn built on, as it was before the turn touched it.
-  const before =
-    (input.cmoBaseVersionId
-      ? await prisma.marketingStrategy.findFirst({
-          where: {
-            id: input.cmoBaseVersionId,
-            projectId: plan.projectId,
-          },
-          select: { plan: true },
-        })
-      : null) ??
-    (plan.executing ? await approvedMarketingStrategy(plan.projectId) : null) ??
-    (await prisma.marketingStrategy.findFirst({
-      where: {
-        projectId: plan.projectId,
-        OR: [
-          { authorTurnId: null },
-          { authorTurnId: { not: authorized.turn.id } },
-        ],
-      },
-      orderBy: { createdAt: "desc" },
-      select: { plan: true },
-    }));
-  const earlier = parseMarketingPlan(before?.plan);
-  // A new month (a plan or finish turn, not an owner's change) is held to
-  // the top volume whatever the month before it had.
-  const turn = await prisma.sokoBotTurn.findUnique({
-    where: { id: authorized.turn.id },
-    select: { clientTurnId: true, userMessage: true, source: true },
-  });
-  const fresh =
-    turn?.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX) === true &&
-    cmoChangeKind(turn.clientTurnId) === null &&
-    !turn.userMessage.includes("The owner asked: ");
   // cmo-v14: a network the business connected is never left out.
   // Its other Cuso's accounts for the same website count too.
   const cuso = rules.channelFit
@@ -399,6 +422,7 @@ export async function reviewCmoPlan(
     ownerRequestedSkip,
     connectedNetworks,
   });
+  if (midMonthPatch) problems.push(...cmoOldReasonProblems(strategy));
   // cmo-v8: what the owner's correction rejected is gone from every field.
   if (
     rules.claims &&
@@ -420,9 +444,6 @@ export async function reviewCmoPlan(
   // repeats among the entries it sent, and once all four weeks are in he
   // hears every one. Named all at once on every weekly save, they kept him
   // fixing old weeks and his months came out short.
-  const midMonthPatch = Boolean(
-    !fresh && earlier && earlier.calendar.length > 0,
-  );
   const touchedIds = midMonthPatch
     ? cmoTouchedEntryIds(strategy, earlier)
     : null;
@@ -455,8 +476,17 @@ export async function reviewCmoPlan(
       problems,
     };
   }
-  if (plan.calendarSent) {
-    const language = await cmoCalendarLanguage(strategy, earlier);
+  if (
+    !input.cmoLanguageChecked &&
+    (plan.calendarSent ||
+      (plan.requestedLanguage &&
+        (strategy.calendar.length > 0 || strategy.pillars.length > 0)))
+  ) {
+    const language = await cmoCalendarLanguage(
+      strategy,
+      earlier,
+      plan.requestedLanguage,
+    );
     problems.push(...language.problems);
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, language.costUsd);
   }
@@ -491,7 +521,7 @@ export async function reviewCmoPlan(
   // cmo-v21: every pillar is an industry topic resting on the research.
   const topics =
     rules.industryTopics && plan.planSent && bot?.projectId
-      ? await cmoIndustryPillarProblems(bot.projectId, strategy).catch(
+      ? await cmoIndustryPillarProblems(bot.projectId, strategy, brain).catch(
           planCheckSkipped(null, authorized.turn.id, "industry_pillars"),
         )
       : null;
@@ -1205,8 +1235,23 @@ export async function saveCmoRecord(
         // A rhythm or production run builds on the approved version.
         const turn = await prisma.sokoBotTurn.findUnique({
           where: { id: authorized.turn.id },
-          select: { source: true, clientTurnId: true, createdAt: true },
+          select: {
+            source: true,
+            clientTurnId: true,
+            createdAt: true,
+            userMessage: !pieces,
+          },
         });
+        const brief =
+          !pieces &&
+          turn?.userMessage &&
+          (turn.source === "CHAT" ||
+            turn.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX))
+            ? (cmoStrategyBrief(turn.userMessage) ?? turn.userMessage)
+            : null;
+        const requestedLanguage = brief
+          ? cmoRequestedLanguage(brief)
+          : undefined;
         const executing = turn ? cmoTurnExecutesPlan(turn) : false;
         if (pieces) {
           await assertItemsInCmoProductionScope({
@@ -1256,6 +1301,7 @@ export async function saveCmoRecord(
             sent,
             {
               turnId: authorized.turn.id,
+              ...(requestedLanguage ? { requestedLanguage } : {}),
               part,
               executing,
               ...(effectiveBaseVersionId
@@ -1379,6 +1425,7 @@ export async function saveCmoRecord(
           strategy: stored,
           planSent: sent.summary !== undefined,
           calendarSent: part === "calendar",
+          requestedLanguage,
           versionId: saved.id,
         });
         // Once the plan runs, the drafts are checked against the copy rules,

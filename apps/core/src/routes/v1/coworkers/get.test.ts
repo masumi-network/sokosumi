@@ -6,6 +6,7 @@ import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
 
 import mountGetCoworkers from "./get";
+import { buildRuntimeCoworkerVisibilityWhere } from "./self-service";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
@@ -53,6 +54,18 @@ const sampleVendor = {
   logoDark: null,
 };
 
+// A non-admin sees another person's runtime Coworker only with access to it.
+const userVisible = {
+  AND: [
+    buildRuntimeCoworkerVisibilityWhere({
+      actor: "user",
+      userId: "user_123",
+      organizationId: null,
+      role: "user",
+    }),
+  ],
+};
+
 const usableInWorkspaceWhere =
   buildCoworkerUsableInWorkspaceWhere(personalWorkspaceId);
 
@@ -91,6 +104,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: null,
         isWhitelisted: true,
       },
@@ -127,6 +141,37 @@ describe("GET /coworkers", () => {
     expect(body.data[0].baseURL).toBeNull();
     expect(body.data[0].metadata).toBeNull();
   });
+
+  it.each([
+    ["owned", "user_owner"],
+    ["all", undefined],
+  ])(
+    "returns the runtime owner for scope=%s only to its managers",
+    async (scope, expected) => {
+      coworkerFindManyMock.mockResolvedValue([
+        {
+          id: "cow_123",
+          createdAt: new Date("2026-02-25T10:00:00.000Z"),
+          updatedAt: new Date("2026-02-25T10:00:00.000Z"),
+          archivedAt: null,
+          isWhitelisted: false,
+          priority: 0,
+          capabilities: ["chat"],
+          slug: "own-agent",
+          name: "Own Agent",
+          baseURL: null,
+          chatRuntimeOwnerUserId: "user_owner",
+          vendor: sampleVendor,
+        },
+      ]);
+      const response = await createApp().request(
+        `http://localhost/?scope=${scope}`,
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.data[0].chatRuntimeOwnerUserId).toBe(expected);
+    },
+  );
 
   it.each([
     ["no channels key", { profile: { llm: ["GPT-5"] } }],
@@ -172,6 +217,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: null,
       },
       orderBy: expectedOrderBy,
@@ -188,6 +234,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: null,
         isWhitelisted: true,
       },
@@ -205,6 +252,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: {
           not: null,
         },
@@ -223,6 +271,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: null,
         isWhitelisted: true,
         capabilities: {
@@ -245,6 +294,7 @@ describe("GET /coworkers", () => {
     expect(response.status).toBe(200);
     expect(coworkerFindManyMock).toHaveBeenCalledWith({
       where: {
+        ...userVisible,
         archivedAt: null,
         isWhitelisted: true,
         capabilities: {

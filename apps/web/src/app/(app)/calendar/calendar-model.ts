@@ -410,7 +410,7 @@ interface Timed {
 export function lanes<T extends Timed>(
   items: readonly T[],
 ): (T & { lane: number; lanes: number })[] {
-  const sorted = [...items].sort(
+  const sorted = items.toSorted(
     (a, b) => a.start - b.start || b.end - b.start - (a.end - a.start),
   );
   const out: (T & { lane: number; lanes: number })[] = [];

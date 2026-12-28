@@ -2,11 +2,12 @@ import type {
   ListAdMarketAdsResponse,
   ListAdMarketKeywordsResponse,
 } from "@sokosumi/core-client";
+import { Megaphone, SearchX } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { Suspense, use } from "react";
 
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
 import { RoutePoller } from "@/components/route-poller";
 import { type AdsLoad, settleAdsLoad } from "@/lib/ads/ads-load-error";
 import { adsService } from "@/lib/services/ads.service";
@@ -92,7 +93,9 @@ export function AdsMarketKeywords({
   }
   if (result.value.keywords.length === 0) {
     return (
-      <EmptyState
+      <PageEmpty
+        kind="first"
+        icon={SearchX}
         description={t("keywords.emptyBody")}
         title={t("keywords.emptyTitle")}
       />
@@ -158,5 +161,11 @@ function AdsMarketNoAds({
     failed: { title: t("failedTitle"), description: t("failedBody") },
   }[status];
 
-  return <EmptyState {...copy} />;
+  return (
+    <PageEmpty
+      kind={status === "failed" ? "error" : "first"}
+      icon={status === "failed" ? undefined : Megaphone}
+      {...copy}
+    />
+  );
 }

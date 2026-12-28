@@ -7,13 +7,11 @@ import { cn } from "@/lib/utils";
 
 interface ExampleDetailThumbnailProps {
   exampleOutput: AgentExampleOutput;
-  onClick?: (() => void) | undefined;
   className?: string | undefined;
 }
 
 export default function ExampleDetailThumbnail({
   exampleOutput,
-  onClick,
   className,
 }: ExampleDetailThumbnailProps) {
   const t = useTranslations("Components.Agents.AgentDetail.Examples");
@@ -25,9 +23,8 @@ export default function ExampleDetailThumbnail({
         "border-quinary bg-accent relative flex size-60 flex-col items-center justify-center gap-2 rounded-lg border",
         className,
       )}
-      onClick={onClick}
     >
-      <div className="m-4">
+      <div className="w-full min-w-0 p-4">
         <h3 className="line-clamp-2 w-full text-center text-sm font-medium">
           {name}
         </h3>

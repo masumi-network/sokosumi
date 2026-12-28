@@ -99,7 +99,7 @@ export function speedLighthouseVersion(value: unknown) {
     : null;
 }
 
-const publicInsightText = (text: unknown) =>
+export const publicInsightText = (text: unknown) =>
   typeof text === "string" && publicText(text);
 
 /** A lab insight whose id, group (when given), title, detail and action are public text. */

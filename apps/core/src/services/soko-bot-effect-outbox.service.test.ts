@@ -93,6 +93,10 @@ function effect(overrides = {}) {
     receipt: {
       status: "COMPLETED",
       turn: {
+        sokoBot: { userId: "owner" },
+        contextSnapshot: {
+          packet: { trigger: { askedBy: { kind: "OWNER" } } },
+        },
         workspaceId: "workspace",
         requestedByUserId: "owner",
         sokoBotId: "bot",
@@ -140,6 +144,35 @@ beforeEach(() => {
   mocks.mentions.mockResolvedValue([]);
 });
 describe("committed effect outbox", () => {
+  it.each(["PENDING", "PERSISTED"])(
+    "withdraws a %s legacy guest message before publication",
+    async (status) => {
+      const record = effect();
+      mocks.find.mockResolvedValue({
+        ...record,
+        status,
+        receipt: {
+          ...record.receipt,
+          turn: {
+            ...record.receipt.turn,
+            askedByUserId: "guest",
+            sokoBot: { userId: "owner" },
+            contextSnapshot: {
+              packet: { trigger: { askedBy: { kind: "TEAMMATE" } } },
+            },
+          },
+        },
+      });
+      expect(await deliverSokoBotEffect("effect")).toBe(false);
+      expect(mocks.messageUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { content: "", deletedAt: expect.any(Date) },
+        }),
+      );
+      expect(mocks.publish).not.toHaveBeenCalled();
+      expect(mocks.emitMessages).not.toHaveBeenCalled();
+    },
+  );
   it.each(["channel", "direct"])(
     "delivers opted-in messages from a %s tool effect with three humans",
     async (kind) => {

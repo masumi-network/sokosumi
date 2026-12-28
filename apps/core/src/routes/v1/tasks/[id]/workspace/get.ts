@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { requireTaskWorkspaceMapping } from "@/helpers/access-control";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
@@ -10,13 +10,7 @@ import {
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { taskWorkspaceSchema } from "@/schemas/task.schema";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -26,7 +20,7 @@ const route = withCoworkerContextHeaderParameters(
       "Resolve a task id to its workspace and organization id across workspaces the caller can access. Session users need org membership or personal-workspace ownership. Coworkers need authorized context headers plus an assigned-task read.",
     tags: ["Tasks"],
     request: {
-      params: paramsSchema,
+      params: taskParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(taskWorkspaceSchema, "Task workspace mapping", {

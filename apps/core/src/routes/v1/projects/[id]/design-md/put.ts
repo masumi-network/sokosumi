@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { notFound, serviceUnavailable } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -16,16 +16,7 @@ import {
   projectDesignMdWriteSchema,
   projectSchema,
 } from "@/schemas/project.schema";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-    }),
-});
+import { projectParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -34,7 +25,7 @@ const route = withOrganizationSlugHeaderParameter(
     description: "Store and assign a project-owned DESIGN.md.",
     tags: ["Projects"],
     request: {
-      params: paramsSchema,
+      params: projectParamsSchema,
       body: {
         content: {
           "application/json": { schema: projectDesignMdWriteSchema },

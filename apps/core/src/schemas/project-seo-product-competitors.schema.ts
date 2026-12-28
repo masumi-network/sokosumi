@@ -14,7 +14,6 @@ export const seoBusinessModelSchema = z.enum([
   "one-time",
   "unknown",
 ]);
-export type SeoBusinessModel = z.infer<typeof seoBusinessModelSchema>;
 
 export const seoStrategyBusinessSiteSchema = z.object({
   model: seoBusinessModelSchema,

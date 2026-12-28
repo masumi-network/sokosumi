@@ -17,6 +17,7 @@ import {
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 export type SeoMonitorStateAction = "pause" | "resume" | "end";
+export type SeoMonitorBusyAction = "save" | "runNow" | SeoMonitorStateAction;
 
 /** One monitor row: its commands and the state of its inline rule editor. */
 export function useSeoMonitor(
@@ -26,12 +27,14 @@ export function useSeoMonitor(
   const t = useTranslations("App.Seo.monitor");
   const [when, setWhen] = useState<ScheduleWhen | null>(null);
   const [warning, setWarning] = useState<SearchConsoleWarning>();
+  const [busy, setBusy] = useState<SeoMonitorBusyAction | null>(null);
   const rule = when ? seoMonitorRuleOf(when) : null;
   const belowReleased = rule
     ? seoMonitorRuleBelowReleased(rule, monitor.releasedCount)
     : false;
   return {
     pending: model.pending,
+    busy,
     editing: when !== null,
     when,
     setWhen,
@@ -44,22 +47,33 @@ export function useSeoMonitor(
     cancelEdit: () => setWhen(null),
     async save() {
       if (!rule || belowReleased) return;
-      const saved = await model.execute(
-        {
-          kind: "monitor_update",
-          monitorId: monitor.id,
-          expectedRevision: monitor.revision,
-          rule,
-        },
-        t("done.update"),
-      );
-      if (saved) setWhen(null);
+      setBusy("save");
+      try {
+        const saved = await model.execute(
+          {
+            kind: "monitor_update",
+            monitorId: monitor.id,
+            expectedRevision: monitor.revision,
+            rule,
+          },
+          t("done.update"),
+        );
+        if (saved) setWhen(null);
+      } finally {
+        setBusy(null);
+      }
     },
-    changeState: (action: SeoMonitorStateAction) =>
-      model.execute(
-        { kind: "monitor_state", monitorId: monitor.id, action },
-        t(`done.${action}`),
-      ),
+    changeState: async (action: SeoMonitorStateAction) => {
+      setBusy(action);
+      try {
+        return await model.execute(
+          { kind: "monitor_state", monitorId: monitor.id, action },
+          t(`done.${action}`),
+        );
+      } finally {
+        setBusy(null);
+      }
+    },
     warning,
     cancelRun: () => setWarning(undefined),
     runNow: async (
@@ -68,24 +82,29 @@ export function useSeoMonitor(
         | { searchConsolePropertyId: string; analyticsPropertyId?: string },
     ) => {
       if (model.pending || (decision && !warning)) return;
+      setBusy("runNow");
       let coverageRefused = false;
-      await model.execute(
-        {
-          kind: "monitor_run_now",
-          monitorId: monitor.id,
-          expectedRevision: monitor.revision,
-          ...decision,
-        },
-        t("done.runNow"),
-        ({ kind }) => {
-          const reason = seoSearchConsoleWarning(kind);
-          if (!reason || monitor.kind !== "audit_full") return false;
-          coverageRefused = true;
-          setWarning(reason);
-          return true;
-        },
-      );
-      if (!coverageRefused) setWarning(undefined);
+      try {
+        await model.execute(
+          {
+            kind: "monitor_run_now",
+            monitorId: monitor.id,
+            expectedRevision: monitor.revision,
+            ...decision,
+          },
+          t("done.runNow"),
+          ({ kind }) => {
+            const reason = seoSearchConsoleWarning(kind);
+            if (!reason || monitor.kind !== "audit_full") return false;
+            coverageRefused = true;
+            setWarning(reason);
+            return true;
+          },
+        );
+        if (!coverageRefused) setWarning(undefined);
+      } finally {
+        setBusy(null);
+      }
     },
   };
 }

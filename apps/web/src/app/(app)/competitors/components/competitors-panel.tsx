@@ -6,7 +6,7 @@ import {
 } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 
-/** One titled panel of the page: the light-gray holder with its label. */
+/** One titled panel of the page: the white box with its label. */
 export function CompetitorsPanel({
   className,
   id,
@@ -29,7 +29,7 @@ export function CompetitorsPanel({
       className={cn(HOLDER_CLASS, "flex flex-col gap-2", className)}
       ref={ref}
     >
-      <div className="flex items-baseline justify-between gap-3 px-2 pt-1">
+      <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-muted-foreground text-xs font-medium" id={id}>
           {title}
         </h2>

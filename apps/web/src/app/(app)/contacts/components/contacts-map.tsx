@@ -368,7 +368,7 @@ export function clusterPlaces(
   project: (place: ContactMapPlace) => [number, number],
 ): Cluster[] {
   const clusters: Cluster[] = [];
-  const busiestFirst = [...places].sort(
+  const busiestFirst = places.toSorted(
     (a, b) => b.contacts.length - a.contacts.length,
   );
   for (const place of busiestFirst) {
@@ -457,7 +457,7 @@ function PlaceDot({
                       <button
                         type="button"
                         onClick={() => onOpen(contact.id)}
-                        className="hover:bg-quinary focus-visible:bg-quinary flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start focus-visible:outline-none"
+                        className="hover:bg-quinary focus-visible:bg-quinary focus-visible:ring-ring flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start outline-hidden focus-visible:ring-2"
                       >
                         <ContactAvatar
                           name={contact.name}

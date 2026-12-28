@@ -11,6 +11,7 @@ import { SeoActionTaskButton } from "./seo-action-finding";
 import {
   type SeoPlanMessageModel,
   seoPlanExcerpt,
+  seoPlanStepReasons,
 } from "./seo-plan-message-model";
 import { SeoPageText, SeoPriority, SeoSeverity } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -43,15 +44,19 @@ export function SeoPlanStep({
   highlighted = false,
   lead,
   model,
+  className,
 }: {
   step: SeoPlanStepItem;
-  index: number;
+  /** Only the ordered Priority plan displays a step number. */
+  index?: number;
   defaultOpen: boolean;
   /** Highlighted when jumped to from an action popup in the Agent/Chat tab. */
   highlighted?: boolean;
   /** The sentences the plan leads with: a reason that is one of them shows there, not here again. */
   lead: string;
   model: SeoWorkspaceModel;
+  /** The row's own inset, where the step stands in a list that is not the plan's card. */
+  className?: string;
 }) {
   const ui = useTranslations("App.Seo");
   const report = useSeoResultTranslations("App.Seo");
@@ -168,6 +173,7 @@ export function SeoPlanStep({
         "border-border border-b",
         highlighted &&
           "bg-senary ring-ring my-1 rounded-lg px-3 ring-2 ring-inset",
+        className,
       )}
     >
       <details
@@ -179,13 +185,27 @@ export function SeoPlanStep({
           if (highlighted && !next) model.setHighlightedAction?.(null);
         }}
       >
-        <summary className="hover:bg-accent focus-visible:ring-ring -mx-2 grid min-h-13 cursor-pointer list-none grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-3 rounded-md px-2 py-3.5 transition-colors outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
-          <span
-            aria-hidden
-            className="text-muted-foreground group-open:text-foreground pt-0.5 text-sm font-semibold tabular-nums"
-          >
-            {step.state === "done" ? <Check className="size-4" /> : index + 1}
-          </span>
+        <summary
+          className={cn(
+            "hover:bg-accent focus-visible:ring-ring -mx-2 grid min-h-13 cursor-pointer list-none items-stretch gap-3 rounded-md px-2 py-3.5 transition-colors outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden",
+            index === undefined
+              ? "grid-cols-[0.25rem_minmax(0,1fr)_auto]"
+              : "grid-cols-[1.5rem_minmax(0,1fr)_auto]",
+          )}
+        >
+          {index === undefined ? (
+            <span
+              aria-hidden
+              className="bg-border rounded-full forced-colors:bg-[CanvasText]"
+            />
+          ) : (
+            <span
+              aria-hidden
+              className="text-muted-foreground group-open:text-foreground pt-0.5 text-sm font-semibold tabular-nums"
+            >
+              {step.state === "done" ? <Check className="size-4" /> : index + 1}
+            </span>
+          )}
           <span className="min-w-0 space-y-1">
             <span
               role="heading"
@@ -198,8 +218,9 @@ export function SeoPlanStep({
             <span className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs empty:hidden">
               {/* The rating is the worker's own, where it gave one: an unrated step shows none. The severity of the
                   worst issue the step fixes is the check's own: it shows only on an unrated step, so a row has one mark. */}
-              {step.priority ? (
-                <SeoPriority priority={step.priority} labelled />
+              {step.priority ? <SeoPriority priority={step.priority} /> : null}
+              {seoPlanStepReasons(step).includes("quickFix") ? (
+                <span>{ui("planMessage.stepReasons.quickFix")}</span>
               ) : null}
               {scope ? (
                 <span
@@ -230,7 +251,12 @@ export function SeoPlanStep({
             className="text-muted-foreground group-open:text-foreground mt-1 size-4 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180"
           />
         </summary>
-        <div className="space-y-3 ps-0 pe-1 pt-1 pb-6 text-sm leading-relaxed break-words sm:ps-9">
+        <div
+          className={cn(
+            "space-y-3 ps-0 pe-1 pt-1 pb-6 text-sm leading-relaxed break-words",
+            index === undefined ? "sm:ps-4" : "sm:ps-9",
+          )}
+        >
           {reason.lead && !repeated(reason.lead) && (
             <p lang="en" className="text-foreground max-w-prose">
               {reason.lead}

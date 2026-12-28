@@ -3,14 +3,15 @@ import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create
 import {
   TASK_CARD_DENSITY_CLASS,
   TASKS_BOARD_EDGE_ROW_CLASS,
+  TASKS_BOARD_MAX_HEIGHT_CLASS,
   TASKS_BOARD_MIN_HEIGHT_CLASS,
-  TASKS_TOOLBAR_ROW_CLASS,
 } from "@/app/tasks/constants";
 import {
   COLUMN_STATUS_COLORS,
   KANBAN_COLUMNS,
   type KanbanColumnId,
 } from "@/app/tasks/types/task-board";
+import { ListTableSkeleton } from "@/components/list-page-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { TasksViewMode } from "@/lib/ui-preferences/tasks-view-mode";
 import { cn } from "@/lib/utils";
@@ -19,7 +20,6 @@ import { ColumnHeader } from "./column-header";
 
 /** Placeholder cards per board column, so the skeleton reads as a filled board. */
 const BOARD_SKELETON_CARD_COUNTS = [3, 2, 2, 1, 1] as const;
-const LIST_SKELETON_ROW_COUNT = 6;
 
 export interface TasksLoadingLabels {
   columns: Record<KanbanColumnId, string>;
@@ -45,30 +45,30 @@ export function TasksLoadingView({
   return (
     <div
       className={cn(
-        "flex h-full min-h-0 flex-1 flex-col gap-5",
+        "flex h-full min-h-0 flex-1 flex-col",
         LIST_MOBILE_CREATE_FAB_CLEARANCE,
       )}
     >
-      <div className={TASKS_TOOLBAR_ROW_CLASS}>{toolbar}</div>
+      {toolbar}
 
       <div
         className={cn(
           "flex min-h-0 flex-1 flex-col gap-4",
           resolvedViewMode === "board"
-            ? "max-h-[calc(100dvh-150px-var(--app-strip-height,0px))]"
+            ? TASKS_BOARD_MAX_HEIGHT_CLASS
             : "max-h-full",
         )}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-4">
           <div
             className={cn(
-              resolvedViewMode === "board" ? "flex min-h-0 min-w-0 flex-1" : "",
+              resolvedViewMode === "board" && "flex min-h-0 min-w-0 flex-1",
             )}
           >
             {resolvedViewMode === "board" ? (
               <TasksBoardLoading labels={labels} compact={compact} />
             ) : (
-              <TasksListLoading compact={compact} />
+              <ListTableSkeleton compact={compact} />
             )}
           </div>
         </div>
@@ -127,37 +127,6 @@ function TasksBoardLoading({
             </section>
           );
         })}
-      </div>
-    </div>
-  );
-}
-
-function TasksListLoading({ compact }: { compact: boolean }) {
-  return (
-    <div className="bg-card-background md:bg-background md:border-border overflow-hidden rounded-xl p-2 md:border md:p-0">
-      <div
-        aria-hidden
-        className="md:divide-border flex flex-col gap-2 md:gap-0 md:divide-y"
-      >
-        {Array.from({ length: LIST_SKELETON_ROW_COUNT }, (_, rowIndex) => (
-          // Mirrors `TaskListView`: cards below `md`, rows from `md` up.
-          <div key={`row-${rowIndex}`}>
-            <div className="md:hidden">
-              <TaskCardSkeleton compact={compact} />
-            </div>
-            <div
-              data-testid="task-row-skeleton"
-              className={cn(
-                "hidden items-center gap-3 px-3 md:flex",
-                compact ? "py-1.5" : "py-2.5",
-              )}
-            >
-              <TextLineSkeleton className="w-2/5 text-sm" />
-              <TextLineSkeleton className="ms-auto w-32 shrink-0 text-xs lg:w-40" />
-              <Skeleton className="size-5 shrink-0 rounded-full" />
-            </div>
-          </div>
-        ))}
       </div>
     </div>
   );

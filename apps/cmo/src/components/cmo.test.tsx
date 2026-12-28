@@ -2,9 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CmoOverview } from "@sokosumi/core-client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-
-import { calendarKind, planRange, planWeeks } from "../lib/calendar";
+import { describe, expect, it, vi } from "vitest";
+import { APPROVED_BY_OWNERS } from "../lib/approvers";
+import { planWeeks } from "../lib/calendar";
 import { toCusoMessages } from "../lib/chat-messages";
 import { buildThread, cusoStatus } from "../lib/thread";
 import { VIEW_PATHS, viewFromPath } from "../lib/views";
@@ -15,7 +15,8 @@ import {
   cmoOverview as overview,
   cmoStrategy as strategy,
 } from "../test-fixtures/cmo";
-import { AdsPanel, SearchAdControl } from "./ads";
+import { SearchAdControl } from "./ads";
+import { AdsPanel } from "./app/ads-panel";
 import { CalendarPage } from "./app/calendar-page";
 import {
   CompetitorWeekCard,
@@ -24,12 +25,19 @@ import {
   StrategyCard,
   UpdateCard,
 } from "./app/cards";
+import { ChannelsPage } from "./app/channels-page";
 import { renderInline } from "./app/cmo-app";
-import { ChannelsPage, ResultsLead, ResultsPage } from "./app/pages";
+import { ResultsLead, ResultsPage } from "./app/pages";
 import { StrategyPage, StrategyVersions } from "./app/strategy-page";
 import { voiceDetail } from "./brand-profile";
 import { Onboarding } from "./onboarding";
 import { StartOver } from "./start-over";
+
+// Meta ads are off (META_ADS_OFFERED); these cover the flow for when it is on.
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  META_ADS_OFFERED: true,
+}));
 
 const noop = {
   approve: async () => {},
@@ -72,18 +80,6 @@ describe("calendar", () => {
     // 27 October 2026 is a Tuesday: the first week starts Monday the 26th.
     expect(weeks[0]?.start).toBe("2026-10-26");
     expect(weeks.at(-1)?.days).toContain("2026-11-21");
-    expect(planRange(calendar)).toBe("27 Oct to 21 Nov");
-  });
-
-  it("marks ads, newsletters and articles apart from posts", () => {
-    expect(calendarKind({ format: "post", channel: "linkedin" })).toBe("post");
-    expect(calendarKind({ format: "ad", channel: "meta" })).toBe("ad");
-    expect(calendarKind({ format: "newsletter", channel: "email" })).toBe(
-      "news",
-    );
-    expect(calendarKind({ format: "article", channel: "blog" })).toBe(
-      "article",
-    );
   });
 });
 
@@ -428,9 +424,38 @@ describe("cards", () => {
       <StrategyCard overview={overview()} actions={noop} />,
     );
     expect(html).toContain("Approve strategy");
-    expect(html).toContain("Change something");
-    // Ads have no Sokosumi tool yet.
-    expect(html).toContain("Coming soon");
+    expect(html).toContain("Ask for a change");
+    expect(html).toContain("Open full strategy");
+  });
+
+  it("shows the strategy as the deck does, without dates or a calendar", () => {
+    const html = renderToStaticMarkup(
+      <StrategyCard
+        overview={overview({
+          strategy: {
+            ...strategy,
+            positioning: "Rockets for teams that ship on time.",
+            audience: "Product teams of ten to fifty",
+            channels: [
+              { channel: "linkedin", cadence: "2 a week" },
+              { channel: "LinkedIn", cadence: "1 a week" },
+              { channel: "x", cadence: "1 a week" },
+            ],
+            // Before approval the calendar holds only example posts.
+            calendar: strategy.calendar.slice(0, 1),
+            monthWriter: { state: "examples", attempts: 0 },
+          },
+        })}
+        actions={noop}
+      />,
+    );
+    expect(html).toContain("ob-deck-title");
+    expect(html).toContain("More demo requests");
+    expect(html).toContain("Rockets for teams that ship on time.");
+    expect(html).toContain("Product teams of ten to fifty");
+    expect(html.match(/ob-deck-net-chip/g)).toHaveLength(2);
+    expect(html).not.toMatch(/\d+ \w{3} to \d+ \w{3}/);
+    expect(html).not.toContain("Calendar");
   });
 
   it("shows an approved strategy without the button", () => {
@@ -441,7 +466,21 @@ describe("cards", () => {
       />,
     );
     expect(html).not.toContain("Approve strategy");
+    expect(html).not.toContain("Ask for a change");
     expect(html).toContain("Approved");
+    expect(html).toContain("Open full strategy");
+  });
+
+  it("tells someone who cannot approve who does", () => {
+    const html = renderToStaticMarkup(
+      <StrategyCard
+        overview={overview({ viewerCanApprove: false })}
+        actions={noop}
+      />,
+    );
+    expect(html).not.toContain("Approve strategy");
+    expect(html).toContain("Ask for a change");
+    expect(html).toContain(APPROVED_BY_OWNERS);
   });
 
   it("lets a weekly review be reverted, and says when it was", () => {
@@ -796,10 +835,14 @@ describe("pages", () => {
     expect(page(false)).not.toContain("<b>TikTok</b>");
   });
 
-  it("offers ad accounts to everyone", () => {
+  it("offers Google setup separately from the Meta connection", () => {
     const html = renderToStaticMarkup(
       <ChannelsPage
-        overview={overview({ adProviders: ["google_ads"] })}
+        overview={overview({
+          adProviders: ["google_ads"],
+          viewerCanApprove: true,
+        })}
+        managedGoogleAds={async () => ({ state: null, error: null })}
         compose={() => {}}
         connect={async () => ({ url: null, error: null })}
         connectAds={async () => ({ url: null, error: null })}
@@ -809,7 +852,7 @@ describe("pages", () => {
         onChange={() => {}}
       />,
     );
-    expect(html).toContain("Ad accounts");
+    expect(html).toContain("Managed Google Ads");
     expect(html).toContain("Google Ads");
     expect(html).toMatch(/Meta ads[\s\S]*Connect/);
   });
@@ -850,6 +893,22 @@ describe("search ads", () => {
       finalUrl: "https://rst.de/check",
     },
   };
+  it("renders a Search preview in the initial Calendar HTML without linking out", () => {
+    const plan = { ...strategy, calendar: [entry] };
+    const html = renderToStaticMarkup(
+      <CalendarPage
+        overview={overview({ strategy: plan, approvedStrategy: plan })}
+        drafts={noop.drafts}
+        onAsk={async () => {}}
+      />,
+    );
+    expect(html).toContain("Sponsored");
+    expect(html).toContain("rst.de");
+    expect(html).toContain("Fast internet | No cable");
+    expect(html).toContain("Internet over the air.");
+    expect(html).not.toContain('href="https://rst.de/check"');
+  });
+
   const actions = {
     launchAd: async () => ({ overview: null, error: null }),
     setAdCampaignStatus: async () => ({ overview: null, error: null }),
@@ -858,7 +917,14 @@ describe("search ads", () => {
     renderToStaticMarkup(
       <SearchAdControl
         entry={piece}
-        overview={overview({ viewerCanApprove: true, ...patch })}
+        overview={overview({
+          viewerCanApprove: true,
+          approvedStrategy: {
+            ...strategy,
+            ads: { monthly: 300, currency: "EUR", expect: "", without: "" },
+          },
+          ...patch,
+        })}
         actions={actions}
         onChange={() => {}}
       />,
@@ -867,8 +933,17 @@ describe("search ads", () => {
   it("lets an owner launch once Google Ads is connected", () => {
     expect(render({ adProviders: ["google_ads"] })).toContain("Launch ad");
     expect(render({ adProviders: [] })).toContain(
-      "Connect Google Ads in Channels",
+      "Set up Google ads in Channels",
     );
+  });
+
+  it("keeps the ad readable without offering to spend an unapproved budget", () => {
+    const html = render({
+      adProviders: ["google_ads"],
+      approvedStrategy: null,
+    });
+    expect(html).toContain("Internet over the air.");
+    expect(html).not.toContain("Launch ad");
   });
 
   it("offers pause once launched", () => {
@@ -882,7 +957,7 @@ describe("search ads", () => {
         },
       },
     );
-    expect(html).toContain("Launched in Google Ads");
+    expect(html).toContain("Saved in Google Ads");
     expect(html).toContain("Pause");
   });
 });

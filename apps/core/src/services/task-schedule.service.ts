@@ -6,19 +6,18 @@ import {
   TaskScheduleState,
   TaskVisibility,
 } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { requireRightOnWorkWithoutOwner } from "@/helpers/access-control";
+import { assertWorkspaceThirdPartyTaskAddAllowed } from "@/helpers/coworker-grants";
 import {
   badRequest,
   conflict,
   notFound,
   unprocessableEntity,
 } from "@/helpers/error";
-import {
-  isOperationIdUniqueConstraintError,
-  isPrismaUniqueViolation,
-} from "@/helpers/prisma";
+import { isOperationIdUniqueConstraintError } from "@/helpers/prisma";
 import { requireTaskAssignableSokoBot } from "@/helpers/soko-bot-task-assign";
 import { nextAssigneeWrite } from "@/helpers/task-assignee-alias";
 import { validateTaskScheduleRule } from "@/helpers/task-schedule";
@@ -189,9 +188,24 @@ export async function createTaskSchedule(
           ...blueprint,
           workspaceId: actor.workspace.workspaceId,
           actor: domainActor,
+          network: actor.network,
         },
         tx,
       );
+      if (
+        actor.kind === "coworker" &&
+        actor.coworkerId !== blueprint.assigneeId
+      ) {
+        await assertWorkspaceThirdPartyTaskAddAllowed(
+          {
+            workspaceId: actor.workspace.workspaceId,
+            coworkerId: actor.coworkerId,
+            actorKind: "coworker",
+            network: actor.network,
+          },
+          tx,
+        );
+      }
       await lockScheduleMonitorAudit(tx, actor, input.description);
       await requireOpenScheduleProjects(tx, actor.workspace.workspaceId, [
         blueprint.projectId,
@@ -346,9 +360,24 @@ export async function updateTaskSchedule(
             : assignees?.assigneeSokoBotId,
         workspaceId: current.workspaceId,
         actor: toScheduleDomainActor(actor),
+        network: actor.network,
       },
       tx,
     );
+    if (
+      actor.kind === "coworker" &&
+      actor.coworkerId !== assignees?.assigneeId
+    ) {
+      await assertWorkspaceThirdPartyTaskAddAllowed(
+        {
+          workspaceId: current.workspaceId,
+          coworkerId: actor.coworkerId,
+          actorKind: "coworker",
+          network: actor.network,
+        },
+        tx,
+      );
+    }
     await lockScheduleMonitorAudit(tx, actor, description);
     await requireOpenScheduleProjects(tx, current.workspaceId, [
       current.projectId,

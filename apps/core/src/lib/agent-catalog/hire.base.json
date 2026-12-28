@@ -205,13 +205,16 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 2>",
               "2026-11-27 12:00:00",
               "2026-11-27 12:00:00",
               "-30700000000",
               "hire-user",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -305,7 +308,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<workspace>", "0"]
           },
           {
@@ -313,7 +316,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": ["<id 2>", "0"]
           },
           {
@@ -609,13 +612,16 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 2>",
               "2026-11-27 12:00:00",
               "2026-11-27 12:00:00",
               "-30000000000",
               "hire-user",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -710,7 +716,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<workspace>", "0"]
           },
           {
@@ -718,7 +724,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": ["<id 2>", "0"]
           },
           {
@@ -1004,13 +1010,16 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 2>",
               "2026-11-27 12:00:00",
               "2026-11-27 12:00:00",
               "-30000000000",
               "hire-user",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -1104,7 +1113,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<workspace>", "0"]
           },
           {
@@ -1112,7 +1121,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": ["<id 2>", "0"]
           },
           {
@@ -1510,7 +1519,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<workspace>", "0"]
           },
           {
@@ -1518,7 +1527,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": [null, "0"]
           },
           {
@@ -2039,13 +2048,16 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 2>",
               "2026-11-27 12:00:00",
               "2026-11-27 12:00:00",
               "-20000000000",
               "hire-user",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -2140,7 +2152,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" = $1 OFFSET $2",
             "values": ["<workspace>", "0"]
           },
           {
@@ -2148,7 +2160,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
             "values": ["<id 2>", "0"]
           },
           {

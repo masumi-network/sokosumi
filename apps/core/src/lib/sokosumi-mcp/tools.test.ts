@@ -98,6 +98,7 @@ describe("feature toolsets", () => {
         "trends",
         "users",
         "vendors",
+        "workspace-calendar",
         "workspaces",
       ].sort(),
     );
@@ -148,18 +149,24 @@ describe("feature toolsets", () => {
       "coworkers_remove_image",
     ]);
     expect(names("coworker-access")).toEqual([
+      "tasks_deny_spend_approval",
       "coworkers_list_api_keys",
       "coworkers_revoke_api_key",
       "coworkers_update_api_key",
       "coworkers_list_access",
       "coworkers_revoke_access",
+      "workspaces_coworker_grants",
+      "workspaces_pause_coworker_grant",
+      "workspaces_revoke_coworker_grant",
+      "workspaces_third_party_coworker_policy",
     ]);
   });
 
   it("puts Project features in their own toolsets", () => {
     expect(names("ads")).toEqual(
-      MCP_TOOLS.map((tool) => tool.name).filter((name) =>
-        name.startsWith("projects_ads_"),
+      MCP_TOOLS.map((tool) => tool.name).filter(
+        (name) =>
+          name.startsWith("projects_ads_") || name.startsWith("cmo_ads_"),
       ),
     );
     expect(names("social")).toEqual(
@@ -207,6 +214,7 @@ describe("tools that spend credits", () => {
     for (const kind of [
       "jobs",
       "video-jobs",
+      "commercial-video-jobs",
       "short-video-jobs",
       "talking-video-jobs",
     ]) {
@@ -320,7 +328,9 @@ const DESTRUCTIVE_TOOLS = [
   "soko_bots_remove_my_skill",
   "soko_bots_reset_memory",
   "soko_bots_reset_my_memory",
+  "soko_bots_resolve_my_uncertain_action",
   "tasks_delete_schedule",
+  "tasks_deny_spend_approval",
   "tasks_end_schedule",
   "users_delete_workspace",
   "users_deny_coworker_access",
@@ -334,6 +344,7 @@ const DESTRUCTIVE_TOOLS = [
   "vendors_revoke_invite",
   "vendors_unassign",
   "workspaces_delete_calendar_event",
+  "workspaces_revoke_coworker_grant",
 ];
 
 describe("isDestructive", () => {

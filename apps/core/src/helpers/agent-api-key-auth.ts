@@ -1,3 +1,4 @@
+import { VendorTrustTier } from "@sokosumi/database";
 import { waitUntil } from "@vercel/functions";
 
 import {
@@ -11,6 +12,7 @@ import {
 } from "@/lib/coworker-api-key";
 import prisma from "@/lib/db/prisma";
 import { emitCoreError } from "@/lib/evlog";
+import { requireNetwork } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type {
   CoworkerAuthenticationContext,
@@ -97,10 +99,13 @@ export async function resolveAgentApiKeyAuthContext(
       sokoBotId: true,
       revokedAt: true,
       expiresAt: true,
+      chatRoomId: true,
+      network: true,
       coworker: {
         select: {
           archivedAt: true,
           vendorId: true,
+          legacyUnrestricted: true,
         },
       },
       sokoBot: {
@@ -134,11 +139,29 @@ export async function resolveAgentApiKeyAuthContext(
       return null;
     }
 
+    // Load the coworker's vendor trust tier sequentially instead of nesting it
+    // under coworkerApiKey.findUnique, which avoids a wasted vendor query on
+    // Soko Bot keys and prevents Prisma from racing sibling depth-2 relations
+    // (coworker.vendor vs sokoBot.user).
+    const vendor = await prisma.vendor.findUnique({
+      where: { id: apiKey.coworker.vendorId },
+      select: { trustTier: true },
+    });
+
     recordAgentApiKeyUse(apiKey, now);
     return {
       actor: "coworker",
       coworkerId: apiKey.coworkerId,
       vendorId: apiKey.coworker.vendorId,
+      trustTier: vendor?.trustTier ?? VendorTrustTier.THIRD_PARTY,
+      legacyUnrestricted: apiKey.coworker.legacyUnrestricted ?? false,
+      ...(apiKey.chatRoomId && {
+        chatRuntime: {
+          keyId: apiKey.id,
+          roomId: apiKey.chatRoomId,
+          network: requireNetwork(apiKey.network),
+        },
+      }),
     };
   }
 

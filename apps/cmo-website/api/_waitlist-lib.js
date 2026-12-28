@@ -347,7 +347,28 @@ function getApiKey() {
   return (process.env.SOKOSUMI_API_KEY || "").trim();
 }
 
-async function soko(path, apiKey, opts = {}) {
+/** Tries a rate-limited call gets before its 429 reaches the visitor. */
+const RATE_LIMIT_TRIES = 4;
+
+/**
+ * One Sokosumi call. The site shares one API key, so a burst of visitors (an
+ * invite email landing) meets the key's rate limit: a 429 is waited out, as
+ * long as Sokosumi asks (at most 3 s), and tried again. A 429 changed nothing,
+ * so even a write is safe to send again.
+ */
+async function soko(path, apiKey, opts = {}, tries = RATE_LIMIT_TRIES) {
+  try {
+    return await sokoOnce(path, apiKey, opts);
+  } catch (err) {
+    if (err.status !== 429 || tries <= 1) throw err;
+    const asked = Number(err.body?.retryAfterSeconds);
+    const waitMs = Math.min(3000, (Number.isFinite(asked) && asked > 0 ? asked : 1) * 1000);
+    await new Promise((resolve) => setTimeout(resolve, waitMs + Math.random() * 400));
+    return soko(path, apiKey, opts, tries - 1);
+  }
+}
+
+async function sokoOnce(path, apiKey, opts) {
   const res = await fetch(API + path, {
     ...opts,
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),

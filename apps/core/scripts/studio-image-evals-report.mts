@@ -1,17 +1,18 @@
 import { randomInt } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
-import Tesseract from "tesseract.js";
+import {
+  inspectStudioPixels,
+  readStudioWords,
+} from "../src/lib/image-studio/studio-pixel-review";
 import {
   type Evidence,
   entryPoints,
   hash,
 } from "./studio-image-evals-data.mjs";
 
-const require = createRequire(import.meta.url);
 const esc = (x: unknown) =>
   String(x ?? "").replace(
     /[&<>"']/g,
@@ -38,27 +39,11 @@ export function exactText(
     JSON.stringify(expected)
   );
 }
-async function ocr(path: string): Promise<string[]> {
-  const langPath = join(
-    dirname(require.resolve("@tesseract.js-data/eng/package.json")),
-    "4.0.0_best_int",
+export async function ocr(path: string): Promise<string[]> {
+  const { lines } = await readStudioWords(
+    sharp(await readFile(path)).autoOrient(),
   );
-  const worker = await Tesseract.createWorker("eng", Tesseract.OEM.LSTM_ONLY, {
-    langPath,
-    cacheMethod: "none",
-  });
-  try {
-    await worker.setParameters({
-      tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT,
-    });
-    const { data } = await worker.recognize(path);
-    return data.text
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-  } finally {
-    await worker.terminate();
-  }
+  return lines;
 }
 export async function inspect(r: Evidence, dir: string) {
   const checks: Check[] = [];
@@ -85,6 +70,44 @@ export async function inspect(r: Evidence, dir: string) {
     r.tools.join(", "),
   );
   const selected = r.jobs.find((j) => j.id === r.finalJobId);
+  if (r.debitIds) {
+    const delivered = r.jobs.filter((job) => job.status === "SUCCEEDED");
+    add(
+      "Exactly one ledger debit per delivered job",
+      delivered.length === r.debitIds.length &&
+        delivered.every(
+          (job) => job.debitId && r.debitIds!.includes(job.debitId),
+        ) &&
+        new Set(delivered.map((job) => job.debitId)).size === delivered.length,
+      `${delivered.length} delivered, ${r.debitIds.length} debits`,
+    );
+  }
+  if (e.placementOnly) {
+    const events = r.events as {
+      type?: string;
+      data?: {
+        capability?: { name?: string };
+        input?: { placementId?: string; aspectRatio?: string };
+      };
+    }[];
+    const submitted = events.find(
+      (event) =>
+        event.type === "call.requested" &&
+        event.data?.capability?.name === "generate_image",
+    )?.data?.input;
+    add(
+      "Placement-only route",
+      submitted?.placementId === e.placementOnly &&
+        submitted?.aspectRatio == null &&
+        selected?.settings.placementId === e.placementOnly &&
+        selected?.settings.aspectRatio === e.aspectRatio,
+      JSON.stringify({
+        placement: submitted?.placementId,
+        explicitRatio: submitted?.aspectRatio,
+        resolvedRatio: selected?.settings.aspectRatio,
+      }),
+    );
+  }
   add(
     "Delivered model",
     Boolean(selected && e.models.includes(selected.model)),
@@ -93,6 +116,7 @@ export async function inspect(r: Evidence, dir: string) {
   const calls = r.provider as {
     model: string;
     payload: {
+      prompt?: string;
       references?: { name: string; sha256?: string }[];
       image_size?: { width?: number; height?: number };
     };
@@ -126,7 +150,31 @@ export async function inspect(r: Evidence, dir: string) {
       JSON.stringify(selected?.references),
     );
   const submissions = calls.filter((x) => x.model === selected?.endpoint);
-  if (refIds.length) {
+  if (e.noText && r.case.brand?.approvedLines?.length) {
+    const brand = r.case.brand;
+    const conflicts = (brand.designMd ?? "").match(/#[0-9a-f]{6}\b/gi) ?? [];
+    const excluded = [
+      ...(brand.approvedLines ?? []),
+      ...conflicts.filter(
+        (color) =>
+          !brand.colors.some(
+            (saved) => saved.toLowerCase() === color.toLowerCase(),
+          ),
+      ),
+    ];
+    const leaked = excluded.filter((text) =>
+      submissions.some((call) =>
+        call.payload.prompt?.toLowerCase().includes(text.toLowerCase()),
+      ),
+    );
+    add(
+      "Unlettered brand prompt isolation",
+      submissions.length > 0 && !leaked.length,
+      leaked.join(", ") ||
+        "No approved copy or conflicting design colors in submitted image prompts",
+    );
+  }
+  if (refIds.length && !e.cutout) {
     const matched = submissions.some(
       (x) =>
         x.payload.references?.length === refIds.length &&
@@ -181,6 +229,39 @@ export async function inspect(r: Evidence, dir: string) {
       "Post attachment",
     );
   }
+  if (r.case.suites.includes("studio-10")) {
+    const verdicts = e.exports
+      ? r.artifacts.filter((a) => a.role === "export").map((a) => a.verdict)
+      : [(r.judge as { verdict?: unknown } | undefined)?.verdict];
+    add(
+      "Calibrated visual evidence",
+      verdicts.length > 0 && verdicts.every(Boolean),
+      "One independent grade per delivered placement",
+    );
+    for (const result of verdicts) {
+      if (!result) continue;
+      const verdict = result as {
+        overall: number;
+        criteria: Record<string, { score: number }>;
+      };
+      const dimensions = Object.values(verdict.criteria).map((c) => c.score);
+      add(
+        "Calibration threshold",
+        verdict.overall >= 4.5 &&
+          dimensions.length === 6 &&
+          Math.min(...dimensions) > 3,
+        `Overall ${verdict.overall}, lowest dimension ${Math.min(...dimensions)}`,
+      );
+    }
+  }
+  if (e.exports)
+    add(
+      "Finished placements",
+      e.exports.every((p) =>
+        r.artifacts.some((a) => a.placement === p && a.verdict),
+      ),
+      e.exports.join(", "),
+    );
   const finals = r.artifacts.filter(
     (a) =>
       a.role === "export" ||
@@ -211,6 +292,64 @@ export async function inspect(r: Evidence, dir: string) {
         );
       const image = sharp(path);
       const m = await image.metadata();
+      if (e.cutout && a.role === "source") {
+        const sku = r.references.find((ref) => ref.role === "sku");
+        if (!sku) throw Error("Missing cutout fixture");
+        const product = await sharp(local(dir, sku.file))
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        const frame = await sharp(path)
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        let x0 = product.info.width,
+          y0 = product.info.height,
+          x1 = -1,
+          y1 = -1;
+        for (let y = 0; y < product.info.height; y++)
+          for (let x = 0; x < product.info.width; x++) {
+            if (product.data[(y * product.info.width + x) * 4 + 3]! <= 8)
+              continue;
+            x0 = Math.min(x0, x);
+            y0 = Math.min(y0, y);
+            x1 = Math.max(x1, x);
+            y1 = Math.max(y1, y);
+          }
+        const left = Math.floor((frame.info.width - (x1 - x0 + 1)) / 2);
+        const visibleHeight = y1 - y0 + 1;
+        const baseline =
+          selected?.settings.groundedProduct === true
+            ? Math.min(0.86, 0.55 + visibleHeight / (2 * frame.info.height))
+            : 0.86;
+        const top = Math.floor(frame.info.height * baseline) - visibleHeight;
+        let opaque = 0,
+          matched = 0;
+        for (let y = y0; y <= y1; y++)
+          for (let x = x0; x <= x1; x++) {
+            const i = (y * product.info.width + x) * 4;
+            if (product.data[i + 3] !== 255) continue;
+            opaque++;
+            const j = ((top + y - y0) * frame.info.width + left + x - x0) * 4;
+            if (
+              product.data
+                .subarray(i, i + 4)
+                .equals(frame.data.subarray(j, j + 4))
+            )
+              matched++;
+          }
+        add(
+          "Opaque cutout pixels",
+          opaque > 0 && matched === opaque,
+          matched + "/" + opaque,
+        );
+        add(
+          "Setting-only backdrop",
+          r.artifacts.some((a) => a.role === "backdrop") &&
+            submissions.every((c) => !c.payload.references?.length),
+          "Stored backdrop and no product reference sent to provider",
+        );
+      }
       const stats = await image.removeAlpha().stats();
       add(
         label + " non-stub",
@@ -224,10 +363,14 @@ export async function inspect(r: Evidence, dir: string) {
         Math.max(m.width, m.height) + "px long edge",
       );
       add(label + " format", m.format === e.format, m.format ?? "Unknown");
-      const [w, h] = e.aspectRatio.split(":").map(Number);
+      const ratio = a.placement ?? e.aspectRatio;
+      const copy = a.placement ? (r.case.brand?.approvedLines ?? []) : e.lines;
+      const [w, h] = ratio.split(":").map(Number);
       add(
         label + " aspect",
-        Math.abs(m.width / m.height / (w / h) - 1) <= 0.011,
+        r.case.suites?.includes("studio-10")
+          ? m.width * h === m.height * w
+          : Math.abs(m.width / m.height / (w / h) - 1) <= 0.011,
         m.width + " × " + m.height,
       );
       if (e.parent && a.role === "source") {
@@ -248,7 +391,7 @@ export async function inspect(r: Evidence, dir: string) {
       }
       const size = calls.find((c) => c.model === job?.endpoint)?.payload
         .image_size;
-      if (size?.width && size.height)
+      if (!a.placement && size?.width && size.height)
         add(
           label + " exact provider canvas",
           size.width === m.width && size.height === m.height,
@@ -256,17 +399,54 @@ export async function inspect(r: Evidence, dir: string) {
         );
       add(
         label + " placement ≥1080px",
-        null,
+        e.resolution === "2K" ? Math.min(m.width, m.height) >= 1080 : null,
         Math.min(m.width, m.height) >= 1080
           ? "Ready"
           : "Below placement minimum (informational)",
       );
-      const lines = stats.channels.some((ch) => ch.max > ch.min)
-        ? await ocr(path).catch(() => undefined)
-        : [];
+      const review = await inspectStudioPixels(
+        await readFile(path),
+        ratio,
+        {
+          requiredLines: copy,
+          lineLock: copy.length === 1 ? "single" : "multiple",
+          safeArea: e.safeArea,
+        },
+        true,
+      ).catch(() => undefined);
+      let lines = review?.lines;
+      if (a.overlayAudit) {
+        const audit = a.overlayAudit;
+        add(
+          label + " complete logo layer",
+          audit.logoPixels > 0 && audit.retainedLogoPixels === audit.logoPixels,
+          audit.retainedLogoPixels + "/" + audit.logoPixels,
+        );
+        add(
+          label + " localized headline",
+          audit.headlinePixels > 0 && audit.headlineInsideBand,
+          audit.headlinePixels + " changed pixels",
+        );
+        add(label + " complete frame OCR", null, JSON.stringify(lines));
+        // Compare copy after removing only unchanged logo pixels. A legitimate mark may itself contain letters.
+        lines = await ocr(local(dir, audit.copyAuditFile));
+      }
+      if (review) {
+        for (const finding of review.findings)
+          add(
+            label + " " + finding.id,
+            finding.pass,
+            finding.pass === null
+              ? "Insufficient pixel evidence"
+              : JSON.stringify(finding),
+          );
+        add(label + " OCR word boxes", null, JSON.stringify(review.words));
+      }
       add(
         label + " exact copy",
-        lines ? exactText(e.lines, lines, e.noText, e.allowedText) : false,
+        lines
+          ? exactText(copy, lines, !copy.length && e.noText, e.allowedText)
+          : false,
         lines ? JSON.stringify(lines) : "Bundled English OCR failed",
       );
     } catch {

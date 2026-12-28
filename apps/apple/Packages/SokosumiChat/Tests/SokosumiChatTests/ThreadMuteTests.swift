@@ -23,7 +23,7 @@ private func errorBody(_ status: Int, _ message: String) -> String {
   """
 }
 
-/// Row 24b (ADR 0030, web `ThreadMuteButton`): given a thread's mute state and an event, the next state.
+/// ADR 0030, web `ThreadMuteButton`: given a thread's mute state and an event, the next state.
 struct ThreadMuteStateTests {
   private func state(muted: Bool?) -> ThreadMuteState {
     var state = ThreadMuteState(roomId: testRoomId, parentMessageId: rootId)

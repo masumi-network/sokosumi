@@ -4,7 +4,7 @@ import { AnnouncedFeature, type ChatRoom } from "@sokosumi/core-client";
 import { CheckCheck, Loader2, Sunrise } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { markAllChatUnreadReadAction } from "@/app/chat/actions";
 import { CHAT_CATCH_UP_PATH } from "@/app/chat/utils/chat-route-base";
@@ -48,6 +48,16 @@ import { isEditableKeyboardTarget } from "@/lib/utils/is-editable-keyboard-targe
  */
 const UNREADS_CHIP_CLASS =
   "text-muted-foreground border-sidebar-border hover:bg-sidebar-hover hover:text-sidebar-accent-foreground relative flex h-7 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors before:absolute before:-inset-2 before:content-[''] md:h-6 md:before:-inset-0.5";
+
+/**
+ * The chip's on fill: inverted neutral, so on reads as on in both themes,
+ * and not Iris, which the row's counts wear. A check would sit beside Mark
+ * all as read's double check and push Catch up out of a 224px sidebar.
+ */
+const UNREADS_CHIP_ON_CLASS =
+  "bg-foreground text-background border-foreground hover:bg-foreground hover:text-background active:bg-foreground";
+const UNREADS_CHIP_BOOT_ON_CLASS =
+  "chat-unreads-boot:bg-foreground chat-unreads-boot:text-background chat-unreads-boot:border-foreground";
 
 interface ChatUnreadsFilterChipProps {
   /** The All unreads filter: the list below shows only rooms with unread. */
@@ -97,12 +107,13 @@ export function ChatUnreadsFilterChip({
     toggleUnreadOnly();
   });
 
-  // A mode, not a place: on, it takes the primary tint the app uses for what
-  // is on. Before React reads the remembered filter, the boot script's mark
-  // tints it the same way.
+  // A mode, not a place: on, it fills, so it never reads as a label.
+  // Before React reads the remembered filter, the boot script's mark fills
+  // it the same way.
   return (
     <button
       type="button"
+      data-slot="unreads-filter-chip"
       aria-pressed={unreadOnly}
       aria-keyshortcuts={showsShortcut ? shortcutKeys : undefined}
       title={showsShortcut ? shortcutHint : t("allUnreads")}
@@ -110,9 +121,7 @@ export function ChatUnreadsFilterChip({
       onClick={toggleUnreadOnly}
       className={cn(
         UNREADS_CHIP_CLASS,
-        unreadOnly
-          ? "bg-quinary text-foreground hover:bg-quinary active:bg-quinary"
-          : "chat-unreads-boot:bg-quinary chat-unreads-boot:text-foreground",
+        unreadOnly ? UNREADS_CHIP_ON_CLASS : UNREADS_CHIP_BOOT_ON_CLASS,
       )}
     >
       {t("allUnreads")}
@@ -132,6 +141,8 @@ interface ChatMarkAllReadButtonProps {
   rooms: readonly ChatRoom[];
   /** Shown only while the All unreads filter is on. */
   unreadOnly: boolean;
+  /** Notifies the host row while a mark-all write is in flight so its trailing spacer stays reserved. */
+  onMarkingChange?: (marking: boolean) => void;
 }
 
 /**
@@ -142,6 +153,7 @@ interface ChatMarkAllReadButtonProps {
 export function ChatMarkAllReadButton({
   rooms,
   unreadOnly,
+  onMarkingChange,
 }: ChatMarkAllReadButtonProps) {
   const t = useTranslations("App.Channels.UnreadNav");
   const [isMarking, startMarking] = useTransition();
@@ -153,17 +165,23 @@ export function ChatMarkAllReadButton({
   }
 
   function handleMarkAllRead() {
+    if (isMarking) return;
+    onMarkingChange?.(true);
     const settle = beginRoomsRead(rooms);
     startMarking(async () => {
-      const result = await markAllChatUnreadReadAction(markAllTargets).catch(
-        () => null,
-      );
-      settle(result?.ok === true);
-      if (!result?.ok) {
-        toast.error(t("markAllReadError"));
+      try {
+        const result = await markAllChatUnreadReadAction(markAllTargets).catch(
+          () => null,
+        );
+        settle(result?.ok === true);
+        if (!result?.ok) {
+          toast.error(t("markAllReadError"));
+        }
+        // What Core holds now, part-read or not, is what the rooms show next.
+        notifyOrganizationChatRoomsChanged({ collections: ["active"] });
+      } finally {
+        onMarkingChange?.(false);
       }
-      // What Core holds now, part-read or not, is what the rooms show next.
-      notifyOrganizationChatRoomsChanged({ collections: ["active"] });
     });
   }
 
@@ -172,10 +190,14 @@ export function ChatMarkAllReadButton({
       type="button"
       aria-label={t("markAllRead")}
       title={t("markAllRead")}
-      disabled={isMarking}
+      aria-disabled={isMarking || undefined}
       aria-busy={isMarking}
       onClick={handleMarkAllRead}
-      className={cn(SIDEBAR_ICON_ACTION_CLASS, "text-foreground")}
+      className={cn(
+        SIDEBAR_ICON_ACTION_CLASS,
+        "text-foreground",
+        isMarking && "cursor-wait opacity-70",
+      )}
     >
       {isMarking ? (
         <Loader2
@@ -237,8 +259,11 @@ export function ChatUnreadNavRows({
       room.mutedAt == null ? sum + (room.unreadNeedsYouCount ?? 0) : sum,
     0,
   );
+  const [isMarkingAll, setIsMarkingAll] = useState(false);
   const showMarkAll =
-    showsChip && unreadOnly && markAllReadTargets(markAllRooms).length > 0;
+    showsChip &&
+    unreadOnly &&
+    (markAllReadTargets(markAllRooms).length > 0 || isMarkingAll);
   // While the filter is on, the list below is the count; the row makes room
   // for Mark all instead (where the row carries the chip).
   const showCount = !unreadOnly && (needsYouTotal > 0 || threadCount > 0);
@@ -337,6 +362,7 @@ export function ChatUnreadNavRows({
             <ChatMarkAllReadButton
               rooms={markAllRooms}
               unreadOnly={unreadOnly}
+              onMarkingChange={setIsMarkingAll}
             />
             <ChatUnreadsFilterChip
               unreadOnly={unreadOnly}

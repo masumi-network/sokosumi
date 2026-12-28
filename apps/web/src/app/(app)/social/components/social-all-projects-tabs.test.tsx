@@ -33,6 +33,7 @@ vi.mock(
   }),
 );
 
+import { SEGMENTED_TABS_LIST_CLASS_NAME } from "@/components/ui/tabs";
 import { SocialAllProjectsTabs } from "./social-all-projects-tabs";
 
 function renderTabs(
@@ -51,6 +52,7 @@ function renderTabs(
         calendar={<p>Calendar panel</p>}
         notice={notice}
         projectFailed={projectFailed}
+        title="Social"
         workspaceId="workspace-1"
       />
     </NuqsTestingAdapter>,
@@ -58,6 +60,19 @@ function renderTabs(
 }
 
 describe("SocialAllProjectsTabs", () => {
+  it("heads the page with its one title, on every tab", async () => {
+    const user = userEvent.setup();
+    renderTabs();
+
+    for (const tab of screen.getAllByRole("tab")) {
+      await user.click(tab);
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Social" }),
+      ).toBeVisible();
+    }
+  });
+
   it("shows the same tabs a project gets, opening on the calendar", () => {
     renderTabs();
 
@@ -144,6 +159,8 @@ describe("SocialAllProjectsTabs", () => {
     renderTabs("?tab=accounts");
 
     await user.tab();
+    expect(screen.getByRole("button", { name: "New post" })).toHaveFocus();
+    await user.tab();
     expect(
       screen.getByRole("tab", { name: "sections.accounts" }),
     ).toHaveFocus();
@@ -159,8 +176,6 @@ describe("SocialAllProjectsTabs", () => {
       expect(tab).toHaveFocus();
       expect(tab).toHaveAttribute("aria-selected", "true");
     }
-    await user.tab();
-    expect(screen.getByRole("button", { name: "New post" })).toHaveFocus();
   });
 
   it("shows every project's posts on the calendar without asking for a project", () => {
@@ -170,38 +185,22 @@ describe("SocialAllProjectsTabs", () => {
     expect(screen.queryByText(/choose a project/)).not.toBeInTheDocument();
   });
 
-  it("sizes the tab row like Tasks: content-width pills, action on the right", () => {
+  it("puts the shared switch and the action in the page header", () => {
     renderTabs();
 
+    const header = screen.getByRole("heading", { level: 1 }).closest("header");
     const tablist = screen.getByRole("tablist");
-    expect(tablist).toHaveClass(
-      "w-fit",
-      "bg-card-background",
-      "max-md:h-auto",
-      "max-md:flex-wrap",
-      "max-md:justify-start",
-      "@max-[42rem]:w-full",
-    );
-    // A narrow row fits every tab as an icon instead of scrolling sideways.
-    expect(tablist).not.toHaveClass("max-sm:overflow-x-auto");
-    expect(tablist).not.toHaveClass("min-h-11", "flex-1");
-    expect(tablist.parentElement).toHaveClass(
-      "@container",
-      "min-w-0",
-      "flex-1",
-    );
-    expect(tablist.parentElement?.parentElement).toHaveClass(
-      "justify-between",
-      "max-md:items-start",
+    expect(tablist).toHaveClass(...SEGMENTED_TABS_LIST_CLASS_NAME.split(" "));
+    expect(header).toContainElement(tablist);
+    expect(header).toContainElement(
+      screen.getByRole("button", { name: "New post" }),
     );
     for (const tab of screen.getAllByRole("tab")) {
-      expect(tab).not.toHaveClass("min-h-11");
       expect(tab).toHaveAttribute(
         "data-testid",
         `social-posts-tab-${tab.textContent?.replace("sections.", "")}`,
       );
     }
-    expect(screen.getByRole("button", { name: "New post" })).toBeVisible();
   });
 
   it("says a lost project is gone above the calendar", () => {

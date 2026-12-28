@@ -5,7 +5,7 @@ Traps that passing tests and green builds do not reveal. Read this before writin
 ## Window tests
 
 - **The XCTest host window is never key.** `makeKeyAndOrderFront` leaves `isKeyWindow` false and `NSApp.activate` is ignored, so anything that behaves differently in the active key window cannot be proved there:
-  - Scroll edge effects under the toolbar: in the key window the automatic and `.soft` top edges draw nothing. Check those with the key-window harness (`TitleApp.swift` in [scrolling-hover-harness.md](scrolling-hover-harness.md)), which prints whether it was active; retake when it was not.
+  - Scroll edge effects under the toolbar: in the key window the automatic and `.soft` top edges draw nothing. Check those in a real SwiftUI `App` opened through LaunchServices and captured while it is the key window; retake when it was not.
   - Sidebar text with no explicit `foregroundStyle` renders inactive grey in a hosted `NSHostingView`. A render test that checks sidebar emphasis or colour sets `.environment(\.controlActiveState, .key)` on the hosted root and compares against a row with an explicit style.
   - A synthesized click on a SwiftUI `Text` link never calls `openURL`, because the app is not active. Assert link runs UI-free in `SokosumiChatTests` (`MessageMarkdown(...)` blocks, `runs.compactMap(\.link)`). For a real click, gate a temporary probe in `SokosumiApp.init` on an environment variable and run the Debug binary directly.
 - **A real pointer hovers rows.** `ignoresMouseEvents` and a clear overlay do not stop SwiftUI hover, and `keepPointerOff` parks the window beside the pointer, so a mouse moved during a local run (or the runner's resting pointer after a wheel scroll) leaves hover chrome on a row and shifts pixel reads. Tests that read pixels use `withoutRowHover()` (`JumpMarkViewTests.swift`).
@@ -34,4 +34,5 @@ Traps that passing tests and green builds do not reveal. Read this before writin
 ## Profiling
 
 - `xcrun xctrace record --launch` with a harness copy of `Sokosumi.app` starts the installed `/Applications/Sokosumi.app` instead. Start the harness yourself and pass `--attach <pid>`. Attach mode records Time Profiler only (the SwiftUI and hitch tables need a launched process), so pair it with in-process counters.
-- Prepending rows to the transcript's `LazyVStack` re-measures every realized row (`LazyStack.measureEstimates`); app-level knobs do not change it. Measurements and the per-row benchmark are in [scrolling-hover-harness.md](scrolling-hover-harness.md).
+- Prepending rows to the transcript's `LazyVStack` re-measures every realized row (`LazyStack.measureEstimates`); app-level knobs do not change it. The cost follows the realized rows, not the page size, so older pages wait for the scroll to rest (`RoomTimelineView`).
+- Making the transcript's content non-hit-testable while it scrolls stops the wheel from scrolling it: SwiftUI routes the wheel through hit testing.

@@ -74,9 +74,12 @@ vi.mock("sonner", async (importOriginal) => {
   const actual = await importOriginal<typeof import("sonner")>();
   return {
     ...actual,
-    toast: Object.assign(actual.toast, {
-      error: (...args: unknown[]) => toastErrorMock(...args),
-    }),
+    // A new function: `actual.toast` is shared with every later test file.
+    toast: Object.assign(
+      (...args: Parameters<typeof actual.toast>) => actual.toast(...args),
+      actual.toast,
+      { error: (...args: unknown[]) => toastErrorMock(...args) },
+    ),
   };
 });
 
@@ -698,6 +701,20 @@ describe("Notification Center, both frames", () => {
     await settle();
 
     expect(screen.getByText("back")).toBeTruthy();
+  });
+
+  it("keeps the retry in view while a search has nothing to look through", async () => {
+    expectConsole("error", "Failed to fetch notifications");
+    getNotificationsMock.mockRejectedValue(new Error("offline"));
+
+    await renderPage();
+    await userEvent.setup().type(screen.getByRole("searchbox"), "zzz");
+    await settle();
+
+    expect(
+      screen.getByRole("button", { name: "retry" }).closest(".hidden"),
+    ).toBeNull();
+    expect(screen.queryByText("noMatches")).toBeNull();
   });
 
   it("opens the panel without putting focus in its first row", async () => {

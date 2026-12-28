@@ -70,6 +70,16 @@ globalThis.MESSAGES = {
       "{credits} credits were added to your balance",
     "Notifications.Billing.subscriptionEnding":
       "Your subscription ends when the current period does",
+    "Notifications.Billing.thirdPartyCoworkerSpend":
+      "{coworkerName} spent {credits} credits on {agentName} for {taskName}",
+    "Notifications.Billing.coworkerCapWarning":
+      "{coworkerName} reached {percent}% of its {window} credit cap ({spentCredits} / {limitCredits} credits)",
+    "Notifications.Billing.coworkerCapReached":
+      "{coworkerName} hit 100% of its {window} credit cap ({spentCredits} / {limitCredits} credits)",
+    "Notifications.Billing.masumiDisputeWindowExpiring":
+      "Less than 24 hours left to dispute {credits} credits paid by {coworkerName} on {taskName}",
+    "Notifications.Billing.masumiDisputeRefunded":
+      "{credits} credits were refunded from your Masumi dispute",
     "Notifications.Task.scheduleUpdatedByMember":
       "A teammate updated the schedule for {taskName}",
     "Notifications.Task.scheduleRemovedByMember":
@@ -87,6 +97,13 @@ globalThis.MESSAGES = {
     "Notifications.Project.closed": "{projectName} is now closed",
     "Notifications.Project.closeFailed":
       "{projectName} could not finish closing",
+    "Notifications.Mailbox.assigned":
+      "{actorName} assigned you a thread in {mailboxName}",
+    "Notifications.Mailbox.noteAdded":
+      "{actorName} added a note to a thread in {mailboxName}",
+    "Notifications.Mailbox.newMail": "New mail in {mailboxName}",
+    "Notifications.Mailbox.assignedNewMail":
+      "New mail in a thread assigned to you in {mailboxName}",
     "Notifications.Chat.mentioned": "{authorName} mentioned you in {roomName}",
     "Notifications.Chat.mentionedDirect":
       "{authorName} mentioned you in a direct message",
@@ -160,6 +177,16 @@ globalThis.MESSAGES = {
       "{credits} Credits wurden deinem Guthaben hinzugefügt",
     "Notifications.Billing.subscriptionEnding":
       "Dein Abo endet mit der aktuellen Laufzeit",
+    "Notifications.Billing.thirdPartyCoworkerSpend":
+      "{coworkerName} hat {credits} Credits für {agentName} bei {taskName} ausgegeben",
+    "Notifications.Billing.coworkerCapWarning":
+      "{coworkerName} hat {percent} % seines {window}-Credit-Limits erreicht ({spentCredits} / {limitCredits} Credits)",
+    "Notifications.Billing.coworkerCapReached":
+      "{coworkerName} hat 100 % seines {window}-Credit-Limits erreicht ({spentCredits} / {limitCredits} Credits)",
+    "Notifications.Billing.masumiDisputeWindowExpiring":
+      "Weniger als 24 Stunden verbleiben für einen Einspruch zu {credits} Credits von {coworkerName} bei {taskName}",
+    "Notifications.Billing.masumiDisputeRefunded":
+      "{credits} Credits wurden aus deinem Masumi-Einspruch erstattet",
     "Notifications.Task.scheduleUpdatedByMember":
       "Ein Teammitglied hat den Zeitplan für {taskName} aktualisiert",
     "Notifications.Task.scheduleRemovedByMember":
@@ -177,6 +204,13 @@ globalThis.MESSAGES = {
     "Notifications.Project.closed": "{projectName} ist jetzt geschlossen",
     "Notifications.Project.closeFailed":
       "{projectName} konnte nicht vollständig geschlossen werden",
+    "Notifications.Mailbox.assigned":
+      "{actorName} hat dir einen Verlauf in {mailboxName} zugewiesen",
+    "Notifications.Mailbox.noteAdded":
+      "{actorName} hat eine Notiz zu einem Verlauf in {mailboxName} hinzugefügt",
+    "Notifications.Mailbox.newMail": "Neue E-Mail in {mailboxName}",
+    "Notifications.Mailbox.assignedNewMail":
+      "Neue E-Mail in einem dir zugewiesenen Verlauf in {mailboxName}",
     "Notifications.Chat.mentioned":
       "{authorName} hat dich in {roomName} erwähnt",
     "Notifications.Chat.mentionedDirect":
@@ -251,6 +285,16 @@ globalThis.MESSAGES = {
       "Se añadieron {credits} créditos a tu saldo",
     "Notifications.Billing.subscriptionEnding":
       "Tu suscripción termina al final del periodo actual",
+    "Notifications.Billing.thirdPartyCoworkerSpend":
+      "{coworkerName} gastó {credits} créditos en {agentName} para {taskName}",
+    "Notifications.Billing.coworkerCapWarning":
+      "{coworkerName} alcanzó el {percent} % de su límite de créditos de {window} ({spentCredits} / {limitCredits} créditos)",
+    "Notifications.Billing.coworkerCapReached":
+      "{coworkerName} llegó al 100 % de su límite de créditos de {window} ({spentCredits} / {limitCredits} créditos)",
+    "Notifications.Billing.masumiDisputeWindowExpiring":
+      "Quedan menos de 24 horas para disputar {credits} créditos pagados por {coworkerName} en {taskName}",
+    "Notifications.Billing.masumiDisputeRefunded":
+      "Se reembolsaron {credits} créditos de tu disputa Masumi",
     "Notifications.Task.scheduleUpdatedByMember":
       "Un miembro del equipo actualizó la programación de {taskName}",
     "Notifications.Task.scheduleRemovedByMember":
@@ -268,6 +312,13 @@ globalThis.MESSAGES = {
     "Notifications.Project.closed": "{projectName} ya está cerrado",
     "Notifications.Project.closeFailed":
       "{projectName} no pudo terminar de cerrarse",
+    "Notifications.Mailbox.assigned":
+      "{actorName} te asignó un hilo en {mailboxName}",
+    "Notifications.Mailbox.noteAdded":
+      "{actorName} añadió una nota a un hilo en {mailboxName}",
+    "Notifications.Mailbox.newMail": "Correo nuevo en {mailboxName}",
+    "Notifications.Mailbox.assignedNewMail":
+      "Correo nuevo en un hilo que tienes asignado en {mailboxName}",
     "Notifications.Chat.mentioned": "{authorName} te mencionó en {roomName}",
     "Notifications.Chat.mentionedDirect":
       "{authorName} te mencionó en un mensaje directo",

@@ -15,7 +15,7 @@ export default function Header({ className }: HeaderProps) {
   return (
     <header
       className={cn(
-        "border-grid bg-background fixed top-0 z-50 w-full border-b md:sticky md:pl-0 md:pr-0",
+        "border-border bg-background fixed top-0 z-50 w-full border-b md:sticky md:pl-0 md:pr-0",
         APP_HEADER_SAFE_AREA_PADDING_CLASS,
       )}
     >
@@ -26,7 +26,7 @@ export default function Header({ className }: HeaderProps) {
         )}
       >
         <div className="flex w-full items-center justify-between gap-2 p-2 md:w-auto">
-          <Link href="/">
+          <Link href="/" className="inline-flex min-h-6 items-center">
             <ThemedLogo
               LogoComponent={SokosumiLogo}
               priority

@@ -40,7 +40,7 @@ public extension OpenRoomSession {
 
   /// Quotes and links resolve replies before choosing the existing context loader. A quote from the same room
   /// passes `marksThreadParent: false`: web's same-room quote only scrolls, while a link (a cross-room quote
-  /// included) takes web's search jump, which also marks a reply's parent in the room (row 25c).
+  /// included) takes web's search jump, which also marks a reply's parent in the room.
   @discardableResult
   func openMessage(_ messageId: String, marksThreadParent: Bool = true) async throws -> MessageNavigationResult {
     try await holdingReads {
@@ -118,8 +118,8 @@ private extension OpenRoomSession {
       _ = await thread.transcript.loadTask?.value
       guard isCurrent(navigation, threadGeneration: threadGeneration),
             thread.parent?.id == parentId else { return .superseded }
-      // Web lands the room on the parent after the reply's branch, whatever that branch found (row 25c,
-      // `performRoomSearchJump`): a reply that is gone or whose window Core refused still marks it. A transport
+      // Web lands the room on the parent after the reply's branch, whatever that branch found
+      // (`performRoomSearchJump`): a reply that is gone or whose window Core refused still marks it. A transport
       // failure ends web's jump in its `catch`, so only Core's answer counts here.
       let markParent = { [self] in
         if marksParent {
@@ -160,7 +160,7 @@ private extension OpenRoomSession {
     return thread.transcript.jumpTarget?.messageId == hit.id ? .opened : .unavailable
   }
 
-  /// Sends the room to the open Thread's parent, which it marks on its own clock (row 25c, web
+  /// Sends the room to the open Thread's parent, which it marks on its own clock (web
   /// `highlightInRoom`). Only for the newest jump in the same room and Thread (web `isNewestJump`), and only when
   /// the room's loaded rows hold the parent: no window is loaded around it.
   func markThreadParentInRoom(_ parentId: String, navigation: NavigationGuard, threadGeneration: Int) {

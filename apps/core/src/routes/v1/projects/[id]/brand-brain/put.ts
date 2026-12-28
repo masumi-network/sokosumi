@@ -6,6 +6,7 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
+import { isUserAuthContext } from "@/middleware/auth";
 import {
   brandBrainProjectParamsSchema,
   brandBrainRequestSchema,
@@ -50,7 +51,14 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
       c.req.valid("param").id,
       userId,
     );
-    await saveBrandBrain(projectId, c.req.valid("json"));
+    const auth = c.var.authContext;
+    const member =
+      isUserAuthContext(auth) &&
+      (auth.authenticationMethod === "session" ||
+        (auth.authenticationMethod === "oauth" && auth.firstPartyClient));
+    await saveBrandBrain(projectId, c.req.valid("json"), undefined, {
+      by: member ? "member" : "cuso",
+    });
     await trySeedProjectTrendWatchlist(projectId);
     return ok(c, mapBrandBrainForApi(await getBrandBrain(projectId)));
   });

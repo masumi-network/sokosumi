@@ -26,6 +26,8 @@ const UNCAPPED_RESULTS: ReadonlySet<string> = new Set([
   "read_competitor_moves",
   "read_skill",
   "read_writing_skill",
+  // collectNewSocialComments budgets whole posts and their comments together.
+  "list_social_comments",
 ]);
 
 const SHORTENED_NOTE =

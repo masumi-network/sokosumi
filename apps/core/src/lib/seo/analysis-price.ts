@@ -18,6 +18,7 @@ import { z } from "zod";
 import { conflict, unprocessableEntity } from "@/helpers/error";
 import { getBalance } from "@/lib/credits/balance";
 import { createNetworkScope } from "@/lib/db/network-scope";
+import { requireDailyCredits } from "@/lib/soko-bot/daily-credit-cap";
 import type { RequestSeoAnalysis } from "@/schemas/project-seo.schema";
 import {
   seoCrawlNextPriceSchema,
@@ -28,11 +29,29 @@ import { getSeoAnalysisExecution } from "./analysis-executor-config";
 import { requireFullAuditBillingContext } from "./audit-settlement";
 import { originalSeoAuditPacket } from "./related-page-selection";
 
+function minimumFor(price: z.infer<typeof storedSeoFullAuditPriceSchema>) {
+  if (price.kind === "fixed") return price.credits;
+  return price.version === 2
+    ? price.minimumCredits + price.markets.length * price.marketMinimumCredits
+    : (price.maxCredits ?? price.minimumCredits);
+}
+
+/** The least one run costs under its approved terms. Undefined when they name no minimum, as in older full audits. */
+export function seoApprovedMinimumCredits(
+  input: RequestSeoAnalysis,
+): number | undefined {
+  if (input.kind === "audit_full" && input.fullAuditPrice)
+    return minimumFor(input.fullAuditPrice);
+  return input.lightAudit ? SEO_LIGHT_AUDIT_MIN_CREDITS : undefined;
+}
+
 /** Balance required before dispatch. Uncapped full audits check only their minimum here. */
 export function seoAnalysisAdmissionCredits(
   input: RequestSeoAnalysis,
   pageCount: number,
 ): number {
+  if (input.kind === "audit_full" && input.fullAuditPrice)
+    return minimumFor(input.fullAuditPrice);
   if (input.lightAudit) return SEO_LIGHT_AUDIT_MIN_CREDITS;
   return input.kind === "audit_full"
     ? (input.fullAuditPrice?.maxCredits ??
@@ -94,7 +113,8 @@ export function requireSeoFullAuditPriceApproval(
  * Refuses a check when the payer cannot cover its starting balance requirement. The check service
  * charges the Task's Owner at completion, Project credits first (ADR 0067), so
  * the balance is read the same way. A check reserves nothing: two checks
- * started together can still end with one paused for credits.
+ * started together can still end with one paused for credits. A check a Soko
+ * Bot starts must also fit its daily limit, which counts the charge later.
  */
 export async function requireSeoAnalysisBalance(
   tx: Prisma.TransactionClient,
@@ -102,10 +122,16 @@ export async function requireSeoAnalysisBalance(
     userId: string;
     organizationId: string | null;
     projectId: string | null;
+    sokoBotId?: string | null;
   },
   maxCredits: number,
 ): Promise<void> {
   if (maxCredits <= 0) return;
+  await requireDailyCredits(
+    tx,
+    payer.sokoBotId,
+    convertCreditsToCents(maxCredits),
+  );
   const balance = await getBalance(
     createNetworkScope("mainnet"),
     payer.userId,
@@ -181,6 +207,20 @@ export async function requireSeoTaskStartBalance(
   if (!analysis) {
     const { executor } = getSeoAnalysisExecution();
     if (!executor || executor.coworkerId !== task.assigneeId) return;
+    // An unbound, manually composed Task has no Core assignment. The scoped
+    // executor's legacy prose path must not let it choose a test release.
+    if (task.description?.match(/^\s*seo_audit\s*:/im)) {
+      let packet: unknown;
+      try {
+        packet = seoTaskRequestPacket(task.description, "seo_audit");
+      } catch {
+        // A malformed marker does not route an audit.
+      }
+      if (packet && typeof packet === "object" && "seoExperiment" in packet)
+        throw unprocessableEntity(
+          "An experiment requires an approved SEO audit",
+        );
+    }
     if (!("mode" in executor)) {
       if (
         !executor.canUsePaidSearchData ||
@@ -282,7 +322,7 @@ export async function requireSeoTaskStartBalance(
   const ceiling =
     analysis.kind === "audit_full"
       ? ((packet.price?.kind === "cost_plus"
-          ? (packet.price.maxCredits ?? packet.price.minimumCredits)
+          ? minimumFor(packet.price)
           : packet.price?.credits) ??
         seoCreditsForCents(
           packet.pageUrls.length <= 1

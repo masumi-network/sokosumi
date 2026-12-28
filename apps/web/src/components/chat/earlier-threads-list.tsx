@@ -83,6 +83,7 @@ export function EarlierThreadsList({
             type="button"
             size="sm"
             variant="outline"
+            loading={query.isFetching}
             onClick={() => void query.refetch()}
           >
             {tView("retry")}

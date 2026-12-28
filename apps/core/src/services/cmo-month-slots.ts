@@ -8,14 +8,21 @@ import {
   CMO_NETWORK_VOLUME,
   CMO_PIECE_CREDITS,
   type CmoVolumeLevel,
-  type CmoVolumeNetwork,
   cmoMonthPieceBudget,
   cmoMonthTargets,
   cmoPieceCredits,
+  cmoShapedVideoTarget,
   cmoShortVideoFormat,
   isCmoShortVideoFormat,
   isCmoTalkingFormat,
 } from "@sokosumi/utils";
+import {
+  type CmoSpacedPiece,
+  cmoDayGrid,
+  cmoSpacedPick,
+  formatClock as formatClockMinutes,
+  clockMinutes as parseClockMinutes,
+} from "@/services/cmo-post-spacing";
 
 /**
  * The month Core writes for a cmo-v22 strategy, before any words: every
@@ -65,10 +72,10 @@ export interface CmoVoiceProfileInput {
 
 export type CmoVoiceProfile = "formal" | "bold" | "balanced";
 
-const FORMAL_VOICE_RE =
-  /\b(formal|conservative|institutional|clinical|legal|medical|regulatory|regulated|sober|reserved|academic|enterprise-serious)\b/i;
-const FORMAL_DONT_RE =
-  /\b(memes?|slang|jokes?|sarcas(?:m|tic)|irreveren(?:t|ce)|edgy|snark)\b/i;
+const HARD_FORMAL_VOICE_RE =
+  /\b(formal|conservative|institutional|clinical|legal|medical|regulatory|regulated|sober|academic|enterprise-serious)\b/i;
+const ABSOLUTE_NO_HUMOR_RE =
+  /\b(strictly\s+no\s+humor|zero\s+humor|never\s+(?:use\s+)?(?:humor|memes?|jokes?|sarcasm)|no\s+humor\s+ever|strictly\s+formal)\b/i;
 const BOLD_VOICE_RE =
   /\b(bold|playful|witty|irreverent|opinionated|sharp|punchy|contrarian|founder-led|candid|spicy|humorous|direct|casual|conversational|unfiltered)\b/i;
 
@@ -81,7 +88,7 @@ export function classifyCmoVoiceProfile(
     .filter((part): part is string => Boolean(part?.trim()))
     .join(" ");
   const donts = (voice.dont ?? []).join(" ");
-  if (FORMAL_VOICE_RE.test(positive) || FORMAL_DONT_RE.test(donts)) {
+  if (HARD_FORMAL_VOICE_RE.test(positive) || ABSOLUTE_NO_HUMOR_RE.test(donts)) {
     return "formal";
   }
   if (BOLD_VOICE_RE.test(positive)) {
@@ -93,7 +100,10 @@ export function classifyCmoVoiceProfile(
 const FAST_SOCIAL_CHANNELS = new Set(["x", "tiktok", "instagram"]);
 const TREND_ADAPTED_SHARE = 0.18;
 
-type TimelessAngle = Exclude<CmoPostAngle, "trend_adapted">;
+type TimelessAngle = Exclude<
+  CmoPostAngle,
+  "trend_adapted" | "news_share" | "breaking_news"
+>;
 
 function angleWeightsFor(
   approach: Approach,
@@ -334,7 +344,7 @@ const SEED_STOP_WORDS = new Set([
   "auf",
 ]);
 
-function seedTokens(text: string): Set<string> {
+export function seedTokens(text: string): Set<string> {
   const tokens = new Set<string>();
   const normalized = text
     .toLowerCase()
@@ -349,7 +359,7 @@ function seedTokens(text: string): Set<string> {
   return tokens;
 }
 
-function seedTokenSimilarity(
+export function seedTokenSimilarity(
   a: ReadonlySet<string>,
   b: ReadonlySet<string>,
 ): number {
@@ -461,13 +471,13 @@ export function createCmoIndustrySeedDistributor(
       const perChannelBuckets = channelBucketCount.get(net);
       const recentTokens = channelRecentTokens.get(net) ?? [];
 
-      const candidates =
+      const active =
         input.excludeIds && input.excludeIds.size > 0
           ? indexed.filter(
               (candidate) => !input.excludeIds!.has(candidate.item.id),
             )
           : indexed;
-      const active = candidates.length > 0 ? candidates : indexed;
+      if (active.length === 0) return null;
 
       let best = active[0]!;
       let bestScore: number[] | null = null;
@@ -699,6 +709,9 @@ function bucketNetwork(entry: Pick<CmoCalendarEntry, "channel" | "format">) {
 }
 
 type Position = Omit<CmoMonthSlot, "id" | "pillar" | "approach" | "stage">;
+type UntimedPosition = Omit<Position, "time"> & {
+  preferred: readonly string[];
+};
 
 const QUIET_DAY_RE =
   /\b(stay quiet|(?:keep|leave)\b[^!?\n;]{0,40}\bquiet|no posts?|do not post|don't post|post nothing|pause posting|quiet day)\b/i;
@@ -1033,22 +1046,154 @@ export function cmoQuietDayShortfall(
   return shortfall;
 }
 
+/** Real calendar weekday of an ISO date (0 = Sun, 1 = Mon, ..., 6 = Sat). */
+function utcWeekday(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
+/** Deterministic FNV-1a 32-bit hash for organic minute jitter. */
+function slotHash(seed: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/** Non-robotic minute offsets (+3..+24) that never land on :00 or :30. */
+const ORGANIC_MINUTE_OFFSETS = [
+  3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 21, 22, 23, 24,
+] as const;
+
+/**
+ * Applies deterministic organic minute jitter to a base grid time (avoiding
+ * robotic :00 / :30 endings on newly assigned slots while staying within the
+ * same publishing window).
+ */
+export function jitterPublishTime(
+  channel: string,
+  date: string,
+  baseTime: string,
+): string {
+  const baseMinutes = parseClockMinutes(baseTime);
+  if (baseMinutes === null) return baseTime;
+  const offset =
+    ORGANIC_MINUTE_OFFSETS[
+      slotHash(`${channel}:${date}:${baseTime}`) % ORGANIC_MINUTE_OFFSETS.length
+    ]!;
+  let candidate = Math.min(23 * 60 + 59, baseMinutes + offset);
+  if (candidate % 30 === 0) {
+    candidate = candidate < 23 * 60 + 59 ? candidate + 1 : candidate - 1;
+  }
+  return formatClockMinutes(candidate);
+}
+
+/**
+ * LinkedIn / newsletter weekday preference: Tue/Wed/Thu first, then Mon/Fri,
+ * avoiding Sat/Sun unless target exceeds available weekdays.
+ */
+function linkedinWeekdayTier(dow: number): number {
+  if (dow === 2 || dow === 3 || dow === 4) return 0; // Tue, Wed, Thu
+  if (dow === 1 || dow === 5) return 1; // Mon, Fri
+  return 2; // Sat, Sun
+}
+
 /** `count` days of a week, spread evenly across non-quiet days. */
 function weekDays(
   count: number,
   quietDays: ReadonlySet<number> = new Set(),
+  options?: {
+    weekStart?: string;
+    network?: string;
+    heldOnDay?: (day: number) => number;
+    maxPerDay?: number;
+  },
 ): number[] {
   const open = [0, 1, 2, 3, 4, 5, 6].filter((day) => !quietDays.has(day));
   if (open.length === 0 || count <= 0) return [];
-  if (count >= open.length)
-    return Array.from(
-      { length: count },
-      (_, index) => open[index % open.length]!,
-    ).sort((a, b) => a - b);
-  return Array.from(
-    { length: count },
-    (_, index) => open[Math.floor((index * open.length) / count)]!,
+  const maxPerDay = options?.maxPerDay ?? Number.POSITIVE_INFINITY;
+  const heldOnDay = options?.heldOnDay ?? (() => 0);
+  const net = options?.network?.toLowerCase() ?? "";
+  const weekStart = options?.weekStart;
+  const weekdayAware =
+    Boolean(weekStart) && (net === "linkedin" || net === "newsletter");
+
+  const used = new Map<number, number>(
+    open.map((day) => [day, heldOnDay(day)]),
   );
+  const picked: number[] = [];
+
+  for (let step = 0; step < count; step += 1) {
+    const eligible = open.filter((day) => (used.get(day) ?? 0) < maxPerDay);
+    if (eligible.length === 0) break;
+
+    const occupied = open.filter((day) => (used.get(day) ?? 0) > 0);
+    const minOccupancy = Math.min(...eligible.map((day) => used.get(day) ?? 0));
+    const leastBusy = eligible.filter(
+      (day) => (used.get(day) ?? 0) === minOccupancy,
+    );
+
+    let candidates = leastBusy;
+    if (weekdayAware && weekStart) {
+      // Prefer Mon-Fri (tiers 0 and 1) before ever spilling onto Sat/Sun (tier 2),
+      // even if a weekday is already occupied? No: if unoccupied weekdays exist,
+      // prefer them; if all weekdays have 1 post and we need <= 5 posts, we never
+      // hit this unless existing posts crowded weekdays. Only touch Sat/Sun when
+      // NO weekday has capacity at minOccupancy (or target > open weekdays).
+      const weekdays = eligible.filter(
+        (day) => linkedinWeekdayTier(utcWeekday(addDays(weekStart, day))) < 2,
+      );
+      if (weekdays.length > 0) {
+        const minWeekdayOcc = Math.min(
+          ...weekdays.map((day) => used.get(day) ?? 0),
+        );
+        // Only spill onto weekend when weekdays are already at least 1 post each
+        // AND the week needs more than the open weekdays (or weekdays are full).
+        const totalWeekdayCapacityUsed = weekdays.every(
+          (day) => (used.get(day) ?? 0) >= 1,
+        );
+        if (!totalWeekdayCapacityUsed) {
+          candidates = weekdays.filter(
+            (day) => (used.get(day) ?? 0) === minWeekdayOcc,
+          );
+        }
+      }
+    }
+
+    let bestDay = candidates[0]!;
+    let bestScore = -Infinity;
+    for (const day of candidates) {
+      const tierPenalty =
+        weekdayAware && weekStart
+          ? linkedinWeekdayTier(utcWeekday(addDays(weekStart, day))) * -1.2
+          : 0;
+      const spacingScore =
+        occupied.length === 0
+          ? weekdayAware
+            ? 0
+            : // When no days are occupied yet, anchor evenly from start of week.
+              -day * 0.01
+          : Math.min(
+              ...occupied.map((other) => {
+                const diff = Math.abs(day - other);
+                return Math.min(diff, 7 - diff);
+              }),
+            );
+      // Slight preference for chronological order on exact ties.
+      const tieBreak = -day * 0.001;
+      const score = spacingScore * 2.0 + tierPenalty + tieBreak;
+      if (score > bestScore) {
+        bestScore = score;
+        bestDay = day;
+      }
+    }
+
+    picked.push(bestDay);
+    used.set(bestDay, (used.get(bestDay) ?? 0) + 1);
+  }
+
+  return picked.sort((a, b) => a - b);
 }
 
 /** Spreads up to `count` slots across non-quiet days without exceeding `maxPerDay` (including `heldOnDay`). */
@@ -1057,40 +1202,14 @@ function cappedWeekDays(
   quietDays: ReadonlySet<number>,
   maxPerDay: number,
   heldOnDay: (day: number) => number,
+  options?: { weekStart?: string; network?: string },
 ): number[] {
-  if (!Number.isFinite(maxPerDay)) return weekDays(count, quietDays);
-  const open = [0, 1, 2, 3, 4, 5, 6].filter((day) => !quietDays.has(day));
-  if (open.length === 0 || count <= 0) return [];
-  const used = new Map(open.map((day) => [day, heldOnDay(day)]));
-  const picked: number[] = [];
-  let cursor = 0;
-  while (picked.length < count) {
-    let found = false;
-    for (let step = 0; step < open.length; step++) {
-      const day = open[(cursor + step) % open.length]!;
-      if ((used.get(day) ?? 0) < maxPerDay) {
-        used.set(day, (used.get(day) ?? 0) + 1);
-        picked.push(day);
-        cursor = (cursor + step + 1) % open.length;
-        found = true;
-        break;
-      }
-    }
-    if (!found) break;
-  }
-  return picked.sort((a, b) => a - b);
+  return weekDays(count, quietDays, {
+    ...options,
+    heldOnDay,
+    maxPerDay,
+  });
 }
-
-/** Fallback 20-minute publish grid when quiet-day compression exceeds a network's preferred TIMES table. */
-const EXTRA_PUBLISH_TIMES: readonly string[] = Array.from(
-  { length: 48 },
-  (_, index) => {
-    const minutes = 6 * 60 + index * 20;
-    const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
-    const mm = String(minutes % 60).padStart(2, "0");
-    return `${hh}:${mm}`;
-  },
-);
 
 /** Issues over a four-week month for a planned newsletter channel (clamped 1..4). */
 function newsletterIssuesPerMonth(cadence: string | undefined): number {
@@ -1129,7 +1248,7 @@ export function cmoMonthPositions(input: {
   start: string;
   existing: readonly Pick<
     CmoCalendarEntry,
-    "date" | "channel" | "format" | "status" | "alsoOn"
+    "date" | "time" | "channel" | "format" | "status" | "alsoOn"
   >[];
   quietDates?: ReadonlySet<string>;
 }): Position[] {
@@ -1158,36 +1277,68 @@ export function cmoMonthPositions(input: {
           Boolean(entry.alsoOn?.includes("facebook")));
       return counts && day >= from && day < from + days;
     }).length;
-  const positions: Position[] = [];
-  const usedTimes = new Map<string, Set<string>>();
+  const positions: UntimedPosition[] = [];
+  const usedTimes = new Set<string>();
+  const piecesByDay = new Map<string, CmoSpacedPiece[]>();
+  function reserve(
+    channels: readonly string[],
+    date: string,
+    time: string,
+  ): string {
+    for (const channel of channels) usedTimes.add(`${channel}:${date}:${time}`);
+    const at = parseClockMinutes(time);
+    if (at !== null)
+      piecesByDay.set(date, [
+        ...(piecesByDay.get(date) ?? []),
+        { networks: channels, at },
+      ]);
+    return time;
+  }
+  for (const entry of live) {
+    const channels = [entry.channel, ...(entry.alsoOn ?? [])].map(
+      (name) =>
+        cmoShapedVideoTarget(name.toLowerCase())?.channel ?? name.toLowerCase(),
+    );
+    reserve(channels, entry.date, entry.time ?? "09:00");
+  }
+  // A network's good hours first, then the nearest quarter hour of the day,
+  // each with its organic minute: the first that keeps the spacing rule, or
+  // the one that comes closest when the day is full.
   const pickUniqueTime = (
     channels: readonly string[],
     date: string,
     preferred: readonly string[],
   ): string => {
-    const isFree = (time: string) =>
-      channels.every(
-        (channel) => !(usedTimes.get(`${channel}:${date}`)?.has(time) ?? false),
-      );
-    const reserve = (time: string) => {
-      for (const channel of channels) {
-        const key = `${channel}:${date}`;
-        const set = usedTimes.get(key) ?? new Set<string>();
-        set.add(time);
-        usedTimes.set(key, set);
-      }
-      return time;
-    };
-    for (const time of preferred) if (isFree(time)) return reserve(time);
-    for (const time of EXTRA_PUBLISH_TIMES)
-      if (isFree(time)) return reserve(time);
+    const leadChannel = channels[0] ?? "social";
+    const isExactFree = (time: string) =>
+      channels.every((channel) => !usedTimes.has(`${channel}:${date}:${time}`));
+    const bases = preferred.flatMap((time) => {
+      const minutes = parseClockMinutes(time);
+      return minutes === null ? [] : [minutes];
+    });
+    const candidates = [
+      ...new Set(
+        [...bases, ...cmoDayGrid(bases)].map((base) =>
+          jitterPublishTime(leadChannel, date, formatClockMinutes(base)),
+        ),
+      ),
+    ].filter(isExactFree);
+    const pick = cmoSpacedPick(
+      channels,
+      candidates.flatMap((time) => {
+        const minutes = parseClockMinutes(time);
+        return minutes === null ? [] : [minutes];
+      }),
+      piecesByDay.get(date) ?? [],
+    );
+    if (pick) return reserve(channels, date, formatClockMinutes(pick.at));
     for (let minute = 0; minute < 24 * 60; minute++) {
-      const hh = String(Math.floor(minute / 60)).padStart(2, "0");
-      const mm = String(minute % 60).padStart(2, "0");
-      const time = `${hh}:${mm}`;
-      if (isFree(time)) return reserve(time);
+      const time = formatClockMinutes(minute);
+      if (isExactFree(time)) return reserve(channels, date, time);
     }
-    return reserve(preferred[0] ?? "10:00");
+    throw new Error(
+      `No free publishing time on ${date} for ${channels.join(", ")}`,
+    );
   };
   const turn = new Map<string, number>();
   const nextFormat = (network: string) => {
@@ -1207,7 +1358,7 @@ export function cmoMonthPositions(input: {
         for (let slot = 0; slot < missing; slot++)
           positions.push({
             date,
-            time: pickUniqueTime([network], date, times),
+            preferred: times,
             channel: network,
             format: nextFormat(network),
           });
@@ -1224,17 +1375,20 @@ export function cmoMonthPositions(input: {
         : Number.POSITIVE_INFINITY;
     for (let week = 0; week < 4; week++) {
       const missing = Math.max(0, target.rate - held(network, week * 7, 7));
-      const days = Number.isFinite(maxPerDay)
-        ? cappedWeekDays(missing, quietInWeek(week), maxPerDay, (day) =>
-            held(network, week * 7 + day, 1),
-          )
-        : weekDays(target.rate, quietInWeek(week)).slice(target.rate - missing);
+      const weekStart = addDays(start, week * 7);
+      const days = cappedWeekDays(
+        missing,
+        quietInWeek(week),
+        maxPerDay,
+        (day) => held(network, week * 7 + day, 1),
+        { weekStart, network },
+      );
       const video = WEEKLY_VIDEO[network];
       days.forEach((day, index) => {
         const date = addDays(start, week * 7 + day);
         positions.push({
           date,
-          time: pickUniqueTime([network], date, times),
+          preferred: times,
           channel: network,
           format: video && index === 0 ? video : nextFormat(network),
         });
@@ -1249,10 +1403,12 @@ export function cmoMonthPositions(input: {
         0,
         targets.shortVideosPerWeek - held("short", week * 7, 7),
       );
-      const days = weekDays(
-        targets.shortVideosPerWeek,
-        quietInWeek(week),
-      ).slice(targets.shortVideosPerWeek - missing);
+      const weekStart = addDays(start, week * 7);
+      const days = weekDays(missing, quietInWeek(week), {
+        weekStart,
+        network: "short",
+        heldOnDay: (day) => held("short", week * 7 + day, 1),
+      });
       days.forEach((day) => {
         const network = shortNetworks[lead % shortNetworks.length]!;
         lead += 1;
@@ -1260,7 +1416,7 @@ export function cmoMonthPositions(input: {
         const date = addDays(start, week * 7 + day);
         positions.push({
           date,
-          time: pickUniqueTime([network, ...others], date, TIMES.short!),
+          preferred: TIMES.short!,
           channel: network,
           format: cmoShortVideoFormat(network)!,
           ...(others.length > 0 ? { alsoOn: [...others] } : {}),
@@ -1297,22 +1453,31 @@ export function cmoMonthPositions(input: {
           ]
     ).slice(0, missing);
     for (const week of weekIndexes) {
-      const days = weekDays(1, quietInWeek(week));
+      const weekStart = addDays(start, week * 7);
+      const days = weekDays(1, quietInWeek(week), {
+        weekStart,
+        network: "newsletter",
+        heldOnDay: (day) => held("newsletter", week * 7 + day, 1),
+      });
       if (days.length === 0) continue;
       positions.push({
         date: addDays(start, week * 7 + days[0]!),
-        time: "09:00",
+        preferred: ["09:00"],
         channel: "newsletter",
         format: "issue",
       });
     }
   }
-  return withTalkingVideos(positions, {
+  const untimed = withTalkingVideos(positions, {
     channels: input.channels,
     level,
     start,
     existing: live,
   });
+  return untimed.map(({ preferred, ...position }) => ({
+    ...position,
+    time: pickUniqueTime(cmoSlotNetworks(position), position.date, preferred),
+  }));
 }
 
 /**
@@ -1351,7 +1516,7 @@ export function cmoTalkingVideoCount(input: {
  * place of its own; all go out on the short-video networks.
  */
 function withTalkingVideos(
-  positions: Position[],
+  positions: UntimedPosition[],
   input: {
     channels: MarketingStrategyPlan["channels"];
     level: CmoVolumeLevel;
@@ -1361,7 +1526,7 @@ function withTalkingVideos(
       "date" | "channel" | "format" | "alsoOn"
     >[];
   },
-): Position[] {
+): UntimedPosition[] {
   const planned = input.channels.map((channel) =>
     channel.channel.toLowerCase(),
   );
@@ -1446,10 +1611,10 @@ export const CMO_FACEBOOK_TALKING_SHARE = 0.5;
  * the others stay on the short-video networks.
  */
 function onFacebookToo(
-  positions: Position[],
+  positions: UntimedPosition[],
   start: string,
   existing: readonly Pick<CmoCalendarEntry, "channel" | "format" | "alsoOn">[],
-): Position[] {
+): UntimedPosition[] {
   const weekOf = (date: string) => Math.floor(dayIndex(start, date) / 7);
   const onFacebook = (entry: { format: string; alsoOn?: string[] }) =>
     entry.format === "talking_video" &&
@@ -1522,6 +1687,125 @@ function slotId(position: Position, taken: Set<string>): string {
   }
 }
 
+/**
+ * Distributes pillar inventory across `ordered` slots so every format bucket
+ * receives the proportional pillar mix without locking into periodic format
+ * phase, while avoiding back-to-back repeats within a format or channel and
+ * spreading every pillar evenly across the month's weeks.
+ */
+export function spreadByFormat(
+  ordered: readonly { format: string }[],
+  inventory: readonly string[],
+  existingByFormat?: ReadonlyMap<string, ReadonlyMap<string, number>>,
+): string[] {
+  if (ordered.length === 0 || inventory.length === 0) return [];
+  const totalQuota = new Map<string, number>();
+  const remaining = new Map<string, number>();
+  const names: string[] = [];
+  for (const name of inventory) {
+    if (!totalQuota.has(name)) names.push(name);
+    totalQuota.set(name, (totalQuota.get(name) ?? 0) + 1);
+    remaining.set(name, (remaining.get(name) ?? 0) + 1);
+  }
+  const existingCountsByName = new Map<string, number>();
+  let existingGrandTotal = 0;
+  if (existingByFormat) {
+    for (const counts of existingByFormat.values()) {
+      for (const [name, count] of counts) {
+        existingCountsByName.set(
+          name,
+          (existingCountsByName.get(name) ?? 0) + count,
+        );
+        existingGrandTotal += count;
+      }
+    }
+  }
+  const grandTotal = inventory.length + existingGrandTotal;
+
+  interface FormatRow {
+    size: number;
+    assigned: number;
+    used: Map<string, number>;
+    last: string | null;
+  }
+  const rows = new Map<string, FormatRow>();
+  for (const slot of ordered) {
+    const key = slot.format.toLowerCase();
+    const row = rows.get(key);
+    if (row) {
+      row.size += 1;
+    } else {
+      const existing = existingByFormat?.get(key);
+      const used = new Map<string, number>();
+      let existingSize = 0;
+      if (existing) {
+        for (const [name, count] of existing) {
+          used.set(name, count);
+          existingSize += count;
+        }
+      }
+      rows.set(key, {
+        size: existingSize + 1,
+        assigned: existingSize,
+        used,
+        last: null,
+      });
+    }
+  }
+
+  const assigned: string[] = [];
+  let prevChannelPillar: string | null = null;
+  const channelUsed = new Map<string, number>();
+
+  for (let index = 0; index < ordered.length; index += 1) {
+    const slot = ordered[index]!;
+    const row = rows.get(slot.format.toLowerCase())!;
+    const formatStep = row.assigned + 1;
+    const channelStep = index + 1;
+    let bestName: string | null = null;
+    let bestScore = -Infinity;
+
+    for (const name of names) {
+      const left = remaining.get(name) ?? 0;
+      if (left <= 0) continue;
+      const count = totalQuota.get(name) ?? 0;
+      const share =
+        (count + (existingCountsByName.get(name) ?? 0)) /
+        Math.max(1, grandTotal);
+      // Format-local deficit at current progress (converges to row.size * share - used at end)
+      // plus channel-wide progress deficit so every pillar spreads evenly across weeks.
+      const formatDeficit =
+        formatStep * share -
+        (row.used.get(name) ?? 0) +
+        (row.size * share - (row.used.get(name) ?? 0)) * 0.15;
+      const channelDeficit =
+        channelStep * (count / inventory.length) - (channelUsed.get(name) ?? 0);
+      const formatRepeatPenalty = row.last === name ? 0.5 : 0;
+      const channelRepeatPenalty = prevChannelPillar === name ? 0.25 : 0;
+      const score =
+        formatDeficit +
+        channelDeficit * 0.65 -
+        formatRepeatPenalty -
+        channelRepeatPenalty;
+      if (score > bestScore) {
+        bestScore = score;
+        bestName = name;
+      }
+    }
+
+    const picked = bestName ?? names[0]!;
+    assigned.push(picked);
+    remaining.set(picked, Math.max(0, (remaining.get(picked) ?? 0) - 1));
+    channelUsed.set(picked, (channelUsed.get(picked) ?? 0) + 1);
+    row.used.set(picked, (row.used.get(picked) ?? 0) + 1);
+    row.assigned += 1;
+    row.last = picked;
+    prevChannelPillar = picked;
+  }
+
+  return assigned;
+}
+
 function counted<T extends string>(
   entries: readonly Pick<CmoCalendarEntry, "pillar" | "approach">[],
   key: (entry: Pick<CmoCalendarEntry, "pillar" | "approach">) => T | undefined,
@@ -1532,6 +1816,206 @@ function counted<T extends string>(
     if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
   }
   return counts;
+}
+
+/** Minimum days between two posts using the same customer proof across all channels. */
+export const CMO_PROOF_CROSS_CHANNEL_COOLDOWN_DAYS = 7;
+
+const MAX_PROOF_FACT_USES = 2;
+
+const FALLBACK_PRODUCT_ANGLES = [
+  "walkthrough",
+  "receipt",
+  "founder_pov",
+  "teardown",
+] as const satisfies readonly NonNullable<CmoMonthSlot["angle"]>[];
+
+function isoDayNumber(isoDate: string): number {
+  const parsed = Date.parse(`${isoDate}T00:00:00Z`);
+  return Number.isFinite(parsed) ? Math.round(parsed / 86_400_000) : 0;
+}
+
+const PROOF_GENERIC_TOKENS = new Set([
+  "nft",
+  "nfts",
+  "mint",
+  "minted",
+  "minting",
+  "drop",
+  "sale",
+  "sold",
+  "launch",
+  "launched",
+  "collection",
+  "collections",
+  "project",
+  "projects",
+  "platform",
+  "studio",
+  "using",
+  "built",
+  "made",
+  "customers",
+  "customer",
+  "users",
+  "buyers",
+  "team",
+  "teams",
+  "time",
+  "event",
+  "vip",
+]);
+
+function normalizeProofNumbers(text: string): string {
+  return text.replace(/(\d),(\d{3})\b/g, "$1$2");
+}
+
+function proofTokens(text: string): Set<string> {
+  const tokens = seedTokens(normalizeProofNumbers(text));
+  for (const word of PROOF_GENERIC_TOKENS) tokens.delete(word);
+  return tokens;
+}
+
+function proofProperNouns(text: string): Set<string> {
+  const out = new Set<string>();
+  const matches = normalizeProofNumbers(text).matchAll(
+    /\b([A-Z][a-zA-Z0-9.]{2,})\b/g,
+  );
+  for (const match of matches) {
+    const raw = match[1]!;
+    const lower = raw.toLowerCase();
+    if (SEED_STOP_WORDS.has(lower) || PROOF_GENERIC_TOKENS.has(lower)) continue;
+    // Skip plain sentence-initial words unless they are camelCase/all-caps or
+    // part of a multi-word capitalized phrase.
+    const idx = match.index ?? 0;
+    const isSentenceStart =
+      idx === 0 || /[.!?]\s+$/.test(text.slice(Math.max(0, idx - 4), idx));
+    const hasInnerCap = /[a-z][A-Z]/.test(raw) || /^[A-Z]{2,}$/.test(raw);
+    const followedByCap = /^\s+[A-Z][a-zA-Z0-9.]{2,}/.test(
+      text.slice(idx + raw.length),
+    );
+    if (!isSentenceStart || hasInnerCap || followedByCap) {
+      out.add(lower);
+    }
+  }
+  return out;
+}
+
+/**
+ * Computes corpus-common tokens that appear in >=50% of >=3 proof items AND
+ * bridge across items with distinct tokens (typically the brand's own name or
+ * blockchain/category name like "cardano" or "nmkr") so distinct customers
+ * never collide on shared brand boilerplate, while 3 copies of the exact same
+ * customer story never erase that customer's own name.
+ */
+export function proofCorpusCommonTokens(
+  texts: readonly string[],
+): ReadonlySet<string> {
+  if (texts.length < 3) return new Set();
+  const tokenized = texts.map((text) => proofTokens(text));
+  const freq = new Map<string, number>();
+  for (const tokens of tokenized) {
+    for (const token of tokens) {
+      freq.set(token, (freq.get(token) ?? 0) + 1);
+    }
+  }
+  const threshold = Math.ceil(texts.length * 0.5);
+  const common = new Set<string>();
+  for (const [token, count] of freq) {
+    if (count < threshold) continue;
+    // Only treat `token` as shared boilerplate if at least two items containing
+    // it carry non-overlapping remaining tokens (different customers/stories).
+    const others = tokenized
+      .filter((set) => set.has(token))
+      .map(
+        (set) =>
+          new Set(
+            [...set].filter(
+              (t) => t !== token && (freq.get(t) ?? 0) < threshold,
+            ),
+          ),
+      );
+    let bridgesDistinct = false;
+    for (let i = 0; i < others.length && !bridgesDistinct; i += 1) {
+      if (others[i]!.size === 0) continue;
+      for (let j = i + 1; j < others.length; j += 1) {
+        if (others[j]!.size === 0) continue;
+        if (seedTokenSimilarity(others[i]!, others[j]!) === 0) {
+          bridgesDistinct = true;
+          break;
+        }
+      }
+    }
+    if (bridgesDistinct) common.add(token);
+  }
+  return common;
+}
+
+/**
+ * Whether two proof bullets or stories describe the same customer case study.
+ * Strips brand/category boilerplate tokens and distinguishes different named
+ * customers (e.g. "Clay Nation" vs "SpaceBudz" on the same platform).
+ */
+export function isSameCustomerProof(
+  a: string,
+  b: string,
+  corpusCommon: ReadonlySet<string> = new Set(),
+): boolean {
+  const cleanA = a.trim();
+  const cleanB = b.trim();
+  if (!cleanA || !cleanB) return false;
+  if (cleanA.toLowerCase() === cleanB.toLowerCase()) return true;
+
+  const filterCommon = (set: Set<string>): Set<string> => {
+    const out = new Set<string>();
+    for (const t of set) {
+      if (!corpusCommon.has(t)) out.add(t);
+    }
+    return out;
+  };
+
+  const nounsA = filterCommon(proofProperNouns(cleanA));
+  const nounsB = filterCommon(proofProperNouns(cleanB));
+  let sharedNouns = 0;
+  for (const n of nounsA) {
+    if (nounsB.has(n)) sharedNouns += 1;
+  }
+  // Two or more shared distinctive proper nouns (e.g. "martin" + "lawrence")
+  // identifies the same case study even when heavily paraphrased.
+  if (sharedNouns >= 2) return true;
+  // Both name distinct non-overlapping entities (e.g. "Clay Nation" vs "SpaceBudz")
+  // -> never collapse or flag as the same customer story.
+  if (nounsA.size > 0 && nounsB.size > 0 && sharedNouns === 0) return false;
+
+  const toksA = filterCommon(proofTokens(cleanA));
+  const toksB = filterCommon(proofTokens(cleanB));
+  if (toksA.size < 2 || toksB.size < 2) return false;
+  const sim = seedTokenSimilarity(toksA, toksB);
+  return sharedNouns >= 1 ? sim >= 0.45 : sim >= 0.6;
+}
+
+/**
+ * Collapses near-duplicate customer proof bullets (e.g. two rewordings of the
+ * same case study) into one proof family so scarce case studies never receive
+ * 4+ slots in a single week.
+ */
+function deduplicateProofFacts(proof: readonly string[]): string[] {
+  const trimmedList = proof.map((raw) => raw.trim()).filter(Boolean);
+  const corpusCommon = proofCorpusCommonTokens(trimmedList);
+  const families: string[] = [];
+  for (const trimmed of trimmedList) {
+    const matchIdx = families.findIndex((existing) =>
+      isSameCustomerProof(existing, trimmed, corpusCommon),
+    );
+    if (matchIdx >= 0) {
+      if (trimmed.length > families[matchIdx]!.length) {
+        families[matchIdx] = trimmed;
+      }
+      continue;
+    }
+    families.push(trimmed);
+  }
+  return families;
 }
 
 /**
@@ -1641,7 +2125,7 @@ export function cmoPlanMonthSlots(input: {
       ? createCmoIndustrySeedDistributor(input.industryPool, input.start, live)
       : null;
   const voiceProfile = classifyCmoVoiceProfile(input.voice);
-  let proofTurn = 0;
+
   for (const [network, own] of byNetwork) {
     const ordered = own.toSorted(
       (a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time),
@@ -1656,13 +2140,23 @@ export function cmoPlanMonthSlots(input: {
           pillar.name.trim().toLowerCase() ===
             entry.pillar.trim().toLowerCase(),
       )?.name;
-    const pillars = cmoSpread(
+    const pillarInventory = cmoSpread(
       cmoQuota(
         pillarWeights,
         ordered.length,
         counted(already, (entry) => pillarOf(entry)),
       ),
     );
+    const existingByFormat = new Map<string, Map<string, number>>();
+    for (const entry of already) {
+      const name = pillarOf(entry);
+      if (!name) continue;
+      const fmtKey = entry.format.toLowerCase();
+      const map = existingByFormat.get(fmtKey) ?? new Map<string, number>();
+      map.set(name, (map.get(name) ?? 0) + 1);
+      existingByFormat.set(fmtKey, map);
+    }
+    const pillars = spreadByFormat(ordered, pillarInventory, existingByFormat);
     const approaches = cmoSpread(
       cmoQuota(
         mixWeights,
@@ -1710,10 +2204,7 @@ export function cmoPlanMonthSlots(input: {
       const pillarSeeds = input.seeds?.get(pillar) ?? [];
       let seed: string | undefined;
       let seedId: string | undefined;
-      if (approach === "social-proof" && input.proof?.length) {
-        seed = input.proof[proofTurn % input.proof.length];
-        proofTurn += 1;
-      } else if (industryDistributor) {
+      if (industryDistributor) {
         if (CMO_INDUSTRY_APPROACHES.has(approach)) {
           const picked = industryDistributor.pick({
             channel: network,
@@ -1741,6 +2232,109 @@ export function cmoPlanMonthSlots(input: {
         ...(seedId ? { seedId } : {}),
         ...(seed ? { seed } : {}),
       });
+    });
+  }
+  if (input.proof) {
+    const reserved = slots
+      .filter((slot) => slot.approach === "social-proof")
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.time.localeCompare(b.time) ||
+          a.id.localeCompare(b.id),
+      );
+    const facts = deduplicateProofFacts(input.proof);
+    const corpusCommon = proofCorpusCommonTokens(facts);
+    const factUses = facts.map(() => 0);
+    const factDays: number[][] = facts.map(() => []);
+    const existingProof = live.filter(
+      (entry) => entry.approach === "social-proof",
+    );
+    for (const entry of existingProof) {
+      const storyText = entry.story?.trim() || "";
+      const fallbackText = [entry.title, entry.brief ?? ""].join(" ");
+      let matchedIdx = storyText
+        ? facts.findIndex((fact) =>
+            isSameCustomerProof(fact, storyText, corpusCommon),
+          )
+        : -1;
+      if (matchedIdx < 0) {
+        matchedIdx = facts.findIndex((fact) =>
+          isSameCustomerProof(fact, fallbackText, corpusCommon),
+        );
+      }
+      if (matchedIdx >= 0) {
+        factUses[matchedIdx] = (factUses[matchedIdx] ?? 0) + 1;
+        factDays[matchedIdx]!.push(isoDayNumber(entry.date));
+      }
+    }
+    const remainingBudget = factUses.reduce(
+      (sum, uses) => sum + Math.max(0, MAX_PROOF_FACT_USES - uses),
+      0,
+    );
+    const available = Math.min(
+      reserved.length,
+      Math.max(
+        0,
+        Math.min(
+          remainingBudget,
+          facts.length * MAX_PROOF_FACT_USES - existingProof.length,
+        ),
+      ),
+    );
+    const spread = cmoSpread(
+      new Map([
+        ["story", available],
+        ["demo", reserved.length - available],
+      ]),
+    );
+    let nextFactCursor = existingProof.length;
+    let fallbackAngleCursor = 0;
+    let deferredStories = 0;
+    reserved.forEach((slot, index) => {
+      const day = isoDayNumber(slot.date);
+      const wantsStory = spread[index] === "story" || deferredStories > 0;
+      let pickedIdx = -1;
+      if (wantsStory && facts.length > 0) {
+        let bestUses = Number.POSITIVE_INFINITY;
+        for (let offset = 0; offset < facts.length; offset += 1) {
+          const candidateIdx = (nextFactCursor + offset) % facts.length;
+          const uses = factUses[candidateIdx] ?? 0;
+          if (uses >= MAX_PROOF_FACT_USES) continue;
+          const priorDays = factDays[candidateIdx] ?? [];
+          if (
+            priorDays.some(
+              (prior) =>
+                Math.abs(day - prior) < CMO_PROOF_CROSS_CHANNEL_COOLDOWN_DAYS,
+            )
+          ) {
+            continue;
+          }
+          if (uses < bestUses) {
+            bestUses = uses;
+            pickedIdx = candidateIdx;
+          }
+        }
+      }
+      if (pickedIdx >= 0) {
+        if (spread[index] !== "story" && deferredStories > 0) {
+          deferredStories -= 1;
+        }
+        slot.seed = facts[pickedIdx];
+        factUses[pickedIdx] = (factUses[pickedIdx] ?? 0) + 1;
+        factDays[pickedIdx]!.push(day);
+        nextFactCursor = (pickedIdx + 1) % facts.length;
+        delete slot.seedId;
+      } else {
+        if (spread[index] === "story") {
+          deferredStories += 1;
+        }
+        slot.approach = "product-led";
+        slot.angle =
+          FALLBACK_PRODUCT_ANGLES[
+            fallbackAngleCursor++ % FALLBACK_PRODUCT_ANGLES.length
+          ];
+      }
     });
   }
   const staged = withEveryStage(slots);
@@ -1805,5 +2399,3 @@ export function cmoSlotNetworks(
     ? [slot.channel, ...(slot.alsoOn ?? [])]
     : [slot.channel];
 }
-
-export type { CmoVolumeNetwork };

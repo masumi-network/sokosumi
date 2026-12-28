@@ -12,6 +12,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
+import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
 import { useEmojiPickerMaxHeight } from "@/hooks/use-emoji-picker-max-height";
 import { useFrequentlyUsedEmojis } from "@/hooks/use-frequently-used-emojis";
 import { cn } from "@/lib/utils";
@@ -173,6 +174,10 @@ export function EmojiPickerPanel({
   const [activeNavId, setActiveNavId] = useState<NavTargetId>(() =>
     initialNavId(frequentlyUsed),
   );
+  const [scrollRequest, setScrollRequest] = useState<{
+    sectionId: Exclude<NavTargetId, typeof SEARCH_NAV_ID>;
+    seq: number;
+  } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sectionRefs = useRef<Map<string, HTMLElement>>(new Map());
   const maxHeightPx = useEmojiPickerMaxHeight();
@@ -197,6 +202,18 @@ export function EmojiPickerPanel({
 
   useFocusWhen(searchInputRef, autoFocus, { deferToFrame: true });
 
+  useScrollIntoViewWhen(
+    () =>
+      scrollRequest ? sectionRefs.current.get(scrollRequest.sectionId) : null,
+    !isSearching && scrollRequest !== null,
+    {
+      block: "start",
+      behavior: "smooth",
+      respectReducedMotion: true,
+      resetKey: scrollRequest?.seq,
+    },
+  );
+
   function handleScrollToSection(sectionId: NavTargetId) {
     if (sectionId === SEARCH_NAV_ID) {
       setActiveNavId(SEARCH_NAV_ID);
@@ -205,9 +222,10 @@ export function EmojiPickerPanel({
     }
     setQuery("");
     setActiveNavId(sectionId);
-    const target = sectionRefs.current.get(sectionId);
-    if (!target) return;
-    target.scrollIntoView({ block: "start", behavior: "smooth" });
+    setScrollRequest((prev) => ({
+      sectionId,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
   }
 
   const resolvedActiveNavId = isSearching ? SEARCH_NAV_ID : activeNavId;
@@ -218,6 +236,7 @@ export function EmojiPickerPanel({
       className="flex max-h-full flex-col overflow-hidden"
     >
       <nav
+        aria-label={t("categoriesLabel")}
         className={cn(
           "app-scrollbar border-border flex shrink-0 gap-0.5 overflow-x-auto border-b px-1.5 py-1",
           wrapCategories && "flex-wrap overflow-x-visible [&>button]:size-7",

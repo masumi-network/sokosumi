@@ -2,17 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import googleEvents from "@/lib/contacts/__fixtures__/googlecalendar-events.json";
 import outlookEvents from "@/lib/contacts/__fixtures__/outlook-events.json";
 
-const { integrations, readPage, stamp } = vi.hoisted(() => ({
+const { integrations, readPage, stamp, prismaUpdate } = vi.hoisted(() => ({
   integrations: vi.fn(),
   readPage: vi.fn(),
   stamp: vi.fn(),
+  prismaUpdate: vi.fn(),
 }));
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   activeIntegrationsForBot: integrations,
   fetchCalendarPage: readPage,
+  stampCalendarRead: stamp,
 }));
 vi.mock("@/lib/db/prisma", () => ({
-  default: { sokoBotIntegration: { update: stamp } },
+  default: { sokoBotIntegration: { update: prismaUpdate } },
 }));
 
 import { meetingCalendarEvents } from "./soko-bot-meeting-calendar.service";
@@ -23,7 +25,7 @@ const to = new Date("2026-10-15T14:30:00Z");
 beforeEach(() => {
   vi.resetAllMocks();
   integrations.mockResolvedValue([{ id: "calendar" }]);
-  stamp.mockResolvedValue({});
+  stamp.mockResolvedValue(undefined);
 });
 
 describe("meetingCalendarEvents", () => {
@@ -77,10 +79,9 @@ describe("meetingCalendarEvents", () => {
     expect(event?.guests).toEqual([
       { email: "ana.silva@lawfirm.pt", name: "Ana Silva" },
     ]);
-    expect(stamp).toHaveBeenCalledWith({
-      where: { id: "calendar" },
-      data: { lastIngestAt: expect.any(Date) },
-    });
+    // The raw-SQL stamp keeps `updatedAt`, which keys the Meetings cache.
+    expect(stamp).toHaveBeenCalledWith("calendar");
+    expect(prismaUpdate).not.toHaveBeenCalled();
   });
 
   it("resolves named local times, keeps all-day dates and skips unresolvable times", async () => {

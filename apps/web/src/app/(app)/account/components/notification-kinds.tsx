@@ -301,10 +301,9 @@ function NewsRow({ news }: { news: EmailChoice }) {
  * its cells already, because a channel is a place rather than a volume: an
  * entry in Sokosumi, a push on the device, and an email are three of them.
  *
- * Everything Sokosumi sends answers here, including the switches that used to
- * sit under the card. Push is no longer a preference of its own: asking for
- * one in a cell asks the browser, and a browser that cannot show one says so
- * in a banner over the rows rather than in a row about the browser.
+ * Everything Sokosumi sends answers here. Push is not a preference of its own:
+ * asking for one in a cell asks the browser, and a browser that cannot show one
+ * says so in a banner over the rows rather than in a row about the browser.
  */
 export function NotificationKinds({
   news,
@@ -338,6 +337,14 @@ export function NotificationKinds({
 
     return group.spec.kinds.length === 1 && kind ? [{ group, kind }] : [];
   });
+
+  const banner = choices.pushFailed
+    ? choices.pushBlock && choices.pushBlock !== "unsubscribed"
+      ? choices.pushBlock
+      : "failed"
+    : choices.pushWanted
+      ? choices.pushBlock
+      : null;
 
   const readNote = choices.failed
     ? t("kindsLoadError")
@@ -384,19 +391,11 @@ export function NotificationKinds({
           </p>
         </div>
       ) : null}
-      {/* One line for the whole card, because the browser is one answer for
-          every row. Either face waits for a kind to be asking for a push:
-          with every banner cell off, this browser has nothing to say.
-
-          The two are halves of one answer and exactly one is ever on screen.
-          The warning says a push the reader asked for will not arrive here
-          and offers to fix that; the other says one will, and offers to stop
-          it. `device` is null whenever a block is set, so they cannot both
-          stand. */}
+      {/* A failed first activation needs a retry even with no saved push cells. */}
       <div className="space-y-1">
-        {choices.pushBlock && choices.pushWanted ? (
+        {banner ? (
           <PushBanner
-            block={choices.pushBlock}
+            block={banner}
             saving={choices.pushSaving}
             onEnable={() => {
               void choices.activatePush();
@@ -426,7 +425,7 @@ export function NotificationKinds({
             `overflow-hidden` on both: an open fold at the bottom of the first
             and the head at the top of the second each carry a fill that would
             stand outside the border's curve. `bg-background` makes each a
-            white block on the page's gray panel. */}
+            white block on the page. */}
         {folding.length > 0 ? (
           <div className="bg-background divide-y overflow-hidden rounded-lg border">
             {folding.map((group) => (

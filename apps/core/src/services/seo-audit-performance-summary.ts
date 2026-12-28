@@ -1,7 +1,12 @@
+import { domainNames, searchQueryIntent } from "@sokosumi/utils";
 import prisma from "@/lib/db/prisma";
 import { auditDiscoveryResult } from "@/lib/seo/audit-discovery-actions";
 import { withinSearchConsoleRetention } from "@/lib/seo/native-statistics";
-import { searchOpportunities } from "@/lib/seo/search-opportunities";
+import {
+  ownProductSearch,
+  searchOpportunities,
+} from "@/lib/seo/search-opportunities";
+import { comparisonAdvice } from "@/lib/seo/search-query-intent";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
   type NativeSeoMetrics,
@@ -15,6 +20,7 @@ import {
   AUDIT_PERFORMANCE_KIND,
   AUDIT_QUERY_PREVIEW_LIMIT,
 } from "@/schemas/seo-audit-performance.schema";
+import type { SeoPageDiscovery } from "@/schemas/seo-page-discovery.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { seoOwnerWhere } from "./project-seo-store";
 import { readPublicAuditSitemaps } from "./seo-audit-public-sitemaps";
@@ -22,6 +28,38 @@ import {
   connectionVersion,
   resolveSeoStatisticsIntegration,
 } from "./seo-connections.service";
+import {
+  derivedSearchOpportunity,
+  loadSearchDerivations,
+  visibleSearchOpportunities,
+} from "./seo-derived-reads";
+
+/** Preserve the measured query even when the saved action points at the wrong search intent. */
+function discoverySuggestions(discovery: SeoPageDiscovery) {
+  const names = domainNames(
+    discovery.pages.flatMap((page) => (page.query ? [page.query.query] : [])),
+  );
+  return {
+    ...discovery,
+    pages: discovery.pages.map((page) => {
+      if (!page.query || !page.suggestion) return page;
+      const intent = searchQueryIntent(page.query.query, names);
+      if (
+        intent === "navigate" ||
+        ownProductSearch(page.query.query, page.pageUrl, intent)
+      )
+        return { ...page, suggestion: null, expectedEffect: undefined };
+      const advice = comparisonAdvice(intent, page.query.query);
+      return advice
+        ? {
+            ...page,
+            suggestion: advice.title,
+            expectedEffect: advice.expectedEffect,
+          }
+        : page;
+    }),
+  };
+}
 
 function totals(data: NativeSeoMetrics, previous = false) {
   function value(key: string) {
@@ -39,25 +77,35 @@ function totals(data: NativeSeoMetrics, previous = false) {
 /** A retry reads Google through the connection the audit approved. After a switch to another account, every retry fails. */
 async function retryableAudits(actor: SeoActor, taskIds: string[]) {
   if (!taskIds.length) return new Set<string>();
-  const current = await resolveSeoStatisticsIntegration(
-    actor,
-    "search_console",
-  );
-  if (!current) return new Set<string>();
-  const version = connectionVersion(current);
   const analyses = await prisma.projectSeoAnalysis.findMany({
     where: { taskId: { in: taskIds } },
     select: { taskId: true, request: true },
   });
-  return new Set(
-    analyses.flatMap((analysis) =>
-      analysis.taskId &&
-      storedSeoAuditSearchConsoleSchema.safeParse(analysis.request).data
-        ?.searchConsoleAccess?.connectionVersion === version
-        ? [analysis.taskId]
-        : [],
-    ),
-  );
+  const approved = analyses.flatMap(({ taskId, request }) => {
+    const access =
+      storedSeoAuditSearchConsoleSchema.safeParse(request).data
+        ?.searchConsoleAccess;
+    return taskId && access ? [{ taskId, access }] : [];
+  });
+  const retry = new Set<string>();
+  const native = approved.some(({ access }) => !access.cmo)
+    ? await resolveSeoStatisticsIntegration(actor, "search_console")
+    : null;
+  const version = native && connectionVersion(native);
+  // Only one CMO grant can be current for a member on this project.
+  const cmo = approved.some(({ access }) => access.cmo)
+    ? await (await import("./cmo-audit-access")).currentCmoSearchProof(actor)
+    : null;
+  for (const { taskId, access } of approved) {
+    if (
+      access.cmo
+        ? cmo?.connectionVersion === access.connectionVersion &&
+          cmo.propertyId === access.propertyId
+        : version === access.connectionVersion
+    )
+      retry.add(taskId);
+  }
+  return retry;
 }
 
 /**
@@ -85,8 +133,16 @@ export async function readAuditPerformanceSummaries(
       source: "search_console",
       sourceTaskId: { in: taskIds },
     },
-    select: { id: true, sourceTaskId: true, ownerId: true, payload: true },
+    select: {
+      id: true,
+      sourceTaskId: true,
+      ownerId: true,
+      source: true,
+      payload: true,
+      observedAt: true,
+    },
   });
+  const derivations = await loadSearchDerivations(observations);
   // A retry also reads each page's daily rows. A page whose read failed has no impact until then.
   const series = retry.size
     ? await prisma.projectSeoObservation.findMany({
@@ -147,6 +203,7 @@ export async function readAuditPerformanceSummaries(
       retry.delete(row.sourceTaskId);
     const requester = row.ownerId === actor.userId;
     const earlier = data.metrics.find((metric) => metric.previous)?.previous;
+    const derived = derivations.get(row.id);
     return [
       {
         taskId: row.sourceTaskId,
@@ -160,12 +217,23 @@ export async function readAuditPerformanceSummaries(
         from: data.from,
         to: data.to,
         measuredPages: data.auditMeasuredPages,
-        opportunities: searchOpportunities({
-          propertyId: data.propertyId,
-          from: data.from,
-          to: data.to,
-          rows: data.queries?.rows ?? [],
-        }).map(({ id, title, why, pageUrl, expectedEffect, evidence }) => ({
+        // An audit's sync is updated in place and keeps its last result, so only
+        // its own result counts: another audit of the same pages is another run.
+        opportunities: (derived
+          ? derived.observationId === row.id && derived.result
+            ? visibleSearchOpportunities(
+                derived.result,
+                data.queries?.rows,
+              ).map(derivedSearchOpportunity)
+            : []
+          : // Legacy: syncs from before seo-bot derived Search Console (masumi-network/seo-bot#679). Remove when no shown sync predates it.
+            searchOpportunities({
+              propertyId: data.propertyId,
+              from: data.from,
+              to: data.to,
+              rows: data.queries?.rows ?? [],
+            })
+        ).map(({ id, title, why, pageUrl, expectedEffect, evidence }) => ({
           id,
           title,
           why,
@@ -198,7 +266,7 @@ export async function readAuditPerformanceSummaries(
         ...(data.auditClickHistory && { history: data.auditClickHistory }),
         ...totals(data),
         ...(data.auditPageDiscovery && {
-          pageDiscovery: data.auditPageDiscovery,
+          pageDiscovery: discoverySuggestions(data.auditPageDiscovery),
         }),
         ...(data.auditPropertyTotals && {
           propertyTotals: data.auditPropertyTotals,

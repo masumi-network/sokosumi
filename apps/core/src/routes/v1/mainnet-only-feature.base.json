@@ -30,7 +30,7 @@
     },
     "image_studio_state_read": {
       "status": 200,
-      "statementCount": 44,
+      "statementCount": 45,
       "providers": [
         "fal.fetchQueueStatus",
         "fal.fetchQueueResult",
@@ -41,7 +41,7 @@
     },
     "project_image_studio_read": {
       "status": 200,
-      "statementCount": 50,
+      "statementCount": 51,
       "providers": [
         "fal.fetchQueueStatus",
         "fal.fetchQueueResult",
@@ -52,7 +52,7 @@
     },
     "project_image_studio_talking_videos_read": {
       "status": 200,
-      "statementCount": 16,
+      "statementCount": 17,
       "providers": []
     },
     "project_image_studio_write": {

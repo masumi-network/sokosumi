@@ -71,7 +71,6 @@ vi.mock("@/components/chat/room-read-overlay", async (importOriginal) => {
       typeof import("@/components/chat/room-read-overlay")
     >();
   const rememberRoomRead = vi.fn();
-  const forgetRoomRead = vi.fn();
   return {
     ...actual,
     rememberRoomRead,
@@ -87,7 +86,6 @@ vi.mock("@/components/chat/room-read-overlay", async (importOriginal) => {
       const accepted = actual.settleRoomAttentionChange(roomId, token, room);
       if (accepted) {
         if (room) rememberRoomRead(room);
-        else forgetRoomRead(roomId);
       }
       return accepted;
     },

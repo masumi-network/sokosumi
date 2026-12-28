@@ -14,7 +14,7 @@ export function normalizeLegacyRole(role: string): LegacyRole {
 export function orderLegacyMessagesForDisplay(
   messages: readonly SokoBotLegacyMessage[],
 ): SokoBotLegacyMessage[] {
-  return [...messages].sort(
+  return messages.toSorted(
     (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
   );
 }

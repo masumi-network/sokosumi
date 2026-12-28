@@ -1707,6 +1707,18 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
           select: { vendorId: true },
         });
         const sibling = await coworkerKey(vendorId);
+        // Grant the shared vendor workspace access so the sibling coworker can
+        // read the Task (sibling coworkers no longer get implicit cross-coworker
+        // read access without a grant) and prove the receipt check still gates
+        // on the Coworker recorded on the newest claim's event.
+        await prisma.vendorGrant.create({
+          data: {
+            vendorId,
+            workspaceId: payer.workspaceId,
+            permission: "workspace",
+            status: "GRANTED",
+          },
+        });
         // Another vendor's Coworker that reads the Task through a grant of
         // the payer's Workspace, in the payer's context.
         const granted = await coworkerOf(record);
@@ -1731,7 +1743,7 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
           });
         const readers = {
           coworker: () => read(coworker.token),
-          sibling: () => read(sibling.token),
+          sibling: () => read(sibling.token, { "x-context-user-id": payer.id }),
           granted: () => read(granted.token, { "x-context-user-id": payer.id }),
         };
         /** Who of the three is served, and the reference each is served. */

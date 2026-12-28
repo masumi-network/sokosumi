@@ -56,12 +56,13 @@ vi.mock("@/config/env", () => ({
   getBetterAuthPublicBaseUrl: () => "https://core.example.com",
 }));
 vi.mock("@vercel/blob", () => ({ put: putMock }));
-vi.mock("@/lib/db/prisma", () => {
+vi.mock("@/lib/db/prisma", async () => {
+  const { withSubmitLeaseFilter } = await import("@/test/reservation-sweep");
   const client = {
     projectImageJob: {
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: jobFindUniqueOrThrowMock,
-      findMany: jobFindManyMock,
+      findMany: withSubmitLeaseFilter(jobFindManyMock),
       // No shape of a delivered video waits to be cut.
       findFirst: vi.fn().mockResolvedValue(null),
       update: jobUpdateMock,
@@ -110,6 +111,8 @@ import type { MainnetScope } from "@/lib/db/network-scope";
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { imageModel } from "@/lib/image-studio/catalog";
 import {
+  cancelCmoMonthJobs,
+  POLL_PROVIDER_READ_AFTER_MS,
   reconcileJob,
   reconcileProjectJobs,
   recoverUnclaimedReservations,
@@ -165,6 +168,11 @@ beforeEach(() => {
     workspaceId: "workspace-1",
     userId: "user-1",
   });
+});
+
+it("trusts a generating job's stored status for 30 s before a poll asks the provider", () => {
+  // The owner's call (speed item 450); the PostgreSQL suite reads this value.
+  expect(POLL_PROVIDER_READ_AFTER_MS).toBe(30_000);
 });
 
 describe("a reconcile that never reached the provider", () => {
@@ -244,6 +252,40 @@ describe("completion when the requester has lost access", () => {
 });
 
 describe("cancellation", () => {
+  it("asks a paused month's pictures and films to stop, each once, even when the provider call fails", async () => {
+    jobFindManyMock.mockResolvedValue([
+      queuedJob({ id: "picture", falRequestId: "fal-1" }),
+      queuedJob({ id: "film", falRequestId: "fal-2" }),
+    ]);
+    // Another pause already marked the film.
+    jobUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    cancelQueuedMock.mockRejectedValue(new Error("fal down"));
+
+    expect(await cancelCmoMonthJobs("project-1")).toBe(1);
+    expect(jobFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: "project-1",
+          OR: [
+            { idempotencyKey: { startsWith: "cmo-media:" } },
+            { idempotencyKey: { startsWith: "cmo-commercial:" } },
+          ],
+          falRequestId: { not: null },
+          cancelRequestedAt: null,
+        }),
+      }),
+    );
+    const written = jobUpdateManyMock.mock.calls.map((call) => call[0].data);
+    // Only the mark: the job ends CANCELED, uncharged, once fal says it is gone.
+    expect(written.every((data) => !("status" in data))).toBe(true);
+    expect(cancelQueuedMock).toHaveBeenCalledTimes(1);
+    expect(cancelQueuedMock).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: "fal-1" }),
+    );
+  });
+
   it("records a request without ending the job", async () => {
     requireProjectAccessMock.mockResolvedValue({
       projectId: "project-1",
@@ -291,12 +333,16 @@ describe("cancellation", () => {
       userId: "user-1",
     });
     downloadMediaMock.mockRejectedValue(new Error("stop after the decision"));
+    const deferred = expectCoreLog("warn", "Deferred settling an image job");
 
     await reconcileJob(scope, "job-1");
 
     // Reaching the download at all is the assertion: the job was not treated
     // as over because somebody asked for it to stop.
     expect(downloadMediaMock).toHaveBeenCalled();
+    expect(deferred[0]?.event).toMatchObject({
+      imageJobs: [{ id: "job-1", reason: "download_unreachable" }],
+    });
   });
 });
 
@@ -578,6 +624,7 @@ describe("several failing jobs in one request", () => {
       .mockResolvedValue(null);
     jobFindManyMock
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         { id: "job-a" },
         { id: "job-b" },
@@ -596,9 +643,54 @@ describe("several failing jobs in one request", () => {
         }),
       }),
     );
+    // Read ahead for the provider status, then again to settle each in turn.
     expect(jobFindUniqueMock.mock.calls.map(([args]) => args.where.id)).toEqual(
-      ["job-a", "job-b", "job-c", "shape-1"],
+      [
+        "job-a",
+        "job-b",
+        "job-c",
+        "shape-1",
+        "job-a",
+        "job-b",
+        "job-c",
+        "shape-1",
+      ],
     );
+  });
+
+  it("reads a poll's provider statuses side by side, then settles one job at a time", async () => {
+    const prisma = (await import("@/lib/db/prisma")).default;
+    prisma.projectImageJob.findFirst = vi.fn().mockResolvedValue(null);
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "job-a" },
+        { id: "job-b" },
+        { id: "job-c" },
+      ]);
+    jobFindUniqueMock.mockImplementation(
+      async ({ where }: { where: { id: string } }) =>
+        queuedJob({ id: where.id, falRequestId: `fal-${where.id}` }),
+    );
+    const statuses = Promise.withResolvers<{ kind: "in_progress" }>();
+    fetchQueueStatusMock.mockReturnValue(statuses.promise);
+
+    const poll = inRequest(() => reconcileProjectJobs(scope, "project-1"));
+    try {
+      // In sequence only job-a's read would have started.
+      await vi.waitFor(() =>
+        expect(fetchQueueStatusMock).toHaveBeenCalledTimes(3),
+      );
+    } finally {
+      statuses.resolve({ kind: "in_progress" });
+      await poll;
+    }
+    // Settlement reuses the reads rather than asking again.
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(3);
+    expect(
+      fetchQueueStatusMock.mock.calls.map(([args]) => args.requestId),
+    ).toEqual(["fal-job-a", "fal-job-b", "fal-job-c"]);
   });
 
   it("keeps each job's id and failure when a poll fails to reconcile two", async () => {
@@ -610,10 +702,13 @@ describe("several failing jobs in one request", () => {
     // No shape of a delivered video waits (a test above swaps findFirst).
     const prisma = (await import("@/lib/db/prisma")).default;
     prisma.projectImageJob.findFirst = vi.fn().mockResolvedValue(null);
-    jobFindManyMock.mockResolvedValueOnce([]).mockResolvedValueOnce([
-      { id: "job-a", idempotencyKey: "key-a" },
-      { id: "job-b", idempotencyKey: "key-b" },
-    ]);
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "job-a", idempotencyKey: "key-a" },
+        { id: "job-b", idempotencyKey: "key-b" },
+      ]);
     jobFindUniqueMock.mockImplementation(
       ({ where }: { where: { id: string } }) =>
         Promise.reject(prismaError(where.id === "job-a" ? "P2024" : "P2034")),
@@ -735,5 +830,62 @@ describe("several failing jobs in one request", () => {
         failure: { errorName: "PrismaClientKnownRequestError", code: "P2028" },
       },
     ]);
+  });
+
+  it("notes result unreachable when fal reports status completed but result returns pending", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-completed-pending",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-missing-result",
+      idempotencyKey: "key-missing-result",
+      pendingMediaUrl: null,
+      settings: {},
+      createdAt: new Date("2026-12-14T10:00:00Z"),
+    });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+    fetchQueueResultMock.mockResolvedValue({ kind: "pending" });
+    jobUpdateMock.mockResolvedValue({
+      statusUnreachableSince: null,
+      resultUnreachableSince: null,
+      authUnreachableSince: null,
+    });
+
+    await reconcileJob(scope, "job-completed-pending");
+
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "job-completed-pending" },
+        data: expect.objectContaining({
+          unreachableSource: "result",
+          lastPollError: "fal reported completed before result was available",
+        }),
+      }),
+    );
+  });
+
+  it("orders reconcileProjectJobs least-recently polled first so slow jobs do not starve newer ones", async () => {
+    const prisma = (await import("@/lib/db/prisma")).default;
+    prisma.projectImageJob.findFirst = vi.fn().mockResolvedValue(null);
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    await inRequest(() => reconcileProjectJobs(scope, "project-1"));
+
+    expect(jobFindManyMock).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        orderBy: [
+          { polledAt: { sort: "asc", nulls: "first" } },
+          { createdAt: "asc" },
+        ],
+      }),
+    );
   });
 });

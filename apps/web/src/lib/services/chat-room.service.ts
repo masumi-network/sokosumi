@@ -382,7 +382,7 @@ export const chatRoomService = (() => {
 
   async function listPinnedMessages(
     roomId: string,
-    options?: { cursor?: string; limit?: number },
+    options?: { cursor?: string },
   ): Promise<{
     items: ChatRoomPinnedMessageListItem[];
     nextCursor: string | null;
@@ -390,7 +390,6 @@ export const chatRoomService = (() => {
   }> {
     const response = await coreClient.getChatRoomPinnedMessages(roomId, {
       cursor: options?.cursor,
-      limit: options?.limit,
     });
     return {
       items: response.data,

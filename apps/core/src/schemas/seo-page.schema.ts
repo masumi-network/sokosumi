@@ -32,6 +32,22 @@ export const seoBriefAction = z.enum([
   "none",
 ]);
 
+export const seoSecondaryAction = seoBriefAction
+  .exclude(["none"])
+  .or(z.literal("newsletter"));
+
+export function validSeoActions(page: {
+  action: string | null;
+  secondaryAction?: string;
+}) {
+  return (
+    !page.secondaryAction ||
+    (page.action !== null &&
+      page.action !== "none" &&
+      page.action !== page.secondaryAction)
+  );
+}
+
 export const seoPageSchema = z
   .object({
     id: seoIdSchema,

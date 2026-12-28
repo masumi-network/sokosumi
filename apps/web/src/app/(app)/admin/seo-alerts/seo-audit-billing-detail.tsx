@@ -1,4 +1,6 @@
 import type { AdminSeoAlerts } from "@sokosumi/core-client";
+import { Download, FileText } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Field,
   type Format,
@@ -6,6 +8,7 @@ import {
   type Translate,
 } from "./seo-alerts-cells";
 import { SeoAuditCostDetail } from "./seo-audit-cost-detail";
+import { SeoAuditWaterfall } from "./seo-audit-waterfall";
 
 type BillingRow = AdminSeoAlerts["billing"][number];
 type Cost = NonNullable<BillingRow["cost"]>;
@@ -20,6 +23,46 @@ export const COST_CATEGORIES = [
 /** Our provider cost for one run: the sum of its four categories. */
 export function costTotalMicroUsd(cost: Cost): number {
   return COST_CATEGORIES.reduce((sum, key) => sum + cost[key], 0);
+}
+
+function Recheck({
+  recheck,
+  t,
+  format,
+}: {
+  recheck: NonNullable<BillingRow["recheck"]>;
+  t: Translate;
+  format: Format;
+}) {
+  const { actions, findings } = recheck;
+  return (
+    <section className="space-y-2 text-sm">
+      <h3 className="font-medium">
+        {t("recheckSummary", {
+          date: format.dateTime(recheck.baselineAt, "dateTimeMedium"),
+        })}
+      </h3>
+      <dl className="flex flex-wrap gap-x-5 gap-y-2 tabular-nums">
+        <Field label={t("recheckActions")}>
+          {t("recheckActionCounts", {
+            ...actions,
+            total:
+              actions.passed +
+              actions.partial +
+              actions.stillOpen +
+              actions.unverified,
+          })}
+        </Field>
+        <Field label={t("recheckFindings")}>
+          {t("recheckFindingCounts", {
+            ...findings,
+            total: findings.passed + findings.stillOpen + findings.unverified,
+          })}
+        </Field>
+      </dl>
+      <p className="text-muted-foreground text-xs">{t("recheckCost")}</p>
+    </section>
+  );
 }
 
 function Recovery({
@@ -96,6 +139,10 @@ export function SeoAuditBillingDetail({
   t: Translate;
   format: Format;
 }) {
+  const files = row.reportFormats ?? [];
+  const preview = (["pdf", "markdown", "json"] as const).find((f) =>
+    files.includes(f),
+  );
   return (
     <div className="space-y-4">
       <dl className="flex flex-wrap gap-x-5 gap-y-2 tabular-nums">
@@ -121,6 +168,63 @@ export function SeoAuditBillingDetail({
             </Field>
           ))}
       </dl>
+      {row.recheck && <Recheck recheck={row.recheck} t={t} format={format} />}
+      {row.taskId && (
+        <div className="space-y-2">
+          {preview && (
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["viewReport", preview],
+                  ["reportPdf", "pdf"],
+                  ["reportMarkdown", "markdown"],
+                  ["reportJson", "json"],
+                ] as const
+              )
+                .filter(([, file]) => files.includes(file))
+                .map(([label, file]) => (
+                  <Button
+                    key={label}
+                    size="sm"
+                    variant={label === "viewReport" ? "secondary" : "outline"}
+                    asChild
+                  >
+                    <a
+                      href={
+                        "/api/admin/seo-alerts/" +
+                        encodeURIComponent(row.id) +
+                        "/report/" +
+                        file +
+                        (label === "viewReport" ? "?view=1" : "")
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {label === "viewReport" ? (
+                        <FileText aria-hidden />
+                      ) : (
+                        <Download aria-hidden />
+                      )}
+                      {t(label)}
+                    </a>
+                  </Button>
+                ))}
+            </div>
+          )}
+          {(preview || row.hasTimeline) && (
+            <p className="text-muted-foreground text-xs">
+              {t("reportPrivacy")}
+            </p>
+          )}
+        </div>
+      )}
+      {row.hasTimeline && (
+        <SeoAuditWaterfall
+          key={row.id}
+          runId={row.id}
+          title={t("timeline.title")}
+        />
+      )}
       {row.recovery && (
         <Recovery recovery={row.recovery} t={t} format={format} />
       )}

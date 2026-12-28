@@ -2,7 +2,7 @@ import type {
   ProjectSeoAction,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -134,7 +134,9 @@ describe("SEO action detail check", () => {
     await user.click(button);
     await user.click(button);
     expect(current.execute).toHaveBeenCalledTimes(1);
-    release(true);
+    await act(async () => {
+      release(true);
+    });
   });
 
   it("starts a check of the fix's page while that page or any other is being checked", async () => {

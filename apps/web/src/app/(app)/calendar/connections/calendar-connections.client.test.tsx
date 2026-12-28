@@ -1,12 +1,22 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { Activity } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarConnections } from "./calendar-connections.client";
 
-const { connectMock, disconnectMock, patchMock } = vi.hoisted(() => ({
-  connectMock: vi.fn(),
-  disconnectMock: vi.fn(),
-  patchMock: vi.fn(),
-}));
+const { connectMock, disconnectMock, patchMock, refreshMock, toastMock } =
+  vi.hoisted(() => ({
+    connectMock: vi.fn(),
+    disconnectMock: vi.fn(),
+    patchMock: vi.fn(),
+    refreshMock: vi.fn(),
+    toastMock: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
+  }));
 
 vi.mock("next-intl", async () => {
   const { createTestFormatter } = await import("@/test/intl-formatter");
@@ -32,7 +42,10 @@ vi.mock("@/lib/clients/core.browser.client", () => ({
 vi.mock("@sokosumi/core-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@sokosumi/core-client")>()),
   patchWorkspacesCalendarConnectionsById: (args: unknown) => patchMock(args),
+  postWorkspacesCalendarConnectionsByIdRefresh: (args: unknown) =>
+    refreshMock(args),
 }));
+vi.mock("sonner", () => ({ toast: toastMock }));
 
 const GOOGLE = {
   id: "44444444-4444-7444-8444-444444444444",
@@ -42,6 +55,15 @@ const GOOGLE = {
   hiddenEventCount: 0,
   status: "CONNECTED" as const,
   connectedAt: new Date("2026-09-27T10:00:00Z"),
+  sync: null,
+};
+const SYNCED = {
+  ...GOOGLE,
+  sync: {
+    state: "read" as const,
+    syncedAt: new Date(Date.now() - 5 * 60_000),
+    refreshAvailableAt: null,
+  },
 };
 const PREFS = { layers: [], people: [], hidden: [], hideMe: false };
 
@@ -50,6 +72,8 @@ describe("CalendarConnections", () => {
     connectMock.mockReset().mockResolvedValue(null);
     disconnectMock.mockReset();
     patchMock.mockReset().mockResolvedValue({ data: {} });
+    refreshMock.mockReset();
+    for (const fn of Object.values(toastMock)) fn.mockReset();
   });
 
   it("lists the connected Google calendar and offers only the provider still to connect", () => {
@@ -95,5 +119,127 @@ describe("CalendarConnections", () => {
       path: { id: GOOGLE.id },
       body: { calendarVisibility: "SHARED" },
     });
+  });
+
+  it("shows no sync line or Refresh while calendar sync is off", () => {
+    render(<CalendarConnections connections={[GOOGLE]} prefs={PREFS} />);
+    expect(screen.queryByTestId("calendar-last-synced")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "connections.refresh" }),
+    ).toBeNull();
+  });
+
+  it("shows when the calendar was last synced and refreshes it once a minute", async () => {
+    refreshMock.mockResolvedValue({
+      data: { data: SYNCED.sync },
+      response: { status: 200 },
+    });
+    render(<CalendarConnections connections={[SYNCED]} prefs={PREFS} />);
+    expect(screen.getByTestId("calendar-last-synced")).toHaveTextContent(
+      "connections.lastSynced",
+    );
+    const button = screen.getByRole("button", { name: "connections.refresh" });
+    fireEvent.click(button);
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalled());
+    expect(refreshMock.mock.calls[0]![0]).toMatchObject({
+      path: { id: GOOGLE.id },
+    });
+    expect(button).toBeDisabled();
+  });
+
+  it("holds Refresh from the first paint when the page loads inside the limit, until Core's time", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const pressed = {
+        ...SYNCED,
+        sync: {
+          ...SYNCED.sync,
+          refreshAvailableAt: new Date(Date.now() + 30_000),
+        },
+      };
+      render(<CalendarConnections connections={[pressed]} prefs={PREFS} />);
+      const button = screen.getByRole("button", {
+        name: "connections.refresh",
+      });
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      expect(refreshMock).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(button).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("enables Refresh when the deadline passed while the page was hidden", () => {
+    vi.useFakeTimers();
+    try {
+      const pressed = {
+        ...SYNCED,
+        sync: {
+          ...SYNCED.sync,
+          refreshAvailableAt: new Date(Date.now() + 10_000),
+        },
+      };
+      const page = (mode: "visible" | "hidden") => (
+        <Activity mode={mode}>
+          <CalendarConnections connections={[pressed]} prefs={PREFS} />
+        </Activity>
+      );
+      const { rerender } = render(page("visible"));
+      const button = screen.getByRole("button", {
+        name: "connections.refresh",
+      });
+      expect(button).toBeDisabled();
+      rerender(page("hidden"));
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      rerender(page("visible"));
+      expect(button).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes presses again at the time Core names", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      refreshMock.mockResolvedValue({
+        data: {
+          data: {
+            ...SYNCED.sync,
+            refreshAvailableAt: new Date(Date.now() + 10_000),
+          },
+        },
+        response: { status: 200 },
+      });
+      render(<CalendarConnections connections={[SYNCED]} prefs={PREFS} />);
+      const button = screen.getByRole("button", {
+        name: "connections.refresh",
+      });
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toBeDisabled());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(button).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits out the press limit Core names", async () => {
+    refreshMock.mockResolvedValue({
+      error: { retryAfterSeconds: 42 },
+      response: { status: 429 },
+    });
+    render(<CalendarConnections connections={[SYNCED]} prefs={PREFS} />);
+    const button = screen.getByRole("button", { name: "connections.refresh" });
+    fireEvent.click(button);
+    await waitFor(() => expect(toastMock.info).toHaveBeenCalled());
+    expect(button).toBeDisabled();
   });
 });

@@ -61,13 +61,15 @@ vi.mock("@/lib/db/prisma", () => ({
 
 import { createNetworkScope } from "@/lib/db/network-scope";
 import {
-  buildCustomSchedulePrompt,
   CUSTOM_SCHEDULE_RULES_MARKER,
+  MAX_LAST_DELIVERED_CHARS,
+} from "@/lib/soko-bot/custom-schedule-prompt";
+import {
+  buildCustomSchedulePrompt,
   evaluateCustomScheduleNovelty,
   evaluateCustomScheduleTurnNovelty,
   extractCustomScheduleCandidateText,
   isVisibleMutatingToolCall,
-  MAX_LAST_DELIVERED_CHARS,
   readLastDeliveredScheduleMessage,
   stripCustomSchedulePromptFraming,
 } from "@/lib/soko-bot/schedule-novelty";

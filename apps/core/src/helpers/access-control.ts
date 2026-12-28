@@ -35,6 +35,9 @@ import {
   type WorkspaceContext,
 } from "@/middleware/workspace";
 import type { CoworkerCapability } from "./coworker-capability";
+import { isRestrictedThirdPartyCoworker } from "./coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "./coworker-grants";
+import { assertCoworkerGrantNotBlocked } from "./coworker-spend-guard";
 import { badRequest, forbidden, notFound } from "./error";
 import { resolveMemberOrganizationById } from "./organization";
 import { requireAssignedOrganizationSeat } from "./organization-assigned-seat";
@@ -589,6 +592,32 @@ export async function requireGrantedWorkspaceAccessOrRequest(params: {
   throwGrantAccessError(grantAfterRequest.status);
 }
 
+async function assertCoworkerGrantNotBlockedForTask(
+  authContext: CoworkerAuthenticationContext,
+  task: Pick<Task, "ownerId" | "organizationId" | "workspaceId">,
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  const effectiveNetwork = authContext.requestNetwork ?? "preprod";
+  if (!isRestrictedThirdPartyCoworker(authContext, effectiveNetwork)) {
+    return;
+  }
+  const billingWorkspaceId = await resolveBillingWorkspaceId(
+    {
+      ownerId: task.ownerId,
+      organizationId: task.organizationId,
+      fallbackWorkspaceId: task.workspaceId,
+    },
+    tx,
+  );
+  await assertCoworkerGrantNotBlocked({
+    authContext,
+    workspaceId: task.workspaceId,
+    billingWorkspaceId,
+    network: effectiveNetwork,
+    tx,
+  });
+}
+
 async function requireCoworkerTaskRead(
   authContext: CoworkerAuthenticationContext,
   taskId: string,
@@ -611,17 +640,20 @@ async function requireCoworkerTaskRead(
 ): Promise<Task> {
   await requireCoworkerCapability(authContext.coworkerId, "tasks", tx);
 
+  const allowVendorSiblings = !isRestrictedThirdPartyCoworker(authContext);
   const baselineTask = await tx.task.findFirst({
     where: buildCoworkerAuthorizedTaskWhere({
       taskId,
       coworkerId: authContext.coworkerId,
       vendorId: authContext.vendorId,
       workspaceId,
+      allowVendorSiblings,
     }),
     ...(include ? { include } : {}),
   });
 
   if (baselineTask) {
+    await assertCoworkerGrantNotBlockedForTask(authContext, baselineTask, tx);
     return baselineTask;
   }
 
@@ -662,6 +694,7 @@ async function requireCoworkerTaskRead(
         {
           coworkerId: authContext.coworkerId,
           vendorId: authContext.vendorId,
+          allowVendorSiblings,
         },
       )
     ) {
@@ -684,6 +717,7 @@ async function requireCoworkerTaskRead(
     grant,
   });
 
+  await assertCoworkerGrantNotBlockedForTask(authContext, task, tx);
   return task;
 }
 
@@ -710,6 +744,9 @@ async function requireCoworkerAssignedTaskRead(
   if (task.assigneeId !== authContext.coworkerId) {
     throw forbidden("You can only access tasks assigned to your coworker");
   }
+
+  // Enforce pause/revoke/expiry kill switches on contextless Task reads too.
+  await assertCoworkerGrantNotBlockedForTask(authContext, task, tx);
 
   return task;
 }
@@ -1422,6 +1459,37 @@ export async function requireJobCollaboration(
 
     await assertJobAssignedToCoworker(job, coworker.coworkerId, sharedDb);
     await requireParentTaskNotParked(job, scope, sharedDb);
+
+    let billingWorkspaceId: string | undefined;
+    let placementWorkspaceId = job.workspaceId;
+    if (job.taskId) {
+      const parentTask = await sharedDb.task.findUnique({
+        where: { id: job.taskId },
+        select: {
+          ownerId: true,
+          organizationId: true,
+          workspaceId: true,
+        },
+      });
+      if (parentTask) {
+        placementWorkspaceId = parentTask.workspaceId;
+        billingWorkspaceId = await resolveBillingWorkspaceId(
+          {
+            ownerId: parentTask.ownerId,
+            organizationId: parentTask.organizationId,
+            fallbackWorkspaceId: parentTask.workspaceId,
+          },
+          sharedDb,
+        );
+      }
+    }
+    await assertCoworkerGrantNotBlocked({
+      authContext,
+      workspaceId: placementWorkspaceId,
+      billingWorkspaceId: billingWorkspaceId ?? job.workspaceId,
+      network: scope.network,
+      tx: sharedDb,
+    });
 
     return job;
   }

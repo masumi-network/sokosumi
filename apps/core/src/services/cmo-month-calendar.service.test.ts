@@ -3,10 +3,14 @@ import type {
   MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
+import * as reasoning from "@/lib/soko-bot/reasoning-effort";
 
 const generateText = vi.hoisted(() => vi.fn());
 const findRepeats = vi.hoisted(() => vi.fn());
 const findUniqueBot = vi.hoisted(() => vi.fn());
+const customerStory =
+  "Martin Lawrence sold 30 red carpet tickets on launch day";
 
 vi.mock("@/lib/db/prisma", () => ({
   default: { sokoBot: { findUnique: findUniqueBot } },
@@ -46,7 +50,7 @@ vi.mock("@/services/cmo-industry.service", () => ({
 }));
 vi.mock("@/services/cmo-production.service", () => ({
   cmoPraiseOnly: async (points: string[]) => ({ points, costUsd: 0 }),
-  cmoProofPoints: () => ["A drop sold out in an hour"],
+  cmoProofPoints: () => ["A drop sold out in an hour", customerStory],
 }));
 vi.mock("@/services/soko-bot-billing.service", () => ({
   recordSokoBotCheckUsage: vi.fn(async () => ({})),
@@ -56,6 +60,7 @@ import { expectCoreLog } from "@/test/core-log";
 import {
   CMO_MONTH_CALENDAR_ATTEMPTS,
   CMO_MONTH_CALENDAR_MAX_ATTEMPTS,
+  CMO_MONTH_CALENDAR_MAX_WRITES,
   CMO_MONTH_CALENDAR_MODEL,
   CMO_MONTH_CALENDAR_RETRY_MS,
   CMO_MONTH_CALENDAR_STALE_MS,
@@ -65,10 +70,12 @@ import {
   cmoMonthCalendarDue,
   cmoMonthCalendarOutOfTries,
   cmoMonthCalendarProblems,
+  cmoMonthCalendarRetryAt,
   cmoMonthCalendarStopped,
   cmoMonthCalendarSystem,
   cmoMonthChunkPrompt,
   cmoMonthRepeats,
+  cmoMonthSlate,
   cmoMonthStart,
   cmoMonthWrittenSchema,
   cmoPillarSeeds,
@@ -76,6 +83,7 @@ import {
   writeCmoMonthCalendar,
 } from "./cmo-month-calendar.service";
 import type { CmoMonthSlot } from "./cmo-month-slots";
+import * as storyBankService from "./cmo-story-bank.service";
 
 const START = "2026-12-01";
 
@@ -150,11 +158,12 @@ function answerEvery(title = (id: string) => `Post ${id}`) {
         posts: ids.map((id) => ({
           id,
           title: title(id),
-          brief: `What ${id} says`,
+          brief: `What ${id} says about NMKR Studio`,
           why: "Serves the launch pillar",
           claim: `Claim of ${id}`,
           story: null,
           sourceIds: [],
+          topic: "NFTs",
         })),
       },
       usage: { inputTokens: 1000, outputTokens: 500 },
@@ -178,6 +187,46 @@ const context = (overrides: Partial<MarketingStrategyPlan> = {}) => ({
   key: "test",
 });
 
+const firstSlotId = "m-linkedin-20261202-1";
+
+function cachedStory(approach: "educational" | "promotional") {
+  findUniqueBot.mockResolvedValue({ versionId: "cmo-v38" });
+  const gather = vi.spyOn(
+    storyBankService,
+    "gatherCmoStoryBankExternalSources",
+  );
+  gather.mockResolvedValue({
+    sitePages: [],
+    dailyNewsLines: [],
+    competitorLines: [],
+    searchQueryLines: [],
+    pastWinnerLines: [],
+    cachedBank: {
+      createdAt: "2026-12-01T00:00:00.000Z",
+      rejectedSourceIds: ["i3", "i4"],
+      bigIdeas: [
+        {
+          id: "theme-1",
+          pillar: "Launch planning",
+          approach,
+          week1Only: true,
+          headline: "Launch traffic",
+          coreStance: "Simulate queues",
+          groundedFacts: [customerStory],
+          sitePaths: [],
+          sourceIds: ["i2"],
+          subAngles: ["Size the queue"],
+        },
+      ],
+      slotAssignments: {
+        [firstSlotId]: { ideaId: "theme-1", subAngleIndex: 0 },
+        prior: { ideaId: "theme-2", subAngleIndex: 1 },
+      },
+    },
+  });
+  return vi.spyOn(storyBankService, "persistCmoStoryBank").mockResolvedValue();
+}
+
 beforeEach(() => {
   generateText.mockReset();
   findRepeats.mockReset();
@@ -193,8 +242,8 @@ describe("writeCmoMonthCalendar", () => {
   it("writes every post of the month on the strong model, in parallel calls", async () => {
     answerEvery();
     const result = await writeCmoMonthCalendar(context());
-    // LinkedIn at Starter: five a week, the example is one of week one's.
-    expect(result.entries).toHaveLength(5 * 4 - 1);
+    // LinkedIn at Starter: three a week, the example is one of week one's.
+    expect(result.entries).toHaveLength(3 * 4 - 1);
     expect(result.missing).toBe(0);
     expect(generateText).toHaveBeenCalledTimes(4);
     for (const [call] of generateText.mock.calls)
@@ -218,30 +267,46 @@ describe("writeCmoMonthCalendar", () => {
     const pillars = new Map<string, number>();
     for (const entry of entries)
       pillars.set(entry.pillar!, (pillars.get(entry.pillar!) ?? 0) + 1);
-    // With the example (Launch planning), 20 posts split 10 and 10.
-    expect(pillars.get("Launch planning")).toBe(9);
-    expect(pillars.get("Fees and costs")).toBe(10);
+    // With the example (Launch planning), 12 posts split 6 and 6.
+    expect(pillars.get("Launch planning")).toBe(5);
+    expect(pillars.get("Fees and costs")).toBe(6);
     expect(cmoMonthCalendarProblems(plan(), [...examples, ...entries])).toEqual(
       [],
     );
   });
 
   it("leaves a chunk that fails twice for the next write, and saves the rest", async () => {
+    const options = vi.spyOn(reasoning, "reasoningOptions");
     answerEvery();
     const answer = generateText.getMockImplementation()!;
-    let calls = 0;
     generateText.mockImplementation(async (input: { prompt: string }) => {
-      calls += 1;
       if (input.prompt.includes("2026-12-08")) throw new Error("timeout");
       return answer(input);
     });
     const result = await writeCmoMonthCalendar(context());
-    expect(result.missing).toBe(5);
-    expect(result.entries).toHaveLength(14);
-    expect(calls).toBe(4 + 1);
+    expect(result.missing).toBe(3);
+    expect(result.entries).toHaveLength(8);
+    expect(generateText).toHaveBeenCalledTimes(4 + 1);
+    expect(options.mock.calls.map(([, tier]) => tier)).toEqual([
+      "low",
+      "low",
+      "low",
+      "low",
+      "high",
+    ]);
+  });
+
+  it("never retries a calendar chunk after a Gateway budget refusal", async () => {
+    const error = new AiGatewayBudgetError();
+    generateText.mockRejectedValue(error);
+    await expect(writeCmoMonthCalendar(context())).rejects.toBe(error);
+    expect(generateText).toHaveBeenCalledTimes(4);
+    for (const [call] of generateText.mock.calls)
+      expect(call.providerOptions).not.toHaveProperty("openai");
   });
 
   it("rewrites a post that repeats another, and keeps the example", async () => {
+    const options = vi.spyOn(reasoning, "reasoningOptions");
     answerEvery((id) =>
       id.endsWith("20261202-1")
         ? "Plan the mint day backwards again"
@@ -256,12 +321,175 @@ describe("writeCmoMonthCalendar", () => {
     const result = await writeCmoMonthCalendar(context());
     // Four weeks, then one repair call per round for the repeating post.
     expect(generateText).toHaveBeenCalledTimes(4 + 2);
+    expect(options.mock.calls.map(([, tier]) => tier)).toEqual([
+      "low",
+      "low",
+      "low",
+      "low",
+      "high",
+      "high",
+    ]);
     const repair = generateText.mock.calls.at(-1)?.[0] as { prompt: string };
     expect(repair.prompt.match(/^- m-/gm)).toHaveLength(1);
     expect(result.repeats).toBe(1);
     expect(
       result.entries.find((entry) => entry.id.endsWith("20261202-1"))?.title,
     ).toBe("Plan the mint day backwards again");
+  });
+
+  it("rewrites a Product post that names none of the business's products", async () => {
+    const generic =
+      "Your cart can clear $65 and still owe shipping. Show what counts next to each item, before buyers pay.";
+    generateText.mockImplementation(async ({ prompt }: { prompt: string }) => {
+      const ids = [...prompt.matchAll(/^- (m-[\w-]+) ·/gm)].map(
+        (match) => match[1]!,
+      );
+      const repair = prompt.includes("Rewrite: A Product post");
+      return {
+        output: {
+          posts: ids.map((id) => ({
+            id,
+            title: `Post ${id}`,
+            brief:
+              id.endsWith("20261202-1") && !repair
+                ? generic
+                : `Mint a collection in NMKR Studio for ${id}`,
+            why: "Shows the product",
+            claim: `Claim of ${id}`,
+            story: null,
+            sourceIds: [],
+            topic: "product",
+          })),
+        },
+        usage: { inputTokens: 1000, outputTokens: 500 },
+        providerMetadata: {},
+      };
+    });
+    const result = await writeCmoMonthCalendar(
+      context({
+        pillars: [{ name: "Product", share: 100, why: "The Studio" }],
+        mix: [{ approach: "educational", share: 100, why: "Teach" }],
+      }),
+    );
+    expect(generateText).toHaveBeenCalledTimes(4 + 1);
+    const repair = String(generateText.mock.calls.at(-1)?.[0].prompt);
+    expect(repair.match(/^- m-/gm)).toHaveLength(1);
+    expect(repair).toContain(
+      "Rewrite: A Product post is fully about NMKR's own products or offers",
+    );
+    const fixed = result.entries.find((entry) =>
+      entry.id.endsWith("20261202-1"),
+    );
+    expect(fixed?.brief).toContain("NMKR Studio");
+    expect(fixed?.topic).toBe("product");
+    expect(result.offTopic).toEqual([]);
+  });
+
+  it.each(["title", "same-week customer story"])(
+    "drops the old Story Bank theme and source when repairing a repeated %s",
+    async (collision) => {
+      const customer = collision === "same-week customer story";
+      const persist = cachedStory("educational");
+      answerEvery((id) =>
+        customer && id.endsWith("20261202-1") ? customerStory : `Post ${id}`,
+      );
+      if (!customer) {
+        findRepeats.mockResolvedValueOnce({ repeats: [null, 0], costUsd: 0 });
+      }
+      const result = await writeCmoMonthCalendar(
+        context({
+          calendar: [
+            { ...examples[0]!, sourceIds: ["i2"], story: customerStory },
+          ],
+          pillars: [{ name: "Launch planning", share: 100, why: "Launch" }],
+          mix: [{ approach: "educational", share: 100, why: "Teach" }],
+        }),
+      );
+      const prompts = generateText.mock.calls.map(([call]) =>
+        String(call.prompt),
+      );
+      expect(prompts[0]).toMatch(/20261202-1 · .*Theme theme-1/);
+      const repair = prompts.find((prompt) =>
+        prompt.includes(`Repeated the ${collision}`),
+      );
+      expect(repair).toBeDefined();
+      expect(repair).not.toContain("theme-1");
+      expect(result.storyBank?.assigned).toBe(0);
+      expect(persist.mock.calls.at(-1)?.[0].slotAssignments).toEqual({
+        prior: { ideaId: "theme-2", subAngleIndex: 1 },
+      });
+      const entry = result.entries.find((item) =>
+        item.id.endsWith("20261202-1"),
+      );
+      expect(entry).toBeDefined();
+      if (customer) {
+        expect(repair).not.toContain("Build on");
+        expect(entry?.sourceIds).toBeUndefined();
+      } else {
+        const sourceId = repair?.match(/Build on (i\d+):/)?.[1];
+        expect(sourceId).toBe("i1");
+        expect(entry?.sourceIds).toEqual([sourceId]);
+      }
+    },
+  );
+
+  it("keeps a displaced promotional story out of later title repairs", async () => {
+    const persist = cachedStory("promotional");
+    let writes = 0;
+    answerEvery((id) =>
+      id === firstSlotId && writes++ === 0 ? customerStory : `Post ${id}`,
+    );
+    findRepeats.mockImplementation(async (texts: string[], kind: string) => ({
+      repeats: texts.map((_, i) => (kind === "title" && i === 1 ? 0 : null)),
+      costUsd: 0,
+    }));
+    const result = await writeCmoMonthCalendar(
+      context({
+        calendar: [{ ...examples[0]!, story: customerStory }],
+        pillars: [{ name: "Launch planning", share: 100, why: "Launch" }],
+        mix: [{ approach: "promotional", share: 100, why: "Offer" }],
+      }),
+    );
+    const repairs = generateText.mock.calls
+      .map(([call]) => String(call.prompt))
+      .filter((prompt) => prompt.includes("Repeated the title"));
+    expect(repairs).toHaveLength(2);
+    expect(repairs[0]).toContain("same-week customer story");
+    expect(repairs[1]).not.toContain("same-week customer story");
+    expect(repairs.join(" ")).not.toContain("theme-1");
+    const briefs = generateText.mock.calls.map(([call]) => String(call.system));
+    expect(briefs[0]).toContain("Size the queue");
+    expect(briefs.slice(-2).join(" ")).not.toContain("Size the queue");
+    expect(result.storyBank?.assigned).toBe(0);
+    expect(persist.mock.calls.at(-1)?.[0].slotAssignments).not.toHaveProperty(
+      firstSlotId,
+    );
+  });
+
+  it("keeps the written story and cooldown when its repair returns no entry", async () => {
+    const persist = cachedStory("educational");
+    answerEvery();
+    const answer = generateText.getMockImplementation()!;
+    generateText.mockImplementation(async (input: { prompt: string }) =>
+      input.prompt.includes("Repeated the title")
+        ? { output: { posts: [] }, usage: {}, providerMetadata: {} }
+        : answer(input),
+    );
+    findRepeats.mockResolvedValueOnce({ repeats: [null, 0], costUsd: 0 });
+    const result = await writeCmoMonthCalendar(
+      context({
+        pillars: [{ name: "Launch planning", share: 100, why: "Launch" }],
+        mix: [{ approach: "educational", share: 100, why: "Teach" }],
+      }),
+    );
+    expect(result.storyBank?.assigned).toBe(1);
+    const entry = result.entries.find((item) => item.id === firstSlotId);
+    expect(entry?.sourceIds).toEqual(["i2"]);
+    const assignments = persist.mock.calls.at(-1)?.[0].slotAssignments;
+    expect(assignments?.[firstSlotId]).toEqual({
+      ideaId: "theme-1",
+      subAngleIndex: 0,
+    });
   });
 });
 
@@ -383,11 +611,92 @@ describe("cmoMonthCalendarDue", () => {
     ).toBe(true);
   });
 
+  it("goes on at once while each write adds posts, and waits only after writes that add none", () => {
+    const ended = (attempts: number, stalled: number, ms = 1000) => ({
+      state: "writing" as const,
+      level: "steady" as const,
+      attempts,
+      stalled,
+      startedAt: ago(ms + 60_000),
+      endedAt: ago(ms),
+    });
+    // Seven short writes that each added posts: the eighth follows at once.
+    expect(cmoMonthCalendarDue(ended(7, 0), "steady", now)).toBe(true);
+    expect(cmoMonthCalendarRetryAt(ended(7, 0), "steady", now)).toBeNull();
+    // Two in a row added nothing: still quick tries.
+    expect(
+      cmoMonthCalendarDue(
+        ended(7, CMO_MONTH_CALENDAR_ATTEMPTS - 1),
+        "steady",
+        now,
+      ),
+    ).toBe(true);
+    // Three in a row added nothing: Core waits, and says until when.
+    const waiting = ended(7, CMO_MONTH_CALENDAR_ATTEMPTS);
+    expect(cmoMonthCalendarDue(waiting, "steady", now)).toBe(false);
+    expect(cmoMonthCalendarRetryAt(waiting, "steady", now)).toBe(
+      new Date(
+        now.getTime() - 1000 + CMO_MONTH_CALENDAR_RETRY_MS,
+      ).toISOString(),
+    );
+    const waited = ended(
+      7,
+      CMO_MONTH_CALENDAR_ATTEMPTS,
+      CMO_MONTH_CALENDAR_RETRY_MS,
+    );
+    expect(cmoMonthCalendarDue(waited, "steady", now)).toBe(true);
+    expect(cmoMonthCalendarRetryAt(waited, "steady", now)).toBeNull();
+    // Another plan level starts from nothing.
+    expect(cmoMonthCalendarRetryAt(waiting, "all_in", now)).toBeNull();
+  });
+
+  it("picks up at once a month stored before Core counted writes without a post", () => {
+    // nmkr.io on 2026-12-18: three short writes left 110, 50, then 21 posts
+    // missing, and the month waited three hours with every write adding posts.
+    const stored = {
+      state: "writing" as const,
+      level: "active" as const,
+      start: "2026-12-19",
+      attempts: 3,
+      startedAt: "2026-12-18T19:30:31.000Z",
+      endedAt: "2026-12-18T19:34:02.000Z",
+      error: "21 posts not written",
+      costUsd: 1.2,
+    };
+    const next = new Date("2026-12-18T19:40:00Z");
+    expect(cmoMonthCalendarDue(stored, "active", next)).toBe(true);
+    expect(cmoMonthCalendarRetryAt(stored, "active", next)).toBeNull();
+    expect(cmoMonthCalendarOutOfTries(stored, "active", next)).toBe(false);
+  });
+
+  it("stops a month that adds posts every write but never ends", () => {
+    const ended = (attempts: number) => ({
+      state: "writing" as const,
+      level: "steady" as const,
+      attempts,
+      stalled: 0,
+      startedAt: ago(61_000),
+      endedAt: ago(1000),
+    });
+    expect(
+      cmoMonthCalendarDue(
+        ended(CMO_MONTH_CALENDAR_MAX_WRITES - 1),
+        "steady",
+        now,
+      ),
+    ).toBe(true);
+    const spent = ended(CMO_MONTH_CALENDAR_MAX_WRITES);
+    expect(cmoMonthCalendarDue(spent, "steady", now)).toBe(false);
+    expect(cmoMonthCalendarOutOfTries(spent, "steady", now)).toBe(true);
+    expect(cmoMonthCalendarRetryAt(spent, "steady", now)).toBeNull();
+  });
+
   it("tries again at once, then every three hours once its tries ran out", () => {
     const ended = (attempts: number, ms: number) => ({
       state: "writing" as const,
       level: "steady" as const,
       attempts,
+      stalled: attempts,
       startedAt: ago(ms + 60_000),
       endedAt: ago(ms),
     });
@@ -428,6 +737,7 @@ describe("cmoMonthCalendarDue", () => {
       state: "writing" as const,
       level: "steady" as const,
       attempts: CMO_MONTH_CALENDAR_MAX_ATTEMPTS,
+      stalled: CMO_MONTH_CALENDAR_MAX_ATTEMPTS,
       startedAt: ago(CMO_MONTH_CALENDAR_STALE_MS + 60_000),
       endedAt: ago(CMO_MONTH_CALENDAR_STALE_MS + 4 * 60 * 60_000),
     };
@@ -436,7 +746,11 @@ describe("cmoMonthCalendarDue", () => {
     // A stale write with tries left is still taken over.
     expect(
       cmoMonthCalendarDue(
-        { ...interrupted, attempts: CMO_MONTH_CALENDAR_ATTEMPTS },
+        {
+          ...interrupted,
+          attempts: CMO_MONTH_CALENDAR_ATTEMPTS,
+          stalled: CMO_MONTH_CALENDAR_ATTEMPTS,
+        },
         "steady",
         now,
       ),
@@ -531,6 +845,75 @@ describe("cmoPillarSeeds", () => {
     );
   });
 
+  it("reads pillar.sourceIds before falling back to legacy pillar.why IDs in cmoPillarSeeds and cmoIndustrySeedPool", () => {
+    const items = [
+      {
+        id: "i1",
+        kind: "trend" as const,
+        bucket: "news_shifts" as const,
+        point: "Creator launches move to hybrid drops.",
+        date: null,
+        sourceTitle: "Src",
+        sourceUrl: "https://example.test/1",
+      },
+      {
+        id: "i2",
+        kind: "problem" as const,
+        bucket: "buyer_debates" as const,
+        point: "Hidden marketplace royalties frustrate artists.",
+        date: null,
+        sourceTitle: "Src",
+        sourceUrl: "https://example.test/2",
+      },
+      {
+        id: "i3",
+        kind: "news" as const,
+        bucket: "stats_benchmarks" as const,
+        point: "Enterprise RWA tokenization grew 40% this year.",
+        date: null,
+        sourceTitle: "Src",
+        sourceUrl: "https://example.test/3",
+      },
+    ];
+    const strategyPlan = plan({
+      pillars: [
+        {
+          name: "Creator Launch Playbooks",
+          share: 50,
+          why: "How creators ship drops that sell out.",
+          sourceIds: ["i1", "i2"],
+        },
+        {
+          name: "Enterprise Tokenization",
+          share: 50,
+          why: "Legacy stored pillar referencing i3.",
+        },
+      ],
+    });
+
+    const seeds = cmoPillarSeeds(strategyPlan, { items, topics: [] });
+    expect(Object.fromEntries(seeds)).toEqual({
+      "Creator Launch Playbooks": [
+        "i1: Creator launches move to hybrid drops.",
+        "i2: Hidden marketplace royalties frustrate artists.",
+      ],
+      "Enterprise Tokenization": [
+        "i3: Enterprise RWA tokenization grew 40% this year.",
+      ],
+    });
+
+    const pool = cmoIndustrySeedPool(strategyPlan, { items, topics: [] });
+    expect(pool.find((item) => item.id === "i1")?.pillars).toContain(
+      "Creator Launch Playbooks",
+    );
+    expect(pool.find((item) => item.id === "i2")?.pillars).toContain(
+      "Creator Launch Playbooks",
+    );
+    expect(pool.find((item) => item.id === "i3")?.pillars).toContain(
+      "Enterprise Tokenization",
+    );
+  });
+
   it("filters stop words and uses whole-token matching in cmoIndustrySeedPool keyword fallback", () => {
     const pool = cmoIndustrySeedPool(
       plan({
@@ -616,6 +999,7 @@ describe("cmoSpreadPoints wiring on persistent calendar repeats", () => {
                     title: "Fresh spread title",
                     brief: "Fresh spread brief (i3)",
                     claim: "Allowlists cut bot traffic on drop day.",
+                    why: "Shows teams how to keep bots out.",
                   },
                 ],
               ])
@@ -632,12 +1016,72 @@ describe("cmoSpreadPoints wiring on persistent calendar repeats", () => {
 
     expect(spreadPoints).toHaveBeenCalledTimes(1);
     expect(
-      result.entries.some((entry) => entry.title === "Fresh spread title"),
-    ).toBe(true);
+      result.entries.find((entry) => entry.title === "Fresh spread title")?.why,
+    ).toBe("Shows teams how to keep bots out.");
   });
 });
 
 describe("the brief", () => {
+  it("shares weekly buyer decisions and reserved proof across parallel calls even without the story bank", () => {
+    const slate = cmoMonthSlate(
+      [
+        slot("a", {
+          date: START,
+          approach: "social-proof",
+          seed: "Bakery reduced waste",
+        }),
+        slot("b", {
+          date: "2026-12-22",
+          approach: "social-proof",
+          seed: "School opened a second kitchen",
+        }),
+      ],
+      START,
+      undefined,
+      [
+        { focus: "Measure waste" },
+        { focus: "Compare suppliers" },
+        { focus: "Train a team" },
+        { focus: "Expand operations" },
+      ],
+    );
+    const system = cmoMonthCalendarSystem({
+      businessName: "Kitchen",
+      websiteUrl: "https://kitchen.example",
+      plan: plan(),
+      brain: null,
+      proof: ["Bakery reduced waste", "School opened a second kitchen"],
+      industry: [],
+      slate,
+    });
+    expect(system).toContain("Week 1: Measure waste | Bakery reduced waste");
+    expect(system).toContain("Week 2: Compare suppliers");
+    expect(system).toContain(
+      "Week 4: Expand operations | School opened a second kitchen",
+    );
+  });
+
+  it("asks Product posts to be about the product and every other post to serve a main topic", () => {
+    const system = cmoMonthCalendarSystem({
+      businessName: "Kitchen",
+      websiteUrl: "https://kitchen.example",
+      plan: plan(),
+      brain: null,
+      proof: [],
+      industry: [],
+      mainTopics: [
+        { name: "Specialty coffee", variants: ["espresso"] },
+        { name: "Seefeld", variants: [] },
+      ],
+    });
+    expect(system).toContain(
+      "that post is fully about Kitchen's own products or offers",
+    );
+    expect(system).toContain(
+      "it serves one of Kitchen's main topics, written exactly as given: Specialty coffee (espresso); Seefeld.",
+    );
+  });
+
   it("shares the strategy, the examples and the research, and names what to avoid per call", () => {
     const system = cmoMonthCalendarSystem({
       businessName: "NMKR",
@@ -858,7 +1302,7 @@ describe("the brief", () => {
       deadlineMs: -1,
       spreadPoints,
     });
-    expect(result.entries).toHaveLength(5 * 4 - 1);
+    expect(result.entries).toHaveLength(3 * 4 - 1);
     expect(result.missing).toBe(0);
     expect(findRepeats).not.toHaveBeenCalled();
     expect(spreadPoints).not.toHaveBeenCalled();
@@ -1013,5 +1457,111 @@ describe("the brief", () => {
     await writeCmoMonthCalendar(context());
     // 2 Pass A tracks (fail-open because answerEvery returns { posts: [] }) + 4 Pass B chunks.
     expect(generateText).toHaveBeenCalledTimes(6);
+  });
+
+  it("flags same-week cross-channel customer story collisions in cmoMonthRepeats while allowing >=7d spacing", async () => {
+    const noEmbedRepeats = async (texts: readonly string[]) => ({
+      repeats: texts.map(() => null),
+      costUsd: 0,
+    });
+    const res = await cmoMonthRepeats(
+      [
+        {
+          id: "ml-x",
+          date: "2026-12-19",
+          channel: "x",
+          format: "image",
+          title: "Red carpet tickets sold out",
+          brief: "VIP NFT tickets for the Hollywood premiere.",
+          story:
+            "Martin Lawrence sold 30 VIP NFTs for his Hollywood red carpet event.",
+          status: "idea",
+        },
+        {
+          id: "ml-ig-same-week",
+          date: "2026-12-23",
+          channel: "instagram",
+          format: "image",
+          title: "Event ticketing as a copy job",
+          brief: "Reuse the ticket rule across dates.",
+          story:
+            "Martin Lawrence sold 30 VIP NFTs for his Hollywood red carpet reunion event.",
+          status: "idea",
+        },
+        {
+          id: "ml-ig-next-week",
+          date: "2026-12-28",
+          channel: "instagram",
+          format: "image",
+          title: "Second week event recap",
+          brief: "What happened after the drop closed.",
+          story:
+            "Martin Lawrence sold 30 VIP NFTs for his Hollywood red carpet event.",
+          status: "idea",
+        },
+      ],
+      noEmbedRepeats,
+    );
+
+    expect(res.ids.has("ml-x")).toBe(false);
+    expect(res.ids.has("ml-ig-same-week")).toBe(true);
+    expect(res.repeated.get("ml-ig-same-week")).toContain(
+      'same-week customer story "Red carpet tickets sold out"',
+    );
+    expect(res.ids.has("ml-ig-next-week")).toBe(false);
+  });
+
+  it("flags same-week customer proof collisions even on non-story slots while ignoring videoOf cross-posts", async () => {
+    const noEmbedRepeats = async (texts: readonly string[]) => ({
+      repeats: texts.map(() => null),
+      costUsd: 0,
+    });
+    const proofFacts = [
+      "Book.io sold over 130,000 NFTs across more than 70 titles using NMKR's Studio API.",
+      "Martin Lawrence sold 30 VIP red-carpet tickets as NFTs for 30,000 ADA.",
+    ];
+    const res = await cmoMonthRepeats(
+      [
+        {
+          id: "bookio-reel-1",
+          date: "2026-12-17",
+          channel: "instagram",
+          format: "reel",
+          title: "Rights Travel With Every Title",
+          brief:
+            "Book.io shipped 130,000+ NFTs across 70+ titles on the Studio API.",
+          status: "idea",
+        },
+        {
+          id: "bookio-reel-1@x",
+          date: "2026-12-17",
+          channel: "x",
+          format: "video",
+          videoOf: "bookio-reel-1",
+          title: "Rights Travel With Every Title",
+          brief:
+            "Book.io shipped 130,000+ NFTs across 70+ titles on the Studio API.",
+          status: "idea",
+        },
+        {
+          id: "bookio-reel-2",
+          date: "2026-12-18",
+          channel: "instagram",
+          format: "reel",
+          title: "One API, 130,000 Book NFTs",
+          brief: "Open on Book.io selling over 130,000 NFTs across 70+ titles.",
+          status: "idea",
+        },
+      ],
+      noEmbedRepeats,
+      proofFacts,
+    );
+
+    expect(res.ids.has("bookio-reel-1")).toBe(false);
+    expect(res.ids.has("bookio-reel-1@x")).toBe(false);
+    expect(res.ids.has("bookio-reel-2")).toBe(true);
+    expect(res.repeated.get("bookio-reel-2")).toContain(
+      'same-week customer story "Rights Travel With Every Title"',
+    );
   });
 });

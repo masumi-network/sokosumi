@@ -70,7 +70,8 @@ export function SpreadsheetView({
     },
     { immediate: true },
   );
-  const sheet = sheets[active] ?? sheets[0];
+  const activeIndex = sheets[active] ? active : 0;
+  const sheet = sheets[activeIndex];
   if (!sheet) return null;
   const [head, ...rest] = sheet.rows;
   const body = headerRow ? rest : sheet.rows;
@@ -85,7 +86,7 @@ export function SpreadsheetView({
     <div className="grid min-w-0 gap-3">
       {sheets.length > 1 ? (
         <Tabs
-          value={String(active)}
+          value={String(activeIndex)}
           onValueChange={(v) => setActive(Number(v))}
         >
           <TabsList className="max-w-full overflow-x-auto">
@@ -104,7 +105,7 @@ export function SpreadsheetView({
           // Pictures have no identity beyond their place on the sheet.
           key={index}
           src={src}
-          alt={sheet.name || t("sheet", { number: active + 1 })}
+          alt={sheet.name || t("sheet", { number: activeIndex + 1 })}
           className="max-w-full rounded-md border"
         />
       ))}

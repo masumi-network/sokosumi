@@ -1,7 +1,7 @@
 import SokosumiChat
 import SwiftUI
 
-/// Web `ProjectSelectionMessage` (row 38h1): a check, "Selected project" and the project as a chip with its avatar
+/// Web `ProjectSelectionMessage`: a check, "Selected project" and the project as a chip with its avatar
 /// that opens the project on web. A reply to a project question draws this in place of its text; the answered
 /// picker draws it too.
 struct ProjectSelectionChip: View {

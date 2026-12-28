@@ -1,6 +1,9 @@
 import { z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
-import { seoVisibilityFor } from "@/lib/seo/data-visibility";
+import {
+  seoGoogleDataOwnerId,
+  seoVisibilityFor,
+} from "@/lib/seo/data-visibility";
 import { googleReturnedUnknown } from "@/lib/seo/inspection-provenance";
 import { unavailableGscTaskInspection } from "@/lib/seo/native-gsc-task-inspection";
 import {
@@ -221,7 +224,8 @@ export async function loadBriefFollowUps(
             ...owner,
             kind: "index_inspection",
             source: "search_console",
-            ownerId: actor.userId,
+            // Any member's audit indexing check of the report counts in an organization Workspace (ADR 0095).
+            ownerId: seoGoogleDataOwnerId(actor),
             visibility: "PRIVATE",
             payload: {
               path: ["receipt", "pages"],

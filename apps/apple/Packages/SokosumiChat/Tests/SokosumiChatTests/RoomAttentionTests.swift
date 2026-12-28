@@ -3,7 +3,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// Row 24g1: the sidebar row follows ADR 0037 as web's `resolveRoomAttention` does
+/// The sidebar row follows ADR 0037 as web's `resolveRoomAttention` does
 /// (`room-attention.ts`, and its cases in `room-attention.test.ts`). Bold is Room unread (the channel
 /// half) plus the badge and a hand-set mark; a Thread mention is the one Thread escalation; a row draws
 /// one number; a Direct of two draws its count, not a mention badge.
@@ -45,7 +45,7 @@ struct RoomAttentionTests {
     #expect(resolveRoomAttention(Self.room(channel: 2, thread: 3)).unreadTextCount == 0, "Switched off, no number.")
   }
 
-  /// SOK-1147: the badge stands alone; bold says the room holds more.
+  /// The badge stands alone; bold says the room holds more.
   @Test func aRowDrawsOneNumber() {
     #expect(resolveRoomAttention(Self.room(channel: 12, mentions: 3), showUnreadCount: true) == .init(bold: true, badgeCount: 3, unreadTextCount: 0))
   }

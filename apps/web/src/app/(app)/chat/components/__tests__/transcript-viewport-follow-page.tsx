@@ -1,5 +1,5 @@
 /**
- * The page `transcript-viewport-follow.webkit.test.ts` opens: the real
+ * The page `transcript-viewport-follow.browser.test.ts` opens: the real
  * viewport in the real room shell with real message rows, at the live edge.
  * "Type a line" grows the composer a line; "Send" empties it and appends a
  * continuation from the newest row's sender, pinned the way rooms-client
@@ -247,7 +247,8 @@ function FollowRoom({ messageCount }: { messageCount: number }) {
 export function renderFollowPage({ messageCount = 40 } = {}) {
   const host = document.getElementById("fixture");
   if (!host) throw new Error("Missing follow fixture host");
-  createRoot(host).render(
+  const root = createRoot(host);
+  root.render(
     <NextIntlClientProvider
       locale="en"
       messages={messages}
@@ -259,4 +260,5 @@ export function renderFollowPage({ messageCount = 40 } = {}) {
       </TooltipProvider>
     </NextIntlClientProvider>,
   );
+  return root;
 }

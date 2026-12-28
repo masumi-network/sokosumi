@@ -1,3 +1,4 @@
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 
 import {
@@ -19,6 +20,9 @@ export function mapProjectSocialConnectionServiceError(error: unknown): never {
     throw integrationNotConfigured();
   }
   if (error instanceof ComposioIdentityError) {
+    if (error.kind === CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED) {
+      throw serviceUnavailable(error.message, { kind: error.kind });
+    }
     throw badRequest(error.message, error.kind ? { kind: error.kind } : {});
   }
   if (error instanceof ComposioApiError || error instanceof ZernioApiError) {

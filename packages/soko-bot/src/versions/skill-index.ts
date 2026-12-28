@@ -23,7 +23,11 @@ export type SkillOccasion =
   | "MANAGE_WORK"
   | "MIXED"
   | "mail"
-  | "schedule";
+  | "schedule"
+  /** A member's message that came by email (`trigger.channel`, ADR 0093). */
+  | "email"
+  /** An email Cuso writes to the founder about a step that waits (cmo-v40). */
+  | "recovery";
 
 export interface SkillIndexEntry {
   /** One line the model chooses by: the work that needs this skill. */
@@ -107,6 +111,23 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "report_update",
     ],
   },
+  "cmo-daily-watch-v39": {
+    useWhen:
+      "the daily run, or keeping the made month current with comments, pre-fetched daily industry news, Trend Radar breakouts, 24h-72h breakout-winner follow-ups, read-only ad-spend/CPC alerts, holidays, and owner changes.",
+    preloadOn: ["daily"],
+    requiresTools: [
+      "list_social_comments",
+      "handle_social_comment",
+      "save_strategy",
+      "report_update",
+    ],
+  },
+  "cmo-comment-replies-v39": {
+    useWhen:
+      "reading or answering comments on the brand's posts: skipping spam bots silently, handing complaints or leads to the owner, and writing brief human-founder replies without em dashes or AI filler.",
+    preloadOn: ["daily"],
+    requiresTools: ["list_social_comments", "handle_social_comment"],
+  },
   "cmo-measurement": {
     useWhen:
       "measuring what was published and how it did, the weekly review, or answering how the marketing is performing.",
@@ -125,13 +146,23 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
   },
   "cmo-meta-ads": {
     useWhen:
-      "planning, drafting, or saving Facebook or Instagram paid ads (Meta Ads) for the owner to create paused campaign shells from CMO.",
+      "planning, drafting, or saving Facebook or Instagram paid ads (Meta Ads) for the owner to review targeting and create paused ads in CMO.",
     requiresTools: ["save_strategy"],
   },
   "cmo-trend-watchlist": {
     useWhen:
       "listing, adding, or removing creator, competitor, or ad accounts on the brand's Trend Radar watchlist when the owner asks in chat.",
     requiresTools: ["manage_trend_watchlist"],
+  },
+  "cmo-brand-pictures": {
+    useWhen:
+      "the owner sends a picture, or asks to save, replace or remove a brand picture or change the logo.",
+    requiresTools: ["manage_brand_pictures"],
+  },
+  "cmo-production-pause": {
+    useWhen:
+      "the owner asks to stop, pause, hold or resume making posts, pictures or videos.",
+    requiresTools: ["pause_production"],
   },
   "cmo-launch-video": {
     useWhen:
@@ -213,6 +244,17 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "an owner's chat request to change the running month's strategy or upcoming posts: Core applies the change at once and Cuso reports only confirmed updates.",
     preloadOn: ["chat"],
     requiresTools: ["write_strategy", "report_update"],
+  },
+  "cmo-email-replies": {
+    useWhen:
+      "answering a message that came by email: the answer goes back as an email reply, so it stands alone and links only to app.cmo.xyz pages.",
+    preloadOn: ["email"],
+  },
+  "cmo-recovery-emails": {
+    useWhen:
+      "a brief asks you to email the founder about a step of hiring that waits: one short email in your words, sent with write_owner_email.",
+    preloadOn: ["recovery"],
+    requiresTools: ["write_owner_email"],
   },
   "cmo-read-links": {
     useWhen:
@@ -303,6 +345,11 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "the owner's Slack messages: what is new, what needs them, or marking Slack read.",
     preloadOn: ["mail", "schedule"],
     requiresTools: ["search_inbox", "read_email", "update_emails"],
+  },
+  // v44
+  "web-research": {
+    useWhen:
+      "researching a person, company or topic, a page that will not open, or the web leaving a gap: when and how to buy paid x402 data.",
   },
   "context-on-demand": {
     useWhen:

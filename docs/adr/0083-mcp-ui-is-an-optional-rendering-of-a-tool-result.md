@@ -56,6 +56,15 @@ The team board failed in Claude.ai and ChatGPT: utxo's 100 newest Tasks came to 
 - The view repeats `args` on refresh (`refreshArgs` in `mountView`), so a refresh is as light as the first result.
 - Rejected: a smaller page alone (descriptions are unbounded, so the page stays heavy) and a show tool that trims the result itself (no longer the twin's result).
 
+## Amendment 2026-12-17: CMO.xyz's views on its own server
+
+CMO.xyz's MCP server (`mcp.cmo.xyz`, [ADR 0088](0088-dedicated-cmo-mcp-server-with-polar-first-registration-and-skills.md)) shows views too, in CMO's look and words.
+
+- **Same package, own registry.** A view in `packages/mcp-ui/src/views/cmo-<name>/` builds into `CMO_MCP_UI`, not `MCP_UI`, under `ui://cmo/<name>.<hash8>.html`. The two servers never serve each other's views.
+- **CMO's style in every host.** CMO's tokens come from `apps/cmo/src/app/globals.css` (`src/cmo/tokens.test.ts` keeps them in sync), with Inter and Dela Gothic One embedded, the Iris button shadow and the 1px line. Only light or dark follows the host.
+- **Nothing names Sokosumi.** CMO views use their own words (`messages/cmo.en.json`) and their own shell states, and Core puts their link base under `_meta.cmo.webBaseUrl` (app.cmo.xyz). The build test fails when a CMO view's HTML contains "sokosumi".
+- **A show tool on CMO's server.** It sits beside its data twin in `apps/core/src/lib/cmo-mcp/server.ts` and returns the twin's exact result plus `_meta.ui` (`views.ts`). The first is `cuso_show_today`, the `cuso_get_status` overview as CMO's Today. ADR 0077 holds: a CMO view opens pages in CMO and approves nothing.
+
 ## Sources
 
 - MCP Apps overview: https://modelcontextprotocol.io/extensions/apps/overview

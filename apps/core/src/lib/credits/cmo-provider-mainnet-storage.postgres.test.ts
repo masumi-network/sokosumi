@@ -28,6 +28,7 @@ import {
   expireCreditBucketsNow,
   insertCreditGrant,
 } from "@sokosumi/database/helpers";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { Hono } from "hono";
@@ -35,12 +36,10 @@ import { Client, type Pool, type PoolClient } from "pg";
 import Stripe from "stripe";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
 import {
   isCreditBucketReferenceUniqueConstraintError,
   isPrismaForeignKeyViolation,
   isPrismaRecordNotFoundError,
-  isPrismaUniqueViolation,
 } from "@/helpers/prisma";
 import { expectCoreLog } from "@/test/core-log";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";

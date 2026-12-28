@@ -4,7 +4,7 @@ import {
   canonicalizeTrendHandle,
   PLATFORM_URL_HOSTS,
   sanitizeHttpUrl,
-} from "@/clients/trend-providers";
+} from "@/clients/trend-providers/normalize";
 import {
   GLOBAL_TREND_GTM_MODEL,
   GLOBAL_TREND_NICHE_KEY,

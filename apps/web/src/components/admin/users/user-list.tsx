@@ -2,13 +2,21 @@
 
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
 import { ImpersonateUserDialog } from "@/components/admin/users/impersonate-user-dialog";
+import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
 import {
   Table,
   TableBody,
@@ -23,7 +31,9 @@ import type {
   AdminUserOverviewItem,
   AdminUserOverviewPage,
 } from "@/lib/services/admin-user.service";
+import { cn } from "@/lib/utils";
 import { formatCreditsForDisplay } from "@/lib/utils/credits";
+import { previewSearchHits } from "@/lib/utils/page-search";
 
 interface UserListProps {
   initialPage: AdminUserOverviewPage;
@@ -50,7 +60,10 @@ export function UserList({ initialPage }: UserListProps) {
   // input no longer matches the list, and mixing the new text with the old
   // query's cursor would splice two different result sets.
   const [activeQuery, setActiveQuery] = useState("");
+  // The query the shown rows belong to; lags activeQuery until the result lands.
+  const [rowsQuery, setRowsQuery] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   // Monotonic id so out-of-order responses from rapid typing are ignored —
   // only the latest request is allowed to update the list.
@@ -62,24 +75,46 @@ export function UserList({ initialPage }: UserListProps) {
     const requestId = ++latestRequestId.current;
     if (!cursor) {
       setActiveQuery(query);
+      setIsLoadingMore(false);
+    } else {
+      setIsLoadingMore(true);
     }
     startTransition(async () => {
-      const result = await listAdminUsersAction({
-        query: query.trim() || undefined,
-        cursor,
-      });
-      if (requestId !== latestRequestId.current) {
-        return;
+      try {
+        const result = await listAdminUsersAction({
+          query: query.trim() || undefined,
+          cursor,
+        });
+        if (requestId !== latestRequestId.current) {
+          return;
+        }
+        if (!result.ok) {
+          // A failed search ends the preview: the last rows show unfiltered.
+          if (!cursor) setRowsQuery(query);
+          toast.error(result.error.message ?? t("loadError"));
+          return;
+        }
+        if (!cursor) {
+          setRowsQuery(query);
+        }
+        setUsers((current) =>
+          cursor ? [...current, ...result.value.users] : result.value.users,
+        );
+        setTotal(result.value.total);
+        setNextCursor(result.value.nextCursor);
+      } catch {
+        if (requestId !== latestRequestId.current) {
+          return;
+        }
+        if (!cursor) {
+          setRowsQuery(query);
+        }
+        toast.error(t("loadError"));
+      } finally {
+        if (requestId === latestRequestId.current) {
+          setIsLoadingMore(false);
+        }
       }
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("loadError"));
-        return;
-      }
-      setUsers((current) =>
-        cursor ? [...current, ...result.value.users] : result.value.users,
-      );
-      setTotal(result.value.total);
-      setNextCursor(result.value.nextCursor);
     });
   }
 
@@ -94,108 +129,124 @@ export function UserList({ initialPage }: UserListProps) {
   }
 
   function handleLoadMore() {
-    if (!nextCursor) {
+    if (!nextCursor || isPending) {
       return;
     }
+    debouncedSearch.cancel();
     fetchPage(activeQuery, nextCursor);
   }
+
+  const shownUsers = useMemo(
+    () =>
+      previewSearchHits(
+        users,
+        search,
+        search.trim() !== rowsQuery.trim(),
+        (user) => ({ primary: [user.name, user.email] }),
+      ),
+    [users, search, rowsQuery],
+  );
+  const searching = isPending || search.trim() !== activeQuery.trim();
+  // Only a new search fades the rows; Load more leaves them as they are.
+  const rowsStale = search.trim() !== rowsQuery.trim();
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Input
-          type="search"
+        <PageSearchField
           value={search}
-          onChange={(event) => handleSearchChange(event.target.value)}
+          onValueChange={handleSearchChange}
           placeholder={t("searchPlaceholder")}
-          className="max-w-sm"
-          aria-label={t("searchPlaceholder")}
+          loading={searching}
         />
         <p className="text-muted-foreground text-sm tabular-nums">
           {t("totalCount", { count: total })}
         </p>
       </div>
 
-      {users.length === 0 ? (
+      {!searching && shownUsers.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
-        <div
-          className="overflow-hidden rounded-lg border"
-          aria-busy={isPending}
-        >
-          <Table>
-            <TableHeader className="bg-card-background">
-              <TableRow>
-                <TableHead className="pl-4">{t("user")}</TableHead>
-                <TableHead className="text-right">{t("credits")}</TableHead>
-                <TableHead>{t("subscription")}</TableHead>
-                <TableHead className="text-right">
-                  {t("startedTasks")}
-                </TableHead>
-                <TableHead>{t("registered")}</TableHead>
-                <TableHead className="pr-4 text-right">
-                  {t("actions")}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {users.map((user) => (
-                <TableRow key={user.id}>
-                  <TableCell className="pl-4">
-                    <Link
-                      href={`/admin/users/${encodeURIComponent(user.id)}`}
-                      className="flex flex-col hover:underline"
-                    >
-                      <span className="font-medium">{user.name}</span>
-                      <span className="text-muted-foreground text-xs">
-                        {user.email}
-                      </span>
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatter.number(formatCreditsForDisplay(user.credits))}
-                  </TableCell>
-                  <TableCell>
-                    {user.subscriptionPlan ? (
-                      <span className="flex items-center gap-2">
-                        <span>{user.subscriptionPlan}</span>
-                        {user.subscriptionStatus ? (
-                          <Badge
-                            variant={
-                              user.subscriptionStatus === "active"
-                                ? "default"
-                                : "secondary"
-                            }
-                          >
-                            {user.subscriptionStatus}
-                          </Badge>
-                        ) : null}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatter.number(user.startedTaskCount)}
-                  </TableCell>
-                  <TableCell>
-                    {formatter.dateTime(user.createdAt, {
-                      dateStyle: "medium",
-                    })}
-                  </TableCell>
-                  <TableCell className="pr-4 text-right">
-                    {user.isAdmin ? null : (
-                      <ImpersonateUserDialog
-                        userId={user.id}
-                        name={user.name}
-                        email={user.email}
-                      />
-                    )}
-                  </TableCell>
+        <div className={HOLDER_CLASS}>
+          <div
+            className={cn(HOLDER_ITEM_CLASS, "relative overflow-hidden")}
+            aria-busy={isPending}
+          >
+            <SearchResultsLoadingBar loading={rowsStale} />
+            <Table className={searchResultsClass(rowsStale)}>
+              <TableHeader className="bg-card-background">
+                <TableRow>
+                  <TableHead className="pl-4">{t("user")}</TableHead>
+                  <TableHead className="text-right">{t("credits")}</TableHead>
+                  <TableHead>{t("subscription")}</TableHead>
+                  <TableHead className="text-right">
+                    {t("startedTasks")}
+                  </TableHead>
+                  <TableHead>{t("registered")}</TableHead>
+                  <TableHead className="pr-4 text-right">
+                    {t("actions")}
+                  </TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {shownUsers.map((user) => (
+                  <TableRow key={user.id}>
+                    <TableCell className="pl-4">
+                      <Link
+                        href={`/admin/users/${encodeURIComponent(user.id)}`}
+                        className="flex flex-col hover:underline"
+                      >
+                        <span className="font-medium">{user.name}</span>
+                        <span className="text-muted-foreground text-xs">
+                          {user.email}
+                        </span>
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatter.number(formatCreditsForDisplay(user.credits))}
+                    </TableCell>
+                    <TableCell>
+                      {user.subscriptionPlan ? (
+                        <span className="flex items-center gap-2">
+                          <span>{user.subscriptionPlan}</span>
+                          {user.subscriptionStatus ? (
+                            <Badge
+                              variant={
+                                user.subscriptionStatus === "active"
+                                  ? "default"
+                                  : "secondary"
+                              }
+                            >
+                              {user.subscriptionStatus}
+                            </Badge>
+                          ) : null}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatter.number(user.startedTaskCount)}
+                    </TableCell>
+                    <TableCell>
+                      {formatter.dateTime(user.createdAt, {
+                        dateStyle: "medium",
+                      })}
+                    </TableCell>
+                    <TableCell className="pr-4 text-right">
+                      {user.isAdmin ? null : (
+                        <ImpersonateUserDialog
+                          userId={user.id}
+                          name={user.name}
+                          email={user.email}
+                        />
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       )}
 
@@ -204,7 +255,8 @@ export function UserList({ initialPage }: UserListProps) {
           <Button
             variant="outline"
             onClick={handleLoadMore}
-            disabled={isPending}
+            loading={isLoadingMore}
+            disabled={isPending && !isLoadingMore}
           >
             {t("loadMore")}
           </Button>

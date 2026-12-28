@@ -12,6 +12,7 @@ export interface ListHistoryParams {
   cursor?: string | null;
   limit?: number;
   projectId?: TransactionQuery["projectId"];
+  coworkerId?: TransactionQuery["coworkerId"];
   q?: TransactionQuery["q"];
   scope?: TransactionQuery["scope"];
   taskId?: TransactionQuery["taskId"];
@@ -40,6 +41,7 @@ export const historyService = (() => {
       cursor: params.cursor ?? undefined,
       limit: params.limit,
       projectId: params.projectId,
+      coworkerId: params.coworkerId,
       q: params.q,
       scope: params.scope,
       taskId: params.taskId,
@@ -58,6 +60,7 @@ export const historyService = (() => {
   ): Promise<Array<{ date: string; credits: number }>> {
     const result = await coreClient.getTransactionsDaily({
       projectId: params.projectId,
+      coworkerId: params.coworkerId,
       q: params.q,
       scope: params.scope,
       taskId: params.taskId,

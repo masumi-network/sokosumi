@@ -37,6 +37,7 @@ import { betterAuth } from "better-auth/minimal";
 import {
   admin,
   emailOTP,
+  genericOAuth,
   jwt,
   lastLoginMethod,
   oAuthProxy,
@@ -69,6 +70,7 @@ import {
   cmoMcpOAuthResources,
   cmoMcpResourceIdentifiers,
 } from "@/lib/cmo-mcp/resource";
+import { cmoEmailFrom } from "@/lib/cuso-email/config";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
@@ -88,6 +90,7 @@ import {
 import { getBetterAuthSubscriptionPlans } from "@/services/subscription-catalog.service";
 import { webhookService } from "@/services/webhook.service";
 import { createAuthCaptchaPlugin } from "./auth-captcha.js";
+import { claudeIdpHint } from "./auth-claude-idp-hint";
 import {
   emailCodeSignIn,
   resolveEmailCodeSignUpLoginMethod,
@@ -101,6 +104,7 @@ import {
   jwtKeyStoreOptions,
   narrowRegisteredOAuthClientScopes,
   oauthRefreshTokenOptions,
+  requireLoopbackConsent,
   revokeUserOAuthTokens,
   signsInToCmo,
 } from "./auth-oauth-provider";
@@ -120,6 +124,7 @@ import {
 import { signUpEmailStatus } from "./auth-sign-up-email-status";
 import {
   accountOptions,
+  getClaudeProviderConfig,
   isTrustedSocialProviderId,
   socialProviderOptions,
 } from "./auth-social-providers";
@@ -127,7 +132,11 @@ import {
   validateUpdatedUserName,
   validateUserNameLength,
 } from "./auth-user-name";
-import { validateXUser, xIdentity } from "./auth-x-identity";
+import {
+  CLAUDE_SIGN_UP_PATH,
+  validateXUser,
+  xIdentity,
+} from "./auth-x-identity";
 import {
   betterAuthLogger,
   captureBetterAuthOAuthErrorURL,
@@ -159,6 +168,7 @@ const webAppBaseUrl = getWebAppBaseUrl();
 const betterAuthBaseUrl = getBetterAuthPublicBaseUrl();
 const mcpResource = mcpResourceIdentifier(betterAuthBaseUrl);
 const cmoMcpResources = cmoMcpResourceIdentifiers(betterAuthBaseUrl);
+const claudeProviderConfig = getClaudeProviderConfig(env);
 const betterAuthCookiePrefixParams = {
   network: env.NETWORK,
   vercelEnv: env.VERCEL_ENV,
@@ -205,6 +215,12 @@ async function reconcileAfterSubscriptionUpdate({
     });
   }
 }
+
+/** A deleted account's connections, for their calendar change triggers. */
+type CalendarConnectionSnapshot = {
+  provider: string;
+  composioAccountId: string;
+};
 
 /** Session endpoints that also revoke every app token of the person. */
 const APP_TOKEN_REVOKING_PATHS = new Set([
@@ -410,6 +426,8 @@ export const auth = betterAuth({
   ],
   rateLimit: {
     storage: "secondary-storage",
+    // Web's server reads sessions for many visitors from one address.
+    customRules: { "/get-session": false },
   },
   // Sessions already use storeSessionInDatabase. Keep verification values
   // there too and use secondary storage only for rate-limit counters.
@@ -490,7 +508,10 @@ export const auth = betterAuth({
       }
 
       await ensureCmoCliOAuthClient(ctx, cmoMcpResources);
-      return applyOAuthClientPolicy(ctx, mcpResource, cmoMcpResources);
+      return (
+        applyOAuthClientPolicy(ctx, mcpResource, cmoMcpResources) ??
+        (await requireLoopbackConsent(ctx))
+      );
     }),
     after: createAuthMiddleware(async (ctx) => {
       if (
@@ -653,7 +674,8 @@ export const auth = betterAuth({
     autoSignInAfterVerification: true,
   },
   user: {
-    // Keep the X email and linking checks in this hook when adding validation.
+    // Keep the X and Claude email and linking checks in this hook when
+    // adding validation.
     validateUserInfo: validateXUser,
     changeEmail: {
       enabled: true,
@@ -676,6 +698,18 @@ export const auth = betterAuth({
         });
         (user as { stripeCustomerId?: string | null }).stripeCustomerId =
           userCustomer?.stripeCustomerId ?? null;
+        // The calendars' change triggers go after the delete (ADR 0089);
+        // nothing while change notifications are off.
+        if (getEnv().COMPOSIO_WEBHOOK_SECRET)
+          (user as { connections?: CalendarConnectionSnapshot[] }).connections =
+            await prisma.sokoBotIntegration.findMany({
+              where: {
+                sokoBot: { userId: user.id },
+                // CALENDAR_PROVIDERS, without loading the calendar module here.
+                provider: { in: ["googlecalendar", "outlook"] },
+              },
+              select: { provider: true, composioAccountId: true },
+            });
         // This helper performs the User delete inside the same transaction as
         // its payment/task sweep. Better Auth's following adapter delete is a
         // deliberate not-found no-op; separating them reopens a charge race.
@@ -692,12 +726,32 @@ export const auth = betterAuth({
             }),
           ),
         );
+        const connections =
+          (user as { connections?: CalendarConnectionSnapshot[] })
+            .connections ?? [];
+        if (connections.length > 0)
+          waitUntil(
+            runAsBackgroundWork(() =>
+              import("@/services/connected-calendar-changes").then(
+                ({ unsubscribeChanges }) => unsubscribeChanges(connections),
+              ),
+            ),
+          );
       },
     },
     additionalFields: betterAuthUserAdditionalFields,
   },
   plugins: [
     xIdentity(),
+    // Sign in with Claude, for CMO.xyz's MCP server (ADR 0097). Both stay
+    // idle while the Claude credentials are unset.
+    genericOAuth({
+      config: claudeProviderConfig ? [claudeProviderConfig] : [],
+    }),
+    claudeIdpHint({
+      loginPage: `${webAppBaseUrl}/signin`,
+      cmoResources: cmoMcpResources,
+    }),
     createAuthCaptchaPlugin(env.TURNSTILE_SECRET_KEY),
     signUpEmailStatus(),
     pendingEmailChange({
@@ -731,10 +785,11 @@ export const auth = betterAuth({
           if (env.NODE_ENV === "development") {
             process.stdout.write(`[email code] ${email}: ${otp}\n`);
           }
+          const cmo = await signsInToCmo();
           const { renderEmailCodeEmail } = await import("@sokosumi/email");
           const renderedEmail = await renderEmailCodeEmail({
             locale: getEmailLocale(ctx?.request, ctx?.headers),
-            brand: (await signsInToCmo()) ? "cmo" : undefined,
+            brand: cmo ? "cmo" : undefined,
             code: otp,
             expiresInMinutes: EMAIL_CODE_EXPIRES_IN_SECONDS / 60,
           });
@@ -743,6 +798,7 @@ export const auth = betterAuth({
           // fixed text, without the original message, stack or cause.
           sendEmailInBackground(
             {
+              ...(cmo ? { from: cmoEmailFrom(env) } : {}),
               to: email,
               tag: "email-code",
               subject: renderedEmail.subject,
@@ -802,7 +858,10 @@ export const auth = betterAuth({
         betterAuthCookiePrefixParams,
         "last_used_login_method",
       ),
-      customResolveMethod: resolveEmailCodeSignUpLoginMethod,
+      customResolveMethod: (ctx) =>
+        ctx.path === CLAUDE_SIGN_UP_PATH
+          ? "claude"
+          : resolveEmailCodeSignUpLoginMethod(ctx),
     }),
     oauthProvider({
       loginPage: `${webAppBaseUrl}/signin`,
@@ -831,6 +890,10 @@ export const auth = betterAuth({
       // Open self-registration for MCP clients: public PKCE clients capped
       // at the MCP scopes and linked to the MCP resource (ADR 0076, ADR 0088).
       ...clientRegistrationOptions(mcpResource, cmoMcpResources),
+      // Maintenance must skip seed writes, and registration can only allow configured resources.
+      ...(env.MAINTENANCE_MODE
+        ? { resources: [], clientRegistrationAllowedResources: [] }
+        : {}),
       grantTypes: ["authorization_code", "refresh_token"],
       // Production keeps exact redirect URI matching (ADR 0045).
       ...(env.VERCEL_ENV === "preview"

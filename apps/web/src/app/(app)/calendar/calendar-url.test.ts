@@ -18,6 +18,7 @@ describe("calendarUrl", () => {
       fold: "tasks",
       auto: "true",
       hideCal: "c1",
+      entry: "meeting:c1:e1",
     };
 
     const query = new URL(calendarUrl(all), "http://x").searchParams;

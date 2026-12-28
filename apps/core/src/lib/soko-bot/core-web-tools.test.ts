@@ -39,8 +39,10 @@ vi.mock("./turn-loop", () => ({
   runtimeEvent: (type: string, data: unknown) => ({ type, data }),
 }));
 
+const { fallbackNote } = vi.hoisted(() => ({ fallbackNote: vi.fn() }));
 vi.mock("@/services/soko-bot-runtime/x402-lookup-first", () => ({
   x402EnrichNote: async () => null,
+  x402FallbackNote: fallbackNote,
 }));
 
 import { runCoreWebTool } from "./core-web-tools";
@@ -59,6 +61,88 @@ describe("runCoreWebTool", () => {
     recordResult.mockResolvedValue(undefined);
     turnFindUnique.mockResolvedValue({ workspaceId: "ws-1" });
     isEvalWorkspace.mockResolvedValue(false);
+    fallbackNote.mockImplementation(
+      async (_turnId: string, failure: string) => `${failure} Pay via x402.`,
+    );
+  });
+
+  describe("after a failed read on a turn that can pay", () => {
+    it("adds the x402 note to a blocked page and to an empty search", async () => {
+      fetchPage.mockResolvedValue({
+        url: "https://linkedin.com/in/x",
+        status: 403,
+        contentType: "text/html",
+        text: "",
+      });
+      await expect(
+        runCoreWebTool({
+          ...base,
+          capability: "web_fetch",
+          toolInput: { url: "https://linkedin.com/in/x" },
+        }),
+      ).resolves.toMatchObject({
+        status: 403,
+        x402: "The page did not load (status 403). Pay via x402.",
+      });
+      searchExa.mockResolvedValue({ results: [], costUsd: 0 });
+      await expect(
+        runCoreWebTool({
+          ...base,
+          capability: "web_search",
+          toolInput: { query: "Francis Luz" },
+        }),
+      ).resolves.toMatchObject({
+        x402: "The search found nothing. Pay via x402.",
+      });
+    });
+
+    it("leaves a loaded page alone", async () => {
+      fetchPage.mockResolvedValue({
+        url: "https://a.io",
+        status: 200,
+        contentType: "text/html",
+        text: "hello",
+      });
+      const output = await runCoreWebTool({
+        ...base,
+        capability: "web_fetch",
+        toolInput: { url: "https://a.io" },
+      });
+      expect(output).not.toHaveProperty("x402");
+      expect(fallbackNote).not.toHaveBeenCalled();
+    });
+
+    it("appends the note to a timeout but never wraps a turn abort", async () => {
+      fetchPage.mockRejectedValueOnce(
+        new DOMException("The operation timed out.", "TimeoutError"),
+      );
+      await expect(
+        runCoreWebTool({
+          ...base,
+          capability: "web_fetch",
+          toolInput: { url: "https://slow.io" },
+        }),
+      ).rejects.toThrow("The operation timed out. Pay via x402.");
+      const abort = new DOMException("aborted", "AbortError");
+      fetchPage.mockRejectedValueOnce(abort);
+      await expect(
+        runCoreWebTool({
+          ...base,
+          capability: "web_fetch",
+          toolInput: { url: "https://slow.io" },
+        }),
+      ).rejects.toBe(abort);
+      // A bad URL is fixed for free: no paid fallback.
+      const invalid = new Error("Only http and https URLs can be fetched");
+      fetchPage.mockRejectedValueOnce(invalid);
+      await expect(
+        runCoreWebTool({
+          ...base,
+          capability: "web_fetch",
+          toolInput: { url: "ftp://a.io" },
+        }),
+      ).rejects.toBe(invalid);
+    });
   });
 
   describe("in an eval lane", () => {

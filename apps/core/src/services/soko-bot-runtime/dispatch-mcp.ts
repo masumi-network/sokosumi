@@ -2,7 +2,10 @@ import {
   sokoBotListMcpToolsInputSchema,
   sokoBotRunMcpToolInputSchema,
 } from "@sokosumi/soko-bot";
-import { callMcpServerTool } from "@/clients/mcp.client";
+import {
+  callMcpServerTool,
+  McpCallOutcomeUnknownError,
+} from "@/clients/mcp.client";
 import prisma from "@/lib/db/prisma";
 import { evalMcpFetch } from "@/lib/evals/eval-mcp-server";
 import {
@@ -169,8 +172,16 @@ export async function dispatchMcpTools(
     tool.name,
     parsed.arguments ?? {},
     (await evalMcpFetch(server.url, authorized.turn.workspaceId)) ?? undefined,
-  ).catch(() => {
+  ).catch((error: unknown) => {
     // The cause can quote the server's reply; the bot gets the plain fact.
+    // A write that was sent may have run: refused would let it run again.
+    if (
+      input.capability === "run_mcp_tool" &&
+      error instanceof McpCallOutcomeUnknownError
+    )
+      throw new Error(
+        `${server.name} did not confirm the call, so it may have run; check there before trying again`,
+      );
     throw new SokoBotRefusedUnsentError(
       `${server.name} did not answer the call; try again later or tell the owner`,
     );

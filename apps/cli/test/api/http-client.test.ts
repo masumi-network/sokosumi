@@ -497,7 +497,7 @@ test("Coworker client uses its key on Preprod without developer auth", async () 
         new Headers(init?.headers).get("authorization"),
         "Bearer coworker_runtime-key",
       );
-      assert.equal(init?.redirect, "error");
+      assert.equal(init?.redirect, "manual");
     }
     assert.equal(requests[1]?.init?.method, "POST");
     assert.equal(requests[1]?.init?.body, '{"comment":"Task result"}');
@@ -598,7 +598,7 @@ test("Coworker client rejects redirect responses", async () => {
       apiKey: "coworker_runtime-key",
       fetchImpl: async (_input, init) => {
         requests++;
-        assert.equal(init?.redirect, "error");
+        assert.equal(init?.redirect, "manual");
         return new Response(null, {
           status,
           headers: { location: "https://example.test/coworker_runtime-key" },
@@ -808,6 +808,17 @@ test("a request that names a Network does not follow a redirect to another origi
   }
 });
 
+test("a Mainnet Coworker client stops at a real redirect with a message serve reads as fatal", async () => {
+  await withRedirect(302, async ({ from, seen }) => {
+    const client = createCoworkerHttpClient({
+      apiKey: "coworker_redirect_secret",
+      apiUrl: from,
+    });
+    await assert.rejects(client.get("/v1/coworkers/me"), /must not redirect/);
+    assert.deepEqual(seen, []);
+  });
+});
+
 test("a request without a Network follows a redirect as it did before", async () => {
   await withRedirect(302, async ({ from, seen }) => {
     const client = createCoreHttpClient({
@@ -818,4 +829,75 @@ test("a request without a Network follows a redirect as it did before", async ()
     assert.equal(seen.length, 1);
     assert.equal(seen[0]?.get("x-sokosumi-network"), null);
   });
+});
+
+test("a request's signal also bounds token acquisition", async () => {
+  let fetched = false;
+  const client = createCoreHttpClient({
+    apiUrl: "https://api.example.test/",
+    // A refresh that never answers.
+    authManager: {
+      getAuthTokenAsync: () => new Promise<string>(() => undefined),
+    } as unknown as AuthManager,
+    fetchImpl: async () => {
+      fetched = true;
+      return new Response("{}");
+    },
+  });
+  await assert.rejects(
+    client.get("/v1/tasks", AbortSignal.timeout(20)),
+    (error: Error) => error.name === "TimeoutError",
+  );
+  assert.equal(fetched, false);
+});
+
+test("aborting a request closes a stalled OAuth refresh connection", async () => {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const authManager = createManager();
+    authManager.saveCredentials({
+      authToken: "expired",
+      expiresAt: "2020-01-01T00:00:00Z",
+      refreshToken: "refresh",
+      clientId: "cli",
+    });
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const client = createCoreHttpClient({
+      apiUrl: origin,
+      authBaseUrl: origin,
+      authManager,
+    });
+    const controller = new AbortController();
+    const received = once(server, "request");
+    const result = assert.rejects(client.get("/v1/tasks", controller.signal), {
+      name: "AbortError",
+    });
+    const [request, response] = await received;
+    assert.equal(request.url, "/oauth2/token");
+    const closed = once(response, "close", {
+      signal: AbortSignal.timeout(2000),
+    });
+    controller.abort();
+    await Promise.all([result, closed]);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("an already aborted request skips token acquisition", async () => {
+  const authManager = createManager();
+  const getToken = vi.spyOn(authManager, "getAuthTokenAsync");
+  const client = createCoreHttpClient({
+    apiUrl: "https://api.example.test",
+    authManager,
+  });
+  const reason = new Error("deadline reached");
+  await assert.rejects(
+    client.get("/v1/tasks", AbortSignal.abort(reason)),
+    reason,
+  );
+  assert.equal(getToken.mock.calls.length, 0);
 });

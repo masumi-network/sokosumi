@@ -137,6 +137,8 @@ async function readYouTube(url: string): Promise<SocialProfile> {
   };
 }
 
+const RENDERED_READ_TIMEOUT_MS = 60_000;
+
 /** "18.3K Followers", "4,078 followers", "6,223 posts" in visible text. */
 export function countsInText(text: string): {
   followers?: string;
@@ -153,7 +155,10 @@ async function readRendered(
   network: string,
   url: string,
 ): Promise<SocialProfile> {
-  const text = await withBrowser((browser) => readPageText(browser, url));
+  // Bounds the wait for the instance's one browser as well as the read.
+  const text = await withBrowser((browser) => readPageText(browser, url), {
+    signal: AbortSignal.timeout(RENDERED_READ_TIMEOUT_MS),
+  });
   const counts = text ? countsInText(text) : {};
   const followers =
     counts.followers ??

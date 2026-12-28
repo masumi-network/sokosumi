@@ -2,12 +2,12 @@ import { render, waitFor } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const analyticsMount = vi.fn();
+const analyticsMount = vi.fn<(props: unknown) => void>();
 const speedInsightsProps = vi.fn();
 
 vi.mock("@vercel/analytics/next", () => ({
-  Analytics: () => {
-    analyticsMount();
+  Analytics: (props: unknown) => {
+    analyticsMount(props);
     return null;
   },
 }));
@@ -72,6 +72,25 @@ describe("ClientAnalytics", () => {
     const beforeSend = await renderBeforeSend();
 
     expect(beforeSend(event)).toEqual(event);
+  });
+
+  it("sends no Mailbox search to Vercel", async () => {
+    stubVisibilityEntries([]);
+    const searched = {
+      ...event,
+      url: "https://app.sokosumi.com/mailboxes/mb-1?words=secret",
+    };
+    const clean = {
+      ...event,
+      url: "https://app.sokosumi.com/mailboxes/mb-1",
+    };
+    const speedInsights = await renderBeforeSend();
+    expect(speedInsights(searched)).toEqual(clean);
+    await waitFor(() => expect(analyticsMount).toHaveBeenCalled());
+    const analytics = analyticsMount.mock.lastCall?.[0] as {
+      beforeSend: typeof speedInsights;
+    };
+    expect(analytics.beforeSend(searched)).toEqual(clean);
   });
 
   it("keeps vitals where the browser records no visibility entries", async () => {

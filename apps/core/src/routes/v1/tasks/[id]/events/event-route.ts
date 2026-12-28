@@ -4,12 +4,10 @@ import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { isPreprodOn } from "@/lib/network";
 import { taskStatusSchema } from "@/schemas/domain-enums.schema";
 import { taskEventSchema } from "@/schemas/task.schema";
+import { taskAgentHeaders } from "@/schemas/task-agent-name";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
-import {
-  createTaskEventRequestSchema,
-  seoSettlementFields,
-  taskEventParamsSchema,
-} from "./schema";
+import { taskParamsSchema } from "../../params";
+import { createTaskEventRequestSchema, seoSettlementFields } from "./schema";
 import { failedAdmissionSchema, startAdmissionSchema } from "./seo-admission";
 
 export type TaskEventRouteMode =
@@ -68,7 +66,8 @@ export function createTaskEventRoute(mode: TaskEventRouteMode) {
     description,
     tags: ["Tasks"],
     request: {
-      params: taskEventParamsSchema,
+      headers: taskAgentHeaders,
+      params: taskParamsSchema,
       body: {
         required:
           mode === "failed-admission" ||
@@ -82,7 +81,10 @@ export function createTaskEventRoute(mode: TaskEventRouteMode) {
       },
     },
     responses: {
-      201: jsonSuccessResponse(taskEventSchema, "Create task event"),
+      201: jsonSuccessResponse(
+        taskEventSchema,
+        "Create task event. When a person sets a Task to READY that a Soko Bot's daily credit limit paused, the event's status is CREDITS_TOPPED_UP: the coworker charges again instead of starting over.",
+      ),
       400: jsonErrorResponse("Bad Request"),
       401: jsonErrorResponse("Unauthorized"),
       403: jsonErrorResponse("Forbidden"),
@@ -97,7 +99,7 @@ export function createTaskEventRoute(mode: TaskEventRouteMode) {
             )
           : {
               description:
-                "Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall pauses the task to OUT_OF_CREDITS; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).",
+                "Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall, or a charge over the daily credit limit of the Soko Bot that created or assigned the task, pauses the task to OUT_OF_CREDITS; `message` says which; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).",
               content: {
                 "application/json": {
                   schema: errorResponseWithExtensionsSchema({

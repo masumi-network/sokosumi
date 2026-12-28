@@ -1,5 +1,6 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
+import { afterResponse } from "@/helpers/after-response";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { badRequest, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -24,23 +25,7 @@ import {
   roomQuoteSourceSelect,
   withChatRoomReplyCount,
 } from "../../../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-  messageId: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "messageId", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomMessageParamsSchema } from "../../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -50,7 +35,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Send to yourself: post a quote of a readable room message into the caller's Self Direct, creating it on demand. The new message has an empty body and a quote that carries the source `roomId`. The quote snapshot stays readable after the caller loses access to the source room. Rejected for messages inside the Self Direct itself.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomMessageParamsSchema,
     },
     responses: {
       201: jsonSuccessResponse(
@@ -128,14 +113,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       return createdMessage;
     });
 
+    // awaited-publish: a create that lands after a later edit or delete of this
+    // message would overwrite it on the client (incoming wins), and a detached
+    // publish cannot be ordered behind that later request.
     await publishChatRoomMessageRealtime(message, "create");
     // The Self Direct is a one-member room, so the caller's own other tabs are
     // the whole audience: they list a new room and reorder an existing one.
-    await publishChatRoomsChanged({
-      userIds: [userContext.userId],
-      collections: ["active"],
-      roomId: selfDirectId,
-    });
+    afterResponse(() =>
+      publishChatRoomsChanged({
+        userIds: [userContext.userId],
+        collections: ["active"],
+        roomId: selfDirectId,
+      }),
+    );
 
     return created(
       c,

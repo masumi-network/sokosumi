@@ -14,6 +14,10 @@ import {
   vi,
 } from "vitest";
 
+import {
+  connectReturnError,
+  connectReturnNotice,
+} from "../../lib/connect-return";
 import { cmoOverview } from "../../test-fixtures/cmo";
 import { CmoApp, type CmoAppActions } from "./cmo-app";
 import { preloadViewsInTurn } from "./view-chunks";
@@ -59,6 +63,8 @@ function stubActions(): CmoAppActions {
     loadSeo: async () => null,
     searchKeywords: async () => ({ search: null, error: null }),
     setSeoSuggestionStatus: noop,
+    setSiteBuilder: noop,
+    sendSeoChangesToBuilder: noop,
     markLandingPageLive: async () => ({ note: null, error: null }),
     askCusoForArticles: noop,
     approveStrategy: async () => cmoOverview(),
@@ -99,6 +105,8 @@ function stubActions(): CmoAppActions {
     setAdCampaignStatus: async () => ({ overview: null, error: null }),
     loadAdCampaigns: async () => [],
     setTimeZone: noop,
+    setEmailAsks: noop,
+    setRecoveryEmails: noop,
     markUpgradeSeen: async () => undefined,
     startOver: noop,
     startTopUp: noopConnect,
@@ -118,7 +126,7 @@ describe("CMO OAuth return errors during hydration", () => {
     ],
     [
       "/channels?ads=none&project=project-1",
-      "That login has no ad account. Create one in Google Ads or Meta, then connect again.",
+      "That login has no ad account. Create one in Meta, then connect again.",
     ],
   ])(
     "keeps the Channels ads return error visible after hydration strips %s",
@@ -178,6 +186,34 @@ describe("CMO OAuth return errors during hydration", () => {
     );
   });
 
+  it("says the channel is connected and the posts are being made, back from a finished sign-in", async () => {
+    const notice = connectReturnNotice("connected");
+    const element = (
+      <CmoApp
+        overview={cmoOverview()}
+        messages={[]}
+        name="Ada"
+        email="ada@example.com"
+        initialView="channels"
+        connectError={connectReturnError("connected")}
+        connectNotice={notice}
+        actions={stubActions()}
+      />
+    );
+    host.innerHTML = renderToString(element);
+
+    await act(async () => {
+      root = hydrateRoot(host, element);
+    });
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      [...host.querySelectorAll('[role="status"]')].map((n) => n.textContent),
+    ).toContain(
+      "Connected. Cuso is making the posts for it now. Follow them on Today.",
+    );
+  });
+
   it("clears Channels return notices after leaving Channels and returning on the clean URL", async () => {
     const expectedError = "That ad connection didn't finish. Try again.";
     window.history.replaceState(
@@ -221,13 +257,11 @@ describe("CMO OAuth return errors during hydration", () => {
     // Channels opens from the brand's menu at the head of the sidebar.
     await act(async () => {
       host
-        .querySelector<HTMLButtonElement>(
-          'nav[aria-label="Main"] .brand-button',
-        )
+        .querySelector<HTMLButtonElement>('nav[aria-label="Main"] .who-button')
         ?.click();
     });
     const channelsLink = host.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Main"] [role="menu"] a[href="/channels?project=project-1"]',
+      'nav[aria-label="Main"] .ob-who-menu a[href="/channels?project=project-1"]',
     );
     expect(channelsLink).not.toBeNull();
     await act(async () => {

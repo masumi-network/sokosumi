@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
+  LIST_BOX_CLASS,
 } from "@/components/ui/holder-surface";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -39,10 +40,10 @@ function ArchivedTasksShell({ query }: { query?: string }) {
 
   return (
     <div className="flex w-full flex-col gap-4 pb-6">
-      <ArchivedTasksHeader t={t} query={query} searchInert />
+      <ArchivedTasksHeader query={query} searchInert />
       {/* The list's status line, in the same place: it says the list is
           loading, and holds the line a search's match count takes. */}
-      <div role="status" className="-mt-2 text-sm">
+      <div role="status" className={query ? "-mt-2 text-sm" : "sr-only"}>
         <span className="sr-only">{t("loading")}</span>
         {query ? <TextLineSkeleton className="w-64" /> : null}
       </div>
@@ -109,7 +110,7 @@ export function ArchivedTaskLoading() {
       <p role="status" className="sr-only">
         {t("loadingTask")}
       </p>
-      <div aria-hidden className={HOLDER_CLASS}>
+      <div aria-hidden className={LIST_BOX_CLASS}>
         <div className="flex flex-col gap-6 p-4 md:p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 flex-1 flex-col gap-2">

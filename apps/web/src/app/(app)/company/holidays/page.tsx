@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import type { CalendarType } from "@/app/calendar/calendar-types";
+import { CalendarUrlAdapter } from "@/app/calendar/components/calendar-url-adapter";
 import { WorkspaceCalendar } from "@/app/calendar/components/workspace-calendar";
 import {
   type CalendarPageSearchParams,
@@ -44,23 +45,22 @@ export default async function CompanyHolidaysPage({
     <HolidaysPanel
       company={company}
       calendar={
-        <WorkspaceCalendar
-          activeOrganizationId={calendar.activeOrganizationId}
-          calendarKey={calendar.calendarKey}
-          canViewAs={false}
-          currentUserId={calendar.currentUserId}
-          defaultView="team"
-          initialDate={calendar.initialDate}
-          items={calendar.items}
-          latestDate={calendar.latestDate}
-          loadedView={calendar.view}
-          people={calendar.people}
-          preset="leave"
-          renderedTimezone={calendar.renderedTimezone}
-          sources={calendar.sources}
-          todayKey={calendar.todayKey}
-          workspaceId={calendar.workspaceId}
-        />
+        <CalendarUrlAdapter>
+          <WorkspaceCalendar
+            calendarKey={calendar.calendarKey}
+            canViewAs={false}
+            currentUserId={calendar.currentUserId}
+            defaultView="team"
+            initialDate={calendar.initialDate}
+            items={calendar.items}
+            latestDate={calendar.latestDate}
+            people={calendar.people}
+            preset="leave"
+            renderedTimezone={calendar.renderedTimezone}
+            todayKey={calendar.todayKey}
+            workspaceId={calendar.workspaceId}
+          />
+        </CalendarUrlAdapter>
       }
     />
   );

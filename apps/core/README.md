@@ -44,6 +44,8 @@ Configuration is validated at startup with Zod (`src/config/env.ts`). Copy `apps
 
 Set `X_CLIENT_ID` and `X_CLIENT_SECRET` on Core to enable X sign-in and sign-up. The [X sign-in setup wizard](../../scripts/setup-x-sign-in.sh) configures the app, callback URLs and Vercel environments. See [ADR 0091](../../docs/adr/0091-x-sign-in-requires-a-confirmed-email.md) for email confirmation and linking behavior.
 
+Set `CLAUDE_SIGN_IN_CLIENT_ID` and `CLAUDE_SIGN_IN_CLIENT_SECRET` on Core to enable Sign in with Claude for CMO.xyz's MCP server. The [Claude sign-in setup wizard](../../scripts/setup-claude-sign-in.sh) creates the Claude Console OAuth app and sets the Vercel values. See [ADR 0097](../../docs/adr/0097-sign-in-with-claude-for-cmo-mcp.md) for `idp_hint`, consent and linking behavior.
+
 ### Automatic ad evaluations
 
 `AD_EVALS_ENABLED=true` enables background evaluation of newly settled curated-model images. It defaults to `false`; `AD_EVALS_PAUSED=true` is the kill switch. Both flags are checked again before the judge call. Changing deployment configuration takes a redeploy.
@@ -166,6 +168,7 @@ Core after changing them. The **Web** project needs no new variables.
 | `COMPOSIO_METAADS_AUTH_CONFIG_ID`          | Per provider   | Auth-config ID for Meta Ads (Ads management).                                                                                                                                        |
 | `COMPOSIO_DATAFORSEO_CONNECTED_ACCOUNT_ID` | No             | Platform DataForSEO connected-account ID for Ads market lookups.                                                                                                                     |
 | `COMPOSIO_API_BASE_URL`                    | No             | Leave unset to use Composio's default API.                                                                                                                                           |
+| `COMPOSIO_WEBHOOK_SECRET`                  | No             | Secret of the Composio project webhook subscription pointing at `/v1/webhooks/composio`. Set, synced calendars get change notifications (ADR 0089).                                  |
 | `CRON_SECRET`                              | Yes            | Vercel sends it to `/sync/social-posts-publish`, the every-minute cron in `vercel.json` that publishes due posts. Without it every run returns 401 and scheduled posts never go out. |
 | `BLOB_READ_WRITE_TOKEN`                    | Yes, for media | The Drive store that post attachments live in. Instagram, Facebook, TikTok, and LinkedIn video fetch the attachment by its public Blob URL, so the store must be public.             |
 
@@ -450,13 +453,13 @@ pnpm approve-builds @sentry/profiling-node
 
 Core’s [`vercel.json`](./vercel.json) sets:
 
-- `installCommand` to `pnpm install --frozen-lockfile --filter @sokosumi/core...` so only Core and its workspace deps (including `@sokosumi/database`) are installed — not the web app or unrelated packages
+- `installCommand` to `node ../../scripts/ci/vercel-install.mjs @sokosumi/core`, which runs `pnpm install --frozen-lockfile --filter @sokosumi/core...` from the workspace root, so only Core and its workspace deps (including `@sokosumi/database`) are installed — not the web app or unrelated packages
 - `buildCommand` to `pnpm vercel-build`, which:
 
 1. Runs `@sokosumi/database` `prisma:generate`
 2. Runs `pnpm run build` (`tsup`, which inlines `@sokosumi/database` from source — see [ADR 0035](../../docs/adr/0035-database-consumed-from-source.md); other workspace packages emit `dist` via their `prepare` scripts during install)
 3. Fails if the schema names or `NETWORK_PREPROD_ENABLED` could mix the Networks (`scripts/check-network-layout.mts`), before any migration runs
-4. On success, runs `prisma migrate deploy` using `DATABASE_URL_UNPOOLED` or `DATABASE_URL`
+4. On success, runs the guarded deploy (`prisma:deploy:network`) on `DATABASE_URL_UNPOOLED`: the two Network histories, see [`packages/database/AGENTS.md`](../../packages/database/AGENTS.md#migrations)
 5. On migrate failure, the build exits non-zero and Vercel does not activate the new deployment
 
 **Order is intentional:** migrate runs only after a successful app build so a compile failure never touches the database. Schema still applies before Vercel activates the new deployment once migrate succeeds (unlike some Neon samples that migrate first).

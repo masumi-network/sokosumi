@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { seoLoadRecovery } from "@/app/seo/seo-load-error-model";
 import { Button } from "@/components/ui/button";
+import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { useSeoPageErrorRefresh } from "@/hooks/effects/use-seo-page-error-refresh";
 import type { SeoOwner } from "@/lib/seo/owner";
 import { SeoEmpty } from "./seo-shared";
@@ -41,7 +42,7 @@ export function SeoPageError({
     hasSelection,
   });
   return (
-    <div role="alert">
+    <div role="alert" className={HOLDER_CLASS}>
       <SeoEmpty title={t(model.titleKey)} body={t(model.bodyKey)}>
         <div className="flex flex-wrap justify-center gap-2">
           {model.canRetry ? (

@@ -316,8 +316,29 @@ export const SEO_COMPETITOR_LINK_FILTERS = ["all", "linked"] as const;
 export type SeoCompetitorLinkFilter =
   (typeof SEO_COMPETITOR_LINK_FILTERS)[number];
 
-export const SEO_COMPETITOR_SORTS = ["rank", "pages", "domains"] as const;
+export const SEO_COMPETITOR_SORTS = [
+  "rank",
+  "site",
+  "pages",
+  "backlinks",
+  "domains",
+] as const;
 export type SeoCompetitorSort = (typeof SEO_COMPETITOR_SORTS)[number];
+
+/** The direction a column sorts in on its first click: best position and A to Z go up, counts go down. */
+export const SEO_COMPETITOR_SORT_ASCENDING: Record<SeoCompetitorSort, boolean> =
+  { rank: true, site: true, pages: false, backlinks: false, domains: false };
+
+/** A click on a column header: the sorted column flips its direction, another column starts in its own. */
+export function nextCompetitorSort(
+  current: Pick<SeoCompetitorFacetFilters, "sortBy" | "sortReversed">,
+  sortBy: SeoCompetitorSort,
+): Pick<SeoCompetitorFacetFilters, "sortBy" | "sortReversed"> {
+  return {
+    sortBy,
+    sortReversed: current.sortBy === sortBy ? !current.sortReversed : false,
+  };
+}
 
 export interface SeoCompetitorKeyword {
   keyword: string;
@@ -330,6 +351,8 @@ export interface SeoCompetitorFacetFilters {
   rankBucket: SeoCompetitorRankFilter;
   linkFilter: SeoCompetitorLinkFilter;
   sortBy: SeoCompetitorSort;
+  /** True when the column sorts against its first-click direction. */
+  sortReversed?: boolean;
 }
 
 export const DEFAULT_SEO_COMPETITOR_FACETS: SeoCompetitorFacetFilters = {
@@ -701,7 +724,43 @@ export function filterAndSortCompetitorSites(
     matched.push({ ...site, displayRank });
   }
 
+  // A column sorted on its own value: a site with no value stays last in both directions.
+  const own: Partial<
+    Record<
+      SeoCompetitorSort,
+      (site: FilteredSeoCompetitorSite) => number | null
+    >
+  > = {
+    backlinks: (site) => site.lead.backlinks,
+    ...(filters.sortReversed
+      ? {
+          rank: (site) => site.displayRank,
+          pages: (site) => site.pages.length,
+          domains: (site) => site.lead.referringDomains,
+        }
+      : {}),
+  };
+  const value = own[filters.sortBy];
+  const ascending =
+    SEO_COMPETITOR_SORT_ASCENDING[filters.sortBy] !==
+    Boolean(filters.sortReversed);
+
   return matched.toSorted((left, right) => {
+    if (filters.sortBy === "site") {
+      return ascending
+        ? left.host.localeCompare(right.host)
+        : right.host.localeCompare(left.host);
+    }
+    if (value) {
+      const a = value(left);
+      const b = value(right);
+      return (
+        Number(a === null) - Number(b === null) ||
+        (ascending ? (a ?? 0) - (b ?? 0) : (b ?? 0) - (a ?? 0)) ||
+        (left.displayRank ?? UNRANKED) - (right.displayRank ?? UNRANKED) ||
+        left.host.localeCompare(right.host)
+      );
+    }
     if (filters.sortBy === "pages") {
       return (
         right.pages.length - left.pages.length ||

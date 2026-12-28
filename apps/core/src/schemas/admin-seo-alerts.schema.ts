@@ -1,9 +1,14 @@
 import { z } from "@hono/zod-openapi";
 import {
+  experimentSummarySchema,
+  seoExperimentSchema,
+} from "./experiment.schema";
+import {
   seoFullAuditCostDetailSchema,
   seoFullAuditCostSchema,
   seoFullAuditRecoverySchema,
 } from "./seo-audit-price.schema";
+import { seoRecheckSummarySchema } from "./seo-recheck.schema";
 
 export const SEO_ALERTS_PAGE_SIZE = 25;
 export const SEO_PAGE_FAILURE_PERCENT = 25;
@@ -135,6 +140,13 @@ export const adminSeoBillingRow = z.object({
   dataBudgetUsd: z.number().nonnegative().nullable(),
   chargedCredits: z.number().nonnegative().nullable(),
   cost: seoFullAuditCostSchema.nullable(),
+  hasTimeline: z.boolean().optional(),
+  reportFormats: z
+    .array(z.enum(["pdf", "markdown", "json"]))
+    .max(3)
+    .optional(),
+  experiment: seoExperimentSchema.optional(),
+  recheck: seoRecheckSummarySchema.optional(),
   costDetail: z.union([seoFullAuditCostDetailSchema, z.null()]).optional(),
   recovery: z.union([seoFullAuditRecoverySchema, z.null()]).optional(),
 });
@@ -155,6 +167,7 @@ export const adminSeoAlerts = z
     billingTotal: count,
     pricingAttention: count,
     billing: z.array(adminSeoBillingRow),
+    experiments: z.array(experimentSummarySchema).optional(),
     connectionTotal: count,
     reconnect: count,
     connections: z.array(

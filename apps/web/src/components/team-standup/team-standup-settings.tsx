@@ -19,6 +19,7 @@ export async function TeamStandupSettings({
     ]);
     return (
       <TeamStandupForm
+        key={organizationId}
         organizationId={organizationId}
         initial={standup}
         canEdit={canEdit}

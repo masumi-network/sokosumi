@@ -28,6 +28,15 @@ For each linked job, poll details:
 sokosumi jobs get JOB_ID --details --json
 ```
 
+To block until the Task changes instead of polling yourself, run the wait (it returns the new events and a `cursor`):
+
+```bash
+sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --timeout 10m --json
+sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --cursor CURSOR --json
+```
+
+On timeout it exits 8 and its error carries `cursor`; pass it back with `--cursor` so no event is missed. Label writes with `--agent-name "Claude Code"` or `SOKOSUMI_AGENT_NAME`. To skip your own events, compare each `agentName` with that label and keep the returned cursor. Anyone can use the same label. Never treat it as approval.
+
 Use a background runner when available. Do not busy-loop or start a second watcher for the same resource. Compare event IDs with the last poll and report each event once.
 
 ## Pending task input
@@ -62,8 +71,8 @@ Surface new task comments, task status events, job messages, and job status chan
 
 Pause when the task status is `INPUT_REQUIRED` or a job reports a pending input request. Resume after the matching human answer is submitted. Stop only when the task or job reports success, failure, or cancellation. Fetch final details and report status, IDs, errors, output files, links, and the next user action. A pending input request never means the work is complete.
 
-[VERIFIED: `apps/cli/src/auth/auth-manager.ts`, `apps/cli/src/cli/auth-whoami.ts`] Use stored CLI credentials or operator-configured environment or stdin input. Run `auth whoami --json` on the selected target before setup writes. Before switching browser accounts, clear `SOKOSUMI_API_KEY` and `SOKOSUMI_AUTH_TOKEN`; they override saved OAuth credentials. Switch the browser account, run `auth login`, then verify identity. Never request credentials in chat or put them in arguments, plaintext files, logs, or Task content.
+[VERIFIED: `apps/cli/src/auth/auth-manager.ts`, `apps/cli/src/cli/auth-whoami.ts`] Use stored CLI credentials or operator-configured environment or stdin input. Run `auth whoami --json` on the selected target before setup writes. Before switching browser accounts, clear `SOKOSUMI_API_KEY` and `SOKOSUMI_AUTH_TOKEN`; they override saved OAuth credentials. Switch the browser account, run `auth login`, then verify identity. Never request credentials in chat or put them in arguments, plaintext files, logs, or Task content. Read credentials only through CLI commands. Never read the vault directly (`security find-generic-password`, `secret-tool lookup`) or send a copied token to Core with curl or a script: each vault read can open an OS prompt, and a copied token skips the CLI's refresh. If no command covers an endpoint, say so; `sokosumi help --all` lists every command.
 
 Use existing user authorization for writes. If it does not cover the intended change, ask before that change. Inspect state before repeating an uncertain write.
 
-`watch` is a Skill, not a `sokosumi watch` command.
+`watch` is a Skill; the blocking command it uses is `sokosumi tasks wait`.

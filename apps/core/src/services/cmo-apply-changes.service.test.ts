@@ -1860,6 +1860,32 @@ describe("patch safety helpers and verifier prompts", () => {
       previousAssistantReply: "Sure, what date?",
     });
 
+    // 3b. An emailed prior turn omits previousOwnerMessage (ADR 0093 decision 9)
+    prismaMock.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      sokoBotId: "bot-1",
+      destinationRoomId: "room-1",
+      requestedByUserId: "owner-1",
+      createdAt: new Date("2026-12-01T12:06:30Z"),
+    });
+    prismaMock.sokoBotTurn.findFirst.mockResolvedValueOnce({
+      requestedByUserId: "owner-1",
+      askedByUserId: "owner-1",
+      chainDepth: 0,
+      clientTurnId: "chat:email-1",
+      userMessage: "Emailed prompt",
+      finalAnswer: "Sure, what date?",
+      chatMention: {
+        message: {
+          content: "Emailed prompt",
+          metadata: { source: "email", email_thread_id: "thread-1" },
+        },
+      },
+    });
+    expect(await loadPreviousChatExchange("turn-4b")).toEqual({
+      previousOwnerMessage: null,
+      previousAssistantReply: "Sure, what date?",
+    });
+
     // 4. current.requestedByUserId === null omits previousOwnerMessage
     prismaMock.sokoBotTurn.findUnique.mockResolvedValueOnce({
       sokoBotId: "bot-1",

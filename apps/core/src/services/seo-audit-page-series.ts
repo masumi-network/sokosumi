@@ -32,7 +32,7 @@ import {
 } from "./project-seo-store";
 import {
   connectionVersion,
-  resolveSeoStatisticsIntegration,
+  resolveAuditSearchConsole,
 } from "./seo-connections.service";
 
 /**
@@ -51,7 +51,7 @@ export async function collectSeoAuditPageSeries(
   taskId: string,
   binding: {
     actor: SeoActor;
-    access: { propertyId: string; connectionVersion: string };
+    access: { propertyId: string; connectionVersion: string; cmo?: true };
     period: { from: string; to: string };
   },
   authorize: (tx: Prisma.TransactionClient) => Promise<void>,
@@ -110,10 +110,7 @@ export async function collectSeoAuditPageSeries(
     (page) => pages.get(page.pageUrl)?.measuredUrl !== page.measuredUrl,
   );
   if (!missing.length) return;
-  const integration = await resolveSeoStatisticsIntegration(
-    actor,
-    "search_console",
-  );
+  const integration = await resolveAuditSearchConsole(actor, access);
   if (
     !integration ||
     connectionVersion(integration) !== access.connectionVersion

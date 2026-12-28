@@ -2,13 +2,10 @@
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { Check, Copy } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { useClipboard } from "@/hooks/use-clipboard";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { cn } from "@/lib/utils";
 import type { SeoPlanMessageModel } from "./seo-plan-message-model";
 
 /** A button that copies one text, and says so for a moment. */
@@ -33,14 +30,17 @@ export function SeoCopyButton({
     <Button
       size="sm"
       variant="outline"
-      className={className}
+      className={cn(
+        "h-auto min-h-8 max-w-full py-1.5 whitespace-normal wrap-anywhere",
+        className,
+      )}
       aria-label={ariaLabel}
       onClick={() => {
         void copy(text);
       }}
     >
       {copied ? <Check className="check-pop" /> : <Copy />}
-      {label}
+      {copied ? t("actions.copied") : label}
     </Button>
   );
 }
@@ -53,8 +53,17 @@ export function useSeoActionInstructions(
   action: ProjectSeoAction,
   finding: string,
 ): string {
-  const t = useSeoResultTranslations("App.Seo");
-  return [t("actions.copyAgentLead"), seoActionDetails(t, action, finding)]
+  const t = useTranslations("App.Seo");
+  return [
+    t(
+      action.id.startsWith("gsc:query:")
+        ? "actions.queryAgentLead"
+        : action.edit || (action.bodyDraft && "after" in action.bodyDraft)
+          ? "actions.copyAgentLead"
+          : "actions.inspectAgentLead",
+    ),
+    seoActionDetails(t, action, finding),
+  ]
     .filter(Boolean)
     .join("\n\n");
 }
@@ -76,8 +85,8 @@ export function useSeoPlanStepInstructions(
     | "nextCheck"
   >,
 ): string {
-  const t = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const t = useTranslations("App.Seo");
+  const format = useFormatter();
   return [
     step.action,
     step.pageUrl ? `${t("actions.copyPage")}: ${step.pageUrl}` : null,
@@ -105,13 +114,22 @@ export function useSeoPlanStepInstructions(
     .join("\n\n");
 }
 
-type ReportTranslator = ReturnType<typeof useSeoResultTranslations<"App.Seo">>;
+type ReportTranslator = ReturnType<typeof useTranslations<"App.Seo">>;
 
 export function seoActionDetails(
   t: ReportTranslator,
   action: ProjectSeoAction,
   finding: string,
 ): string {
+  // Match the decision panel. Reference keys are not instructions, but the
+  // observations alongside them still explain why a change was suggested.
+  const evidence = action.decision
+    ? action.evidence.flatMap((line) => {
+        if (line === "rankingData.page.ranked")
+          return [t("actions.rankingEvidence")];
+        return /^[a-f0-9]{64}$/u.test(line) ? [] : [line];
+      })
+    : action.evidence;
   return [
     action.title,
     `${t("actions.copyPage")}: ${action.pageUrl}`,
@@ -127,9 +145,7 @@ export function seoActionDetails(
     action.decision
       ? `${t("actions.nextCheck")}: ${action.decision.nextCheck}`
       : null,
-    action.evidence.length
-      ? action.evidence.map((line) => `- ${line}`).join("\n")
-      : null,
+    evidence.length ? evidence.map((line) => `- ${line}`).join("\n") : null,
     action.edit?.target.trim()
       ? `${t("actions.copyTarget")}: ${action.edit.target}`
       : null,

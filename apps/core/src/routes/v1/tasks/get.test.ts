@@ -114,15 +114,7 @@ const HUMAN_TASK_VISIBILITY_AND = [
 
 const COWORKER_SIBLING_LIST_FILTER = {
   status: { not: TaskStatus.DRAFT },
-  OR: [
-    { assigneeId: "cow_123" },
-    {
-      assigneeId: { not: "cow_123" },
-      assignee: {
-        vendorId: DELEGATED_VENDOR_ID,
-      },
-    },
-  ],
+  assigneeId: "cow_123",
 } as const;
 
 function delegatedCoworkerListWhere(
@@ -400,6 +392,45 @@ describe("GET /tasks", () => {
         },
       }),
     );
+  });
+
+  it("lists only the named Tasks that also match the other filters", async () => {
+    const first = "01960001-0001-7001-8001-000000000001";
+    const second = "01960001-0001-7001-8001-000000000002";
+    const response = await createApp().request(
+      `http://localhost/?ids=${first},${second}&ids=${first}&status=READY`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(taskFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          archivedAt: null,
+          parentTaskId: null,
+          ownerId: "user_123",
+          workspaceId: "11111111-1111-7111-8111-111111111111",
+          AND: [...HUMAN_TASK_VISIBILITY_AND],
+          status: { in: [TaskStatus.READY] },
+          id: { in: [first, second] },
+        },
+      }),
+    );
+  });
+
+  it("rejects ids that are not Task ids, or more than 50", async () => {
+    const tooMany = Array.from(
+      { length: 51 },
+      (_, index) =>
+        `01960001-0001-7001-8001-${String(index).padStart(12, "0")}`,
+    ).join(",");
+
+    for (const ids of ["not-a-task-id", tooMany]) {
+      const response = await createApp().request(
+        `http://localhost/?ids=${ids}`,
+      );
+      expect(response.status).toBe(422);
+    }
+    expect(taskFindManyMock).not.toHaveBeenCalled();
   });
 
   it("filters tasks unassigned to a project with projectId=null", async () => {

@@ -175,6 +175,8 @@ describe("prepareTasksForUserDeletion", () => {
         user: {
           deleteMany: userDeleteManyMock,
         },
+        // The PostgreSQL suite proves the retirement; here no Coworker is owned.
+        coworker: { findMany: vi.fn(async () => []) },
         vendorMember: {
           findMany: vendorMemberFindManyMock,
           findFirst: vendorMemberFindFirstMock,

@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
+    cmoAdPayment: { findUnique: vi.fn() },
     polarSubscription: { updateMany: vi.fn() },
     creditBucket: { findMany: vi.fn() },
     transaction: { create: vi.fn() },

@@ -28,14 +28,19 @@ export function readSkippedSteps(value: string | undefined): SkippedStep[] {
  * Core's step, read from the data, moved past the accounts the person
  * finished without a connection (a plan with no network to connect): done,
  * since Core only reaches the accounts once Cuso is paid for or holds Tester
- * credits (ADR 0068), and nothing skips the checkout. Skipped questions only
- * change CMO's own screens.
+ * credits (ADR 0068), and nothing skips the checkout. Posting by hand is
+ * past the accounts on every device: Launch saved it in Core, and the morning
+ * email's post link opens on a phone that never saw Launch. Skipped questions
+ * only change CMO's own screens.
  */
-export function withSkippedSteps<T extends Pick<CmoOverview, "onboardingStep">>(
-  overview: T,
-  skipped: readonly SkippedStep[],
-): T {
-  if (overview.onboardingStep === "accounts" && skipped.includes("accounts")) {
+export function withSkippedSteps<
+  T extends Pick<CmoOverview, "onboardingStep"> &
+    Partial<Pick<CmoOverview, "postingMode">>,
+>(overview: T, skipped: readonly SkippedStep[]): T {
+  if (
+    overview.onboardingStep === "accounts" &&
+    (skipped.includes("accounts") || overview.postingMode === "self")
+  ) {
     return { ...overview, onboardingStep: "done" };
   }
   return overview;

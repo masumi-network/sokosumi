@@ -51,7 +51,7 @@ describe("image studio agent", () => {
       "Forbid invented wordmarks",
       "exact subject count and state",
       "middle 60%",
-      "never write “margin”",
+      "Describe only the visible continuous scene",
       "ONE horizontal baseline",
       "three visible spatial planes",
       "seamless full-bleed photograph",

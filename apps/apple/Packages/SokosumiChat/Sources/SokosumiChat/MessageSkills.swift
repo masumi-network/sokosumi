@@ -1,7 +1,7 @@
 import CoreAPI
 import Foundation
 
-/// skills.sh skills a sender attaches to a chat message (row 42; web `skill-picker.tsx`, `skill-chip.tsx`). Core hands
+/// skills.sh skills a sender attaches to a chat message (web `skill-picker.tsx`, `skill-chip.tsx`). Core hands
 /// each skill's content to the coworkers and Soko Bots the message reaches; readers only see the chips.
 public enum MessageSkills {
   /// Web `MAX_SKILLS_PER_MESSAGE`; Core refuses a fourth.

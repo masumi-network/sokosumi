@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
 import { readTaskJobs } from "@/helpers/job";
@@ -7,13 +7,7 @@ import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { jobSummariesSchema } from "@/schemas/job.schema";
 import { flattenJob } from "@/types/job";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "get",
@@ -21,7 +15,7 @@ const route = createRoute({
   description: "List jobs belonging to a task",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(jobSummariesSchema, "Retrieve task jobs"),

@@ -1,8 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
-import type { CusoProjectSummary } from "../harness/format.js";
 
-export type CmoMcpStage =
+type CmoMcpStage =
   | "awaiting_subscription"
   | "researching"
   | "brand_brain_ready"
@@ -22,7 +21,7 @@ export type WizardStep =
   | "launch"
   | "done";
 
-export interface OnboardingWorkStep {
+interface OnboardingWorkStep {
   label: string;
   status: string;
 }
@@ -72,7 +71,7 @@ export interface OnboardingOverview {
   nextAction?: string;
 }
 
-export interface BrandQuestion {
+interface BrandQuestion {
   id: string;
   question: string;
   section?: string | null;
@@ -104,7 +103,7 @@ export interface BrandBrainStatusResponse {
   brandBrain?: BrandBrainPayload | null;
 }
 
-export interface StrategyQuestion {
+interface StrategyQuestion {
   id: string;
   question: string;
   answer?: "yes" | "no" | "unsure" | null;
@@ -240,7 +239,7 @@ export interface OnboardingStatusPayload {
   nextAction: string;
 }
 
-export function hasActiveBilling(
+function hasActiveBilling(
   overview: Pick<OnboardingOverview, "subscriptionActive" | "billing">,
 ): boolean {
   return Boolean(
@@ -251,19 +250,18 @@ export function hasActiveBilling(
 }
 
 /**
- * Pure server-driven state machine mapping `(authenticated, cusos, overview)`
+ * Pure server-driven state machine mapping `(authenticated, overview)`
  * onto the exact onboarding wizard step. Keeps zero local step state so
  * Ctrl+C, switching machines, or hopping between web & CLI always resumes cleanly.
  */
 export function deriveWizardStep(input: {
   authenticated: boolean;
-  cusos: readonly CusoProjectSummary[];
   overview: OnboardingOverview | null;
   launchAcknowledged?: boolean;
 }): WizardStep {
   if (!input.authenticated) return "auth";
   if (!input.overview) {
-    return input.cusos.length === 0 ? "hire" : "hire";
+    return "hire";
   }
 
   const { overview } = input;
@@ -294,7 +292,6 @@ export function deriveWizardStep(input: {
 
 export function buildOnboardingStatusPayload(input: {
   authenticated: boolean;
-  cusos: readonly CusoProjectSummary[];
   overview: OnboardingOverview | null;
 }): OnboardingStatusPayload {
   const wizardStep = deriveWizardStep(input);

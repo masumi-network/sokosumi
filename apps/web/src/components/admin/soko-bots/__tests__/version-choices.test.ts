@@ -18,7 +18,8 @@ describe("versionChoices", () => {
     expect(ids).toContain("cmo-v2");
     expect(ids).toContain("cmo-v5");
     expect(ids.every((id) => id.startsWith("cmo-"))).toBe(true);
-    expect(choices.defaultVersionId).toBe("cmo-v32");
+    expect(ids).toContain("cmo-v42");
+    expect(choices.defaultVersionId).toBe("cmo-v45");
   });
 
   it("offers any other bot only the Soko Bot versions", () => {

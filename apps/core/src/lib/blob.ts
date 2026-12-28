@@ -237,6 +237,31 @@ export async function createChatRoomFileUploadSession(
   });
 }
 
+/**
+ * Stores a file Core received for a member, such as an email attachment, as
+ * their chat attachment in a room (`users/{userId}/chats/{roomId}/…`). The
+ * caller checks its type and size first. Returns the public URL.
+ */
+export async function uploadUserChatRoomFile(
+  userId: string,
+  roomId: string,
+  file: { filename: string; contentType: string; bytes: Buffer },
+): Promise<string> {
+  const token = getEnv().BLOB_READ_WRITE_TOKEN;
+  if (!token) throw new Error("Blob storage is not configured");
+  const blob = await put(
+    buildUserChatRoomFilePathname(userId, roomId, file.filename),
+    file.bytes,
+    {
+      access: "public",
+      contentType: file.contentType,
+      token,
+      addRandomSuffix: true,
+    },
+  );
+  return blob.url;
+}
+
 const CHAT_ROOM_FILE_UPLOAD_LINK_VALID_MS = 15 * 60 * 1000;
 
 /**

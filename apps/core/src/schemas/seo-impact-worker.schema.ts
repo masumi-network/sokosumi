@@ -15,8 +15,6 @@ export const SEO_IMPACT_RESULT_SCHEMA = "sokosumi.seo-impact/1";
 export const SEO_IMPACT_MAX_CANDIDATES = 5;
 /** The worker refuses a series with more rows, or a row older than this many days before readAt (seo-bot MAX_SERIES_DAYS). */
 export const SEO_IMPACT_MAX_SERIES_DAYS = 490;
-/** The worker reads at most this many bytes of the claim reply (seo-bot IMPACT_INPUT_MAX_BYTES). */
-export const SEO_IMPACT_INPUT_MAX_BYTES = 1_091_072;
 /** The worker's URL limit (seo-bot MAX_ANALYSIS_URL_CHARS). */
 export const SEO_IMPACT_MAX_URL_CHARS = 4096;
 /** The worker's Search Console property limit. */

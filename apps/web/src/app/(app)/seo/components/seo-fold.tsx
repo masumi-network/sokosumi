@@ -1,7 +1,10 @@
 "use client";
 
 import type { ComponentProps, ReactNode } from "react";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import {
+  HOLDER_ITEM_CLASS,
+  HOLDER_ITEM_HOVER_CLASS,
+} from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import { SeoFoldSummary } from "./seo-shared";
 
@@ -26,10 +29,15 @@ export function SeoFold({
   heading?: "h2" | "h3";
 }) {
   return (
-    <details {...details} className={cn(HOLDER_ITEM_CLASS, className)}>
+    <details {...details} className={cn("group", HOLDER_ITEM_CLASS, className)}>
       {/* A summary holds phrasing content and a heading, so the heading is its own child of a grid; the chevron
           (the last child) takes the end column. */}
-      <SeoFoldSummary className="grid min-h-12 grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-0.5 px-4 py-2.5 text-sm [&>svg]:col-start-3 [&>svg]:row-span-2 [&>svg]:row-start-1">
+      <SeoFoldSummary
+        className={cn(
+          HOLDER_ITEM_HOVER_CLASS,
+          "grid min-h-12 grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-0.5 rounded-lg px-4 py-2.5 text-sm group-open:rounded-b-none [&>svg]:col-start-3 [&>svg]:row-span-2 [&>svg]:row-start-1",
+        )}
+      >
         <Heading className="col-start-1 row-start-1 min-w-0 text-sm font-semibold break-words">
           {title}
         </Heading>

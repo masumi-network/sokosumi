@@ -15,7 +15,7 @@ import {
   postDriveTasksCopy,
 } from "@sokosumi/core-client";
 import { getExtensionFromUrl } from "@sokosumi/utils";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
   ChevronRight,
@@ -26,6 +26,7 @@ import {
   FileUp,
   Folder,
   FolderInput,
+  FolderOpen,
   FolderPlus,
   Folders,
   FolderUp,
@@ -97,9 +98,15 @@ import {
   type DrivePrimaryView,
   DriveViewTabs,
 } from "@/app/drive/components/drive-view-tabs";
-import { PROJECTS_LIST_CARD_MIN_H_CLASS } from "@/app/projects/constants";
+import { PageEmpty } from "@/components/common/page-empty";
 import { useDriveOrganizationName } from "@/components/drive/use-drive-organization-name";
+import { PageHeaderSkeleton } from "@/components/list-page-skeleton";
+import { PageHeader } from "@/components/page-header";
 import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -178,6 +185,7 @@ import {
 } from "@/lib/utils/files-sort";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import {
+  DRIVE_QUERY_ROOT,
   driveQueryKeys,
   type InvalidateDriveOptions,
   invalidateDrive,
@@ -199,6 +207,15 @@ type ExploreItem =
       kind: "task-project" | "task-no-project" | "task" | "task-file";
     } & DriveTasksListItem);
 
+/**
+ * An empty list offers Upload and its companions itself, so the header drops
+ * them; before the first file there is nothing to search, filter or lay out
+ * either. The list knows which it is, and says so on the box it shows.
+ */
+const HIDDEN_WHILE_EMPTY_CLASS = "group-has-[[data-files-empty]]/files:hidden!";
+const HIDDEN_ON_FIRST_USE_CLASS =
+  "group-has-[[data-files-first-use]]/files:hidden!";
+
 interface DrivePageClientProps {
   defaultFilesViewMode: FilesViewMode;
 }
@@ -211,6 +228,7 @@ interface DrivePageWorkspaceProps {
 export function DrivePageClient({
   defaultFilesViewMode,
 }: DrivePageClientProps): ReactElement {
+  const t = useTranslations("App.Drive");
   const { data: session } = useSession();
   const isMobile = useIsMobile();
   // Unknown session is not personal. Hold the last known workspace so a
@@ -235,6 +253,7 @@ export function DrivePageClient({
   if (activeOrganizationId === undefined) {
     return (
       <div className={cn("w-full", LIST_MOBILE_CREATE_FAB_CLEARANCE)}>
+        <PageHeaderSkeleton title={t("title")} tabs search />
         <DriveListSkeleton viewMode={skeletonViewMode} />
       </div>
     );
@@ -254,6 +273,7 @@ function DrivePageWorkspace({
 }: DrivePageWorkspaceProps): ReactElement {
   const t = useTranslations("App.Drive");
   const tDocuments = useTranslations("App.Documents");
+  const tSearch = useTranslations("App.PageSearch");
   const formatter = useFormatter();
   const { data: session } = useSession();
   const queryClient = useQueryClient();
@@ -270,6 +290,9 @@ function DrivePageWorkspace({
     archived: parseAsBoolean.withDefault(false),
     tags: parseAsArrayOf(parseAsString).withDefault([]),
   });
+  /** Where the page header takes the catalog's search and filters. */
+  const [searchSlot, setSearchSlot] = useState<HTMLElement | null>(null);
+  const [filtersSlot, setFiltersSlot] = useState<HTMLElement | null>(null);
   const [uploading, setUploading] = useState(false);
   const uploadBusyRef = useRef(false);
   /**
@@ -491,6 +514,12 @@ function DrivePageWorkspace({
   const isTasksSearchActive =
     isTasksView && debouncedSearchQuery.trim().length > 0;
 
+  function clearSearch() {
+    debouncedSetSearchQuery.cancel();
+    setSearchQuery("");
+    setDebouncedSearchQuery("");
+  }
+
   function handleSearchChange(value: string) {
     setSearchQuery(value);
     debouncedSetSearchQuery(value);
@@ -670,6 +699,22 @@ function DrivePageWorkspace({
 
   const isRefreshingTasksPageOne =
     tasksQuery.isFetching && !tasksQuery.isFetchingNextPage;
+  const tasksSearchPending =
+    searchQuery.trim() !== debouncedSearchQuery.trim() ||
+    (isTasksSearchActive && isRefreshingTasksPageOne);
+  // The recents panel shows its own skeleton once the debounced query fetches.
+  // A Recents read with no rows yet is the search still running; a background
+  // refresh of rows already shown is not.
+  const recentsFirstReadPending =
+    useIsFetching({
+      predicate: (query) =>
+        query.state.status === "pending" &&
+        query.queryKey.includes(DRIVE_QUERY_ROOT) &&
+        query.queryKey.includes("recents"),
+    }) > 0;
+  const recentsSearchPending =
+    searchQuery.trim() !== debouncedSearchQuery.trim() ||
+    (debouncedSearchQuery.trim() !== "" && recentsFirstReadPending);
   const hasProjectFiles = projectFiles.length > 0;
   const isTasksEmptyError =
     isTasksView &&
@@ -1425,7 +1470,7 @@ function DrivePageWorkspace({
 
   const filesViewModeSwitch = (
     <ListGridViewSwitch
-      className="hidden @2xl:flex"
+      className={cn("hidden @2xl:flex", HIDDEN_ON_FIRST_USE_CLASS)}
       data-testid="files-view-mode-switch"
       value={filesViewMode}
       onChange={handleFilesViewModeChange}
@@ -1574,6 +1619,42 @@ function DrivePageWorkspace({
     />
   );
 
+  /**
+   * One Upload: files or a whole folder. A file input picks one or the other,
+   * never both, so the menu asks first. Dropping either on the list works too.
+   */
+  const uploadMenu = (primary = false) => (
+    <DropdownMenu>
+      {/* A real button: a label over a hidden input never gets keyboard focus,
+          so Tab skipped Upload. */}
+      <DropdownMenuTrigger asChild disabled={uploading}>
+        <Button
+          type="button"
+          disabled={uploading}
+          size={primary ? "default" : "sm"}
+          variant={primary ? "primary" : "default"}
+          className="gap-1.5"
+        >
+          <Upload className="size-4" aria-hidden />
+          {uploading
+            ? t("uploadingProgress", { progress: uploadProgress })
+            : t("uploadButton")}
+          <ChevronDown className="size-4" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align={primary ? "center" : "end"}>
+        <DropdownMenuItem onSelect={openFilePicker}>
+          <FileUp className="size-4" aria-hidden />
+          {t("uploadFilesOption")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => folderInputRef.current?.click()}>
+          <FolderUp className="size-4" aria-hidden />
+          {t("uploadFolderOption")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return (
     // The whole Workspace page takes drops, header and empty space below a
     // short list included; `flex-1` stretches it to the bottom of the view
@@ -1581,7 +1662,7 @@ function DrivePageWorkspace({
     <RoomFileDropZone
       enabled={canDropFiles}
       className={cn(
-        "@container w-full flex-1",
+        "group/files @container w-full flex-1",
         LIST_MOBILE_CREATE_FAB_CLEARANCE,
       )}
       onDropTransfer={(dataTransfer) => {
@@ -1599,341 +1680,264 @@ function DrivePageWorkspace({
             : null
         }
       />
-      <div className="mb-4 flex flex-col gap-4 md:mb-6">
-        <div
-          data-testid="files-desktop-header"
-          className="flex flex-col gap-3 @xl:flex-row @xl:items-center @xl:justify-between"
-        >
-          <div className="flex min-w-0 items-center gap-3 @xl:flex-1">
-            <DriveViewTabs
-              activeView={primaryView}
-              onViewChange={navigateToPrimaryView}
-            />
-            {/* Phone only: Tasks and New folder share one overflow menu beside
-                the tabs. Upload stays the FAB, the thumb-reach create control
-                every list uses. */}
-            {!isTasksView && isWorkspaceView ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="outline"
-                    className="size-11 shrink-0 @2xl:hidden"
-                    aria-label={t("moreActions")}
-                    data-testid="files-mobile-actions"
-                  >
-                    <MoreHorizontal className="size-4" aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onSelect={openCreateFolderDialog}
-                    data-testid="files-mobile-create-folder"
-                  >
-                    <FolderPlus className="size-4" aria-hidden />
-                    {t("createFolder")}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={createDocument}>
-                    <FileText className="size-4" aria-hidden />
-                    {tDocuments("newDocument")}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => setLinkSheetDialogOpen(true)}
-                    data-testid="files-mobile-link-sheet"
-                  >
-                    <FileSpreadsheet className="size-4" aria-hidden />
-                    {t("GoogleSheet.button")}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
-            {isTasksView && (
-              <>
-                <div className="hidden items-center gap-2 @2xl:flex">
-                  <PageSearchField
-                    className="w-64 max-w-full"
-                    inputClassName="h-8"
-                    placeholder={t("tasksSearchPlaceholder")}
-                    value={searchQuery}
-                    onValueChange={handleSearchChange}
-                  />
-                </div>
-                <div className="hidden @2xl:block">
-                  <DriveTasksFilters
-                    activeOrganizationId={activeOrganizationId}
-                    assigneeId={assigneeIdParam}
-                    projectId={effectiveProjectId}
-                    taskId={taskIdParam}
-                    selectedProject={selectedProject}
-                    selectedTask={selectedTask}
-                    labels={driveTasksFilterLabels}
-                    hideMobileTrigger
-                    sheetOpen={tasksFilterSheetOpen}
-                    onSheetOpenChange={setTasksFilterSheetOpen}
-                  />
-                </div>
-                {canWriteProjectFolder && (
-                  <div className="hidden items-center gap-2 @2xl:flex">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5"
-                      onClick={createDocument}
-                    >
-                      <FileText className="size-4" aria-hidden />
-                      {tDocuments("newDocument")}
-                    </Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild disabled={uploading}>
-                        <Button
-                          type="button"
-                          disabled={uploading}
-                          size="sm"
-                          className="gap-1.5"
-                        >
-                          <Upload className="size-4" aria-hidden />
-                          {uploading
-                            ? t("uploadingProgress", {
-                                progress: uploadProgress,
-                              })
-                            : t("uploadButton")}
-                          <ChevronDown className="size-4" aria-hidden />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={openFilePicker}>
-                          <FileUp className="size-4" aria-hidden />
-                          {t("uploadFilesOption")}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onSelect={() => folderInputRef.current?.click()}
-                        >
-                          <FolderUp className="size-4" aria-hidden />
-                          {t("uploadFolderOption")}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                )}
-              </>
-            )}
-            {!isTasksView && isWorkspaceView && (
-              <div className="hidden items-center gap-1.5 @2xl:flex">
-                {/* No search field here. The catalog's own is the first thing
-                    on the page, directly under the tabs, and two search boxes
-                    over one list is the duplication this tab was merged to
-                    remove. */}
+      <PageHeader
+        title={t("title")}
+        tabs={
+          <DriveViewTabs
+            activeView={primaryView}
+            onViewChange={navigateToPrimaryView}
+          />
+        }
+        actions={
+          isWorkspaceView ? (
+            <div className="hidden items-center gap-2 @2xl:flex">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={cn("gap-1.5", HIDDEN_WHILE_EMPTY_CLASS)}
+                onClick={openCreateFolderDialog}
+              >
+                <FolderPlus className="size-4" aria-hidden />
+                {t("createFolder")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={createDocument}
+              >
+                <FileText className="size-4" aria-hidden />
+                {tDocuments("newDocument")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => setLinkSheetDialogOpen(true)}
+              >
+                <FileSpreadsheet className="size-4" aria-hidden />
+                {t("GoogleSheet.button")}
+              </Button>
+              <div className={HIDDEN_WHILE_EMPTY_CLASS}>{uploadMenu()}</div>
+            </div>
+          ) : isTasksView && canWriteProjectFolder ? (
+            <div
+              className={cn(
+                "hidden items-center gap-2 @2xl:flex",
+                HIDDEN_WHILE_EMPTY_CLASS,
+              )}
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={createDocument}
+              >
+                <FileText className="size-4" aria-hidden />
+                {tDocuments("newDocument")}
+              </Button>
+              {uploadMenu()}
+            </div>
+          ) : null
+        }
+        search={
+          isWorkspaceView ? (
+            // The catalog owns its query, so it renders its field in here. A
+            // field of the page's own would be a second search box over one
+            // list, which is the duplication this tab was merged to remove.
+            <div ref={setSearchSlot} className="contents" />
+          ) : (
+            <div className={cn("contents", HIDDEN_ON_FIRST_USE_CLASS)}>
+              <PageSearchField
+                inHeader
+                placeholder={
+                  isTasksView
+                    ? t("tasksSearchPlaceholder")
+                    : t("searchPlaceholder")
+                }
+                value={searchQuery}
+                loading={
+                  isTasksView ? tasksSearchPending : recentsSearchPending
+                }
+                onValueChange={handleSearchChange}
+              />
+            </div>
+          )
+        }
+        menu={
+          isWorkspaceView ? (
+            // Phone only: New folder and the other create controls share one
+            // overflow menu. Upload stays the FAB, the thumb-reach create
+            // control every list uses.
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
-                  size="sm"
+                  size="icon"
                   variant="ghost"
-                  className="text-muted-foreground hover:text-foreground gap-1.5"
-                  onClick={openCreateFolderDialog}
+                  className="@2xl:hidden"
+                  aria-label={t("moreActions")}
+                  data-testid="files-mobile-actions"
+                >
+                  <MoreHorizontal className="size-4" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  onSelect={openCreateFolderDialog}
+                  data-testid="files-mobile-create-folder"
                 >
                   <FolderPlus className="size-4" aria-hidden />
                   {t("createFolder")}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-foreground gap-1.5"
-                  onClick={createDocument}
-                >
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={createDocument}>
                   <FileText className="size-4" aria-hidden />
                   {tDocuments("newDocument")}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-foreground gap-1.5"
-                  onClick={() => setLinkSheetDialogOpen(true)}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => setLinkSheetDialogOpen(true)}
+                  data-testid="files-mobile-link-sheet"
                 >
                   <FileSpreadsheet className="size-4" aria-hidden />
                   {t("GoogleSheet.button")}
-                </Button>
-                {/* One Upload: files or a whole folder. A file input picks
-                    one or the other, never both, so the menu asks first.
-                    Dropping either on the list works too. */}
-                <DropdownMenu>
-                  {/* A real button: a label over a hidden input never gets
-                      keyboard focus, so Tab skipped Upload. */}
-                  <DropdownMenuTrigger asChild disabled={uploading}>
-                    <Button
-                      type="button"
-                      disabled={uploading}
-                      size="sm"
-                      className="gap-1.5"
-                    >
-                      <Upload className="size-4" aria-hidden />
-                      {uploading
-                        ? t("uploadingProgress", { progress: uploadProgress })
-                        : t("uploadButton")}
-                      <ChevronDown className="size-4" aria-hidden />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={openFilePicker}>
-                      <FileUp className="size-4" aria-hidden />
-                      {t("uploadFilesOption")}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => folderInputRef.current?.click()}
-                    >
-                      <FolderUp className="size-4" aria-hidden />
-                      {t("uploadFolderOption")}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            )}
-            {!isTasksView && isRecentsView && (
-              <div className="hidden items-center gap-2 @2xl:flex">
-                <PageSearchField
-                  className="w-64 max-w-full"
-                  inputClassName="h-8"
-                  placeholder={t("searchPlaceholder")}
-                  value={searchQuery}
-                  onValueChange={handleSearchChange}
-                />
-                {recentsTagFilter}
-              </div>
-            )}
-            {/* Tasks only. The Workspace tab is the catalog, which orders by
-                relevance or recency and is not what this control drives — it
-                sorted the folder strip that used to sit above it. A sort control
-                that does not reorder the list under it is exactly the kind of
-                thing this tab was merged to remove. */}
-            {isTasksView ? filesSortControl : null}
-            {filesViewModeSwitch}
-          </div>
-        </div>
-
-        {isTasksView ? (
-          <nav
-            className="app-scrollbar text-muted-foreground flex items-center gap-1 overflow-x-auto text-sm"
-            aria-label={t("breadcrumbNavLabel")}
-          >
-            {/* Same root crumb as the browse trail. The tasks view keeps it at
-            every depth: its tab is the workspace tab, which is already
-            selected here, so this is the only control that leaves the tasks
-            list for the file root. */}
-            <button
-              type="button"
-              onClick={navigateToWorkspaceRoot}
-              className="press hover:text-foreground whitespace-nowrap transition-colors"
-              title={t("workspaceTab")}
-            >
-              {t("workspaceTab")}
-            </button>
-            {tasksBreadcrumbs.map((crumb, index) => (
-              <span key={index} className="flex shrink-0 items-center gap-1">
-                <ChevronRight className="size-4" aria-hidden />
-                <button
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : isTasksView ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
                   type="button"
-                  onClick={crumb.onClick}
-                  className={cn(
-                    "press hover:text-foreground whitespace-nowrap transition-colors",
-                    index === tasksBreadcrumbs.length - 1 &&
-                      "text-foreground font-medium",
-                  )}
-                  title={crumb.label}
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t("moreActions")}
+                  data-testid="tasks-mobile-actions"
+                  className="relative @2xl:hidden"
                 >
-                  {crumb.label}
-                </button>
-              </span>
-            ))}
-          </nav>
-        ) : null}
-      </div>
-
-      {isTasksView && (
-        <div
-          className="mb-6 flex items-center gap-2 @2xl:hidden"
-          data-testid="tasks-mobile-toolbar"
-        >
-          <PageSearchField
-            className="min-w-0 flex-1"
-            placeholder={t("tasksSearchPlaceholder")}
-            value={searchQuery}
-            onValueChange={handleSearchChange}
-          />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                size="icon"
-                variant="outline"
-                aria-label={t("moreActions")}
-                data-testid="tasks-mobile-actions"
-                className="relative"
-              >
-                <MoreHorizontal className="size-4" aria-hidden />
-                {assigneeIdParam !== null ||
-                projectIdParam !== null ||
-                taskIdParam !== null ? (
-                  <span
-                    aria-hidden
-                    className="absolute top-1 right-1 size-1.5 rounded-full bg-foreground ring-2 ring-background"
-                  />
+                  <MoreHorizontal className="size-4" aria-hidden />
+                  {assigneeIdParam !== null ||
+                  projectIdParam !== null ||
+                  taskIdParam !== null ? (
+                    <span
+                      aria-hidden
+                      className="absolute top-1 right-1 size-1.5 rounded-full bg-foreground ring-2 ring-background"
+                    />
+                  ) : null}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {canWriteProjectFolder ? (
+                  <>
+                    <DropdownMenuItem
+                      onSelect={createDocument}
+                      data-testid="tasks-mobile-new-document"
+                    >
+                      <FileText className="size-4" aria-hidden />
+                      {tDocuments("newDocument")}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
                 ) : null}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {canWriteProjectFolder ? (
-                <>
-                  <DropdownMenuItem
-                    onSelect={createDocument}
-                    data-testid="tasks-mobile-new-document"
-                  >
-                    <FileText className="size-4" aria-hidden />
-                    {tDocuments("newDocument")}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                </>
-              ) : null}
-              <DriveSortMenuItems
-                value={filesSortSelection}
-                onChange={handleFilesSortChange}
-                surface={filesSortSurface}
-                labels={filesSortLabels}
-                testIdPrefix="tasks-mobile-sort"
-              />
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => setTasksFilterSheetOpen(true)}
-                data-testid="tasks-mobile-filter"
-              >
-                <ListFilter className="size-4" aria-hidden />
-                {t("filterTitle")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      )}
+                <DriveSortMenuItems
+                  value={filesSortSelection}
+                  onChange={handleFilesSortChange}
+                  surface={filesSortSurface}
+                  labels={filesSortLabels}
+                  testIdPrefix="tasks-mobile-sort"
+                />
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => setTasksFilterSheetOpen(true)}
+                  data-testid="tasks-mobile-filter"
+                >
+                  <ListFilter className="size-4" aria-hidden />
+                  {t("filterTitle")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null
+        }
+        filters={
+          isWorkspaceView ? (
+            <div ref={setFiltersSlot} className="contents" />
+          ) : isTasksView ? (
+            <>
+              <div className="hidden @2xl:block">
+                <DriveTasksFilters
+                  activeOrganizationId={activeOrganizationId}
+                  assigneeId={assigneeIdParam}
+                  projectId={effectiveProjectId}
+                  taskId={taskIdParam}
+                  selectedProject={selectedProject}
+                  selectedTask={selectedTask}
+                  labels={driveTasksFilterLabels}
+                  hideMobileTrigger
+                  sheetOpen={tasksFilterSheetOpen}
+                  onSheetOpenChange={setTasksFilterSheetOpen}
+                />
+              </div>
+              {/* Tasks only. The Workspace tab is the catalog, which orders by
+                  relevance or recency and is not what this control drives — it
+                  sorted the folder strip that used to sit above it. A sort control
+                  that does not reorder the list under it is exactly the kind of
+                  thing this tab was merged to remove. */}
+              {filesSortControl}
+            </>
+          ) : (
+            <div className={cn("contents", HIDDEN_ON_FIRST_USE_CLASS)}>
+              {recentsTagFilter}
+            </div>
+          )
+        }
+        views={filesViewModeSwitch}
+      />
 
-      {!isTasksView && isRecentsView && (
-        <div className="mb-6 flex items-center gap-2 @2xl:hidden">
-          <PageSearchField
-            // Fill the stacked row up to Tags on a tablet, as Projects does.
-            className="min-w-0 flex-1 sm:max-w-none"
-            placeholder={t("searchPlaceholder")}
-            value={searchQuery}
-            onValueChange={handleSearchChange}
-          />
-          {recentsTagFilter}
-        </div>
-      )}
+      {isTasksView ? (
+        <nav
+          className="app-scrollbar text-muted-foreground flex items-center gap-1 overflow-x-auto pb-4 text-sm"
+          aria-label={t("breadcrumbNavLabel")}
+        >
+          {/* Same root crumb as the browse trail. The tasks view keeps it at
+          every depth: its tab is the workspace tab, which is already
+          selected here, so this is the only control that leaves the tasks
+          list for the file root. */}
+          <button
+            type="button"
+            onClick={navigateToWorkspaceRoot}
+            className="press hover:text-foreground whitespace-nowrap transition-colors"
+            title={t("workspaceTab")}
+          >
+            {t("workspaceTab")}
+          </button>
+          {tasksBreadcrumbs.map((crumb, index) => (
+            <span key={index} className="flex shrink-0 items-center gap-1">
+              <ChevronRight className="size-4" aria-hidden />
+              <button
+                type="button"
+                onClick={crumb.onClick}
+                className={cn(
+                  "press hover:text-foreground whitespace-nowrap transition-colors",
+                  index === tasksBreadcrumbs.length - 1 &&
+                    "text-foreground font-medium",
+                )}
+                title={crumb.label}
+              >
+                {crumb.label}
+              </button>
+            </span>
+          ))}
+        </nav>
+      ) : null}
 
       {isRecentsView ? (
         <DriveRecentsPanel
           driveStore={driveStore}
           searchQuery={debouncedSearchQuery}
+          onClearSearch={clearSearch}
           tagLabelIds={driveNavQuery.tags}
           viewMode={layoutMode}
           onOpenMoveDialog={openMoveDialog}
@@ -1959,84 +1963,75 @@ function DrivePageWorkspace({
       ) : loading ? (
         <DriveListSkeleton viewMode={layoutMode} />
       ) : isTasksEmptyError ? (
-        <div
-          className={cn(
-            "bg-card-background flex flex-col items-center justify-center overflow-hidden rounded-xl px-4 py-12 text-center text-sm",
-            PROJECTS_LIST_CARD_MIN_H_CLASS,
-          )}
-          role="alert"
-        >
-          <p>{t("loadTasksError")}</p>
-          <Button
-            type="button"
-            className="mt-3"
-            variant="outline"
-            size="sm"
-            onClick={() => void tasksQuery.refetch()}
-          >
-            {t("Files.retry")}
-          </Button>
-        </div>
+        <PageEmpty
+          kind="error"
+          title={t("loadTasksError")}
+          description={t("loadErrorDescription")}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void tasksQuery.refetch()}
+            >
+              {t("Files.retry")}
+            </Button>
+          }
+        />
       ) : emptyState ? (
-        <div
-          className={cn(
-            "bg-card-background flex flex-col items-center justify-center overflow-hidden rounded-xl px-4 py-12 text-center",
-            PROJECTS_LIST_CARD_MIN_H_CLASS,
-          )}
-        >
-          <div className="max-w-sm">
-            <h2 className="text-foreground text-lg font-semibold">
-              {isTasksView
-                ? searchQuery
-                  ? t("tasksNoMatchTitle")
-                  : t("tasksEmptyTitle")
-                : searchQuery
-                  ? t("noMatchTitle")
-                  : t("emptyTitle")}
-            </h2>
-            <p className="text-muted-foreground mt-2 text-sm">
-              {isTasksView
-                ? searchQuery
-                  ? t("tasksNoMatchDescription")
-                  : t("tasksEmptyDescription")
-                : searchQuery
-                  ? t("noMatchDescription")
-                  : t("emptyDescription")}
-            </p>
-            {canWriteProjectFolder && !searchQuery ? (
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  className="gap-1.5"
-                  disabled={uploading}
-                  onClick={openFilePicker}
-                >
-                  <Upload className="size-4" aria-hidden />
-                  {t("uploadButton")}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="gap-1.5"
-                  onClick={createDocument}
-                >
-                  <FileText className="size-4" aria-hidden />
-                  {tDocuments("newDocument")}
-                </Button>
-              </div>
-            ) : null}
+        searchQuery ? (
+          <PageEmpty
+            kind="none"
+            title={tSearch("noMatches")}
+            description={tSearch("noMatchesDescription", {
+              query: searchQuery.trim(),
+            })}
+            action={
+              <Button type="button" variant="outline" onClick={clearSearch}>
+                {tSearch("clear")}
+              </Button>
+            }
+          />
+        ) : (
+          <div data-files-empty={canWriteProjectFolder ? "" : undefined}>
+            <PageEmpty
+              kind="first"
+              icon={FolderOpen}
+              title={t("tasksEmptyTitle")}
+              description={t("tasksEmptyDescription")}
+              action={
+                canWriteProjectFolder ? (
+                  <>
+                    {uploadMenu(true)}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={createDocument}
+                    >
+                      <FileText aria-hidden />
+                      {tDocuments("newDocument")}
+                    </Button>
+                  </>
+                ) : null
+              }
+            />
           </div>
-        </div>
+        )
       ) : hasItems ? (
         <div
-          className={driveItemsPanelClass(layoutMode, { fillsThePage: true })}
+          className={cn("relative", driveItemsPanelClass(layoutMode))}
           data-testid={
             layoutMode === "grid" ? "files-layout-grid" : "files-layout-list"
           }
         >
-          <div className={driveItemsListClass(layoutMode)}>
+          <SearchResultsLoadingBar
+            loading={isTasksView && tasksSearchPending}
+          />
+          <div
+            className={cn(
+              driveItemsListClass(layoutMode),
+              searchResultsClass(isTasksView && tasksSearchPending),
+            )}
+          >
             {exploreItems.map((item) => {
               if (item.kind === "tasks-root") {
                 return (
@@ -2494,7 +2489,7 @@ function DrivePageWorkspace({
        * The catalog. It is the Workspace tab, not a section of it.
        *
        * Every file in the workspace, searchable and filterable, with the search
-       * box directly under the tabs and the first file row immediately below
+       * box in the page header and the first file row immediately below
        * it. It used to render *beneath* a folder grid that owned the top of the
        * page, so the reader met two navigation models stacked on one screen and
        * picked neither.
@@ -2508,6 +2503,7 @@ function DrivePageWorkspace({
           store={allFilesStore}
           viewMode={layoutMode}
           isMobile={isMobile}
+          headerSlots={{ search: searchSlot, filters: filtersSlot }}
           // Global search's "See all files" arrives with the query already
           // typed; dropping it made the reader type it a second time.
           initialQuery={searchParams.get("q") ?? ""}
@@ -2525,27 +2521,16 @@ function DrivePageWorkspace({
           // leaves the eye. Same handlers, so they land in the folder shown.
           emptyActions={
             <>
+              {uploadMenu(true)}
               <Button
                 type="button"
-                size="sm"
-                className="gap-1.5"
-                disabled={uploading}
-                onClick={openFilePicker}
-              >
-                <Upload className="size-4" aria-hidden />
-                {t("uploadButton")}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
                 variant="outline"
-                className="gap-1.5"
                 onClick={(event) => {
                   folderDialogOpenerRef.current = event.currentTarget;
                   openCreateFolderDialog();
                 }}
               >
-                <FolderPlus className="size-4" aria-hidden />
+                <FolderPlus aria-hidden />
                 {t("emptyNewFolder")}
               </Button>
             </>
@@ -2679,6 +2664,9 @@ function DrivePageWorkspace({
             onChange={(e) => setNewFolderName(e.target.value)}
             placeholder={t("folderName")}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                return;
+              }
               if (e.key === "Enter") {
                 e.preventDefault();
                 void handleCreateFolder();

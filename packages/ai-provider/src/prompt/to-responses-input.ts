@@ -32,7 +32,7 @@ type FilePartData = SharedV4FileData | Uint8Array | string | URL;
 
 type UnwrappedFileData = Uint8Array | string | URL;
 
-export type OpenRouterResponsesInputMessage = {
+type OpenRouterResponsesInputMessage = {
   type: "message";
   role: string;
   content: Array<
@@ -413,10 +413,6 @@ function toDataUrl(
       return data;
     }
     return `data:${part.mediaType};base64,${data}`;
-  }
-
-  if (data instanceof URL) {
-    return data.toString();
   }
 
   throw invalidFilePartError(

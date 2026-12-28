@@ -37,8 +37,10 @@ import {
 } from "@/schemas/project-seo.schema";
 import { type NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.schema";
 import { AUDIT_PERFORMANCE_KIND } from "@/schemas/seo-audit-performance.schema";
+import { seoDerivedSearchConsoleResultSchema } from "@/schemas/seo-derived.schema";
 import { seoAuditSearchConsoleAccessSchema } from "@/schemas/seo-task-indexing.schema";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { inRequest } from "@/test/in-request";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
 import {
   focusedRankingsReport,
@@ -48,6 +50,7 @@ import {
   serpRead,
   siteStrategyReport,
 } from "@/test-fixtures/project-seo";
+import derivedFixture from "@/test-fixtures/seo-derived-search-console.json";
 import { searchConsoleToolDescriptors } from "@/test-fixtures/seo-search-console";
 import {
   createTaskScheduleTestApp,
@@ -62,7 +65,10 @@ import {
   recordNativeSeoMetrics,
   updateProjectSeoScope,
 } from "./project-seo.service";
-import { seoCheckSummary } from "./project-seo-check-summary";
+import {
+  seoCheckSummary,
+  seoCheckSummarySchema,
+} from "./project-seo-check-summary";
 import {
   importProjectSeoAudit,
   reconcileProjectSeoTaskFile,
@@ -88,12 +94,14 @@ import {
   SEO_RUN_DIFF_BASELINES,
 } from "./project-seo-run-diff-baselines";
 import { saveProjectSeoBrandTerms } from "./project-seo-settings.service";
+import { SEO_MULTI_PAGE_REPORT_MAX_BYTES } from "./project-seo-store";
 import { acknowledgeSeoReview } from "./seo-action-reviews";
 import { getSeoBrief } from "./seo-audit-brief.service";
 import {
   connectionVersion,
   resolveSeoStatisticsIntegration,
 } from "./seo-connections.service";
+import { claimSeoDerived, recordSeoDerivedResult } from "./seo-derived-claims";
 import {
   readSeoReviewDismissals,
   setSeoReviewDismissed,
@@ -333,6 +341,22 @@ describe.skipIf(!enabled)(
       } finally {
         getEnv().SEO_ANALYSIS_DISPATCH_ENABLED = previous;
       }
+    });
+
+    it("puts the read's time per phase on the request event", async () => {
+      await inRequest(() => getProjectSeoWorkspace(actor));
+      const ms = expect.any(Number);
+      expect(coreLogEvents().at(-1)?.seoWorkspaceRead).toEqual({
+        accessMs: ms,
+        loadMs: ms,
+        parseMs: ms,
+        contextMs: ms,
+        projectionMs: ms,
+        actionsMs: ms,
+        performanceMs: ms,
+        rankingsMs: ms,
+        observations: expect.any(Number),
+      });
     });
 
     it("retains workspace context through nested statistics routes without a bot", async () => {
@@ -1019,6 +1043,11 @@ describe.skipIf(!enabled)(
         where: { id: link.taskId },
       });
       expect(task).toMatchObject({ status: "DRAFT", ownerId: userId });
+      expect(task.description).toContain(
+        "First verify what the searcher wants",
+      );
+      expect(task.description).toContain("homepage or FAQ");
+      expect(task.description).toContain("Never invent products");
       expect(task.description).toContain("Measured evidence");
       // An existing link is not a way around the private metrics read check.
       await expect(
@@ -1054,6 +1083,88 @@ describe.skipIf(!enabled)(
             observationId: newer,
             actionId: opportunity.id,
             idempotencyKey: "seo-opportunity-second",
+          })
+        ).taskId,
+      ).toBe(link.taskId);
+    });
+
+    it("links seo-bot's folded opportunity once, by a variant's id or its own", async () => {
+      const env = getEnv();
+      const dispatch = env.SEO_DERIVED_DISPATCH_ENABLED;
+      env.SEO_DERIVED_DISPATCH_ENABLED = true;
+      onTestFinished(() => {
+        env.SEO_DERIVED_DISPATCH_ENABLED = dispatch;
+      });
+      const connection = await prisma.seoConnection.create({
+        data: {
+          userId,
+          workspaceId,
+          provider: "search_console",
+          status: "ACTIVE",
+          composioAccountId: randomUUID(),
+          entityId: randomUUID(),
+          connectedAt: now,
+        },
+      });
+      onTestFinished(async () => {
+        await prisma.seoConnection.delete({ where: { id: connection.id } });
+      });
+      const page = await addProjectSeoPage(actor, {
+        url: SEO_TEST_PAGE,
+        relationship: "primary",
+      });
+      await recordNativeSeoMetrics(actor, {
+        ...metrics([page.url]),
+        provider: "search_console",
+        propertyId: derivedFixture.input.property,
+        channel: "organic",
+        observedAt: "2026-11-03T12:00:00.000Z",
+        queries: {
+          rowLimit: 250,
+          truncated: false,
+          rows: derivedFixture.input.rows,
+        },
+      });
+      const claim = await claimSeoDerived(vendorId, ["search_console"]);
+      expect(claim).not.toBeNull();
+      if (!claim) return;
+      await recordSeoDerivedResult(
+        vendorId,
+        claim.claimId,
+        seoDerivedSearchConsoleResultSchema.parse({
+          ...derivedFixture.result,
+          derivationId: claim.input.derivationId,
+          observedAt: claim.input.observedAt,
+        }),
+      );
+      const [kettle] = derivedFixture.result.opportunities;
+      const workspace = await getProjectSeoWorkspace(actor, {
+        pageId: page.id,
+      });
+      const observationId = workspace.searchQueries?.observationId ?? "";
+      // An earlier test's linked opportunity stays listed beside seo-bot's.
+      expect(workspace.actions.map((row) => row.id)).toEqual(
+        expect.arrayContaining(
+          derivedFixture.result.opportunities.map((row) => row.id),
+        ),
+      );
+      const byAlias = {
+        observationId,
+        actionId: kettle.aliasIds[0],
+        idempotencyKey: "seo-derived-alias",
+      };
+      const link = await createProjectSeoActionTask(actor, byAlias);
+      // A retry with the same key gets the same Task.
+      expect((await createProjectSeoActionTask(actor, byAlias)).taskId).toBe(
+        link.taskId,
+      );
+      // The opportunity's own id is the same work: no second Task.
+      expect(
+        (
+          await createProjectSeoActionTask(actor, {
+            observationId,
+            actionId: kettle.id,
+            idempotencyKey: "seo-derived-canonical",
           })
         ).taskId,
       ).toBe(link.taskId);
@@ -2289,7 +2400,7 @@ describe.skipIf(!enabled)(
           scopeUrls: [page.url],
           skipped: false,
         });
-        expect(imported.checkSummary).toEqual(
+        expect(seoCheckSummarySchema.parse(imported.checkSummary)).toEqual(
           seoCheckSummary(imported.payload, new Set([page.url])),
         );
       } finally {
@@ -3202,7 +3313,7 @@ describe.skipIf(!enabled)(
       ).toBe(true);
     });
 
-    it("recovers a failed full audit from its original report above 2 MiB", async () => {
+    it("recovers a full audit at the multi-page byte limit and rejects an extra byte", async () => {
       const task = await prisma.task.create({
         data: {
           name: "Completed full audit",
@@ -3230,7 +3341,10 @@ describe.skipIf(!enabled)(
           },
         },
       });
-      const body = JSON.stringify(legacyReport()).padEnd(3 * 1024 * 1024);
+      const json = JSON.stringify(legacyReport());
+      const body =
+        json +
+        " ".repeat(SEO_MULTI_PAGE_REPORT_MAX_BYTES - Buffer.byteLength(json));
       const file = await prisma.taskFile.create({
         data: {
           taskId: task.id,
@@ -3246,7 +3360,7 @@ describe.skipIf(!enabled)(
       // Enforce the streaming limit even if the stored file size is too small.
       await expect(
         importProjectSeoAudit(actor, input, {
-          fetchImpl: async () => new Response(body.padEnd(8 * 1024 * 1024 + 1)),
+          fetchImpl: async () => new Response(body + " "),
         }),
       ).rejects.toMatchObject({
         message: "The SEO report exceeds the import limit",
@@ -3586,9 +3700,61 @@ describe.skipIf(!enabled)(
         },
       });
       const base = legacyReport();
+      const sourceRecord = "a".repeat(64);
+      const waterfall = {
+        requests: [
+          {
+            startMs: 1.25,
+            endMs: 22.5,
+            resourceType: "Script",
+            transferBytes: 1024,
+          },
+          { startMs: 20, endMs: 42, resourceType: "Other" },
+        ],
+        omitted: 2,
+      };
+      const insights = [
+        {
+          id: "unused-javascript",
+          title: "Code the first screen did not use",
+          detail: "Lighthouse estimates 4.0 KiB of potential transfer savings.",
+          action:
+            "Load unused code later, then check that the controls still work.",
+        },
+      ];
       const body = JSON.stringify({
         ...base,
         speed: {
+          desktop: {
+            lab: {
+              runs: 1,
+              ok: 1,
+              median: { lcp: 7400, cls: 0, fcp: null, tbt: null, si: null },
+              lighthouse: "13.6.0",
+              sourceRefs: [
+                {
+                  record: sourceRecord,
+                  port: "psi",
+                  request: {
+                    port: "psi",
+                    url: base.request.url,
+                    device: "desktop",
+                  },
+                  outcome: { kind: "ok", status: 200 },
+                },
+              ],
+              pageSpeed: {
+                sourceRecord,
+                waterfall,
+                insights,
+                scores: { performance: 72 },
+              },
+            },
+            field: {
+              none: "Not checked: public worker excluded CrUX",
+              failed: true,
+            },
+          },
           mobile: {
             lab: {
               none: "Not checked: public worker excluded PageSpeed Insights",
@@ -3646,6 +3812,12 @@ describe.skipIf(!enabled)(
       expect(latest.pageSpeed?.[0]).toMatchObject({
         lab: { status: "not_checked" },
         field: { status: "not_checked" },
+      });
+      expect(
+        latest.pageSpeed?.find((row) => row.device === "desktop")?.lab,
+      ).toMatchObject({
+        status: "measured",
+        pageSpeed: { waterfall, insights },
       });
       expect(latest.pageSpeedRecoveryFileId).toBeUndefined();
     });
@@ -4029,7 +4201,7 @@ describe.skipIf(!enabled)(
       const first = await put(0, true);
       for (let i = 1; i <= SEO_RUN_DIFF_BASELINES; i++) await put(i, false);
       const recent = await put(SEO_RUN_DIFF_BASELINES + 1, true);
-      const rows = await loadSeoRunDiffBaselines(
+      const { baselines: rows } = await loadSeoRunDiffBaselines(
         { projectId, pageIds: { has: page.id } },
         [recent],
         1,
@@ -4073,16 +4245,45 @@ describe.skipIf(!enabled)(
           observedAt: new Date("2026-10-01T00:00:00Z"),
         })),
       });
+      // Past the list too, and unreadable: the history leaves it out.
+      const unreadable = "2026-09-03T09:00:00.000Z";
+      await prisma.projectSeoObservation.create({
+        data: {
+          projectId,
+          source: "seo_coworker",
+          kind: "rankings",
+          sourceKey: randomUUID(),
+          pageIds: [page.id],
+          artifactHash: "rank-history",
+          payload: { kind: "rankings", observedAt: unreadable },
+          observedAt: new Date(unreadable),
+        },
+      });
       const newest = await storeResult(
         page.id,
         rankingsPayload(page.url, "2026-11-01T09:00:00.000Z", { position: 2 }),
       );
+      using parse = vi.spyOn(publicSeoPayloadSchema, "safeParse");
       const workspace = await getProjectSeoWorkspace(actor, {
         pageId: page.id,
       });
       expect(workspace.observations.some((row) => row.id === older[0].id)).toBe(
         false,
       );
+      // The run-diff baselines load the older results too: the history takes their parse, an unreadable one included.
+      for (const observedAt of [
+        "2026-09-01T09:00:00.000Z",
+        "2026-09-02T09:00:00.000Z",
+        unreadable,
+      ])
+        expect(
+          parse.mock.calls.filter(
+            ([payload]) =>
+              (payload as { observedAt?: string } | null)?.observedAt ===
+              observedAt,
+          ),
+          observedAt,
+        ).toHaveLength(1);
       const row = workspace.keywords.find(
         (item) => item.observationId === newest.id,
       );
@@ -4095,6 +4296,45 @@ describe.skipIf(!enabled)(
         [older[0].id, 9],
         [older[1].id, 7],
         [newest.id, 2],
+      ]);
+    });
+
+    it("reads the rank history from the Reports the workspace load parsed", async () => {
+      const page = await addProjectSeoPage(actor, {
+        url: "https://example.test/rank-parse-once",
+        relationship: "primary",
+      });
+      const older = await storeResult(
+        page.id,
+        rankingsPayload(page.url, "2026-09-02T09:00:00.000Z", { position: 6 }),
+      );
+      const newest = await storeResult(
+        page.id,
+        rankingsPayload(page.url, "2026-11-02T09:00:00.000Z", { position: 3 }),
+      );
+      using parse = vi.spyOn(publicSeoPayloadSchema, "safeParse");
+      const workspace = await getProjectSeoWorkspace(actor, {
+        pageId: page.id,
+      });
+      const parsesOf = (observedAt: string) =>
+        parse.mock.calls.filter(
+          ([payload]) =>
+            (payload as { observedAt?: string } | null)?.observedAt ===
+            observedAt,
+        ).length;
+      // The history loads both results again; it takes the Reports the workspace load parsed.
+      expect(parsesOf("2026-09-02T09:00:00.000Z")).toBe(1);
+      expect(parsesOf("2026-11-02T09:00:00.000Z")).toBe(1);
+      expect(
+        workspace.keywords
+          .find((item) => item.observationId === newest.id)
+          ?.positionHistory?.map((point) => [
+            point.observationId,
+            point.position,
+          ]),
+      ).toEqual([
+        [older.id, 6],
+        [newest.id, 3],
       ]);
     });
 
@@ -4572,6 +4812,97 @@ describe.skipIf(!enabled)(
         },
       };
     }
+    it("imports the Task strategy from GA4 only for readers of its source Task", async () => {
+      const { sharedWorkspaceId, sharedProjectId, requester, page, close } =
+        await sharedAuditProject();
+      try {
+        const task = await prisma.task.create({
+          data: {
+            name: "Completed Analytics strategy",
+            workspaceId: sharedWorkspaceId,
+            ownerId: userId,
+            projectId: sharedProjectId,
+            status: "COMPLETED",
+            visibility: "PUBLIC",
+            assigneeId: coworkerId,
+          },
+        });
+        const start = { ...legacyReport(), request: { url: page.url } };
+        const summary = "The guide received 12 sessions.";
+        const report = JSON.stringify({
+          kind: "site",
+          rulebookVersion: start.rulebookVersion,
+          pages: [start],
+          taskAnalyticsPlan: task.id,
+          recommendedPlan: {
+            pageUrl: page.url,
+            action: "Improve the guide",
+            why: summary,
+            summary,
+            nextCheck: "Compare the next period.",
+          },
+        });
+        const file = await prisma.taskFile.create({
+          data: {
+            taskId: task.id,
+            name: `seo-report-${task.id}.json`,
+            fileUrl: `https://seo-test.public.blob.vercel-storage.com/tasks/${task.id}/report.json`,
+            mimeType: "application/json",
+            size: BigInt(Buffer.byteLength(report)),
+            uploadedByCoworkerId: coworkerId,
+          },
+        });
+        const importPlan = () =>
+          importProjectSeoAudit(
+            requester,
+            { taskId: task.id, fileId: file.id },
+            { fetchImpl: async () => new Response(report) },
+          );
+        await expect(importPlan()).rejects.toThrow(/Analytics plan/);
+        expect(
+          await prisma.projectSeoObservation.count({
+            where: { sourceTaskId: task.id },
+          }),
+        ).toBe(0);
+        await prisma.projectSeoAnalysis.create({
+          data: {
+            projectId: sharedProjectId,
+            idempotencyKey: randomUUID(),
+            requestHash: "analytics-plan",
+            kind: "audit_full",
+            status: "completed",
+            taskId: task.id,
+            pageIds: [page.id],
+            requestedBy: userId,
+            request: {
+              pageUrls: [page.url],
+              countryCode: "US",
+              languageCode: "en",
+              analyticsAccess: {
+                propertyId: "properties/123",
+                connectionVersion: "a".repeat(64),
+              },
+            },
+          },
+        });
+        const imported = await importPlan();
+        expect(JSON.stringify(imported.payload)).not.toContain(summary);
+        const colleague = { ...requester, userId: otherId };
+        const plan = async (includeTaskPlans: boolean) =>
+          (
+            await getProjectSeoWorkspace(colleague, {}, { includeTaskPlans })
+          ).observations.find((r) => r.id === imported.id)?.auditPlan;
+        expect(await plan(true)).toMatchObject({ summary });
+        expect(await plan(false)).toBeUndefined();
+        await prisma.task.update({
+          where: { id: task.id },
+          data: { archivedAt: now },
+        });
+        expect(await plan(true)).toBeUndefined();
+      } finally {
+        await close();
+      }
+    });
     it("imports the Task strategy for organization members and withdraws it when the source is archived", async () => {
       const { sharedWorkspaceId, sharedProjectId, requester, page, close } =
         await sharedAuditProject();

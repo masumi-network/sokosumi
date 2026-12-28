@@ -5,9 +5,9 @@ import {
   MIN_GOOD_COWORKER_OUTPUT_TEXT_CHARS,
 } from "../coworker-agent-error.js";
 
-export type CommitGateRetryReason = "agent-error" | "short-tail";
+type CommitGateRetryReason = "agent-error" | "short-tail";
 
-export interface CommitGateOptions {
+interface CommitGateOptions {
   onRetryNeeded: (
     reason: CommitGateRetryReason,
   ) => Promise<ReadableStream<LanguageModelV4StreamPart> | null>;

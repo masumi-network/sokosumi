@@ -15,6 +15,7 @@ import {
 import { waitUntil } from "@vercel/functions";
 import { Drive, type NetworkPolicy, Sandbox } from "@vercel/sandbox";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
+import { isGuestTurn } from "@/helpers/soko-bot-owner";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import {
@@ -25,11 +26,15 @@ import {
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   cancelStoredTurn,
+  InProcessSokoBotRuntime,
   inspectStoredSession,
   resetStoredSession,
   streamStoredEvents,
 } from "@/lib/soko-bot/in-process-runtime";
-import { SANDBOX_RUNTIME_VERSION } from "@/lib/soko-bot/runtime-version";
+import {
+  IN_PROCESS_RUNTIME_VERSION,
+  SANDBOX_RUNTIME_VERSION,
+} from "@/lib/soko-bot/runtime-version";
 import {
   announceTurn,
   closeTurn,
@@ -37,6 +42,7 @@ import {
   RuntimeEventLog,
   runtimeEvent,
 } from "@/lib/soko-bot/turn-loop";
+import { sandboxCredentials } from "@/lib/vercel-sandbox-credentials";
 import { issueTurnToken } from "./turn-token";
 
 /** The runner lives on the VM's own disk, outside the bot's workspace. */
@@ -47,6 +53,7 @@ const SANDBOX_IMAGE = "vercel/sandbox/universal";
 /** EU: workspaces and VMs stay in Frankfurt, like the model routing. */
 const SANDBOX_REGION = "fra1";
 const SANDBOX_VCPUS = 2;
+const SANDBOX_DEADLINE_GRACE_MS = 60_000;
 
 /**
  * Private and link-local ranges: nothing inside our infrastructure. The
@@ -66,29 +73,6 @@ export function turnSandboxName(turnId: string): string {
 
 function workspaceDriveName(sokoBotId: string): string {
   return `soko-bot-${sokoBotId}`;
-}
-
-interface SandboxCredentials {
-  token: string;
-  teamId: string;
-  projectId: string;
-}
-
-/**
- * On Vercel the function's OIDC token authorizes sandbox calls; outside it
- * (local development) all three must be supplied explicitly.
- */
-function credentials(): SandboxCredentials | Record<never, never> {
-  const env = getEnv();
-  return env.VERCEL_SANDBOX_TOKEN &&
-    env.VERCEL_SANDBOX_TEAM_ID &&
-    env.VERCEL_SANDBOX_PROJECT_ID
-    ? {
-        token: env.VERCEL_SANDBOX_TOKEN,
-        teamId: env.VERCEL_SANDBOX_TEAM_ID,
-        projectId: env.VERCEL_SANDBOX_PROJECT_ID,
-      }
-    : {};
 }
 
 /** The public origin sandboxes call Core on. */
@@ -139,14 +123,48 @@ function networkPolicy(turnId: string, token: string): NetworkPolicy {
   };
 }
 
-/** Stops a turn's VM. A failed stop only costs the VM's remaining timeout. */
+/** A cutover obligation is complete when the VM is gone or its lifetime has elapsed. */
+export async function confirmTurnSandboxStopped(
+  turnId: string,
+  deadlineAt?: Date,
+): Promise<void> {
+  if (
+    deadlineAt &&
+    (await databaseNow()).getTime() >=
+      deadlineAt.getTime() + SANDBOX_DEADLINE_GRACE_MS
+  )
+    return;
+  const signal = AbortSignal.timeout(10_000);
+  let sandbox: Sandbox;
+  try {
+    sandbox = await Sandbox.get({
+      ...sandboxCredentials(),
+      name: turnSandboxName(turnId),
+      resume: false,
+      signal,
+    });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "response" in error &&
+      typeof error.response === "object" &&
+      error.response !== null &&
+      "status" in error.response &&
+      error.response.status === 404
+    )
+      return;
+    throw error;
+  }
+  const ended = ["stopped", "failed", "aborted"];
+  if (ended.includes(sandbox.status)) return;
+  const final = await sandbox.stop({ signal });
+  if (!ended.includes(final.status))
+    throw new Error("Sandbox stop is still pending");
+}
+
 export async function stopTurnSandbox(turnId: string): Promise<void> {
   try {
-    const sandbox = await Sandbox.get({
-      ...credentials(),
-      name: turnSandboxName(turnId),
-    });
-    await sandbox.stop();
+    await confirmTurnSandboxStopped(turnId);
   } catch (error) {
     // A turn's settlement or cancel request, or the launch in the background.
     recordCoreWarning(
@@ -169,13 +187,16 @@ export async function stopTurnSandbox(turnId: string): Promise<void> {
  */
 async function workspaceDrive(sokoBotId: string): Promise<Drive> {
   const drive = await Drive.getOrCreate({
-    ...credentials(),
+    ...sandboxCredentials(),
     name: workspaceDriveName(sokoBotId),
     region: SANDBOX_REGION,
   });
   const holder = drive.currentSandboxName;
   if (holder) {
-    const sandbox = await Sandbox.get({ ...credentials(), name: holder });
+    const sandbox = await Sandbox.get({
+      ...sandboxCredentials(),
+      name: holder,
+    });
     await sandbox.stop();
   }
   return drive;
@@ -192,7 +213,7 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
       turnId: input.turnId,
       sessionId,
       reconciliationLeaseToken: input.reconciliationLeaseToken,
-      expiresAt: turn.deadlineAt.getTime() + 60_000,
+      expiresAt: turn.deadlineAt.getTime() + SANDBOX_DEADLINE_GRACE_MS,
     });
     // A background run works on its own disk: the Drive attaches to one VM
     // at a time, and taking it would stop the chat's turn (or be stopped by
@@ -201,14 +222,16 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
     const background = Boolean(turn.parentTurnId);
     const drive = background ? null : await workspaceDrive(input.sokoBotId);
     const sandbox = await Sandbox.create({
-      ...credentials(),
+      ...sandboxCredentials(),
       name: turnSandboxName(input.turnId),
       image: SANDBOX_IMAGE,
       region: SANDBOX_REGION,
       resources: { vcpus: SANDBOX_VCPUS },
       timeout: Math.max(
-        60_000,
-        turn.deadlineAt.getTime() - (await databaseNow()).getTime() + 60_000,
+        SANDBOX_DEADLINE_GRACE_MS,
+        turn.deadlineAt.getTime() -
+          (await databaseNow()).getTime() +
+          SANDBOX_DEADLINE_GRACE_MS,
       ),
       networkPolicy: networkPolicy(input.turnId, token),
       ...(drive ? { mounts: { [SANDBOX_WORKSPACE]: drive } } : {}),
@@ -267,6 +290,17 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
  */
 export class SandboxSokoBotRuntime implements SokoBotRuntime {
   async createSession(input: RuntimeTurnInput): Promise<RuntimeTurnRef> {
+    // A guest turn gets no VM: no owner disk, shell, keys or setup commands.
+    const turn = await prisma.sokoBotTurn.findUnique({
+      where: { id: input.turnId },
+      select: {
+        askedByUserId: true,
+        sokoBot: { select: { userId: true } },
+        contextSnapshot: { select: { packet: true } },
+      },
+    });
+    if (!turn || isGuestTurn(turn))
+      return new InProcessSokoBotRuntime().createSession(input);
     const sessionId = input.sessionId ?? `sess_${randomUUID()}`;
     // The caller is answering a user; the VM starts in the background.
     waitUntil(runAsBackgroundWork(() => launch(sessionId, input)));
@@ -289,10 +323,11 @@ export class SandboxSokoBotRuntime implements SokoBotRuntime {
     // ends anything it started.
     const turn = await prisma.sokoBotTurn.findFirst({
       where: { eveSessionId: input.sessionId },
-      select: { id: true },
+      select: { id: true, runtimeVersion: true },
     });
     if (!turn) return;
-    waitUntil(runAsBackgroundWork(() => stopTurnSandbox(turn.id)));
+    if (turn.runtimeVersion !== IN_PROCESS_RUNTIME_VERSION)
+      waitUntil(runAsBackgroundWork(() => stopTurnSandbox(turn.id)));
     // The runner exits without reporting, so nothing else marks the session
     // idle and the reconciler never settles: a stopped background run stayed
     // CANCEL_REQUESTED until its six-hour deadline failed it.

@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { seoOverviewModel } from "./seo-overview-model";
 import {
   canDraftSeoAction,
@@ -29,7 +28,7 @@ export function useSeoActionFinding(
   action: ProjectSeoAction,
   model: SeoWorkspaceModel,
 ): string {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   const problem = seoOverviewModel(model.data).actionProblem(action);
   if (action.decision) return action.why;
   return problem
@@ -47,7 +46,8 @@ export function SeoActionTaskButton({
   model,
   className,
 }: {
-  action: ProjectSeoAction;
+  /** A page Action, or the site index Action of the private Search Console read. */
+  action: Pick<ProjectSeoAction, "id" | "observationId" | "taskId" | "status">;
   model: SeoWorkspaceModel;
   className?: string;
 }) {

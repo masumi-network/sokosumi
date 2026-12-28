@@ -39,7 +39,7 @@ export default async function AdminOrganizationDetailPage({
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-6xl px-4 py-2">
+      <div className="w-full py-2">
         <OrganizationDetailPanel
           detail={detail}
           initialMembersPage={initialMembersPage}

@@ -54,16 +54,17 @@ describe("SeoAgentOrb", () => {
     );
     const orb = screen.getByTestId("seo-agent-orb");
     expect(orb.tagName.toLowerCase()).toBe("button");
+    expect(orb.className).toContain("hit-area");
     expect(screen.queryByTestId("seo-agent-orb-quip")).toBeNull();
 
     fireEvent.click(orb);
     expect(screen.getByTestId("seo-agent-orb-quip")).toHaveTextContent(
-      "Eyes on #1",
+      "Ask me about a page",
     );
 
     fireEvent.click(orb);
     expect(screen.getByTestId("seo-agent-orb-quip")).toHaveTextContent(
-      "Spotted a quick win",
+      "Want a second look?",
     );
   });
 

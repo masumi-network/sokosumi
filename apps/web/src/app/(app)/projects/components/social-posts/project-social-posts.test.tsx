@@ -28,6 +28,7 @@ import {
   useSocialCompose,
 } from "@/app/social/components/social-compose-context";
 import { SOCIAL_POST_PROVIDERS } from "@/components/social-platform-filter";
+import { SEGMENTED_TABS_LIST_CLASS_NAME } from "@/components/ui/tabs";
 import { SocialProviderAvailabilityProvider } from "@/contexts/social-provider-availability-context";
 import { completeComposioAuthCallbackAction } from "@/lib/actions/composio/action";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
@@ -134,6 +135,7 @@ const MESSAGES: Record<string, string> = {
       ([key, value]) => [`quote.${key}`, value],
     ),
   ),
+  ...enMessages.App.Projects.SocialPosts.humanReview,
   ...enMessages.App.Projects.SocialPosts.thread,
   ...Object.fromEntries(
     Object.entries(enMessages.App.Projects.SocialPosts.thread).map(
@@ -1990,7 +1992,7 @@ describe("ProjectSocialPosts", () => {
     expect(refreshMock).toHaveBeenCalledOnce();
   });
 
-  it("sizes the tab row like Tasks: content-width pills, action on the right", () => {
+  it("puts the shared switch and the action in the page header, under one title", () => {
     render(
       <ProjectSocialPosts
         accounts={<p>Accounts panel</p>}
@@ -1999,28 +2001,20 @@ describe("ProjectSocialPosts", () => {
         connections={[buildConnection()]}
         posts={[FAILED_POST]}
         projectId={PROJECT_ID}
+        title="Social"
       />,
     );
 
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    const header = screen
+      .getByRole("heading", { level: 1, name: "Social" })
+      .closest("header");
     const tablist = screen.getByRole("tablist");
-    expect(tablist).toHaveClass(
-      "w-fit",
-      "bg-card-background",
-      "@max-[42rem]:w-full",
+    expect(tablist).toHaveClass(...SEGMENTED_TABS_LIST_CLASS_NAME.split(" "));
+    expect(header).toContainElement(tablist);
+    expect(header).toContainElement(
+      screen.getByRole("button", { name: "Page action" }),
     );
-    // A narrow row fits every tab as an icon instead of scrolling sideways.
-    expect(tablist).not.toHaveClass("max-sm:overflow-x-auto");
-    expect(tablist).not.toHaveClass("min-h-11", "flex-1");
-    expect(tablist.parentElement).toHaveClass(
-      "@container",
-      "min-w-0",
-      "flex-1",
-    );
-    expect(tablist.parentElement?.parentElement).toHaveClass("justify-between");
-    for (const tab of screen.getAllByRole("tab")) {
-      expect(tab).not.toHaveClass("min-h-11");
-    }
-    expect(screen.getByRole("button", { name: "Page action" })).toBeVisible();
   });
 
   it("opens a linked draft preview without changing the calendar tab", async () => {
@@ -6661,8 +6655,7 @@ describe("ProjectSocialPosts", () => {
           projectId: PROJECT_ID,
           connectionId: "ca-1",
           callbackProof: undefined,
-          pendingDataToken: undefined,
-          connectToken: undefined,
+          zernioConnectionId: undefined,
           offerChoice: true,
         });
         expect(within(dialog).getByLabelText("Text")).toHaveValue("Fixed copy");
@@ -10562,5 +10555,39 @@ describe("ProjectSocialPosts", () => {
     });
     expect(payload).not.toHaveProperty("socialConnectionId");
     expect(payload).not.toHaveProperty("text");
+  });
+
+  it("renders the Alexa-Approved badge on a single DRAFT post when humanReview is approved", () => {
+    const alexaApprovedDraft = buildPost({
+      id: "draft-alexa-approved",
+      status: "DRAFT",
+      scheduledAt: null,
+      threadPartCount: 1,
+      quotedPostId: null,
+      planning: {
+        id: "entry-alexa-1",
+        title: "Alexa reviewed draft",
+        format: "post",
+        humanReview: {
+          status: "approved",
+          reviewerName: "Alexa",
+          reviewedAt: "2026-12-14T12:00:00.000Z",
+        },
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[alexaApprovedDraft]}
+        projectId={PROJECT_ID}
+      />,
+      "?tab=drafts",
+    );
+
+    const row = screen.getByTestId("social-post-draft-alexa-approved");
+    expect(
+      within(row).getByTestId("social-post-alexa-approved"),
+    ).toHaveTextContent("Alexa-Approved");
   });
 });

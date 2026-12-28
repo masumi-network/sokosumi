@@ -5,16 +5,16 @@ import SwiftUI
 /// The String Catalog for a Soko Bot message's result cards (`ChatResults.xcstrings`, web `Components.ChatResults`).
 let chatResultsTable = "ChatResults"
 
-/// Web `ResultPreviews` under a Soko Bot message (row 38e1): reads the cards this viewer may see whenever the row
+/// Web `ResultPreviews` under a Soko Bot message: reads the cards this viewer may see whenever the row
 /// appears, says so while it reads or when the read failed, draws the cards, then the turn's footer.
 struct MessageResultPreviewsView: View {
   let descriptorIds: [String]
-  /// The settled turn whose approvals and Task buttons follow the cards (row 38's footer), if it has any.
+  /// The settled turn whose approvals and Task buttons follow the cards, if it has any.
   let footer: SokoBotTurnMetadata?
   let load: () async throws -> [Components.Schemas.ChatResultPreview]
-  /// Answers a project question card (row 38h1): the card's id and the picked project's.
+  /// Answers a project question card: the card's id and the picked project's.
   var select: ((String, String) async throws -> Void)?
-  /// Accepts or rejects a decision card's decision (row 38h2): the decision's id and the resolution.
+  /// Accepts or rejects a decision card's decision: the decision's id and the resolution.
   var resolveDecision: ((String, SokoBotDecision.Resolution) async throws -> Void)?
   @State private var state: ResultPreviewsLoad = .loading
   @State private var attempt = 0

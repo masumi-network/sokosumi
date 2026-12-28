@@ -63,6 +63,8 @@ interface TaskScheduleActionsProps {
    * everyone else keeps pause, resume, end, and edit.
    */
   canDeleteUnowned?: boolean;
+  /** In a list row: small icons where the list is wide, else all in the menu. */
+  inRow?: boolean;
   onChanged?: () => void;
   /**
    * Runs inside the transition of a pause or resume, before the request, so
@@ -70,6 +72,8 @@ interface TaskScheduleActionsProps {
    */
   onStateChanging?: (action: ScheduleToggleAction) => void;
 }
+
+const ROW_ICON_CLASS = "hidden size-8 @4xl/list:inline-flex";
 
 export type ScheduleToggleAction = Exclude<TaskScheduleStateAction, "end">;
 
@@ -91,6 +95,7 @@ export function TaskScheduleActions({
   projectOptions,
   canCreatePrivate,
   canDeleteUnowned = false,
+  inRow = false,
   onChanged,
   onStateChanging,
 }: TaskScheduleActionsProps) {
@@ -202,7 +207,23 @@ export function TaskScheduleActions({
     <div className="flex shrink-0 items-center gap-1">
       {isEnded ? null : (
         <>
-          {schedule.canRunNow ? (
+          {!schedule.canRunNow ? null : inRow ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={ROW_ICON_CLASS}
+                  aria-label={tActions("runNow")}
+                  onClick={handleRunNow}
+                  disabled={isPending}
+                >
+                  <Zap aria-hidden />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{tActions("runNow")}</TooltipContent>
+            </Tooltip>
+          ) : (
             <Button
               variant="outline"
               size="sm"
@@ -212,13 +233,13 @@ export function TaskScheduleActions({
               <Zap aria-hidden />
               {tActions("runNow")}
             </Button>
-          ) : null}
+          )}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-10 md:size-8"
+                className={inRow ? ROW_ICON_CLASS : "size-10 md:size-8"}
                 aria-label={tActions(isActive ? "pause" : "resume")}
                 onClick={() => handleStateAction(isActive ? "pause" : "resume")}
                 disabled={isPending}
@@ -247,6 +268,22 @@ export function TaskScheduleActions({
         <DropdownMenuContent align="end" className="w-56">
           {isEnded ? null : (
             <>
+              {inRow && schedule.canRunNow ? (
+                <DropdownMenuItem onSelect={handleRunNow}>
+                  <Zap aria-hidden />
+                  {tActions("runNow")}
+                </DropdownMenuItem>
+              ) : null}
+              {inRow ? (
+                <DropdownMenuItem
+                  onSelect={() =>
+                    handleStateAction(isActive ? "pause" : "resume")
+                  }
+                >
+                  {isActive ? <Pause aria-hidden /> : <Play aria-hidden />}
+                  {tActions(isActive ? "pause" : "resume")}
+                </DropdownMenuItem>
+              ) : null}
               {schedule.canEditPlan ? (
                 <DropdownMenuItem
                   onSelect={() => {

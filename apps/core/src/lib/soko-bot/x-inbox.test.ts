@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  onlyOwnerAndBot,
-  type XInboxEntry,
-  xDmToolKind,
-  xInboxEntries,
-  xInboxMessageDetail,
-  xInboxMessages,
-} from "./x-inbox";
+import type { KeptInboxEntry } from "./kept-inbox";
+import { onlyOwnerAndBot, X_INBOX, xDmToolKind } from "./x-inbox";
 
 describe("onlyOwnerAndBot", () => {
   const who = { ownerId: "owner", sokoBotId: "bot" };
@@ -73,7 +67,7 @@ const entry = (
   createdAt: string,
   fromOwner = false,
   conversationId = "1-2",
-): XInboxEntry => ({
+): KeptInboxEntry => ({
   id,
   conversationId,
   from: fromOwner ? "Owner (@owner)" : "Ruth Weber (@ruthw)",
@@ -91,13 +85,13 @@ describe("xInboxEntries", () => {
       ],
     };
     expect(
-      xInboxEntries(cursor, new Date("2026-11-26T08:00:00.000Z")).map(
+      X_INBOX.entries(cursor, new Date("2026-11-26T08:00:00.000Z")).map(
         (kept) => kept.id,
       ),
     ).toEqual(["new"]);
-    expect(xInboxEntries(cursor, new Date("2026-11-28T08:00:00.000Z"))).toEqual(
-      [],
-    );
+    expect(
+      X_INBOX.entries(cursor, new Date("2026-11-28T08:00:00.000Z")),
+    ).toEqual([]);
   });
 });
 
@@ -111,7 +105,11 @@ describe("xInboxMessages", () => {
 
   it("lists what others wrote, newest first, and marks what the owner answered", () => {
     expect(
-      xInboxMessages(entries).map((m) => [m.id, m.repliedAt ?? null, m.unread]),
+      X_INBOX.messages(entries).map((m) => [
+        m.id,
+        m.repliedAt ?? null,
+        m.unread,
+      ]),
     ).toEqual([
       ["c", null, true],
       ["a", "2026-11-25T09:00:00.000Z", false],
@@ -121,19 +119,19 @@ describe("xInboxMessages", () => {
 
   it("keeps only messages after since", () => {
     expect(
-      xInboxMessages(entries, new Date("2026-11-25T07:30:00.000Z")).map(
+      X_INBOX.messages(entries, new Date("2026-11-25T07:30:00.000Z")).map(
         (m) => m.id,
       ),
     ).toEqual(["c", "a"]);
   });
 
   it("reads one message in full, never the owner's own", () => {
-    expect(xInboxMessageDetail(entries, "c")).toMatchObject({
+    expect(X_INBOX.detail(entries, "c")).toMatchObject({
       provider: "twitter",
       from: "Ruth Weber (@ruthw)",
       body: "text c",
       attachments: [],
     });
-    expect(xInboxMessageDetail(entries, "b")).toBeNull();
+    expect(X_INBOX.detail(entries, "b")).toBeNull();
   });
 });

@@ -110,10 +110,6 @@ export async function ProjectsPageContent({ searchParams }: ProjectsPageProps) {
           },
           loadMore: t("list.loadMore"),
           loadMoreError: t("Detail.errors.loadMore"),
-          counts: {
-            tasks: t("list.stats.tasks"),
-            jobs: t("list.stats.jobs"),
-          },
           lastActivity: t("list.lastActivity"),
           created: t("list.created"),
           pinned: t("list.pinned"),

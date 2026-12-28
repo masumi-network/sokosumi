@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { useState, useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/ably/realtime-channel-environment", () => ({
@@ -43,7 +44,25 @@ vi.mock("ably/react", () => ({
 }));
 
 import { expectConsole } from "@sokosumi/utils/test-console";
-import { useOrgPresenceMap } from "./use-org-presence-map";
+import {
+  createOrgPresenceStore,
+  EMPTY_ORG_PRESENCE_MAP,
+  useOrgPresenceMapSync,
+} from "./use-org-presence-map";
+
+/** Reads the store the way `OrgPresenceProvider` and its consumers do. */
+function useOrgPresenceMap(organizationId: string) {
+  const [store] = useState(createOrgPresenceStore);
+  useOrgPresenceMapSync(organizationId, store);
+  const snapshot = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getServerSnapshot,
+  );
+  return snapshot.organizationId === organizationId
+    ? snapshot.map
+    : EMPTY_ORG_PRESENCE_MAP;
+}
 
 function channelFor(name: string) {
   let channel = channelsByName.get(name);
@@ -78,7 +97,7 @@ function connectedHandler(): (() => void) | undefined {
   return call?.[1] as (() => void) | undefined;
 }
 
-describe("useOrgPresenceMap", () => {
+describe("useOrgPresenceMapSync", () => {
   beforeEach(() => {
     authorizeMock.mockReset();
     getMock.mockReset();

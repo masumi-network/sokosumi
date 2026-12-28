@@ -1,6 +1,5 @@
 import type { LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { t } from "./text.ts";
 
 /**
  * Web's Button (apps/web/src/components/ui/button.tsx): one shared focus ring
@@ -82,12 +81,15 @@ function Bar({ className }: { className: string }) {
  */
 export function Skeleton({
   shape = "detail",
+  label,
 }: {
   shape?: "cards" | "detail" | "form";
+  /** What screen readers hear while it loads. */
+  label: string;
 }) {
   return (
     <div role="status" aria-busy="true" className="flex flex-col gap-4">
-      <span className="sr-only">{t("shell.loading")}</span>
+      <span className="sr-only">{label}</span>
       <div className="flex flex-col gap-2">
         <Bar className="h-5 w-2/5" />
         <Bar className="h-3 w-1/4" />

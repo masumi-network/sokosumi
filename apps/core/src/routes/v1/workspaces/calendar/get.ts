@@ -10,6 +10,7 @@ import {
 } from "@/lib/hono";
 import {
   workspaceCalendarEntrySchema,
+  workspaceCalendarPaginationSchema,
   workspaceCalendarQuerySchema,
 } from "@/schemas/workspace-calendar.schema";
 
@@ -20,7 +21,7 @@ const route = withCoworkerContextHeaderParameters(
     method: "get",
     path: "/calendar",
     description:
-      "List the Calendar of the active workspace: Task Schedule Runs (planned ones and the ones that created their Task) and Queued Tasks, plus the features asked for with `types` (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`.",
+      "List the Calendar of the active workspace: Task Schedule Runs (planned ones and the ones that created their Task) and Queued Tasks, plus the features asked for with `types` (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`. With `meetings`, `meta.pagination.connectedCalendars` lists the connected calendars still loading or unreadable: their time is unknown, not free.",
     tags: ["Workspaces"],
     request: {
       query: workspaceCalendarQuerySchema,
@@ -29,6 +30,8 @@ const route = withCoworkerContextHeaderParameters(
       200: jsonPaginatedSuccessResponse(
         z.array(workspaceCalendarEntrySchema),
         "Active workspace Calendar items",
+        undefined,
+        workspaceCalendarPaginationSchema,
       ),
       400: jsonErrorResponse("Bad Request"),
       401: jsonErrorResponse("Unauthorized"),

@@ -10,6 +10,7 @@ import {
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import { afterAll, describe, expect, it } from "vitest";
+import { buildRuntimeCoworkerVisibilityWhere } from "@/routes/v1/coworkers/self-service";
 import { testSchemaNames } from "@/test/split-layout";
 
 import { prepareTasksForUserDeletion } from "./user-deletion-tasks";
@@ -286,6 +287,90 @@ describe.skipIf(!enabled)("account deletion keeps public work", () => {
         { id: jobs.publicJob.id, ownerId: null, creatorUserId: null },
         { id: jobs.looseJob.id, ownerId: null, creatorUserId: null },
       ]);
+    });
+  });
+
+  it("retires the Coworkers the person's runtime answered and revokes their keys", async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const ada = await createPerson(tx, "Ada");
+      const vendorId = randomUUID();
+      const coworkerId = randomUUID();
+      await tx.vendor.create({
+        data: { id: vendorId, name: "Vendor", slug: `vendor-${vendorId}` },
+      });
+      await tx.coworker.create({
+        data: {
+          id: coworkerId,
+          name: "Ada's agent",
+          slug: `agent-${coworkerId}`,
+          vendorId,
+          capabilities: ["chat"],
+          chatRuntimeOwnerUserId: ada,
+        },
+      });
+      // An admin-configured Coworker the same runtime also answers.
+      const mixedId = randomUUID();
+      await tx.coworker.create({
+        data: {
+          id: mixedId,
+          name: "Ada's Task agent",
+          slug: `agent-${mixedId}`,
+          vendorId,
+          capabilities: ["chat", "tasks"],
+          baseURL: "https://provider.example/v1",
+          chatRuntimeOwnerUserId: ada,
+        },
+      });
+      for (const id of [coworkerId, mixedId]) {
+        await tx.coworkerApiKey.create({
+          data: {
+            coworkerId: id,
+            keyHash: `hash-${id}`,
+            keyStart: "coworker_test",
+          },
+        });
+      }
+
+      await deleteAccount(tx, ada);
+
+      // Without an owner none of its self-service limits apply, so it must not stay usable.
+      expect(
+        await tx.coworker.findUniqueOrThrow({
+          where: { id: coworkerId },
+          select: { archivedAt: true, chatRuntimeOwnerUserId: true },
+        }),
+      ).toEqual({ archivedAt: expect.any(Date), chatRuntimeOwnerUserId: null });
+      expect(
+        await tx.coworkerApiKey.count({
+          where: { coworkerId, revokedAt: null },
+        }),
+      ).toBe(0);
+      // And it stays private: an unrelated person cannot list or read it.
+      const stranger = await createPerson(tx, "Stranger");
+      const visible = buildRuntimeCoworkerVisibilityWhere({
+        actor: "user",
+        userId: stranger,
+        organizationId: null,
+        role: "user",
+      });
+      expect(
+        await tx.coworker.findMany({
+          where: { id: { in: [coworkerId, mixedId] }, AND: [visible!] },
+          select: { id: true },
+        }),
+      ).toEqual([{ id: mixedId }]);
+      // The admin-configured one only loses its owner, as before.
+      expect(
+        await tx.coworker.findUniqueOrThrow({
+          where: { id: mixedId },
+          select: { archivedAt: true, chatRuntimeOwnerUserId: true },
+        }),
+      ).toEqual({ archivedAt: null, chatRuntimeOwnerUserId: null });
+      expect(
+        await tx.coworkerApiKey.count({
+          where: { coworkerId: mixedId, revokedAt: null },
+        }),
+      ).toBe(1);
     });
   });
 

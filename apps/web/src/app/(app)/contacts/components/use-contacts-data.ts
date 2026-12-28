@@ -147,10 +147,10 @@ export function useCompanies(query: CompanyQuery, enabled: boolean) {
   });
 }
 
-export function useCompanyLists() {
+export function useCompanyLists(enabled = true) {
   const workspace = useWorkspace();
   return useQuery({
-    enabled: workspace !== null,
+    enabled: enabled && workspace !== null,
     queryKey: [...COMPANY_LISTS_KEY, workspace],
     queryFn: () => contactsService.companyLists(),
   });

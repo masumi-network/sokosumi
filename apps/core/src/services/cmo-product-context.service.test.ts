@@ -282,6 +282,28 @@ describe("formatChunkProductContext, buildHumanizerProductContext & buildJevBatc
     );
   });
 
+  it("counts path labels and grounding instructions against prompt budgets", () => {
+    const paths = ["/" + "features".repeat(40), "/" + "pricing".repeat(40)];
+    const context = {
+      pathsByPieceId: new Map([["p1", paths]]),
+      noteTextByPath: new Map(
+        paths.map((path) => [
+          path,
+          "## The page's words\n\n" + "Product detail ".repeat(300),
+        ]),
+      ),
+    };
+    const piece = { id: "p1", title: "Product" };
+    const chunk = formatChunkProductContext([piece], context);
+    for (const path of paths) expect(chunk).toContain(path);
+    expect(chunk.length).toBeLessThanOrEqual(
+      CMO_PRODUCT_CONTEXT_CHUNK_MAX_CHARS,
+    );
+    expect(
+      buildHumanizerProductContext(piece, context)?.length,
+    ).toBeLessThanOrEqual(CMO_PRODUCT_CONTEXT_HUMANIZER_CHARS);
+  });
+
   it("keeps humanizer product context under 600 chars and builds Jev batch productReference", () => {
     const hum = buildHumanizerProductContext(
       { id: "p1", title: "Jev review", brief: "Jev evaluator grades drafts" },

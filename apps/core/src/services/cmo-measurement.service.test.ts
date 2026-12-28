@@ -114,6 +114,22 @@ describe("measurement", () => {
     ]);
   });
 
+  it("keeps unavailable connections read-only even when a test copy has lost its source", async () => {
+    integrationFindMany.mockResolvedValue([]);
+    sokoBotFindUnique.mockResolvedValue(null);
+    const sources = await listCmoMeasurement(
+      "bot-1",
+      "other",
+      "original-project",
+    );
+    expect(sources.map((source) => [source.provider, source.readOnly])).toEqual(
+      [
+        ["google_analytics", true],
+        ["google_search_console", true],
+      ],
+    );
+  });
+
   it("offers Shopify only to a Shopify shop", async () => {
     integrationFindMany.mockResolvedValue([]);
     for (const platform of ["other", null]) {

@@ -2,7 +2,7 @@ import CoreAPI
 import Foundation
 import SokosumiChat
 
-/// What one Ably delivery means for the tracer (SOK-976). Pure data: the
+/// What one Ably delivery means for the tracer. Pure data: the
 /// transport resolves each delivery with `resolveRealtimeDelivery` and the
 /// app applies it through `WorkspaceState.applyRealtime*`.
 public enum ResolvedRealtimeDelivery: Sendable {
@@ -13,7 +13,7 @@ public enum ResolvedRealtimeDelivery: Sendable {
   case roomHealth(roomId: String, healthy: Bool, continuityLost: Bool)
   case connectionHealth(healthy: Bool)
   case revoked(roomId: String)
-  /// `chat_rooms_changed` on the user's control channel: these sidebar collections went stale (SOK-986).
+  /// `chat_rooms_changed` on the user's control channel: these sidebar collections went stale.
   case roomsChanged(Set<ChatRoomCollection>)
   /// Full member set of one organization's presence channel (ADR 0003).
   case presenceRoster(organizationId: String, members: [ChatPresenceMember])
@@ -24,7 +24,7 @@ public enum ResolvedRealtimeDelivery: Sendable {
   /// The watched room's typing channel is subscribed, and may or may not be published to. Nil: the
   /// token does not grant it or could not be minted, so the room shows nobody.
   case typingChannel(roomId: String, canPublish: Bool?)
-  /// A member's Room last-read moved (row 31b1, web `useChatRoomRealtime`'s `onRoomRead`).
+  /// A member's Room last-read moved (web `useChatRoomRealtime`'s `onRoomRead`).
   case roomRead(ChatRoomReadEvent)
   case ignored
 

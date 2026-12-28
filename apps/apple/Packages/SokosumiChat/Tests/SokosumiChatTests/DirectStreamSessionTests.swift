@@ -97,7 +97,7 @@ struct DirectStreamSessionTests {
     #expect(session.errorMessage == nil)
   }
 
-  /// Row 09c: the live coworker row carries every reasoning beat as web's overlay does
+  /// The live coworker row carries every reasoning beat as web's overlay does
   /// (`uiMessageToTransientRoomMessage` → `reasoningStepsForMetadata`: each part trimmed, empty ones
   /// dropped), so Thinking reads the whole trace through the join a persisted mention shell uses, and
   /// the Thought disclosure once the answer streams holds the same text.

@@ -270,6 +270,12 @@ describe.skipIf(!enabled)("a follow-up's images and draft, end to end", () => {
       prompt: `White background, black text: picture ${calls}`,
       maxCredits,
     })) as { jobId: string; credits: number };
+    // No webhook here: the job has been quiet past POLL_PROVIDER_READ_AFTER_MS,
+    // so get_image's reconcile asks the provider.
+    await prisma.projectImageJob.updateMany({
+      where: { id: started.jobId },
+      data: { updatedAt: new Date(Date.now() - 60_000) },
+    });
     const read = (await call(turnId, "get_image", {
       projectId,
       jobId: started.jobId,

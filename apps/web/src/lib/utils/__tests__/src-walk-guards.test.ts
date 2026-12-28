@@ -1983,9 +1983,12 @@ describe("instant navigation routes", () => {
  * Tabs are a different control and keep their own classes.
  */
 const SEGMENTED_PRIMITIVE_TAG = /<(?:ToggleGroup|ToggleGroupItem)\b/g;
+const SEGMENTED_TRACK_TAG = /<(?:fieldset|nav|div)\b/g;
 const SEGMENTED_LOOK_CLASS =
   /(?<![\w-])(?:[\w@\-[\]:]+:)?(?:bg-[^\s"'`]+|border(?:-[^\s"'`]+)?|rounded(?:-[^\s"'`]+)?|shadow(?:-[^\s"'`]+)?|text-(?!(?:2xs|xs|sm|base|lg|left|right|center|start|end|nowrap|wrap)\b)[^\s"'`]+)(?![\w-])/;
 const SEGMENTED_SELECTED_CLASS = /data-\[state=on\]:/;
+const SEGMENTED_SHARED_CONSTS =
+  /\bSEGMENTED_CONTROL(?:_ON_PANEL)?_CLASS_NAME\b/g;
 
 function segmentedLookOverrides(relSrc: string, text: string): string[] {
   const hits: string[] = [];
@@ -2008,6 +2011,20 @@ function segmentedLookOverrides(relSrc: string, text: string): string[] {
   }
 
   if (!relSrc.startsWith("components/ui/")) {
+    for (const { tag: opening, index } of openingTags(
+      text,
+      SEGMENTED_TRACK_TAG,
+    )) {
+      const attr = opening.match(/className=\{/);
+      if (!attr || attr.index === undefined) continue;
+      const start = attr.index + "className=".length;
+      const raw = balanced(opening, start, "{", "}");
+      if (!raw.includes("SEGMENTED_CONTROL_CLASS_NAME")) continue;
+      const custom = raw.replace(SEGMENTED_SHARED_CONSTS, "");
+      const look = expandConsts(custom, consts).match(SEGMENTED_LOOK_CLASS);
+      if (look) hits.push(`${relSrc}:${lineOf(index)}: ${look[0]}`);
+    }
+
     text.split("\n").forEach((line, index) => {
       const selected = line.match(SEGMENTED_SELECTED_CLASS);
       if (selected) hits.push(`${relSrc}:${index + 1}: ${selected[0]}`);
@@ -2094,6 +2111,7 @@ describe("segmented controls", () => {
       '<ToggleGroup\n  type="single"\n  className={cn("rounded-md border", x)}\n>',
       'const ITEM = "text-primary";\n<ToggleGroupItem value="a" className={ITEM}>',
       'const ON = "data-[state=on]:font-semibold";',
+      '<fieldset className={cn(SEGMENTED_CONTROL_CLASS_NAME, "bg-quaternary")}>',
     ];
     for (const fixture of fixtures) {
       expect(segmentedLookOverrides("app/x.tsx", fixture), fixture).not.toEqual(
@@ -2106,6 +2124,7 @@ describe("segmented controls", () => {
       '<ToggleGroupItem value="a" className="h-full p-2 max-sm:text-xs">',
       '<ToggleGroup type="single" onValueChange={(v) => v && set(v)} className="grid grid-cols-2">',
       '<TabsList className="bg-card-background">',
+      '<fieldset className={cn(SEGMENTED_CONTROL_CLASS_NAME, SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME, "min-w-0")}>',
     ];
     for (const line of clean) {
       expect(segmentedLookOverrides("app/x.tsx", line), line).toEqual([]);

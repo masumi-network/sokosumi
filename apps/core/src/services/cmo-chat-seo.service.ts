@@ -11,6 +11,7 @@ import {
   listCmoSeoAuditRuns,
 } from "@/services/cmo-seo-audit.service";
 import { readSeoCheck } from "@/services/cmo-seo-rankings.service";
+import { CMO_SEO_REPORT_PREFIX } from "@/services/cmo-seo-report.service";
 
 /**
  * The SEO specialist's work as the chat shows it: a position check Cuso
@@ -30,6 +31,8 @@ export interface CmoChatSeoWork {
   readable: boolean;
   /** seo_saved: compact summary of the page changes and articles saved to the SEO page. */
   suggestions?: CmoChatSeoSuggestion[];
+  /** The turn that created this work item, when tied to a turn in Cuso's room. */
+  sourceTurnId?: string | null;
 }
 
 type Target = Pick<Cuso, "sokoBotId" | "projectId">;
@@ -50,6 +53,7 @@ const searchesSchema = z.object({ keywords: z.array(z.string()).min(1) });
 
 const CALL_SELECT = {
   id: true,
+  turnId: true,
   createdAt: true,
   input: true,
   result: true,
@@ -57,6 +61,7 @@ const CALL_SELECT = {
 
 interface CheckCall {
   id: string;
+  turnId?: string;
   createdAt: Date;
   input: unknown;
   result: unknown;
@@ -75,7 +80,14 @@ function checkTitle(call: CheckCall): string {
     : "Where you rank on Google";
 }
 
-function auditWork(audit: CmoSeoAuditRun): CmoChatSeoWork {
+/**
+ * One audit's card. Once Cuso has reported on the audit the card stands right
+ * under his message, so the owner reads one thing about it, not two.
+ */
+function auditWork(
+  audit: CmoSeoAuditRun,
+  reportedAt: Date | undefined,
+): CmoChatSeoWork {
   const found = audit.found;
   return {
     id: `audit-${audit.id}`,
@@ -86,20 +98,26 @@ function auditWork(audit: CmoSeoAuditRun): CmoChatSeoWork {
         : audit.state === "failed"
           ? "failed"
           : "making",
-    at: audit.startedAt,
+    at: reportedAt ? new Date(reportedAt.getTime() + 1) : audit.startedAt,
     title: "Weekly audit of your site",
     by: SEO_SPECIALIST,
     text:
       audit.state === "failed"
         ? "The audit did not finish, so nothing was charged. The next one runs on schedule."
         : found
-          ? `${found.passed} of ${found.checked} checks passed. ${
-              found.fixes === 0
-                ? "Nothing to fix this week."
-                : found.fixes === 1
-                  ? "1 thing to fix is in your SEO tab."
-                  : `${found.fixes} things to fix are in your SEO tab.`
-            }`
+          ? // The first line says how it went; each line after names a fix.
+            [
+              `${found.passed} of ${found.checked} checks passed. ${
+                found.fixes === 0
+                  ? "Nothing to fix this week."
+                  : found.fixes === 1
+                    ? "1 thing to fix:"
+                    : found.fixes > found.top.length
+                      ? `${found.fixes} things to fix, starting with:`
+                      : `${found.fixes} things to fix:`
+              }`,
+              ...found.top,
+            ].join("\n")
           : null,
     readable: false,
   };
@@ -116,8 +134,15 @@ export async function listCmoChatSeoWork(
   cuso: Target,
   now: Date = new Date(),
   slim = false,
+  sinceOverride?: Date,
 ): Promise<CmoChatSeoWork[]> {
-  const since = new Date(now.getTime() - SHOWN_DAYS * 24 * 60 * 60 * 1000);
+  const defaultSince = new Date(
+    now.getTime() - SHOWN_DAYS * 24 * 60 * 60 * 1000,
+  );
+  const since =
+    sinceOverride && sinceOverride > defaultSince
+      ? sinceOverride
+      : defaultSince;
   const [calls, audits, saved] = await Promise.all([
     prisma.sokoBotToolCall.findMany({
       where: {
@@ -158,10 +183,45 @@ export async function listCmoChatSeoWork(
             ? null
             : plainExcerpt(check.outcome, EXCERPT),
         readable: check.state === "done",
+        ...(call.turnId ? { sourceTurnId: call.turnId } : {}),
       };
     }),
   );
-  return [...checks, ...audits.map(auditWork), ...saved];
+  const reportedAt = await seoReportTimes(cuso.sokoBotId, audits);
+  return [
+    ...checks,
+    ...audits.map((audit) => auditWork(audit, reportedAt.get(audit.id))),
+    ...saved,
+  ];
+}
+
+/** When Cuso finished his SEO report on each audit, by the audit's id. */
+async function seoReportTimes(
+  sokoBotId: string,
+  audits: CmoSeoAuditRun[],
+): Promise<Map<string, Date>> {
+  const byTurn = new Map<string, string>(
+    audits.flatMap((audit) =>
+      audit.reportId
+        ? [[`${CMO_SEO_REPORT_PREFIX}${audit.reportId}`, audit.id] as const]
+        : [],
+    ),
+  );
+  if (byTurn.size === 0) return new Map();
+  const turns = await prisma.sokoBotTurn.findMany({
+    where: {
+      sokoBotId,
+      clientTurnId: { in: [...byTurn.keys()] },
+      status: "COMPLETED",
+    },
+    select: { clientTurnId: true, updatedAt: true },
+  });
+  return new Map(
+    turns.flatMap((turn) => {
+      const auditId = byTurn.get(turn.clientTurnId);
+      return auditId ? [[auditId, turn.updatedAt] as const] : [];
+    }),
+  );
 }
 
 const SAVED = "save_seo_suggestions";
@@ -187,7 +247,7 @@ async function savedWork(
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: SHOWN_CHECKS,
-    select: { id: true, createdAt: true, result: true },
+    select: { id: true, turnId: true, createdAt: true, result: true },
   });
   const idsOf = (result: unknown) =>
     savedSchema.safeParse(result).data?.saved.map((item) => item.id) ?? [];
@@ -220,6 +280,7 @@ async function savedWork(
         text: null,
         readable: false,
         suggestions,
+        ...(call.turnId ? { sourceTurnId: call.turnId } : {}),
       },
     ];
   });

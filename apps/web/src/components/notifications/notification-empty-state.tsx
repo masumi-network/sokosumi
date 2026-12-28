@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 
+import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import type { NotificationCenterView } from "@/contexts/notification-state";
 
@@ -82,31 +83,25 @@ export function NotificationEmptyState({
   onShowAll,
 }: NotificationEmptyStateProps) {
   const t = useTranslations("Components.NotificationCenter");
-  const { icon: Icon, title, description, isNarrowed } = EMPTY_COPY[view];
+  const { icon, title, description, isNarrowed } = EMPTY_COPY[view];
 
   return (
-    <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 flex flex-col items-center justify-center gap-1.5 px-6 py-10 text-center duration-200 ease-out">
-      <span
-        className="bg-quinary text-foreground flex size-8 items-center justify-center rounded-full"
-        aria-hidden
-      >
-        <Icon className="size-4" />
-      </span>
-      <p className="text-sm font-medium">{t(title)}</p>
-      <p className="text-muted-foreground max-w-xs text-sm text-pretty">
-        {t(description)}
-      </p>
-      {isNarrowed ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="mt-3"
-          onClick={(event) => onShowAll(event.currentTarget)}
-        >
-          {t("showAll")}
-        </Button>
-      ) : null}
-    </div>
+    <EmptyState
+      icon={icon}
+      title={t(title)}
+      description={t(description)}
+      action={
+        isNarrowed ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={(event) => onShowAll(event.currentTarget)}
+          >
+            {t("showAll")}
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }

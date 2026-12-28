@@ -38,6 +38,7 @@ Preview: [the preview text]
 - **One main link**, written as a plain Markdown link on words that say where it goes ("[Book a tasting](https://...)"), never "click here". Repeat it once at the end at most.
 - **Length**: 150 to 300 words for a tip, up to 500 for a story.
 - **Sign off** the way the owner would: their name, or the team when that is how they write.
+- **Read natural-voice first** and write the issue section by section with the earlier ones in view.
 
 ## Example shape
 
@@ -129,6 +130,7 @@ Why: [one line on what changes and why]
   - An FAQ section of three to five short questions people ask, when the search has them.
   - A closing section with the next step and one link to the offer.
 - **Length**: as long as the answer needs, usually 800 to 1,500 words. No filler introductions or history lessons.
+- **Read natural-voice first** and write one section at a time with the earlier ones in view, so the article reads as one line of thought.
 - **Proof**: real details from the Brand Brain (prices, processes, examples) and a real source for every number, never invented statistics.
 - **Links**: plain Markdown links on descriptive words; link to the brand's own pages where they help.
 - Add a **meta description** line at the top of the file (Description: ...), 120 to 155 characters.

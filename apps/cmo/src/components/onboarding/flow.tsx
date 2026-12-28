@@ -18,12 +18,14 @@ import { useOnboardingStepScroll } from "../../hooks/effects/use-onboarding-step
 import { commonEvents, withEvents } from "../../lib/analytics";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
+import type { GoogleSource } from "../../lib/google-setup";
 import type { SkippedStep } from "../../lib/skipped-steps";
 import { cusoPath } from "../../lib/views";
 import { AccountMenu } from "../account-menu";
 import { preloadCmoApp } from "../app/cmo-app-entry";
 import { subscribeOffer } from "../app/paused";
 import { hostOf } from "../brand-profile";
+import { GoogleSetupDialog } from "../google-connections";
 import { StartOver } from "../start-over";
 import { skipOffer, topUpOffer } from "../top-up";
 import { type AnswerInput, type OnboardingActions } from "./actions";
@@ -45,7 +47,11 @@ function canRevisit(step: OnboardingStep, overview: CmoOverview): boolean {
 }
 
 const POLL_MS = 2_500;
-/** A hidden tab still checks in, so coming back shows where Cuso is now. */
+/**
+ * A hidden tab still checks in while hiring runs, so coming back shows where
+ * Cuso is now. Once hired it does not: each poll renews the session, which
+ * would count as opening CMO (the recovery emails read that).
+ */
 const HIDDEN_POLL_MS = 20_000;
 
 interface OnboardingFlowProps {
@@ -57,6 +63,7 @@ interface OnboardingFlowProps {
   plans?: CmoSubscriptionPlan[];
   /** This page is Polar's return after a payment. */
   returnedFromCheckout?: boolean;
+  googleSetup?: { error: string | null; initial?: GoogleSource[] } | null;
   actions: OnboardingActions;
 }
 
@@ -71,12 +78,14 @@ export function OnboardingFlow({
   skipped: initialSkipped = [],
   plans = [],
   returnedFromCheckout = false,
+  googleSetup,
   actions: untracked,
 }: OnboardingFlowProps) {
   const actions = useMemo(
     () => withEvents(untracked, commonEvents("onboarding")),
     [untracked],
   );
+  const [googleOpen, setGoogleOpen] = useState(Boolean(googleSetup));
   const [overview, setOverview] = useState(initialOverview);
   useAnalytics(overview);
   const [messages, setMessages] = useState(initialMessages);
@@ -89,7 +98,23 @@ export function OnboardingFlow({
   // (once confirmed, Core omits brandMedia from routine overview reads).
   const [loadedBrandMedia, setLoadedBrandMedia] =
     useState<CmoBrandMedia | null>(initialOverview.brandMedia);
-  const brandMediaLoading = useRef(false);
+  const [gallery, setGallery] = useState<"idle" | "loading" | "failed">("idle");
+  async function loadGallery() {
+    if (
+      !actions.loadBrandMedia ||
+      gallery === "loading" ||
+      overview.brandMedia ||
+      loadedBrandMedia
+    )
+      return;
+    setGallery("loading");
+    try {
+      setLoadedBrandMedia(await actions.loadBrandMedia());
+      setGallery("idle");
+    } catch {
+      setGallery("failed");
+    }
+  }
   if (overview.brandMedia && overview.brandMedia !== loadedBrandMedia) {
     setLoadedBrandMedia(overview.brandMedia);
   }
@@ -101,30 +126,31 @@ export function OnboardingFlow({
   const [launchCelebrating, setLaunchCelebrating] = useState(false);
   // Why a connection came back without an account, read before the query goes.
   const returnNotice = useOnboardingReturnNotice(
-    returnedFromCheckout,
+    confirming,
     overview.projectId,
   );
 
+  // A manual payment check and a poll may finish in either order. Once paid,
+  // an older pending response must not reopen the checkout.
+  const paymentConfirmed = useRef(false);
   const refresh = useCallback(async () => {
     const state = await actions.loadState().catch(() => null);
-    if (!state?.overview) return;
+    if (!state?.overview) return false;
+    if (confirming && paymentConfirmed.current) return true;
     if (confirming && state.overview.onboardingStep !== "checkout") {
+      paymentConfirmed.current = true;
       // Paid with an account already connected (the old order): hiring is
       // over, so the page loads again as the app, on the chat.
       if (state.overview.onboardingStep === "done") {
         window.location.assign(cusoPath("today", state.overview.projectId));
-        return;
+        return true;
       }
       // Paid: on to the accounts and Launch, without Polar's return address.
       setConfirming(false);
-      window.history.replaceState(
-        null,
-        "",
-        cusoPath("today", state.overview.projectId),
-      );
     }
     setOverview(state.overview);
     setMessages(state.messages);
+    return true;
   }, [actions, confirming]);
 
   const lastPollAt = useRef(0);
@@ -132,7 +158,12 @@ export function OnboardingFlow({
   function poll() {
     const now = Date.now();
     const visible = document.visibilityState === "visible";
-    if (!visible && now - lastPollAt.current < HIDDEN_POLL_MS) return;
+    if (
+      !visible &&
+      (overview.onboardingStep === "done" ||
+        now - lastPollAt.current < HIDDEN_POLL_MS)
+    )
+      return;
     lastPollAt.current = now;
     void refresh();
   }
@@ -305,6 +336,24 @@ export function OnboardingFlow({
         ) : step === "brand" ? (
           <BrandStep
             overview={brandOverview}
+            galleryStatus={
+              gallery === "loading" ? (
+                <p className="note" role="status">
+                  Loading pictures from your site…
+                </p>
+              ) : gallery === "failed" ? (
+                <div className="alert" role="alert">
+                  I couldn't load the pictures from your site.{" "}
+                  <button
+                    type="button"
+                    className="button button-small"
+                    onClick={loadGallery}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : null
+            }
             messages={messages}
             ahead={ahead}
             competitors={actions.competitors}
@@ -324,8 +373,19 @@ export function OnboardingFlow({
               answerBrand({ questionId, answer, note })
             }
             onApprove={async () => {
+              const confirmed = await actions.approveBrandBrain();
+              setOverview(confirmed);
+              // Core runs one turn per bot and starts the plan itself when
+              // the research turn ends, so asking while it still wraps up
+              // would only be refused: the Plan step waits for the hand-off.
+              if (
+                confirmed.work?.kind === "research" &&
+                confirmed.work.status === "running"
+              ) {
+                setViewing(null);
+                return null;
+              }
               autoStrategyAttemptedRef.current = overview.projectId;
-              setOverview(await actions.approveBrandBrain());
               // Cuso starts the plan when the research ends, so it is often
               // written or under way: asking again hands back the one he is
               // writing. A no is already Core's to fix on its section.
@@ -346,8 +406,8 @@ export function OnboardingFlow({
             initialRefusal={autoPlanRefusal}
             ahead={ahead}
             onRequest={request}
-            onSetAds={async (monthly, currency) =>
-              settle(await actions.setAdBudget(monthly, currency))
+            onSetAds={async (monthly) =>
+              settle(await actions.setAdBudget(monthly))
             }
             onAnswer={async (questionId, answer, note) => {
               setOverview(
@@ -356,7 +416,14 @@ export function OnboardingFlow({
             }}
             onUpdate={async () => settle(await actions.applyPlanAnswers())}
             onApprove={async () => {
-              setOverview(await actions.approveStrategy());
+              const next = await actions.approveStrategy();
+              // Already subscribed and connected (for example after an admin
+              // in-place restart): skip Subscribe and Launch straight to Today.
+              if (next.onboardingStep === "done" && next.channels.length > 0) {
+                window.location.assign(cusoPath("today", next.projectId));
+                return;
+              }
+              setOverview(next);
               // Approving opens Subscribe, or Launch with Tester credits.
               setViewing(null);
             }}
@@ -373,25 +440,20 @@ export function OnboardingFlow({
             onCheckout={actions.startPlanCheckout}
             skip={skip}
             vipFreeMonth={overview.billing.vipFreeMonth === true}
-            onShowPlans={() => {
-              setConfirming(false);
-              window.history.replaceState(
-                null,
-                "",
-                cusoPath("today", overview.projectId),
-              );
-            }}
+            onCheckPayment={refresh}
+            onShowPlans={() => setConfirming(false)}
           />
         ) : (
           <LaunchStep
+            setChannelMode={actions.setChannelMode}
+            setPostingMode={actions.setPostingMode}
+            onChange={setOverview}
             overview={overview}
             onConnect={actions.connectChannel}
             onConnectAds={actions.connectAds}
             onConnectMeasurement={(provider) =>
               actions.connectMeasurement(provider, "launch")
             }
-            onSetPresenter={actions.setPresenter}
-            onClearPresenter={actions.clearPresenter}
             notice={returnNotice}
             onCelebratingChange={setLaunchCelebrating}
             // Core is done at the first connection, so the celebration is
@@ -404,6 +466,21 @@ export function OnboardingFlow({
           />
         )}
       </main>
+      <GoogleSetupDialog
+        open={googleOpen}
+        onClose={() => setGoogleOpen(false)}
+        sources={overview.measurement}
+        measureError={googleSetup?.error ?? null}
+        initial={googleSetup?.initial}
+        onConnect={(provider, alsoSearchConsole, audit) =>
+          actions.connectMeasurement(
+            provider,
+            "research",
+            alsoSearchConsole,
+            ...(audit ? ([audit] as const) : []),
+          )
+        }
+      />
       {launchCelebrating ? null : (
         <footer className="ob-foot">
           <StepMarkers
@@ -421,24 +498,7 @@ export function OnboardingFlow({
               return index < reached && canRevisit(target.id, overview)
                 ? () => {
                     setViewing(target.id);
-                    if (
-                      target.id === "brand" &&
-                      !overview.brandMedia &&
-                      !loadedBrandMedia &&
-                      !brandMediaLoading.current &&
-                      actions.loadBrandMedia
-                    ) {
-                      brandMediaLoading.current = true;
-                      void actions
-                        .loadBrandMedia()
-                        .then((media) => {
-                          if (media) setLoadedBrandMedia(media);
-                        })
-                        .catch(() => undefined)
-                        .finally(() => {
-                          brandMediaLoading.current = false;
-                        });
-                    }
+                    if (target.id === "brand") void loadGallery();
                   }
                 : null;
             }}

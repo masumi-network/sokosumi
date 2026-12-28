@@ -172,7 +172,9 @@ export default async function WorkspaceGatePage({
   return (
     <Card className="w-full" data-workspace-gate-page data-gate={surface}>
       <CardHeader>
-        <CardTitle>{t(titleKey)}</CardTitle>
+        <CardTitle>
+          <h1>{t(titleKey)}</h1>
+        </CardTitle>
         <CardDescription>{t(descriptionKey)}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

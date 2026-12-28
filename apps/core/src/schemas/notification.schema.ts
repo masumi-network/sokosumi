@@ -12,6 +12,7 @@ export const notificationKindSchema = z
     NotificationKind.SYSTEM,
     NotificationKind.CHAT,
     NotificationKind.PROJECT,
+    NotificationKind.MAILBOX,
   ])
   .openapi("NotificationKind");
 

@@ -9,8 +9,6 @@ import type {
 } from "@sokosumi/core-client";
 import {
   ArrowUpRight,
-  ChevronDown,
-  ChevronUp,
   Eye,
   Flame,
   Plus,
@@ -18,12 +16,14 @@ import {
   Search,
   Trash2,
   TrendingUp,
+  X,
 } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
 import { useAutoDiscoverTrends } from "../../hooks/effects/use-auto-discover-trends";
 import { useLoaded } from "../../hooks/effects/use-loaded";
+import { useModalDialog } from "../../hooks/effects/use-modal-dialog";
+import { useTrendsWatchlistJump } from "../../hooks/effects/use-trends-watchlist-jump";
 import { AGENT_NAME } from "../../lib/agent";
-import { channelTone } from "../../lib/channels";
 import { trendsLead } from "../../lib/page-lead";
 import {
   buildAdaptWithCusoPrompt,
@@ -65,6 +65,10 @@ interface TrendsPageProps {
   compose: (text: string) => void;
 }
 
+type TrendsTab = "feed" | "watchlist";
+
+const TREND_TABS: readonly TrendsTab[] = ["feed", "watchlist"];
+
 function shortDay(at: Date | string): string {
   return new Date(at).toLocaleDateString("en-GB", {
     day: "numeric",
@@ -86,17 +90,32 @@ function risingFormatKey(item: ProjectTrendRisingFormat): string {
 }
 
 /**
- * What's working (Trend Radar): rising cross-account formats, breakout posts
- * with repeatable pattern breakdowns, 1-click adaptation with Cuso, and the
- * 15-account watchlist panel.
+ * What's working (Trend Radar): editorial breakout feed, scannable rising
+ * formats strip, post inspection drawer, and a dedicated Watched accounts tab.
  */
 export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
   const { loadBreakouts, loadWatchlist } = actions;
+  const tabsId = useId();
+  const [activeTab, setActiveTab] = useState<TrendsTab>("feed");
+  const [watchlistFocusSeq, setWatchlistFocusSeq] = useState(0);
   const [scope, setScope] = useState<TrendScopeFilter>("all");
   const [platform, setPlatform] = useState<TrendPlatform | null>(null);
   const [windowDays, setWindowDays] = useState<TrendWindowDays>(14);
   const [selectedFormat, setSelectedFormat] =
     useState<ProjectTrendRisingFormat | null>(null);
+  const [inspectedBreakout, setInspectedBreakout] = useState<{
+    breakout: ProjectTrendBreakout;
+    version: number;
+  } | null>(null);
+  const [detailCache, setDetailCache] = useState<{
+    key: string;
+    post: ProjectTrendPostDetail;
+  } | null>(null);
+  const [detailLoadingKey, setDetailLoadingKey] = useState<string | null>(null);
+  const [detailErrorState, setDetailErrorState] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -104,7 +123,12 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
   const [discoverNote, setDiscoverNote] = useState<string | null>(null);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
   const handleInputRef = useRef<HTMLInputElement>(null);
+  const tabRefs = useRef<Record<TrendsTab, HTMLButtonElement | null>>({
+    feed: null,
+    watchlist: null,
+  });
   const fetchSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
   const discoveringRef = useRef(false);
   const refreshingRef = useRef(false);
 
@@ -131,6 +155,7 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
     : (watchlistResult?.error ?? null);
 
   const breakoutsLoaded = breakoutsState.value;
+  const breakoutsVersion = breakoutsLoaded?.version ?? 0;
   const breakoutsResult = breakoutsLoaded?.result ?? null;
   const breakoutsData = breakoutsResult?.data ?? null;
   const breakoutsError = breakoutsState.failed
@@ -154,6 +179,21 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
   const breakoutsFailed = breakoutsData === null && breakoutsError !== null;
   const watchlistFailed = watchlist === null && watchlistError !== null;
 
+  const openWatchlistTab = useCallback((focusInput: boolean) => {
+    setActiveTab("watchlist");
+    if (focusInput) {
+      setWatchlistFocusSeq((seq) => seq + 1);
+    }
+  }, []);
+
+  useTrendsWatchlistJump({
+    hash: "#trend-watchlist",
+    onHashMatch: () => openWatchlistTab(true),
+    focusSeq: watchlistFocusSeq,
+    watchlistVisible: !initialLoading && activeTab === "watchlist",
+    inputRef: handleInputRef,
+  });
+
   const handleRefresh = useCallback(async () => {
     if (refreshingRef.current) return;
     refreshingRef.current = true;
@@ -169,6 +209,9 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
         );
       } else {
         setRefreshNote(formatRefreshSummary(result.summary));
+        setInspectedBreakout(null);
+        setDetailCache(null);
+        setDetailErrorState(null);
         watchlistState.reload();
         breakoutsState.reload();
       }
@@ -234,12 +277,64 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
     },
   );
 
-  function handleJumpToAddAccount() {
-    handleInputRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "center",
-    });
-    handleInputRef.current?.focus();
+  async function fetchPostDetail(breakout: ProjectTrendBreakout, key: string) {
+    if (detailLoadingKey === key) return;
+    const seq = detailSeqRef.current + 1;
+    detailSeqRef.current = seq;
+    setDetailLoadingKey(key);
+    setDetailErrorState(null);
+    try {
+      const result = await actions.loadPost(breakout.id);
+      if (detailSeqRef.current !== seq) return;
+      if (result.post) {
+        setDetailCache({ key, post: result.post });
+      } else {
+        setDetailErrorState({
+          key,
+          message:
+            result.error ?? "Could not load the full post details. Try again.",
+        });
+      }
+    } catch {
+      if (detailSeqRef.current !== seq) return;
+      setDetailErrorState({
+        key,
+        message: "Could not load the full post details. Try again.",
+      });
+    } finally {
+      if (detailSeqRef.current === seq) {
+        setDetailLoadingKey(null);
+      }
+    }
+  }
+
+  function handleInspectBreakout(breakout: ProjectTrendBreakout) {
+    const key = `${breakout.id}:${breakoutsVersion}`;
+    setInspectedBreakout({ breakout, version: breakoutsVersion });
+    if (detailCache?.key === key) return;
+    void fetchPostDetail(breakout, key);
+  }
+
+  function handleTabKeyDown(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % TREND_TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + TREND_TABS.length) % TREND_TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = TREND_TABS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = TREND_TABS[nextIndex];
+    if (!nextTab) return;
+    setActiveTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
   }
 
   if (initialLoading) {
@@ -296,6 +391,24 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
       )
     : breakouts;
 
+  const activeInspect =
+    inspectedBreakout?.version === breakoutsVersion
+      ? inspectedBreakout.breakout
+      : null;
+  const activeInspectKey = activeInspect
+    ? `${activeInspect.id}:${breakoutsVersion}`
+    : null;
+  const activeDetail =
+    activeInspectKey && detailCache?.key === activeInspectKey
+      ? detailCache.post
+      : null;
+  const activeDetailLoading =
+    activeInspectKey !== null && detailLoadingKey === activeInspectKey;
+  const activeDetailError =
+    activeInspectKey && detailErrorState?.key === activeInspectKey
+      ? detailErrorState.message
+      : null;
+
   return (
     <>
       <PageLead {...lead}>
@@ -304,10 +417,15 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
             <a
               href="#trend-watchlist"
               className="button button-secondary button-small"
+              onClick={(event) => {
+                event.preventDefault();
+                openWatchlistTab(true);
+              }}
             >
               <Eye size={14} aria-hidden="true" />
+              <span>Watchlist</span>
               <span className="num">
-                {watchedSources.length} / {maxSources} watched
+                ({watchedSources.length} / {maxSources})
               </span>
             </a>
           ) : null}
@@ -328,6 +446,53 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
       </PageLead>
 
       <div className="page-body trend-page">
+        <div className="trend-tabs-bar">
+          <div
+            className="trend-tabs"
+            role="tablist"
+            aria-label="What's working sections"
+          >
+            <button
+              ref={(el) => {
+                tabRefs.current.feed = el;
+              }}
+              id={`${tabsId}-feed-tab`}
+              type="button"
+              role="tab"
+              className="trend-tab"
+              aria-selected={activeTab === "feed"}
+              tabIndex={activeTab === "feed" ? 0 : -1}
+              onClick={() => setActiveTab("feed")}
+              onKeyDown={(event) => handleTabKeyDown(event, 0)}
+            >
+              <span>What&apos;s working</span>
+              {breakouts.length > 0 ? (
+                <span className="trend-tab-count num">{breakouts.length}</span>
+              ) : null}
+            </button>
+            <button
+              ref={(el) => {
+                tabRefs.current.watchlist = el;
+              }}
+              id={`${tabsId}-watchlist-tab`}
+              type="button"
+              role="tab"
+              className="trend-tab"
+              aria-selected={activeTab === "watchlist"}
+              tabIndex={activeTab === "watchlist" ? 0 : -1}
+              onClick={() => setActiveTab("watchlist")}
+              onKeyDown={(event) => handleTabKeyDown(event, 1)}
+            >
+              <span>Watched accounts</span>
+              {watchlist !== null ? (
+                <span className="trend-tab-count num">
+                  {watchedSources.length} / {maxSources}
+                </span>
+              ) : null}
+            </button>
+          </div>
+        </div>
+
         {discoverError ? (
           <p className="alert" role="alert">
             {discoverError}
@@ -349,187 +514,252 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
           </p>
         ) : null}
 
-        {risingFormats.length > 0 ? (
-          <RisingFormatsStrip
-            items={risingFormats}
-            selectedKey={selectedFormatKey}
-            onToggle={(item) => {
-              const key = risingFormatKey(item);
-              if (selectedFormatKey === key) {
-                setSelectedFormat(null);
-                return;
-              }
-              setSelectedFormat(item);
-              setPlatform(item.platform);
-            }}
-          />
-        ) : null}
-
-        <section className="card trend-controls">
-          <div className="trend-controls-row">
-            <div className="cal-filters" role="group" aria-label="Trend lens">
-              {TREND_SCOPES.map((option) => (
+        {activeTab === "feed" ? (
+          <div
+            className="trend-panel"
+            role="tabpanel"
+            aria-labelledby={`${tabsId}-feed-tab`}
+          >
+            {watchlistFailed && watchlistError ? (
+              <div className="trend-inline-alert" role="alert">
+                <span>{watchlistError}</span>
                 <button
-                  key={option.key}
+                  type="button"
+                  className="button button-ghost button-small"
+                  onClick={watchlistState.reload}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : null}
+
+            <div className="trend-toolbar">
+              <div className="trend-toolbar-top">
+                <div
+                  className="trend-segmented"
+                  role="group"
+                  aria-label="Trend lens"
+                >
+                  {TREND_SCOPES.map((option) => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      className="trend-seg-btn"
+                      aria-pressed={scope === option.key}
+                      onClick={() => {
+                        setScope(option.key);
+                        setSelectedFormat(null);
+                      }}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <div
+                  className="trend-segmented trend-windows"
+                  role="group"
+                  aria-label="Time window"
+                >
+                  {TREND_WINDOWS.map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      className="trend-seg-btn num"
+                      aria-pressed={windowDays === days}
+                      onClick={() => setWindowDays(days)}
+                    >
+                      {days}d
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                className="trend-toolbar-platforms"
+                role="group"
+                aria-label="Network"
+              >
+                <button
                   type="button"
                   className="cal-filter"
-                  aria-pressed={scope === option.key}
-                  onClick={() => {
-                    setScope(option.key);
+                  aria-pressed={platform === null}
+                  onClick={() => setPlatform(null)}
+                >
+                  All
+                </button>
+                {TREND_PLATFORMS.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className="cal-filter"
+                    aria-pressed={platform === key}
+                    onClick={() => {
+                      setPlatform(key);
+                      if (selectedFormat && selectedFormat.platform !== key) {
+                        setSelectedFormat(null);
+                      }
+                    }}
+                  >
+                    <ChannelIcon channel={key} size={13} />
+                    {trendPlatformLabel(key)}
+                  </button>
+                ))}
+              </div>
+
+              {selectedFormat || updatingFilters ? (
+                <div className="trend-toolbar-status">
+                  {selectedFormat ? (
+                    <div className="trend-format-filter">
+                      <span className="note">
+                        Showing{" "}
+                        <b>
+                          {trendFormatLabel(selectedFormat.formatArchetype)}
+                        </b>{" "}
+                        on {trendPlatformLabel(selectedFormat.platform)}
+                      </span>
+                      <button
+                        type="button"
+                        className="button button-ghost button-small"
+                        onClick={() => setSelectedFormat(null)}
+                      >
+                        Clear format filter
+                      </button>
+                    </div>
+                  ) : null}
+                  {updatingFilters ? (
+                    <p className="note" role="status">
+                      Updating breakout posts…
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            {risingFormats.length > 0 ? (
+              <RisingFormatsStrip
+                items={risingFormats}
+                selectedKey={selectedFormatKey}
+                onToggle={(item) => {
+                  const key = risingFormatKey(item);
+                  if (selectedFormatKey === key) {
                     setSelectedFormat(null);
-                  }}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <div
-              className="cal-filters trend-windows"
-              role="group"
-              aria-label="Time window"
-            >
-              {TREND_WINDOWS.map((days) => (
-                <button
-                  key={days}
-                  type="button"
-                  className="cal-filter num"
-                  aria-pressed={windowDays === days}
-                  onClick={() => setWindowDays(days)}
-                >
-                  {days}d
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="trend-controls-row">
-            <div className="cal-filters" role="group" aria-label="Network">
-              <button
-                type="button"
-                className="cal-filter"
-                aria-pressed={platform === null}
-                onClick={() => setPlatform(null)}
-              >
-                All
-              </button>
-              {TREND_PLATFORMS.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  className="cal-filter"
-                  aria-pressed={platform === key}
-                  onClick={() => {
-                    setPlatform(key);
-                    if (selectedFormat && selectedFormat.platform !== key) {
-                      setSelectedFormat(null);
-                    }
-                  }}
-                >
-                  <ChannelIcon channel={key} size={13} />
-                  {trendPlatformLabel(key)}
-                </button>
-              ))}
-            </div>
-          </div>
-          {selectedFormat ? (
-            <div className="trend-format-filter">
-              <span className="note">
-                Showing {trendFormatLabel(selectedFormat.formatArchetype)} on{" "}
-                {trendPlatformLabel(selectedFormat.platform)}
-              </span>
-              <button
-                type="button"
-                className="button button-ghost button-small"
-                onClick={() => setSelectedFormat(null)}
-              >
-                Clear format filter
-              </button>
-            </div>
-          ) : null}
-          {updatingFilters ? (
-            <p className="note" role="status">
-              Updating breakout posts…
-            </p>
-          ) : null}
-        </section>
-
-        {breakoutsError ? (
-          <section className="card">
-            <h3>Breakout posts did not load</h3>
-            <p className="alert" role="alert">
-              {breakoutsError}
-            </p>
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={breakoutsState.reload}
-            >
-              Try again
-            </button>
-          </section>
-        ) : visibleBreakouts.length === 0 ? (
-          selectedFormat && breakouts.length > 0 ? (
-            <section className="card">
-              <h3>
-                No {trendFormatLabel(selectedFormat.formatArchetype)} breakouts
-                shown
-              </h3>
-              <p className="muted">
-                None of the loaded breakout posts match that format right now.
-              </p>
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                onClick={() => setSelectedFormat(null)}
-              >
-                Show all formats
-              </button>
-            </section>
-          ) : (
-            <TrendsEmpty
-              platform={platform}
-              windowDays={windowDays}
-              watchedCount={watchlist ? watchedSources.length : null}
-              maxSources={maxSources}
-              discovering={discovering}
-              refreshing={refreshing}
-              onClearPlatform={() => setPlatform(null)}
-              onWidenWindow={() => setWindowDays(30)}
-              onDiscover={() => void handleDiscover(false)}
-              onAddAccount={handleJumpToAddAccount}
-              onRefresh={handleRefresh}
-            />
-          )
-        ) : (
-          <div className="trend-feed">
-            {visibleBreakouts.map((breakout) => (
-              <BreakoutCard
-                key={`${breakout.id}:${breakoutsLoaded?.version ?? 0}`}
-                breakout={breakout}
-                businessName={overview.businessName}
-                loadPost={actions.loadPost}
-                compose={compose}
+                    return;
+                  }
+                  setSelectedFormat(item);
+                  setPlatform(item.platform);
+                }}
+                onClear={() => setSelectedFormat(null)}
               />
-            ))}
+            ) : null}
+
+            {breakoutsError ? (
+              <section className="card">
+                <h3>Breakout posts did not load</h3>
+                <p className="alert" role="alert">
+                  {breakoutsError}
+                </p>
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={breakoutsState.reload}
+                >
+                  Try again
+                </button>
+              </section>
+            ) : visibleBreakouts.length === 0 ? (
+              selectedFormat && breakouts.length > 0 ? (
+                <section className="card">
+                  <h3>
+                    No {trendFormatLabel(selectedFormat.formatArchetype)}{" "}
+                    breakouts shown
+                  </h3>
+                  <p className="muted">
+                    None of the loaded breakout posts match that format right
+                    now.
+                  </p>
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    onClick={() => setSelectedFormat(null)}
+                  >
+                    Show all formats
+                  </button>
+                </section>
+              ) : (
+                <TrendsEmpty
+                  platform={platform}
+                  windowDays={windowDays}
+                  watchedCount={watchlist ? watchedSources.length : null}
+                  maxSources={maxSources}
+                  discovering={discovering}
+                  refreshing={refreshing}
+                  onClearPlatform={() => setPlatform(null)}
+                  onWidenWindow={() => setWindowDays(30)}
+                  onDiscover={() => void handleDiscover(false)}
+                  onAddAccount={() => openWatchlistTab(true)}
+                  onRefresh={handleRefresh}
+                />
+              )
+            ) : (
+              <div className="trend-feed">
+                {visibleBreakouts.map((breakout) => (
+                  <BreakoutCard
+                    key={`${breakout.id}:${breakoutsVersion}`}
+                    breakout={breakout}
+                    businessName={overview.businessName}
+                    onInspect={() => handleInspectBreakout(breakout)}
+                    compose={compose}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div
+            className="trend-panel"
+            id="trend-watchlist"
+            role="tabpanel"
+            aria-labelledby={`${tabsId}-watchlist-tab`}
+          >
+            <WatchlistPanel
+              loaded={watchlist !== null}
+              sources={watchedSources}
+              maxSources={maxSources}
+              remainingSlots={remainingSlots}
+              loadError={watchlistError}
+              discovering={discovering}
+              handleInputRef={handleInputRef}
+              onDiscover={() => void handleDiscover(false)}
+              onReload={() => {
+                watchlistState.reload();
+                breakoutsState.reload();
+              }}
+              addSource={actions.addSource}
+              removeSource={actions.removeSource}
+            />
           </div>
         )}
-
-        <WatchlistPanel
-          loaded={watchlist !== null}
-          sources={watchedSources}
-          maxSources={maxSources}
-          remainingSlots={remainingSlots}
-          loadError={watchlistError}
-          discovering={discovering}
-          handleInputRef={handleInputRef}
-          onDiscover={() => void handleDiscover(false)}
-          onReload={() => {
-            watchlistState.reload();
-            breakoutsState.reload();
-          }}
-          addSource={actions.addSource}
-          removeSource={actions.removeSource}
-        />
       </div>
+
+      {activeInspect ? (
+        <BreakoutDetailSheet
+          breakout={activeInspect}
+          businessName={overview.businessName}
+          detail={activeDetail}
+          loading={activeDetailLoading}
+          error={activeDetailError}
+          onRetry={() => {
+            if (activeInspectKey) {
+              void fetchPostDetail(activeInspect, activeInspectKey);
+            }
+          }}
+          onClose={() => setInspectedBreakout(null)}
+          compose={(prompt) => {
+            setInspectedBreakout(null);
+            compose(prompt);
+          }}
+        />
+      ) : null}
     </>
   );
 }
@@ -539,7 +769,7 @@ function TrendsLoading() {
     <>
       <PageLead kicker="What's working" title="Reading breakout posts." />
       <div className="page-body" aria-busy="true">
-        <span className="sr-only">Loading what's working</span>
+        <span className="sr-only">Loading what&apos;s working</span>
         {[0, 1, 2].map((box) => (
           <div key={box} className="comp-skeleton" aria-hidden="true">
             <span />
@@ -556,20 +786,31 @@ function RisingFormatsStrip({
   items,
   selectedKey,
   onToggle,
+  onClear,
 }: {
   items: readonly ProjectTrendRisingFormat[];
   selectedKey: string | null;
   onToggle: (item: ProjectTrendRisingFormat) => void;
+  onClear: () => void;
 }) {
   return (
-    <section className="card trend-rising">
-      <div className="comp-head">
-        <h3>Rising formats</h3>
-        <span className="note">
-          Repeatable formats breaking out across 3 or more accounts
-        </span>
+    <section className="trend-rising-section" aria-label="Rising formats">
+      <div className="trend-section-head">
+        <div className="trend-section-title-row">
+          <h2 className="trend-section-title">Rising formats</h2>
+          <span className="note">Breaking out across 3 or more accounts</span>
+        </div>
+        {selectedKey ? (
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            onClick={onClear}
+          >
+            Clear format filter
+          </button>
+        ) : null}
       </div>
-      <div className="trend-rising-grid">
+      <div className="trend-rising-strip">
         {items.map((item) => {
           const key = risingFormatKey(item);
           const selected = selectedKey === key;
@@ -581,17 +822,16 @@ function RisingFormatsStrip({
               aria-pressed={selected}
               onClick={() => onToggle(item)}
             >
-              <span className="trend-meta">
-                <span className={`tag net-${channelTone(item.platform)}`}>
-                  <ChannelIcon channel={item.platform} size={12} />
-                  {trendPlatformLabel(item.platform)}
+              <span className="trend-rising-top">
+                <span className="trend-rising-platform">
+                  <ChannelIcon channel={item.platform} size={13} />
+                  <span>{trendPlatformLabel(item.platform)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{trendRisingScopeLabel(item.nicheKey)}</span>
                 </span>
-                <span className="tag num">
+                <span className="trend-rising-momentum num">
                   <TrendingUp size={12} aria-hidden="true" />
                   {trendMomentumLabel(item.trendStatus, item.velocity)}
-                </span>
-                <span className="tag">
-                  {trendRisingScopeLabel(item.nicheKey)}
                 </span>
               </span>
               <span className="trend-rising-name">
@@ -673,8 +913,8 @@ function TrendsEmpty({
       <section className="card">
         <h3>No breakout posts in the last {windowDays} days</h3>
         <p className="muted">
-          Your watched accounts did not load yet. Reload them below or widen the
-          time window.
+          Your watched accounts did not load yet. Reload them in Watched
+          accounts or widen the time window.
         </p>
         {windowDays !== 30 ? (
           <div className="trend-actions">
@@ -709,9 +949,9 @@ function TrendsEmpty({
         <h3>{AGENT_NAME} watches accounts in your market for you</h3>
         <p className="muted">
           Let {AGENT_NAME} find up to {maxSources} competitors and category
-          creators to watch, or add a specific account below. Once checked,
-          posts that beat an account's usual reach appear here with their
-          opening hook, step-by-step structure and why they worked.
+          creators to watch, or add a specific account in Watched accounts. Once
+          checked, posts that beat an account&apos;s usual reach appear here
+          with their opening hook, step-by-step structure and why they worked.
         </p>
         <div className="trend-actions">
           <button
@@ -775,30 +1015,140 @@ function TrendsEmpty({
 interface BreakoutCardProps {
   breakout: ProjectTrendBreakout;
   businessName: string;
-  loadPost: TrendActions["loadPost"];
+  onInspect: () => void;
   compose: (text: string) => void;
 }
 
 function BreakoutCard({
   breakout,
   businessName,
-  loadPost,
+  onInspect,
   compose,
 }: BreakoutCardProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [detailState, setDetailState] = useState<{
-    postId: string;
-    post: ProjectTrendPostDetail;
-  } | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailErrorState, setDetailErrorState] = useState<{
-    postId: string;
-    message: string;
-  } | null>(null);
+  const { pattern } = breakout;
+  const handle = formatTrendHandle(
+    breakout.platform,
+    breakout.account.canonicalHandle,
+    breakout.account.displayName,
+  );
+  const badge = formatBreakoutBadge(breakout);
+  const scopeLabel = trendSourceScopeLabel(
+    breakout.sourceScope,
+    breakout.platform,
+  );
+  const metrics = formatPostMetrics(breakout);
+  const safeUrl = safeExternalUrl(breakout.postUrl);
 
-  const detail = detailState?.postId === breakout.id ? detailState.post : null;
-  const detailError =
-    detailErrorState?.postId === breakout.id ? detailErrorState.message : null;
+  return (
+    <article className="card trend-card">
+      <header className="trend-card-head">
+        <div className="trend-card-author">
+          <ChannelIcon channel={breakout.platform} size={15} />
+          <b className="trend-handle">{handle}</b>
+          <span className="note num">· {shortDay(breakout.publishedAt)}</span>
+          {scopeLabel ? <span className="note">· {scopeLabel}</span> : null}
+        </div>
+        <span className="trend-multiplier num">
+          <Flame size={12} aria-hidden="true" />
+          {badge}
+        </span>
+      </header>
+
+      <div className="trend-card-body">
+        <h3 className="trend-title">
+          {pattern
+            ? pattern.patternTitle
+            : `${trendPlatformLabel(breakout.platform)} breakout post`}
+        </h3>
+
+        <blockquote className="trend-quote">
+          {pattern
+            ? pattern.hookTemplate
+            : (breakout.caption ?? "Open the original post to read it.")}
+        </blockquote>
+      </div>
+
+      {pattern ? (
+        <div className="trend-pattern-strip">
+          <p className="trend-pattern-meta">
+            <span>{trendFormatLabel(pattern.formatArchetype)}</span>
+            <span className="muted" aria-hidden="true">
+              {" "}
+              ·{" "}
+            </span>
+            <span>{trendHookLabel(pattern.hookType)}</span>
+          </p>
+          {pattern.whyItWorked ? (
+            <p className="trend-pattern-why">{pattern.whyItWorked}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      <footer className="trend-card-foot">
+        {metrics.length > 0 ? (
+          <p className="note num trend-metrics">{metrics.join(" · ")}</p>
+        ) : null}
+        <div className="trend-card-actions">
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={() =>
+              compose(buildAdaptWithCusoPrompt(breakout, businessName))
+            }
+          >
+            Adapt with {AGENT_NAME}
+          </button>
+          <div className="trend-card-links">
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              onClick={onInspect}
+            >
+              Inspect
+            </button>
+            {safeUrl ? (
+              <a
+                className="trend-ext-link"
+                href={safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Open original post by ${handle}`}
+              >
+                Original
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </a>
+            ) : null}
+          </div>
+        </div>
+      </footer>
+    </article>
+  );
+}
+
+interface BreakoutDetailSheetProps {
+  breakout: ProjectTrendBreakout;
+  businessName: string;
+  detail: ProjectTrendPostDetail | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onClose: () => void;
+  compose: (text: string) => void;
+}
+
+function BreakoutDetailSheet({
+  breakout,
+  businessName,
+  detail,
+  loading,
+  error,
+  onRetry,
+  onClose,
+  compose,
+}: BreakoutDetailSheetProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useModalDialog(dialogRef, true, onClose);
 
   const { pattern } = breakout;
   const handle = formatTrendHandle(
@@ -807,190 +1157,159 @@ function BreakoutCard({
     breakout.account.displayName,
   );
   const badge = formatBreakoutBadge(breakout);
+  const scopeLabel = trendSourceScopeLabel(
+    breakout.sourceScope,
+    breakout.platform,
+  );
   const metrics = formatPostMetrics(breakout);
   const safeUrl = safeExternalUrl(breakout.postUrl);
 
-  async function fetchPostDetail() {
-    if (detailLoading) return;
-    const targetId = breakout.id;
-    setDetailLoading(true);
-    setDetailErrorState(null);
-    try {
-      const result = await loadPost(targetId);
-      if (result.post) {
-        setDetailState({ postId: targetId, post: result.post });
-      } else {
-        setDetailErrorState({
-          postId: targetId,
-          message:
-            result.error ?? "Could not load the full post details. Try again.",
-        });
-      }
-    } catch {
-      setDetailErrorState({
-        postId: targetId,
-        message: "Could not load the full post details. Try again.",
-      });
-    } finally {
-      setDetailLoading(false);
-    }
-  }
-
-  async function handleToggleBreakdown() {
-    const next = !expanded;
-    setExpanded(next);
-    if (!next || detail || detailLoading) return;
-    await fetchPostDetail();
-  }
-
   return (
-    <article className="card trend-card">
-      <header className="trend-meta">
-        <span className={`tag net-${channelTone(breakout.platform)}`}>
-          <ChannelIcon channel={breakout.platform} size={12} />
-          {trendPlatformLabel(breakout.platform)}
-        </span>
-        <b className="trend-handle">{handle}</b>
-        <span className="tag num">
+    <dialog
+      ref={dialogRef}
+      className="trend-sheet"
+      aria-labelledby={titleId}
+      {...({ closedby: "any" } as Record<string, string>)}
+    >
+      <div className="trend-sheet-head">
+        <div className="trend-card-author">
+          <ChannelIcon channel={breakout.platform} size={16} />
+          <b className="trend-handle">{handle}</b>
+          <span className="note num">· {shortDay(breakout.publishedAt)}</span>
+          {scopeLabel ? <span className="note">· {scopeLabel}</span> : null}
+        </div>
+        <span className="trend-multiplier num">
           <Flame size={12} aria-hidden="true" />
           {badge}
         </span>
-        {(() => {
-          const scopeBadge = trendSourceScopeLabel(
-            breakout.sourceScope,
-            breakout.platform,
-          );
-          return scopeBadge ? <span className="tag">{scopeBadge}</span> : null;
-        })()}
-        <span className="note num trend-date">
-          {shortDay(breakout.publishedAt)}
-        </span>
-      </header>
-
-      <h3 className="trend-title">
-        {pattern
-          ? pattern.patternTitle
-          : `${trendPlatformLabel(breakout.platform)} breakout post`}
-      </h3>
-
-      {pattern ? (
-        <div className="trend-meta">
-          <span className="tag">{trendHookLabel(pattern.hookType)}</span>
-          <span className="tag">
-            {trendFormatLabel(pattern.formatArchetype)}
-          </span>
-        </div>
-      ) : null}
-
-      <div className="trend-block">
-        <span className="label">Opening hook</span>
-        <p className="trend-hook">
-          {pattern
-            ? pattern.hookTemplate
-            : (breakout.caption ?? "Open the original post to read it.")}
-        </p>
-      </div>
-
-      {pattern?.whyItWorked ? (
-        <div className="trend-block">
-          <span className="label">Why it worked</span>
-          <p className="muted">{pattern.whyItWorked}</p>
-        </div>
-      ) : null}
-
-      {metrics.length > 0 ? (
-        <p className="note num">{metrics.join(" · ")}</p>
-      ) : null}
-
-      <div>
         <button
           type="button"
-          className="button button-ghost button-small"
-          aria-expanded={expanded}
-          onClick={handleToggleBreakdown}
+          className="sheet-close"
+          aria-label="Close"
+          onClick={onClose}
         >
-          {expanded ? (
-            <>
-              Hide format breakdown
-              <ChevronUp size={14} aria-hidden="true" />
-            </>
-          ) : (
-            <>
-              Show format breakdown
-              <ChevronDown size={14} aria-hidden="true" />
-            </>
-          )}
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
 
-      {expanded ? (
-        <div className="trend-details">
-          {pattern && pattern.structureSteps.length > 0 ? (
-            <div className="trend-block">
-              <span className="label">How it unfolds</span>
-              <ol className="trend-steps">
-                {pattern.structureSteps.map((step, index) => (
-                  <li key={`${index}:${step}`}>{step}</li>
-                ))}
-              </ol>
-            </div>
-          ) : null}
-          {pattern?.visualMechanics ? (
-            <div className="trend-block">
-              <span className="label">What's on screen</span>
-              <p>{pattern.visualMechanics}</p>
-            </div>
-          ) : null}
-          {pattern?.ctaMechanism ? (
-            <div className="trend-block">
-              <span className="label">Closing prompt</span>
-              <p>{pattern.ctaMechanism}</p>
-            </div>
-          ) : null}
-          {detailLoading ? (
-            <p className="note" role="status">
-              Loading full post and transcript…
+      <h1 id={titleId} className="trend-sheet-title">
+        {pattern
+          ? pattern.patternTitle
+          : `${trendPlatformLabel(breakout.platform)} breakout post`}
+      </h1>
+
+      <div className="trend-sheet-body">
+        {pattern ? (
+          <p className="trend-pattern-meta">
+            <span>{trendFormatLabel(pattern.formatArchetype)}</span>
+            <span className="muted" aria-hidden="true">
+              {" "}
+              ·{" "}
+            </span>
+            <span>{trendHookLabel(pattern.hookType)}</span>
+            {metrics.length > 0 ? (
+              <>
+                <span className="muted" aria-hidden="true">
+                  {" "}
+                  ·{" "}
+                </span>
+                <span className="note num">{metrics.join(" · ")}</span>
+              </>
+            ) : null}
+          </p>
+        ) : metrics.length > 0 ? (
+          <p className="note num">{metrics.join(" · ")}</p>
+        ) : null}
+
+        <div className="trend-block">
+          <span className="label">Opening hook</span>
+          <blockquote className="trend-quote">
+            {pattern
+              ? pattern.hookTemplate
+              : (breakout.caption ?? "Open the original post to read it.")}
+          </blockquote>
+        </div>
+
+        {pattern?.whyItWorked ? (
+          <div className="trend-block">
+            <span className="label">Why it worked</span>
+            <p className="muted">{pattern.whyItWorked}</p>
+          </div>
+        ) : null}
+
+        {pattern && pattern.structureSteps.length > 0 ? (
+          <div className="trend-block">
+            <span className="label">How it unfolds</span>
+            <ol className="trend-steps">
+              {pattern.structureSteps.map((step, index) => (
+                <li key={`${index}:${step}`}>{step}</li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
+
+        {pattern?.visualMechanics ? (
+          <div className="trend-block">
+            <span className="label">What&apos;s on screen</span>
+            <p>{pattern.visualMechanics}</p>
+          </div>
+        ) : null}
+
+        {pattern?.ctaMechanism ? (
+          <div className="trend-block">
+            <span className="label">Closing prompt</span>
+            <p>{pattern.ctaMechanism}</p>
+          </div>
+        ) : null}
+
+        {loading ? (
+          <p className="note" role="status">
+            Loading full post and transcript…
+          </p>
+        ) : null}
+
+        {error ? (
+          <div className="trend-block">
+            <p className="alert" role="alert">
+              {error}
             </p>
-          ) : null}
-          {detailError ? (
-            <div className="trend-block">
-              <p className="alert" role="alert">
-                {detailError}
-              </p>
+            <div>
               <button
                 type="button"
                 className="button button-secondary button-small"
-                disabled={detailLoading}
-                onClick={fetchPostDetail}
+                disabled={loading}
+                onClick={onRetry}
               >
                 Try again
               </button>
             </div>
-          ) : null}
-          {detail?.caption ? (
-            <div className="trend-block">
-              <span className="label">Original caption</span>
-              <p className="note trend-copy">{detail.caption}</p>
-            </div>
-          ) : null}
-          {detail?.transcript ? (
-            <div className="trend-block">
-              <span className="label">Transcript</span>
-              <p className="note trend-copy">{detail.transcript}</p>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+          </div>
+        ) : null}
 
-      <footer className="trend-actions">
+        {detail?.caption ? (
+          <div className="trend-block">
+            <span className="label">Original caption</span>
+            <p className="note trend-copy">{detail.caption}</p>
+          </div>
+        ) : null}
+
+        {detail?.transcript ? (
+          <div className="trend-block">
+            <span className="label">Transcript</span>
+            <p className="note trend-copy">{detail.transcript}</p>
+          </div>
+        ) : null}
+      </div>
+
+      <footer className="trend-sheet-foot">
         <button
           type="button"
-          className="button button-secondary button-small"
+          className="button button-small"
           onClick={() =>
             compose(buildAdaptWithCusoPrompt(breakout, businessName))
           }
         >
-          Adapt this with {AGENT_NAME}
+          Adapt with {AGENT_NAME}
         </button>
         <button
           type="button"
@@ -999,11 +1318,11 @@ function BreakoutCard({
             compose(buildUseTrendInStrategyPrompt(breakout, businessName))
           }
         >
-          Use in strategy
+          Use in next month&apos;s strategy
         </button>
         {safeUrl ? (
           <a
-            className="button button-secondary button-small"
+            className="trend-ext-link"
             href={safeUrl}
             target="_blank"
             rel="noopener noreferrer"
@@ -1013,7 +1332,7 @@ function BreakoutCard({
           </a>
         ) : null}
       </footer>
-    </article>
+    </dialog>
   );
 }
 
@@ -1108,33 +1427,34 @@ function WatchlistPanel({
   }
 
   return (
-    <section className="card" id="trend-watchlist">
-      <div className="comp-head">
-        <h3>Watched accounts</h3>
-        {loaded ? (
-          <div className="trend-lead-actions">
+    <section className="card trend-watchlist-card">
+      <div className="trend-watchlist-head">
+        <div className="trend-watchlist-title">
+          <h2>Watched accounts</h2>
+          {loaded ? (
             <span className="note num">
               {sources.length} / {maxSources} watched accounts ·{" "}
               {remainingSlots} {remainingSlots === 1 ? "slot" : "slots"} left
             </span>
-            {!full ? (
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                disabled={discovering}
-                onClick={onDiscover}
-              >
-                <Search size={14} aria-hidden="true" />
-                {discovering ? "Finding…" : "Find accounts"}
-              </button>
-            ) : null}
-          </div>
+          ) : null}
+        </div>
+        {loaded && !full ? (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={discovering}
+            onClick={onDiscover}
+          >
+            <Search size={14} aria-hidden="true" />
+            {discovering ? "Finding…" : "Find accounts for my market"}
+          </button>
         ) : null}
       </div>
+
       <p className="muted">
         Global formats update automatically across every network, and{" "}
-        {AGENT_NAME} picks competitors and category creators in your market
-        automatically. Ask him to find more or add a specific account below.
+        {AGENT_NAME} picks competitors and category creators in your market. Add
+        any handle below to track it directly.
       </p>
 
       {loadError ? (
@@ -1142,97 +1462,16 @@ function WatchlistPanel({
           <p className="alert" role="alert">
             {loadError}
           </p>
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            onClick={onReload}
-          >
-            Try again
-          </button>
+          <div>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={onReload}
+            >
+              Try again
+            </button>
+          </div>
         </div>
-      ) : null}
-
-      {sources.length === 0 && !loadError ? (
-        <p className="muted">
-          {discovering
-            ? `${AGENT_NAME} is finding accounts in your market now.`
-            : "No accounts watched yet. Press Find accounts or add one below."}
-        </p>
-      ) : sources.length > 0 ? (
-        <ul className="list">
-          {sources.map((source) => {
-            const { account } = source;
-            const displayHandle = formatTrendHandle(
-              account.platform,
-              account.canonicalHandle,
-              account.displayName,
-            );
-            const profileUrl = safeExternalUrl(account.profileUrl);
-            const tone = accountStatusTone(account.status);
-            const metaBits = [
-              account.followerCount !== null && account.followerCount > 0
-                ? `${formatCompactNumber(account.followerCount)} followers`
-                : null,
-              account.lastPolledAt
-                ? `checked ${shortDay(account.lastPolledAt)}`
-                : "not checked yet",
-            ].filter(Boolean);
-
-            return (
-              <li key={source.id} className="li trend-source-row">
-                <div className="grow trend-source-main">
-                  <div className="trend-meta">
-                    <span
-                      className={`tag net-${channelTone(account.platform)}`}
-                    >
-                      <ChannelIcon channel={account.platform} size={12} />
-                      {trendPlatformLabel(account.platform)}
-                    </span>
-                    {profileUrl ? (
-                      <a
-                        className="trend-source-link"
-                        href={profileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <b>{displayHandle}</b>
-                        <ArrowUpRight size={12} aria-hidden="true" />
-                      </a>
-                    ) : (
-                      <b>{displayHandle}</b>
-                    )}
-                    <span className="tag">{trendRoleLabel(source.role)}</span>
-                    <span className="state">
-                      {tone ? (
-                        <StatusDisc status={tone} decorative />
-                      ) : (
-                        <span className="dot" aria-hidden="true" />
-                      )}
-                      {trendStatusLabel(account.status)}
-                    </span>
-                  </div>
-                  <span className="note num">{metaBits.join(" · ")}</span>
-                </div>
-                <button
-                  type="button"
-                  className="button button-secondary button-small"
-                  aria-label={`Remove ${displayHandle}`}
-                  disabled={removingId !== null}
-                  onClick={() => handleRemoveSource(source.id)}
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                  {removingId === source.id ? "Removing…" : "Remove"}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-
-      {removeError ? (
-        <p className="alert" role="alert">
-          {removeError}
-        </p>
       ) : null}
 
       {loaded && full ? (
@@ -1302,13 +1541,7 @@ function WatchlistPanel({
             </select>
           </div>
 
-          {formError ? (
-            <p className="alert" role="alert">
-              {formError}
-            </p>
-          ) : null}
-
-          <div className="trend-form-acts">
+          <div className="trend-form-submit">
             {full ? (
               <button type="submit" className="button button-small" disabled>
                 Watchlist full ({maxSources}/{maxSources})
@@ -1316,11 +1549,100 @@ function WatchlistPanel({
             ) : (
               <SubmitButton className="button button-small">
                 <Plus size={14} aria-hidden="true" />
-                Add account
+                Add
               </SubmitButton>
             )}
           </div>
+
+          {formError ? (
+            <p className="alert trend-form-error" role="alert">
+              {formError}
+            </p>
+          ) : null}
         </form>
+      ) : null}
+
+      {removeError ? (
+        <p className="alert" role="alert">
+          {removeError}
+        </p>
+      ) : null}
+
+      {sources.length === 0 && !loadError ? (
+        <p className="muted trend-watchlist-empty">
+          {discovering
+            ? `${AGENT_NAME} is finding accounts in your market now.`
+            : "No accounts watched yet. Find accounts for your market or add a handle above."}
+        </p>
+      ) : sources.length > 0 ? (
+        <ul className="list trend-source-list">
+          {sources.map((source) => {
+            const { account } = source;
+            const displayHandle = formatTrendHandle(
+              account.platform,
+              account.canonicalHandle,
+              account.displayName,
+            );
+            const profileUrl = safeExternalUrl(account.profileUrl);
+            const tone = accountStatusTone(account.status);
+            const metaBits = [
+              trendPlatformLabel(account.platform),
+              trendRoleLabel(source.role),
+              account.followerCount !== null && account.followerCount > 0
+                ? `${formatCompactNumber(account.followerCount)} followers`
+                : null,
+              account.lastPolledAt
+                ? `checked ${shortDay(account.lastPolledAt)}`
+                : "not checked yet",
+            ].filter(Boolean);
+
+            return (
+              <li key={source.id} className="li trend-source-row">
+                <span className="trend-source-icon" aria-hidden="true">
+                  <ChannelIcon channel={account.platform} size={16} />
+                </span>
+                <div className="grow trend-source-main">
+                  <div className="trend-source-top">
+                    {profileUrl ? (
+                      <a
+                        className="trend-source-link"
+                        href={profileUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <b>{displayHandle}</b>
+                        <ArrowUpRight size={12} aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <b>{displayHandle}</b>
+                    )}
+                  </div>
+                  <span className="note num">{metaBits.join(" · ")}</span>
+                </div>
+                <div className="trend-source-aside">
+                  <span className="state">
+                    {tone ? (
+                      <StatusDisc status={tone} decorative />
+                    ) : (
+                      <span className="dot" aria-hidden="true" />
+                    )}
+                    {trendStatusLabel(account.status)}
+                  </span>
+                  <button
+                    type="button"
+                    className="button button-ghost button-small"
+                    aria-label={`Remove ${displayHandle}`}
+                    disabled={removingId !== null}
+                    onClick={() => handleRemoveSource(source.id)}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    {removingId === source.id ? "Removing…" : "Remove"}
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       ) : null}
     </section>
   );

@@ -1,5 +1,6 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { afterResponse } from "@/helpers/after-response";
 
 import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -23,16 +24,7 @@ import {
   membershipAccessForUser,
   requireChatRoomUserAccess,
 } from "../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -42,7 +34,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Archive an organization chat room. Every read filters on archivedAt, so it disappears for all members while its messages stay in the database. Only an organization owner/admin may archive. Direct rooms cannot be archived.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(archivedChatRoomSchema, "Room archived"),
@@ -131,11 +123,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     // After commit: every member's other tabs move the room to Archived.
-    await publishChatRoomsChanged({
-      userIds: archived.memberUserIds,
-      collections: ["active", "archived"],
-      roomId: archived.id,
-    });
+    afterResponse(() =>
+      publishChatRoomsChanged({
+        userIds: archived.memberUserIds,
+        collections: ["active", "archived"],
+        roomId: archived.id,
+      }),
+    );
 
     return ok(
       c,

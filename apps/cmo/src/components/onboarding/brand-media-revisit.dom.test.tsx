@@ -64,3 +64,40 @@ it("loads brandMedia on demand when revisiting Brand after confirmation so the g
   expect(loadBrandMedia).toHaveBeenCalledTimes(1);
   expect(host.textContent).toContain("What I found on your site");
 });
+
+it("keeps the gallery visible through a failed read and retry", async () => {
+  const overview = {
+    ...baseOverview,
+    onboardingStep: "strategy" as const,
+    brandBrainConfirmedAt: new Date("2026-11-01T09:05:00.000Z"),
+    brandMedia: null,
+    approvedStrategy: null,
+  };
+  const pending = Promise.withResolvers<typeof richMedia>();
+  const loadBrandMedia = vi
+    .fn(async () => richMedia)
+    .mockReturnValueOnce(pending.promise);
+  act(() =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={{ ...inertOnboardingActions(overview), loadBrandMedia }}
+      />,
+    ),
+  );
+  const click = (label: string) => {
+    const button = [...host.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes(label),
+    );
+    if (!button) throw new Error("Missing " + label);
+    button.click();
+  };
+  act(() => click("Brand"));
+  expect(host.textContent).toContain("Loading pictures");
+  await act(async () => pending.reject(new Error("Offline")));
+  expect(host.textContent).toContain("couldn't load the pictures");
+  await act(async () => click("Try again"));
+  expect(host.textContent).toContain("What I found on your site");
+  expect(host.textContent).not.toContain("couldn't load the pictures");
+});

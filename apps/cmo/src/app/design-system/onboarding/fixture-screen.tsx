@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { WatchActions } from "../../../components/competitor-watch";
 import { Onboarding } from "../../../components/onboarding";
 import { inertOnboardingActions } from "../../../components/onboarding/actions";
@@ -24,12 +25,19 @@ interface FixtureScreenProps {
 
 /** One onboarding screen over fixture data, for looking at without Core. */
 export function FixtureScreen({ screen }: FixtureScreenProps) {
-  if (screen === "hire") {
+  const [started, setStarted] = useState(false);
+  if (screen === "hire" && !started) {
     return (
-      <Onboarding onboard={async (previous) => previous} websiteUrl="acme.io" />
+      <Onboarding
+        onboard={async (previous) => {
+          setStarted(true);
+          return previous;
+        }}
+        websiteUrl="acme.io"
+      />
     );
   }
-  const overview = screenOverview(screen);
+  const overview = screenOverview(screen === "hire" ? "reading" : screen);
   return (
     <OnboardingFlow
       overview={overview}
@@ -41,6 +49,24 @@ export function FixtureScreen({ screen }: FixtureScreenProps) {
       actions={{
         ...inertOnboardingActions(overview),
         competitors: watchedCompetitors,
+        // Preview only: the Strategy bar shows its share link without Core.
+        shareStrategy: async () => ({
+          shareUrl: "https://app.cmo.xyz/share/preview",
+          error: null,
+        }),
+        // Preview only: the switch moves without Core.
+        setChannelMode: async (channel, mode) => ({
+          overview: {
+            ...overview,
+            channelReviews: mode === "auto" ? {} : { [channel]: "always" },
+          },
+          error: null,
+        }),
+        // Preview only: Launch's who-posts choice saves without Core.
+        setPostingMode: async (postingMode) => ({
+          overview: { ...overview, postingMode },
+          error: null,
+        }),
       }}
     />
   );

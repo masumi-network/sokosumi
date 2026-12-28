@@ -73,5 +73,18 @@ export const seoPageQuerySchema = seoFilterQuerySchema.safeExtend({
 export function readSeoPageQuery(
   input: Record<string, string | string[] | undefined>,
 ) {
-  return seoPageQuerySchema.safeParse(input);
+  const parsed = seoPageQuerySchema.safeParse(input);
+  if (
+    !parsed.success ||
+    parsed.data.tab !== "traffic" ||
+    !input.trafficFrom ||
+    !input.trafficTo
+  )
+    return parsed;
+  // Match useSeoFilters when a reader refreshes a figure's Traffic link.
+  return seoPageQuerySchema.safeParse({
+    ...parsed.data,
+    from: input.trafficFrom,
+    to: input.trafficTo,
+  });
 }

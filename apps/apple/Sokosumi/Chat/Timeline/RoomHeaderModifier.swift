@@ -2,7 +2,7 @@ import SokosumiChat
 import SwiftUI
 
 /// Web `RoomHeaderChrome`'s identity in the window's title bar: the room's mark, its name and a Channel's topic under
-/// it, as one button where web's name is one (row 31c). The name stays the navigation title, so the Window menu and
+/// it, as one button where web's name is one. The name stays the navigation title, so the Window menu and
 /// Mission Control read it, and the topic the subtitle; the title bar draws this block in their place, because the
 /// window's own title cannot be clicked (`toolbarTitleMenu` draws nothing on macOS).
 struct RoomHeaderModifier: ViewModifier {

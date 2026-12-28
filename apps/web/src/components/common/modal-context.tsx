@@ -1,6 +1,12 @@
 "use client";
 
-import { createContext, type ReactNode, useContext, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 
 import type {
   BetterAuthClientError,
@@ -53,41 +59,65 @@ export function createModalContext<TItem, TAction>() {
     const [loading, setLoading] = useState(false);
     const [selectedItem, setSelectedItem] = useState<TItem | null>(null);
     const [selectedAction, setSelectedAction] = useState<TAction | null>(null);
+    const inFlightRef = useRef(false);
+    const closedOnStartRef = useRef(false);
 
     const openActionModal = (item: TItem, action: TAction) => {
       if (open) return;
+      closedOnStartRef.current = false;
       setSelectedItem(item);
       setSelectedAction(action);
       setOpen(true);
     };
 
     const closeActionModal = () => {
-      if (loading) return;
+      if (loading || inFlightRef.current) return;
       setSelectedItem(null);
       setSelectedAction(null);
       setOpen(false);
     };
 
+    const toUnexpectedError = (error: unknown): BetterAuthClientError => ({
+      status: 500,
+      statusText: error instanceof Error ? error.message : "Unknown Error",
+    });
+
     const startAction = async () => {
       // `open`: a second press during the closing animation starts nothing.
       if (!open || !selectedItem || !selectedAction) return;
+      const item = selectedItem;
+      const action = selectedAction;
       if (closeOnStart) {
+        if (closedOnStartRef.current) return;
+        closedOnStartRef.current = true;
         // Not `loading`: the modal is free for the next item during this one.
         setOpen(false);
-        const result = await onAction(selectedItem, selectedAction);
-        if (result.error) onError?.(selectedAction, result.error, selectedItem);
-        else onSuccess?.(selectedAction);
+        try {
+          const result = await onAction(item, action);
+          if (result.error) onError?.(action, result.error, item);
+          else onSuccess?.(action);
+        } catch (error) {
+          onError?.(action, toUnexpectedError(error), item);
+        }
         return;
       }
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
       setLoading(true);
-      const result = await onAction(selectedItem, selectedAction);
-      if (result.error) {
-        onError?.(selectedAction, result.error, selectedItem);
-      } else {
-        onSuccess?.(selectedAction);
-        setOpen(false);
+      try {
+        const result = await onAction(item, action);
+        if (result.error) {
+          onError?.(action, result.error, item);
+        } else {
+          onSuccess?.(action);
+          setOpen(false);
+        }
+      } catch (error) {
+        onError?.(action, toUnexpectedError(error), item);
+      } finally {
+        inFlightRef.current = false;
+        setLoading(false);
       }
-      setLoading(false);
     };
 
     const value: ModalContextType<TItem, TAction> = {

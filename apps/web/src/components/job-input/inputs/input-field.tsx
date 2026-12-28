@@ -10,10 +10,8 @@ import { CheckboxInput } from "./checkbox-input";
 import { ColorInput } from "./color-input";
 import { DateInput } from "./date-input";
 import { DatetimeInput } from "./datetime-input";
-import { EmailInput } from "./email-input";
 import { FileInput } from "./file-input";
 import { HiddenInput } from "./hidden-input";
-import { MonthInput } from "./month-input";
 import { MultiselectInput } from "./multiselect-input";
 import { NoneInput } from "./none-input";
 import { NumberInput } from "./number-input";
@@ -21,15 +19,9 @@ import { OptionInput } from "./option-input";
 import { PasswordInput } from "./password-input";
 import { RadioGroupInput } from "./radio-group-input";
 import { RangeInput } from "./range-input";
-import { SearchInput } from "./search-input";
-import { StringInput } from "./string-input";
-import { TelInput } from "./tel-input";
-import { TextInput } from "./text-input";
+import { SimpleInput } from "./simple-input";
 import { TextareaInput } from "./textarea-input";
-import { TimeInput } from "./time-input";
 import type { JobInputComponentProps } from "./types";
-import { UrlInput } from "./url-input";
-import { WeekInput } from "./week-input";
 
 type InputComponent = ComponentType<
   JobInputComponentProps<InputType, InputFieldSchemaType>
@@ -37,12 +29,12 @@ type InputComponent = ComponentType<
 
 const INPUT_COMPONENT_REGISTRY: Partial<Record<InputType, InputComponent>> = {
   [InputType.NONE]: NoneInput as InputComponent,
-  [InputType.TEXT]: TextInput as InputComponent,
-  [InputType.STRING]: StringInput as InputComponent,
-  [InputType.TEL]: TelInput as InputComponent,
-  [InputType.EMAIL]: EmailInput as InputComponent,
-  [InputType.URL]: UrlInput as InputComponent,
-  [InputType.SEARCH]: SearchInput as InputComponent,
+  [InputType.TEXT]: SimpleInput as InputComponent,
+  [InputType.STRING]: SimpleInput as InputComponent,
+  [InputType.TEL]: SimpleInput as InputComponent,
+  [InputType.EMAIL]: SimpleInput as InputComponent,
+  [InputType.URL]: SimpleInput as InputComponent,
+  [InputType.SEARCH]: SimpleInput as InputComponent,
   [InputType.PASSWORD]: PasswordInput as InputComponent,
   [InputType.TEXTAREA]: TextareaInput as InputComponent,
   [InputType.COLOR]: ColorInput as InputComponent,
@@ -55,9 +47,9 @@ const INPUT_COMPONENT_REGISTRY: Partial<Record<InputType, InputComponent>> = {
   [InputType.FILE]: FileInput as InputComponent,
   [InputType.DATE]: DateInput as InputComponent,
   [InputType.DATETIME]: DatetimeInput as InputComponent,
-  [InputType.TIME]: TimeInput as InputComponent,
-  [InputType.MONTH]: MonthInput as InputComponent,
-  [InputType.WEEK]: WeekInput as InputComponent,
+  [InputType.TIME]: SimpleInput as InputComponent,
+  [InputType.MONTH]: SimpleInput as InputComponent,
+  [InputType.WEEK]: SimpleInput as InputComponent,
   [InputType.RANGE]: RangeInput as InputComponent,
   [InputType.HIDDEN]: HiddenInput as InputComponent,
 };

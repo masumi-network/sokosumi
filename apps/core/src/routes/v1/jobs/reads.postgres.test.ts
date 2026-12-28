@@ -183,8 +183,18 @@ async function setup() {
   });
   await shared.vendor.createMany({
     data: [
-      { id: family, name: "Family", slug: "job-reads-family" },
-      { id: otherFamily, name: "Other", slug: "job-reads-other" },
+      {
+        id: family,
+        name: "Family",
+        slug: "job-reads-family",
+        trustTier: "FIRST_PARTY",
+      },
+      {
+        id: otherFamily,
+        name: "Other",
+        slug: "job-reads-other",
+        trustTier: "FIRST_PARTY",
+      },
     ],
   });
   await shared.vendorGrant.create({
@@ -202,7 +212,14 @@ async function setup() {
   ]) {
     const id = `job-reads-${kind}`;
     await shared.coworker.create({
-      data: { id, name: id, slug: id, vendorId, capabilities: ["tasks"] },
+      data: {
+        id,
+        name: id,
+        slug: id,
+        vendorId,
+        capabilities: ["tasks"],
+        legacyUnrestricted: true,
+      },
     });
     const token = `coworker_job_reads_${kind}`;
     await shared.coworkerApiKey.create({

@@ -59,12 +59,13 @@ const KIND_LABELS: Record<CmoReport["kind"], string> = {
 
 /**
  * The result card's fields, for every Sokosumi chat client. A production
- * round is progress on the month, so its card is the headline alone; its
- * lists stay in the Project's latest update.
+ * round is progress on the month, so its generic card fields stay concise
+ * while `cmoReport` carries the full structured report for rich clients.
  */
 export function cmoReportCard(report: CmoReport, projectId: string) {
   const production = report.kind === "production";
   const proposed = proposedLines(report);
+  const forOwner = cmoReportForOwner(report);
   return {
     title: cmoReportTitle(report),
     status: report.revertedAt
@@ -89,6 +90,17 @@ export function cmoReportCard(report: CmoReport, projectId: string) {
               ]),
           ...report.upNext.map((value) => ({ label: "Up next", value })),
         ].slice(0, 8),
+    cmoReport: {
+      projectId,
+      kind: forOwner.kind,
+      headline: forOwner.headline.slice(0, 500),
+      results: forOwner.results ? forOwner.results.slice(0, 4000) : null,
+      done: forOwner.done.slice(0, 12).map((item) => item.slice(0, 500)),
+      upNext: forOwner.upNext.slice(0, 12).map((item) => item.slice(0, 500)),
+      changes: forOwner.changes.slice(0, 12).map((item) => item.slice(0, 500)),
+      awaitsApproval: Boolean(proposed),
+      revertedAt: report.revertedAt ? new Date(report.revertedAt) : null,
+    },
   };
 }
 

@@ -10,7 +10,7 @@
   import Vision
 
   extension NativeWindowTests {
-    /// Row 24d: the real `RoomThreadOverviewView` groups its rows under Unread and Earlier. The test host
+    /// The real `RoomThreadOverviewView` groups its rows under Unread and Earlier. The test host
     /// builds no accessibility tree, so the text is read back with Vision (nil on the virtualized CI
     /// runner, where only the pixel checks run) and an unread row is found by its neutral wash.
     @MainActor struct RoomThreadOverviewGroupsViewTests {
@@ -150,7 +150,7 @@
     }
   }
 
-  /// The three overview states row 24d renders, each in Core's order: unread first.
+  /// The three overview states under test render, each in Core's order: unread first.
   enum ThreadOverviewGroupsFixture: String, CaseIterable, CustomTestStringConvertible {
     case mixed, allRead = "all-read", allUnread = "all-unread"
 

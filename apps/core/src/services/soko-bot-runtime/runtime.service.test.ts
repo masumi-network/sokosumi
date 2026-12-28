@@ -36,6 +36,7 @@ import cmoBrandBrains from "@/services/evals/fixtures/cmo-brand-brains.json";
 import * as portfolio from "@/services/fundraising-paths.service";
 import * as integrations from "@/services/soko-bot-integrations.service";
 import { dispatchFilesTools } from "./dispatch-files";
+import { TIKTOK_OWNER_POSTS } from "./tiktok-owner-post";
 
 const {
   botFindFirstMock,
@@ -200,12 +201,15 @@ const {
     access: vi.fn(),
     create: vi.fn(),
     createVideo: vi.fn(),
+    createCommercialVideo: vi.fn(),
+    createShortVideo: vi.fn(),
     createTalkingVideo: vi.fn(),
     getJob: vi.fn(),
     reconcile: vi.fn(),
     credits: vi.fn(),
     readBytes: vi.fn(),
     assetFindFirst: vi.fn(),
+    assetFindMany: vi.fn().mockResolvedValue([]),
     jobFindUnique: vi.fn(),
     referenceFindUnique: vi.fn(),
     toolCallFindFirst: vi.fn(),
@@ -481,7 +485,6 @@ vi.mock("@/services/social-posts.service", () => ({
   updateSocialPost: social.update,
   scheduleSocialPost: social.schedule,
   cancelSocialPost: social.cancel,
-  requireMonthPostPicture: vi.fn(),
   botSocialPostUpdateProblems: social.updateProblems,
   ownMessageProblem: social.ownMessage,
   linkedInOpeningProblem: social.linkedInOpening,
@@ -633,8 +636,15 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
 });
 vi.mock("@/services/image-studio-jobs.service", () => ({
   CMO_MONTH_JOB_KEY_PREFIX: "cmo-media",
+  CREATIVE_HARNESS_MODEL: "studio-creative-harness",
+  CREATIVE_HARNESS_LAMBDA_BUDGET_MS: 240_000,
+  CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS: 680_000,
+  creativeHarnessQuoteCredits: () => 25,
+  createCreativeHarnessJob: images.create,
   createImageJob: images.create,
   createVideoJob: images.createVideo,
+  createCommercialVideoJob: images.createCommercialVideo,
+  createShortVideoJob: images.createShortVideo,
   createTalkingVideoJob: images.createTalkingVideo,
   reconcileProjectJobs: images.reconcile,
   talkingVideoShowsSite: async () => false,
@@ -709,10 +719,14 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     dataRoom: { findMany: files.rooms },
     contact: { findUniqueOrThrow: research.contactName },
-    projectImageAsset: { findFirst: images.assetFindFirst },
+    projectImageAsset: {
+      findFirst: images.assetFindFirst,
+      findMany: images.assetFindMany,
+    },
     project: {
       findFirst: social.postingInstructions,
       findMany: projectFindManyMock,
+      findUnique: async () => null,
     },
     $transaction: transactionMock,
     $executeRaw: hireAttachExecuteRawMock,
@@ -814,6 +828,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     member: { findFirst: memberFindFirstMock, findMany: memberFindManyMock },
     socialPost: { findMany: socialPostFindManyMock },
+    socialPostThreadPart: { findMany: async () => [] },
     marketingStrategyFile: { findMany: async () => [] },
   },
 }));
@@ -882,6 +897,7 @@ beforeEach(() => {
         upsert: vi.fn().mockResolvedValue({}),
       },
       project: { findFirst: transactionProjectFindFirstMock },
+      coworker: { findFirst: vi.fn().mockResolvedValue(null) },
       workspace: { findFirst: transactionWorkspaceFindFirstMock },
       sokoBotTurn: {
         findUnique: turnFindUniqueMock,
@@ -1626,7 +1642,13 @@ describe("SokoBotRuntimeService authorization", () => {
       askedByUserId: null,
       parentTurnId: null,
       capabilityNames: ["get_seo_workspace", "request_seo_analysis"],
-      contextSnapshot: { id: DECISION_ID, packet: { memory: { version: 1 } } },
+      contextSnapshot: {
+        id: DECISION_ID,
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
+      },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
       createdAt: new Date(),
@@ -1751,7 +1773,9 @@ describe("SokoBotRuntimeService authorization", () => {
         });
         expect(transactionChatMessageCreateMock).not.toHaveBeenCalled();
       } else {
-        await expect(result).rejects.toThrow("owner's requests");
+        await expect(result).rejects.toThrow(
+          /owner's requests|not granted for this turn/,
+        );
         expect(taskFindFirstMock).not.toHaveBeenCalled();
       }
     },
@@ -1899,7 +1923,10 @@ describe("SokoBotRuntimeService authorization", () => {
         capabilityNames: ["update_memory", "get_task_status"],
         contextSnapshot: {
           id: "01960001-0001-7001-8001-000000000004",
-          packet: { memory: { version: 1 } },
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
         },
         eveSessionId: SCOPE.sessionId,
         status: "RUNNING",
@@ -1989,7 +2016,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "CANCEL_REQUESTED",
@@ -2041,6 +2071,25 @@ describe("SokoBotRuntimeService authorization", () => {
         },
       };
     }
+
+    it.each([
+      ["low", "low"],
+      ["medium", "medium"],
+      ["high", "high"],
+      ["max", undefined],
+      [null, undefined],
+    ])(
+      "validates the persisted effort %s",
+      async (reasoningEffort, expected) => {
+        turnFindUniqueMock.mockResolvedValue({
+          ...ownerPacketTurn(SCOPE.userId),
+          classification: { reasoningEffort, confidence: 0.9 },
+        });
+        const authorized = await new SokoBotRuntimeService().authorize(SCOPE);
+        expect(authorized.reasoningEffort).toBe(expected);
+        expect(authorized.classificationConfidence).toBe(0.9);
+      },
+    );
 
     it("keeps the OWNER audience for a personal bot", async () => {
       turnFindUniqueMock.mockResolvedValue(ownerPacketTurn(SCOPE.userId));
@@ -2168,7 +2217,7 @@ describe("SokoBotRuntimeService authorization", () => {
     });
   });
 
-  it("carries the turn's version and source into the action context", async () => {
+  it("carries the turn's version, source and preset system key into the action context", async () => {
     // Dropping these silently made every turn resolve the default version and
     // meant self-started turns could not be told apart from owner turns.
     turnFindUniqueMock.mockResolvedValue({
@@ -2180,12 +2229,17 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
       versionId: "inbox-tuned",
       source: "SCHEDULE",
+      classifierVersion: "soko-bot-system-route-v1",
+      classification: { systemKey: "cmo-brand-refresh" },
       createdAt: new Date(),
       deadlineAt: new Date(Date.now() + 60_000),
       leaseExpiresAt: new Date(Date.now() + 60_000),
@@ -2203,6 +2257,7 @@ describe("SokoBotRuntimeService authorization", () => {
 
     expect(authorized.turn.versionId).toBe("inbox-tuned");
     expect(authorized.turn.source).toBe("SCHEDULE");
+    expect(authorized.turn.presetSystemKey).toBe("cmo-brand-refresh");
   });
 
   it("denies Context reads while cancellation settles", async () => {
@@ -2215,7 +2270,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "CANCEL_REQUESTED",
@@ -2246,7 +2304,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -2300,7 +2361,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -2363,7 +2427,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -2411,7 +2478,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -2453,7 +2523,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -2512,7 +2585,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -2568,7 +2644,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -2617,7 +2696,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -2844,7 +2926,7 @@ describe("SokoBotRuntimeService authorization", () => {
     );
   });
 
-  it("hides private Tasks from teammate Soko Bot reads", async () => {
+  it("refuses Task reads to a guest turn whatever its grant says", async () => {
     turnFindUniqueMock.mockResolvedValue({
       userMessage: "Check the tasks",
       id: SCOPE.turnId,
@@ -2881,27 +2963,18 @@ describe("SokoBotRuntimeService authorization", () => {
     toolCallUpdateManyMock.mockResolvedValue({ count: 1 });
     taskFindFirstMock.mockResolvedValue(null);
 
-    const result = await new SokoBotRuntimeService().executeTool({
-      ...SCOPE,
-      capability: "get_task_status",
-      toolCallId: "call_teammate_task",
-      input: { taskId: "task_1" },
-    });
-
-    expect(result).toBeNull();
-    expect(taskFindFirstMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: "task_1",
-          workspaceId: SCOPE.workspaceId,
-          archivedAt: null,
-          visibility: "PUBLIC",
-        }),
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "get_task_status",
+        toolCallId: "call_teammate_task",
+        input: { taskId: "task_1" },
       }),
-    );
+    ).rejects.toThrow("Capability is not granted for this turn");
+    expect(taskFindFirstMock).not.toHaveBeenCalled();
   });
 
-  it.each(["OWNER", "TEAMMATE", "ASSISTANT"] as const)(
+  it.each(["OWNER"] as const)(
     "does not return PRIVATE peer links Alice cannot see from readTask (%s)",
     async (askedByKind) => {
       turnFindUniqueMock.mockResolvedValue({
@@ -3047,7 +3120,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["list_tasks"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3090,7 +3166,9 @@ describe("SokoBotRuntimeService authorization", () => {
         events: [],
       },
     ]);
-    taskCountMock.mockResolvedValue(1);
+    taskGroupByMock.mockResolvedValueOnce([
+      { status: "DRAFT", _count: { _all: 1 } },
+    ]);
     // Two debits and a refund: only what was billed counts.
     taskChargeEventsMock.mockResolvedValueOnce([
       {
@@ -3130,9 +3208,10 @@ describe("SokoBotRuntimeService authorization", () => {
         },
       ],
       total: 1,
-      byStatus: {},
+      byStatus: { DRAFT: 1 },
     });
-    const { where } = taskCountMock.mock.calls[0][0];
+    // The counts and the page read the same filter.
+    const { where } = taskGroupByMock.mock.calls[0][0];
     // The description a reader sees: a hit only in the hidden `seo_audit` line is no hit.
     // The same rule applies to the continuation's `seo_crawl_next` line.
     // `seo_job` rows also need a visible-text check now that machine lines are hidden.
@@ -3175,7 +3254,9 @@ describe("SokoBotRuntimeService authorization", () => {
         { assigneeId: null, assigneeUserId: null, assigneeSokoBotId: null },
       ]),
     );
-    expect(taskCountMock).toHaveBeenCalledWith({ where });
+    expect(taskFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where }),
+    );
   });
 
   it("lists one Task's sub-tasks in checklist order and marks them (SOKD-279)", async () => {
@@ -3189,7 +3270,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["list_tasks"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3228,7 +3312,6 @@ describe("SokoBotRuntimeService authorization", () => {
         events: [],
       },
     ]);
-    taskCountMock.mockResolvedValue(1);
 
     const result = await new SokoBotRuntimeService().executeTool({
       ...SCOPE,
@@ -3256,7 +3339,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["list_tasks"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3277,7 +3363,6 @@ describe("SokoBotRuntimeService authorization", () => {
     });
     toolCallUpdateManyMock.mockResolvedValue({ count: 1 });
     taskFindManyMock.mockResolvedValue([]);
-    taskCountMock.mockResolvedValue(8);
     taskGroupByMock.mockResolvedValueOnce([
       { status: "INPUT_REQUIRED", _count: { _all: 6 } },
       { status: "FAILED", _count: { _all: 2 } },
@@ -3304,114 +3389,6 @@ describe("SokoBotRuntimeService authorization", () => {
     });
   });
 
-  it("lists only public Tasks for a teammate", async () => {
-    turnFindUniqueMock.mockResolvedValue({
-      userMessage: "What is open?",
-      id: SCOPE.turnId,
-      sokoBotId: SCOPE.sokoBotId,
-      requestedByUserId: SCOPE.userId,
-      workspaceId: SCOPE.workspaceId,
-      capabilityNames: ["list_tasks"],
-      contextSnapshot: {
-        id: "01960001-0001-7001-8001-000000000004",
-        packet: {
-          trigger: { askedBy: { kind: "TEAMMATE" } },
-          memory: { version: 1 },
-        },
-      },
-      eveSessionId: SCOPE.sessionId,
-      status: "RUNNING",
-      createdAt: new Date(),
-      deadlineAt: new Date(Date.now() + 60_000),
-      leaseExpiresAt: new Date(Date.now() + 60_000),
-      sokoBot: { archivedAt: null, status: "RUNNING" },
-    });
-    toolCallFindUniqueMock.mockResolvedValue({
-      id: "01960001-0001-7001-8001-000000000010",
-      status: "PENDING",
-      capability: "list_tasks",
-      inputHash: createHash("sha256").update(JSON.stringify({})).digest("hex"),
-      updatedAt: new Date(0),
-    });
-    toolCallUpdateManyMock.mockResolvedValue({ count: 1 });
-    taskFindManyMock.mockResolvedValue([]);
-    taskCountMock.mockResolvedValue(0);
-
-    await new SokoBotRuntimeService().executeTool({
-      ...SCOPE,
-      capability: "list_tasks",
-      toolCallId: "call_teammate_tasks",
-      input: {},
-    });
-
-    expect(taskFindManyMock.mock.calls[0][0].where.AND).toContainEqual({
-      visibility: "PUBLIC",
-    });
-  });
-
-  it("hides jobs on private parent Tasks from teammate Soko Bot reads", async () => {
-    turnFindUniqueMock.mockResolvedValue({
-      userMessage: "Check the jobs",
-      id: SCOPE.turnId,
-      sokoBotId: SCOPE.sokoBotId,
-      requestedByUserId: SCOPE.userId,
-      workspaceId: SCOPE.workspaceId,
-      capabilityNames: ["get_job_status"],
-      contextSnapshot: {
-        id: "01960001-0001-7001-8001-000000000004",
-        packet: {
-          trigger: { askedBy: { kind: "TEAMMATE" } },
-          memory: { version: 1 },
-        },
-      },
-      eveSessionId: SCOPE.sessionId,
-      status: "RUNNING",
-      createdAt: new Date(),
-      deadlineAt: new Date(Date.now() + 60_000),
-      leaseExpiresAt: new Date(Date.now() + 60_000),
-      sokoBot: {
-        archivedAt: null,
-        status: "RUNNING",
-      },
-    });
-    toolCallFindUniqueMock.mockResolvedValue({
-      id: "01960001-0001-7001-8001-000000000010",
-      status: "PENDING",
-      capability: "get_job_status",
-      inputHash: createHash("sha256")
-        .update(JSON.stringify({ jobId: "job_1" }))
-        .digest("hex"),
-      updatedAt: new Date(0),
-    });
-    toolCallUpdateManyMock.mockResolvedValue({ count: 1 });
-    jobFindFirstMock.mockResolvedValue(null);
-
-    const result = await new SokoBotRuntimeService().executeTool({
-      ...SCOPE,
-      capability: "get_job_status",
-      toolCallId: "call_teammate_job",
-      input: { jobId: "job_1" },
-    });
-
-    expect(result).toBeNull();
-    expect(jobFindFirstMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          AND: [
-            { id: "job_1", workspaceId: SCOPE.workspaceId },
-            {
-              ownerId: SCOPE.userId,
-              OR: [
-                { taskId: null },
-                { task: { is: { visibility: "PUBLIC" } } },
-              ],
-            },
-          ],
-        },
-      }),
-    );
-  });
-
   it("reads a Job as a compact digest with its open input request", async () => {
     turnFindUniqueMock.mockResolvedValue({
       userMessage: "Check the jobs",
@@ -3423,7 +3400,7 @@ describe("SokoBotRuntimeService authorization", () => {
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
         packet: {
-          trigger: { askedBy: { kind: "TEAMMATE" } },
+          trigger: { askedBy: { kind: "OWNER" } },
           memory: { version: 1 },
         },
       },
@@ -3521,7 +3498,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3564,7 +3544,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Check task",
@@ -3619,7 +3602,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Check task",
@@ -3667,7 +3653,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Check task",
@@ -3727,7 +3716,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Check task",
@@ -3792,7 +3784,10 @@ describe("SokoBotRuntimeService authorization", () => {
         capabilityNames: [capability],
         contextSnapshot: {
           id: "01960001-0001-7001-8001-000000000004",
-          packet: { memory: { version: 1 } },
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
         },
         eveSessionId: SCOPE.sessionId,
         status: "RUNNING",
@@ -3842,7 +3837,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3912,7 +3910,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -4274,7 +4275,10 @@ describe("SokoBotRuntimeService authorization", () => {
           capabilityNames: ["create_task"],
           contextSnapshot: {
             id: "01960001-0001-7001-8001-000000000004",
-            packet: { memory: { version: 1 } },
+            packet: {
+              memory: { version: 1 },
+              trigger: { askedBy: { kind: "OWNER" } },
+            },
           },
           eveSessionId: SCOPE.sessionId,
           status: "RUNNING",
@@ -4680,7 +4684,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -4862,7 +4869,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -5279,7 +5289,10 @@ describe("SokoBotRuntimeService authorization", () => {
         capabilityNames: ["create_task"],
         contextSnapshot: {
           id: "01960001-0001-7001-8001-000000000004",
-          packet: { memory: { version: 1 } },
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
         },
         eveSessionId: SCOPE.sessionId,
         status: "RUNNING",
@@ -5552,7 +5565,10 @@ describe("SokoBotRuntimeService authorization", () => {
         capabilityNames: ["create_task"],
         contextSnapshot: {
           id: "01960001-0001-7001-8001-000000000004",
-          packet: { memory: { version: 1 } },
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
         },
         eveSessionId: SCOPE.sessionId,
         status: "RUNNING",
@@ -6063,7 +6079,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -6110,7 +6129,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["assign_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Assign it",
@@ -6129,7 +6151,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["assign_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       status: TaskStatus.DRAFT,
       assigneeId: null,
@@ -6186,7 +6211,10 @@ describe("SokoBotRuntimeService authorization", () => {
         capabilityNames: [capability],
         contextSnapshot: {
           id: "01960001-0001-7001-8001-000000000004",
-          packet: { memory: { version: 1 } },
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
         },
         eveSessionId: SCOPE.sessionId,
         userMessage: "Do it",
@@ -7105,7 +7133,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["update_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Actually make it unassigned",
@@ -7509,7 +7540,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["update_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -7554,7 +7588,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["update_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       classification: { confidence: 1 },
@@ -7592,7 +7629,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["update_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -7638,7 +7678,10 @@ describe("SokoBotRuntimeService memory updates", () => {
       capabilityNames: ["update_memory"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -7962,7 +8005,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     jobInputFindUniqueMock.mockResolvedValue(null);
     createAgentJobForUserMock.mockImplementation(
       async (input: {
-        beforeSellerStart?: () => Promise<void>;
+        beforeSellerStart?: (cents: bigint) => Promise<void>;
         afterLocalJobCreate?: (
           job: { id: string },
           tx: {
@@ -7971,7 +8014,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
           },
         ) => Promise<void>;
       }) => {
-        await input.beforeSellerStart?.();
+        await input.beforeSellerStart?.(0n);
         const job = { id: "job_1" };
         await input.afterLocalJobCreate?.(job, {
           sokoBotToolCall: { upsert: toolCallCreateMock },
@@ -8045,7 +8088,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     const sellerStartMock = vi.fn();
     createAgentJobForUserMock.mockImplementationOnce(
       async (input: {
-        beforeSellerStart?: () => Promise<void>;
+        beforeSellerStart?: (cents: bigint) => Promise<void>;
         afterLocalJobCreate?: (
           job: { id: string },
           tx: {
@@ -8054,7 +8097,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
           },
         ) => Promise<void>;
       }) => {
-        await input.beforeSellerStart?.();
+        await input.beforeSellerStart?.(0n);
         sellerStartMock();
         const job = { id: "job_1" };
         await input.afterLocalJobCreate?.(job, {
@@ -8328,7 +8371,10 @@ describe("SokoBotRuntimeService hire decisions", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       status: TaskStatus.DRAFT,
       assigneeId: null,
@@ -8667,8 +8713,10 @@ describe("SokoBotRuntimeService hire decisions", () => {
     });
     transactionDelegationUpdateManyMock.mockResolvedValue({ count: 0 });
     createAgentJobForUserMock.mockImplementationOnce(
-      async (input: { beforeSellerStart?: () => Promise<void> }) => {
-        await input.beforeSellerStart?.();
+      async (input: {
+        beforeSellerStart?: (cents: bigint) => Promise<void>;
+      }) => {
+        await input.beforeSellerStart?.(0n);
         sellerStartMock();
         return { id: "job_duplicate" };
       },
@@ -8748,13 +8796,13 @@ describe("SokoBotRuntimeService hire decisions", () => {
   it("reopens a hire only when seller start explicitly failed", async () => {
     createAgentJobForUserMock.mockImplementationOnce(
       async (input: {
-        beforeSellerStart?: () => Promise<void>;
+        beforeSellerStart?: (cents: bigint) => Promise<void>;
         afterSellerStartFailure?: (failure: {
           kind: "unreachable";
           message: string;
         }) => Promise<void>;
       }) => {
-        await input.beforeSellerStart?.();
+        await input.beforeSellerStart?.(0n);
         await input.afterSellerStartFailure?.({
           kind: "unreachable",
           message: "Seller rejected before acceptance",
@@ -8785,13 +8833,13 @@ describe("SokoBotRuntimeService hire decisions", () => {
   it("keeps ambiguous seller starts fenced", async () => {
     createAgentJobForUserMock.mockImplementationOnce(
       async (input: {
-        beforeSellerStart?: () => Promise<void>;
+        beforeSellerStart?: (cents: bigint) => Promise<void>;
         afterSellerStartFailure?: (failure: {
           kind: "ambiguous";
           message: string;
         }) => Promise<void>;
       }) => {
-        await input.beforeSellerStart?.();
+        await input.beforeSellerStart?.(0n);
         await input.afterSellerStartFailure?.({
           kind: "ambiguous",
           message: "Seller response lost",
@@ -9085,7 +9133,10 @@ describe("SokoBotRuntimeService turn session attachment by member", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -10867,7 +10918,10 @@ describe("get_agent_input_schema", () => {
       capabilityNames: ["get_agent_input_schema"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "What does this agent need?",
@@ -12289,6 +12343,15 @@ describe("Soko Bot project social tools", () => {
       baseTurn({
         source: "CHAT",
         versionId: "cmo-v30",
+        // A shared CMO bot: every member's chat acts as owner (ADR 0061).
+        sokoBot: {
+          archivedAt: null,
+          adminPausedAt: null,
+          status: "RUNNING",
+          userId: null,
+          projectId: "project-1",
+          workspaceId: "workspace-1",
+        },
         contextSnapshot: {
           id: "snapshot",
           packet: {
@@ -12928,6 +12991,40 @@ describe("Soko Bot project social tools", () => {
     });
   });
 
+  it("tells Cuso a TikTok draft goes out only when the owner presses Post to TikTok", async () => {
+    const tikTok = { ...post, provider: "tiktok", status: "NEEDS_APPROVAL" };
+    const xDraft = { ...post, status: "NEEDS_APPROVAL" };
+    social.list.mockResolvedValue({
+      posts: [tikTok, xDraft],
+      pagination: { hasMore: false },
+    });
+    social.get.mockResolvedValue(tikTok);
+    const read = (capability: "list_social_posts" | "get_social_post") =>
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability,
+        toolCallId: capability,
+        input: {
+          projectId,
+          ...(capability === "get_social_post" && { postId }),
+        },
+      }) as Promise<Record<string, unknown>>;
+
+    turnFindUniqueMock.mockResolvedValue(baseTurn({ versionId: "cmo-v30" }));
+    const listed = (await read("list_social_posts")).posts as Record<
+      string,
+      unknown
+    >[];
+    expect(listed[0]?.howItGoesOut).toBe(TIKTOK_OWNER_POSTS);
+    expect(listed[1]).not.toHaveProperty("howItGoesOut");
+    expect((await read("get_social_post")).howItGoesOut).toBe(
+      TIKTOK_OWNER_POSTS,
+    );
+
+    turnFindUniqueMock.mockResolvedValue(baseTurn());
+    expect(await read("get_social_post")).not.toHaveProperty("howItGoesOut");
+  });
+
   it("scopes statistics filters and converts publication dates", async () => {
     await new SokoBotRuntimeService().executeTool({
       ...SCOPE,
@@ -13287,7 +13384,9 @@ describe("Soko Bot project social tools", () => {
             toolCallId: "ads-wrong-audience",
             input: { projectId },
           }),
-        ).rejects.toThrow("Project ads tools are only available for the owner");
+        ).rejects.toThrow(
+          /Project ads tools are only available for the owner|not granted for this turn/,
+        );
         expect(ads.accounts).not.toHaveBeenCalled();
       },
     );
@@ -13435,7 +13534,9 @@ describe("Soko Bot project social tools", () => {
               toolCallId: "market-wrong-audience",
               input: { projectId },
             }),
-          ).rejects.toThrow("only available for the owner");
+          ).rejects.toThrow(
+            /only available for the owner|not granted for this turn/,
+          );
           expect(ads.marketProfile).not.toHaveBeenCalled();
         },
       );
@@ -13976,7 +14077,7 @@ describe("Soko Bot project social tools", () => {
           },
         });
         await expect(run(search)).rejects.toThrow(
-          "only available for the owner",
+          /only available for the owner|not granted for this turn/,
         );
         expect(ads.create).not.toHaveBeenCalled();
       },
@@ -14347,7 +14448,9 @@ describe("Soko Bot project social tools", () => {
           toolCallId: "wrong-audience",
           input: { projectId, postId },
         }),
-      ).rejects.toThrow("only available for the owner");
+      ).rejects.toThrow(
+        /only available for the owner|not granted for this turn/,
+      );
       expect(social.refreshStatistics).not.toHaveBeenCalled();
       await expect(
         new SokoBotRuntimeService().executeTool({
@@ -14356,7 +14459,9 @@ describe("Soko Bot project social tools", () => {
           toolCallId: "wrong-account-audience",
           input: { projectId, connectionId: accountId },
         }),
-      ).rejects.toThrow("only available for the owner");
+      ).rejects.toThrow(
+        /only available for the owner|not granted for this turn/,
+      );
       expect(social.refreshAccountStatistics).not.toHaveBeenCalled();
     },
   );
@@ -16886,6 +16991,13 @@ describe("Content Studio image tools", () => {
     await expect(check()).rejects.toThrow("at most 4 images");
   });
 
+  it("does not tell the model a failed image started", async () => {
+    images.create.mockResolvedValue({ id: "job-failed", status: "FAILED" });
+    expect(await generate(ownerChat, request, "call-failed")).toMatchObject({
+      status: "FAILED",
+      note: expect.stringMatching(/^Failed.*get_image/),
+    });
+  });
   it("starts an image within the price and links to the studio", async () => {
     images.create.mockResolvedValue({ id: "job-1", status: "QUEUED" });
     const result = await generate(ownerChat, request, "call-1");
@@ -17097,6 +17209,27 @@ describe("Content Studio image tools", () => {
       images.libraryAvailable.mockReturnValue(false);
       images.findCuso.mockReset();
     });
+
+    it.each([
+      ["SUCCEEDED", /^Rendered.*get_image/],
+      ["FAILED", /^Failed.*retry/],
+    ] as const)(
+      "does not present a %s styled render as a finished file",
+      async (status, note) => {
+        images.create.mockResolvedValue({ id: "job-1", status });
+        await expect(
+          generate(
+            cusoChat,
+            {
+              ...request,
+              styleReferenceId: STYLE,
+              headline: "Fresh every week",
+            },
+            "call-s1",
+          ),
+        ).resolves.toMatchObject({ status, note: expect.stringMatching(note) });
+      },
+    );
 
     it("refuses a plain picture and says how to make it in a library style", async () => {
       await expect(generate(cusoChat, request, "call-s0")).rejects.toThrow(
@@ -18040,11 +18173,268 @@ describe("Content Studio video tools", () => {
   };
   beforeEach(() => {
     images.access.mockResolvedValue({ organizationId: null });
+    images.assetFindMany.mockResolvedValue([]);
+    files.loadLive.mockResolvedValue([]);
+    images.createCommercialVideo.mockReset();
+    images.createShortVideo.mockReset();
     images.createVideo.mockReset();
     images.getJob.mockReset();
     toolCallCountMock.mockResolvedValue(0);
   });
 
+  const cuso = {
+    ...ownerChat,
+    askedByKind: "TEAMMATE",
+    turn: {
+      ...ownerChat.turn,
+      sokoBotId: SCOPE.sokoBotId,
+      versionId: "cmo-v35",
+    },
+  };
+  const commercial = {
+    projectId: "project-1",
+    maxCredits: 1500,
+    edit: {
+      kind: "commercial",
+      prompt: "Show a designer freeing up her evening",
+      angle: "Fewer emails",
+      cta: "Book a slot",
+      durationSeconds: 30,
+      aspectRatio: "16:9",
+    },
+  };
+  const edited = (authorized: unknown, input: unknown) =>
+    service["generateEditedVideo"](authorized as never, input, "edit-1");
+
+  it("starts one commercial in a direct Cuso chat under the caller's credit cap", async () => {
+    images.createCommercialVideo.mockResolvedValue({
+      id: "ad-1",
+      status: "QUEUED",
+    });
+    const result = await edited(cuso, commercial);
+    expect(result).toMatchObject({
+      jobId: "ad-1",
+      status: "QUEUED",
+      projectId: "project-1",
+    });
+    expect(result.credits).toBeGreaterThan(0);
+    expect(result.credits).toBeLessThanOrEqual(commercial.maxCredits);
+    expect(images.createCommercialVideo).toHaveBeenCalledExactlyOnceWith({
+      userId: SCOPE.userId,
+      workspaceId: SCOPE.workspaceId,
+      projectId: commercial.projectId,
+      prompt: commercial.edit.prompt,
+      angle: commercial.edit.angle,
+      cta: commercial.edit.cta,
+      durationSeconds: 30,
+      aspectRatio: "16:9",
+      maxCredits: 1500,
+      idempotencyKey: `soko-bot:${SCOPE.turnId}:edit-1`,
+    });
+    expect(images.createVideo).not.toHaveBeenCalled();
+  });
+
+  it("routes Drive image file ids passed in commercial assetIds into commercial files with owner actor", async () => {
+    const studioId = "11111111-1111-4111-8111-111111111111";
+    const driveScreenshotId = "22222222-2222-4222-8222-222222222222";
+    workspaceFindUniqueMock.mockResolvedValue({
+      id: SCOPE.workspaceId,
+      organizationId: null,
+    });
+    images.createCommercialVideo.mockResolvedValue({
+      id: "ad-drive-1",
+      status: "QUEUED",
+    });
+    images.assetFindMany.mockResolvedValueOnce([{ id: studioId }]);
+    files.loadLive.mockResolvedValueOnce([
+      {
+        id: driveScreenshotId,
+        sourceKind: "DRIVE_UPLOAD",
+        mimeType: "image/png",
+      },
+    ]);
+    const result = await edited(cuso, {
+      ...commercial,
+      edit: {
+        ...commercial.edit,
+        assetIds: [studioId, driveScreenshotId],
+      },
+    });
+    expect(result).toMatchObject({ jobId: "ad-drive-1", status: "QUEUED" });
+    expect(images.createCommercialVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        assetIds: [studioId],
+        files: {
+          ids: [driveScreenshotId],
+          actor: expect.objectContaining({
+            userId: SCOPE.userId,
+            kind: "soko_bot",
+          }),
+        },
+      }),
+    );
+  });
+
+  it("keeps non-image or non-DRIVE_UPLOAD ids in assetIds (failing closed downstream) and splits Drive images on 6-picture shorts", async () => {
+    const pdfId = "33333333-3333-4333-8333-333333333333";
+    const taskOutputId = "44444444-4444-4444-8444-444444444444";
+    const driveIds = [
+      "55555555-5555-4555-8555-555555555551",
+      "55555555-5555-4555-8555-555555555552",
+      "55555555-5555-4555-8555-555555555553",
+      "55555555-5555-4555-8555-555555555554",
+      "55555555-5555-4555-8555-555555555555",
+      "55555555-5555-4555-8555-555555555556",
+    ];
+    workspaceFindUniqueMock.mockResolvedValue({
+      id: SCOPE.workspaceId,
+      organizationId: null,
+    });
+    images.createCommercialVideo.mockResolvedValue({
+      id: "ad-fail-closed",
+      status: "QUEUED",
+    });
+    images.assetFindMany.mockResolvedValueOnce([]);
+    files.loadLive.mockResolvedValueOnce([
+      { id: pdfId, sourceKind: "DRIVE_UPLOAD", mimeType: "application/pdf" },
+      { id: taskOutputId, sourceKind: "TASK_OUTPUT", mimeType: "image/png" },
+    ]);
+    await edited(cuso, {
+      ...commercial,
+      edit: { ...commercial.edit, assetIds: [pdfId, taskOutputId] },
+    });
+    expect(images.createCommercialVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.not.objectContaining({ files: expect.anything() }),
+    );
+    expect(images.createCommercialVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ assetIds: [pdfId, taskOutputId] }),
+    );
+
+    images.createShortVideo.mockResolvedValue({
+      id: "short-6-drive",
+      status: "QUEUED",
+    });
+    images.assetFindMany.mockResolvedValueOnce([]);
+    files.loadLive.mockResolvedValueOnce(
+      driveIds.map((id) => ({
+        id,
+        sourceKind: "DRIVE_UPLOAD",
+        mimeType: "image/jpeg",
+      })),
+    );
+    const script =
+      "Three emails to book a table? One link shows every free time. Pick yours.";
+    await edited(
+      {
+        ...ownerChat,
+        turn: {
+          ...ownerChat.turn,
+          versionId: "v45",
+          sokoBotId: SCOPE.sokoBotId,
+        },
+      },
+      {
+        projectId: "project-1",
+        maxCredits: 100,
+        edit: {
+          kind: "short",
+          format: "voiceover",
+          hookLine: "Three emails?",
+          script,
+          assetIds: driveIds,
+        },
+      },
+    );
+    expect(images.createShortVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        pictures: {
+          assetIds: [],
+          fileIds: driveIds,
+          actor: expect.objectContaining({
+            userId: SCOPE.userId,
+            kind: "soko_bot",
+          }),
+        },
+      }),
+    );
+  });
+
+  it("routes a TikTok through the short edit with its hook and real imagery", async () => {
+    images.createShortVideo.mockResolvedValue({
+      id: "short-1",
+      status: "QUEUED",
+    });
+    const script =
+      "Three emails to book a table? One link shows every free time. Pick yours.";
+    const assetIds = ["11111111-1111-4111-8111-111111111111"];
+    images.assetFindMany.mockResolvedValueOnce([{ id: assetIds[0] }]);
+    const result = await edited(
+      {
+        ...ownerChat,
+        turn: {
+          ...ownerChat.turn,
+          versionId: "v45",
+          sokoBotId: SCOPE.sokoBotId,
+        },
+      },
+      {
+        projectId: "project-1",
+        maxCredits: 100,
+        edit: {
+          kind: "short",
+          format: "voiceover",
+          hookLine: "Three emails?",
+          script,
+          assetIds,
+        },
+      },
+    );
+    expect(result).toMatchObject({ jobId: "short-1", status: "QUEUED" });
+    expect(images.createShortVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        script,
+        hookLine: "Three emails?",
+        format: "voiceover",
+        pictures: { assetIds, fileIds: [] },
+      }),
+    );
+    expect(images.createCommercialVideo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { source: "SCHEDULE" },
+    { source: "EVENT" },
+    { parentTurnId: "parent" },
+    { chainDepth: 1 },
+  ])("does not buy extra videos on automated turns %#", async (patch) => {
+    await expect(
+      edited({ ...cuso, turn: { ...cuso.turn, ...patch } }, commercial),
+    ).rejects.toThrow("direct request");
+    expect(images.createCommercialVideo).not.toHaveBeenCalled();
+  });
+
+  it("refuses an over-budget edit or a third video before submitting", async () => {
+    await expect(
+      edited(cuso, { ...commercial, maxCredits: 1 }),
+    ).rejects.toThrow("more than the 1 allowed");
+    toolCallCountMock.mockResolvedValue(2);
+    await expect(edited(cuso, commercial)).rejects.toThrow("at most 2 videos");
+    expect(images.createCommercialVideo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["FAILED", /^Failed.*get_video/],
+    ["SUCCEEDED", /^Ready.*get_video/],
+  ] as const)(
+    "reports synchronous video status %s without a polling loop",
+    async (status, note) => {
+      images.createVideo.mockResolvedValue({ id: "job-v", status });
+      expect(await generate(ownerChat, request, "call-v")).toMatchObject({
+        status,
+        note: expect.stringMatching(note),
+      });
+    },
+  );
   it("starts a 9:16 five second video on the default model, keyed to the call", async () => {
     images.createVideo.mockResolvedValue({ id: "job-v", status: "QUEUED" });
     const result = await generate(ownerChat, request, "call-v1");
@@ -18248,7 +18638,13 @@ describe("find_agents", () => {
       requestedByUserId: SCOPE.userId,
       workspaceId: SCOPE.workspaceId,
       capabilityNames: ["find_agents"],
-      contextSnapshot: { id: "snapshot", packet: { memory: { version: 1 } } },
+      contextSnapshot: {
+        id: "snapshot",
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
+      },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
       createdAt: new Date(),
@@ -18565,6 +18961,8 @@ describe("CMO record saves", () => {
       sokoBot: {
         findFirst: vi.fn().mockResolvedValue(cusoBot),
       },
+      // No Meta ad account: the plan carries no Meta budget.
+      projectAdAccount: { findFirst: vi.fn().mockResolvedValue(null) },
       marketingStrategy: {
         findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn(),
@@ -18930,6 +19328,8 @@ describe("CMO record saves", () => {
       updatedAt: new Date("2026-11-01T09:00:00Z"),
     };
     const tx = {
+      // No Meta ad account: the plan carries no Meta budget.
+      projectAdAccount: { findFirst: vi.fn().mockResolvedValue(null) },
       // Cuso, found as the Project's shared bot on CMO's version.
       sokoBot: {
         findFirst: vi.fn().mockResolvedValue({

@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { seoMarketNote, seoMarkets } from "./project-seo-markets.schema";
 import { seoStrategyBusinessSchema } from "./project-seo-product-competitors.schema";
+import { seoAuditPlanLevers } from "./seo-audit-plan.schema";
 
 /** The longest text field of a stored strategy. */
 export const SEO_STRATEGY_TEXT_MAX_LENGTH = 20_000;
@@ -23,6 +24,18 @@ export const seoStrategyPlaceSchema = z.object({
   url,
   form: label,
 });
+
+/** How hard a place is to act on, and why (seo-bot place-ease.ts). Reports from before it have none. */
+export const seoStrategyPlaceEase = {
+  ease: z.enum(["easy", "medium", "hard"]).optional(),
+  easeReason: z
+    .enum(["text", "self", "answer", "review", "mention", "author"])
+    .optional(),
+  /** Of the sets of Google results the action rests on, the ones that show the place. */
+  reads: z
+    .object({ seen: z.number().int().min(0), total: z.number().int().min(0) })
+    .optional(),
+};
 
 /** At most this many rows of a feature reach or article idea section; the SEO bot reads at most 10. */
 export const SEO_KEYWORD_REACH_ROWS_MAX = 10;
@@ -162,7 +175,16 @@ export const importedSeoForumQuestions = z
   )
   .max(maxForumQuestions);
 
+export const seoOtherRanking = z.object({
+  pageUrl: url,
+  keyword: text.min(1),
+  device: z.enum(["mobile", "desktop"]),
+  rank: z.number().int().positive(),
+});
+
 const seoStrategyGroup = z.object({
+  otherRankings: z.array(seoOtherRanking).max(2000).optional(),
+  disputedIntent: z.literal(true).optional(),
   lead: text,
   keywords: z.array(text).max(100),
   pageUrl: url.nullable(),
@@ -180,7 +202,74 @@ const strategyGroupsMax = 1000;
 export const SEO_DETECTED_BRAND_TERM_LIMIT = 10;
 
 /** The strategy results of a site audit that Core keeps. The helper checks each URL at import. */
+export const seoRankingMarkets = z
+  .array(
+    z.object({
+      countryCode: z.string().regex(/^[A-Z]{2}$/),
+      languageCode: z.string().regex(/^[a-z]{2,3}$/),
+      targeting: z.enum(["regional", "language", "unconfirmed"]).optional(),
+      visibility: z
+        .object({
+          top10: z.int().nonnegative().optional(),
+          next10: z.int().nonnegative().optional(),
+          visits: z.number().nonnegative().optional(),
+        })
+        .optional(),
+      rows: z
+        .array(
+          z.object({
+            keyword: z.string().min(1).max(2048),
+            intent: z
+              .enum([
+                "informational",
+                "commercial",
+                "transactional",
+                "navigational",
+              ])
+              .optional(),
+            otherLanguage: z.boolean().optional(),
+            difficulty: z.number().min(0).max(100).optional(),
+            formats: z
+              .array(
+                z.enum([
+                  "local_pack",
+                  "shopping",
+                  "video",
+                  "featured_snippet",
+                  "people_also_ask",
+                  "ai_overview",
+                  "images",
+                ]),
+              )
+              .max(7)
+              .optional(),
+            demand: z
+              .object({
+                through: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/),
+                previous: z.int().nonnegative(),
+                recent: z.int().nonnegative(),
+              })
+              .optional(),
+            primary: z
+              .object({
+                countryCode: z.string().regex(/^[A-Z]{2}$/),
+                position: z.int().positive(),
+                volume: z.number().nonnegative().nullable(),
+              })
+              .optional(),
+            position: z.number().positive(),
+            volume: z.number().nonnegative().nullable(),
+            url: z.string().max(8192),
+          }),
+        )
+        .max(100),
+    }),
+  )
+  .min(1)
+  .max(2);
+
 const seoStrategyFields = z.object({
+  rankingMarkets: seoRankingMarkets.optional(),
   markets: seoMarkets.optional(),
   marketNote: seoMarketNote.optional(),
   business: seoStrategyBusinessSchema.optional(),
@@ -201,6 +290,11 @@ const seoStrategyFields = z.object({
         expectedEffect: text,
         effort: z.enum(["low", "medium", "high"]),
         limit: text.nullable(),
+        /** The SEO worker's worklist group: always "suggestions" for a strategy action. Older rows have none. */
+        priority: z.literal("suggestions").optional(),
+        /** The SEO worker's growth lever for the action. Older rows have none. */
+        lever: z.enum(seoAuditPlanLevers).optional(),
+        ...seoStrategyPlaceEase,
         /** A promotion action names one place to post in or to get listed on. Older rows have none. */
         place: seoStrategyPlaceSchema.optional(),
         /** The text the audit wrote for the place, for the owner to read and post. */
@@ -214,6 +308,7 @@ const seoStrategyFields = z.object({
               /** How many of the audit's SERP reads list the page. Older rows have none. */
               serps: z.number().int().nonnegative().nullable().optional(),
               state: label.nullable(),
+              ...seoStrategyPlaceEase,
             }),
           )
           .max(20),
@@ -240,6 +335,7 @@ const {
   missingDemandByIntent,
 } = seoStrategyFields.shape;
 export const seoStrategyPayloadSchema = seoStrategyFields.extend({
+  rankingMarkets: seoStrategyFields.shape.rankingMarkets.catch(undefined),
   markets: seoStrategyFields.shape.markets.catch(undefined),
   marketNote: seoStrategyFields.shape.marketNote.catch(undefined),
   business: seoStrategyFields.shape.business.catch(undefined),

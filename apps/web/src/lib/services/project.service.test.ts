@@ -3,9 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 const coreClientMock = {
-  deleteProjectsByIdJobsByJobId: vi.fn(),
   deleteProjectsByIdSocialConnectionsByConnectionId: vi.fn(),
-  deleteProjectsByIdTasksByTaskId: vi.fn(),
   getProjects: vi.fn(),
   getProjectsById: vi.fn(),
   getProjectsByIdCalendar: vi.fn(),
@@ -14,7 +12,6 @@ const coreClientMock = {
   getProjectsByIdSocialConnections: vi.fn(),
   getProjectsByIdSocialPosts: vi.fn(),
   getWorkspacesSocialPosts: vi.fn(),
-  getProjectsByIdSocialPostsStatistics: vi.fn(),
   getProjectsByIdSocialQueueSlots: vi.fn(),
   getProjectsByIdSocialConnectionsStatistics: vi.fn(),
   postProjectsByIdSocialConnectionsByConnectionIdStatisticsRefresh: vi.fn(),
@@ -40,7 +37,6 @@ const coreClientMock = {
   postProjectsByIdSocialPostsByPostIdSchedule: vi.fn(),
   putProjectsByIdDesignMd: vi.fn(),
   deleteProjectsByIdDesignMd: vi.fn(),
-  postProjectsByIdJobs: vi.fn(),
   postProjectsByIdTasks: vi.fn(),
 };
 
@@ -331,40 +327,17 @@ describe("project.service", () => {
     );
   });
 
-  it("adds and removes project jobs and tasks via Core", async () => {
-    const project = buildProject();
-    coreClientMock.postProjectsByIdJobs.mockResolvedValue({ data: project });
-    coreClientMock.deleteProjectsByIdJobsByJobId.mockResolvedValue({
-      data: project,
-    });
-    coreClientMock.postProjectsByIdTasks.mockResolvedValue({ data: project });
-    coreClientMock.deleteProjectsByIdTasksByTaskId.mockResolvedValue({
-      data: project,
+  it("adds project tasks via Core", async () => {
+    coreClientMock.postProjectsByIdTasks.mockResolvedValue({
+      data: buildProject(),
     });
 
     const { projectService } = await import("./project.service");
-    await projectService.addJob("project-1", "job-1");
-    await projectService.removeJob("project-1", "job-1");
     await projectService.addTask("project-1", "task-1");
-    await projectService.removeTask("project-1", "task-1");
 
-    expect(coreClientMock.postProjectsByIdJobs).toHaveBeenCalledWith(
-      "project-1",
-      { jobId: "job-1" },
-    );
-    expect(coreClientMock.deleteProjectsByIdJobsByJobId).toHaveBeenCalledWith({
-      id: "project-1",
-      jobId: "job-1",
-    });
     expect(coreClientMock.postProjectsByIdTasks).toHaveBeenCalledWith(
       "project-1",
       { taskId: "task-1" },
-    );
-    expect(coreClientMock.deleteProjectsByIdTasksByTaskId).toHaveBeenCalledWith(
-      {
-        id: "project-1",
-        taskId: "task-1",
-      },
     );
   });
 
@@ -610,30 +583,6 @@ describe("project.service", () => {
       ).rejects.toThrow("Denied");
     });
 
-    it("reads filtered statistics and pagination through Core", async () => {
-      const data = { posts: [post], summary: [], nextCursor: "post-2" };
-      coreClientMock.getProjectsByIdSocialPostsStatistics.mockResolvedValue({
-        data,
-      });
-      const { projectService } = await import("./project.service");
-      const filters = {
-        provider: "x" as const,
-        publishedFrom: "2026-10-01T00:00:00Z",
-        cursor: "post-0",
-      };
-      expect(
-        await projectService.listSocialPostStatistics("project-1", filters),
-      ).toEqual(data);
-      expect(
-        coreClientMock.getProjectsByIdSocialPostsStatistics,
-      ).toHaveBeenCalledWith("project-1", {
-        ...filters,
-        publishedFrom: new Date(filters.publishedFrom),
-        publishedUntil: undefined,
-        limit: 20,
-      });
-    });
-
     it("returns persisted refresh results and propagates Core failures", async () => {
       coreClientMock.postProjectsByIdSocialPostsByPostIdStatisticsRefresh.mockResolvedValue(
         { data: post },
@@ -650,12 +599,6 @@ describe("project.service", () => {
       );
       await expect(
         projectService.refreshSocialPostStatistics("project-1", "post-1"),
-      ).rejects.toThrow("Denied");
-      coreClientMock.getProjectsByIdSocialPostsStatistics.mockRejectedValue(
-        new Error("Denied"),
-      );
-      await expect(
-        projectService.listSocialPostStatistics("project-1"),
       ).rejects.toThrow("Denied");
     });
 

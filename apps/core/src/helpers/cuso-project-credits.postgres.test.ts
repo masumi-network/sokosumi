@@ -107,7 +107,7 @@ describe.skipIf(!db)("a Project's write-off against PostgreSQL", () => {
     await db.$disconnect();
   });
 
-  it("writes off Project credits in expiry, creation and ID order, and keeps the pool", async () => {
+  it("writes off Project credits in spend order (expiry, amount, creation, ID), and keeps the pool", async () => {
     if (!db) throw new Error("Missing integration database");
     const now = Date.now();
     const soon = new Date(now + DAY);
@@ -163,9 +163,12 @@ describe.skipIf(!db)("a Project's write-off against PostgreSQL", () => {
       });
     });
 
+    // Spend order, as a spend locks them: among the same expiry the smaller
+    // amount first, ahead of the older bucket.
     expect(writeOffs.map(({ bucketId }) => bucketId)).toEqual([
-      ...[tester, tied].sort(),
+      tied,
       topUp,
+      tester,
       laterTopUp,
       plan,
     ]);

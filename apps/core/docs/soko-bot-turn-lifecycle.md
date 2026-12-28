@@ -54,7 +54,7 @@ Self-transitions are listed in the table, not drawn. The eval-lane cleanup marks
 
 ### `QUEUED`
 
-The database column defaults to `QUEUED` (`packages/database/prisma/migrations/20260817190000_add_soko_bot_control_plane/migration.sql:110`; Prisma `@default(QUEUED)`). Core's only turn create passes `status: "STARTING"` explicitly (CP); no Core write of `QUEUED` was found.
+The database column defaults to `QUEUED` (`packages/database/network-migrations/shared/migrations/20261209055118_baseline/migration.sql:3362`; Prisma `@default(QUEUED)`). Core's only turn create passes `status: "STARTING"` explicitly (CP); no Core write of `QUEUED` was found.
 
 A `QUEUED` row, legacy or defaulted, is active for Core:
 

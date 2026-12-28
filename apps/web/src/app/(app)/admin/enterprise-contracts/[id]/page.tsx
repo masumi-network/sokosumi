@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 
 import { ContractDetail } from "@/components/admin/enterprise-contracts/contract-detail";
 import { ContractLoadError } from "@/components/admin/enterprise-contracts/contract-load-error";
@@ -10,10 +11,14 @@ import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 
 export const instant = false;
 
-export const metadata: Metadata = {
-  title: "Enterprise contract",
-  description: "Enterprise contract detail",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("App.Admin.EnterpriseContracts.Detail");
+
+  return {
+    title: t("metaTitle"),
+    description: t("metaDescription"),
+  };
+}
 
 interface EnterpriseContractDetailPageProps {
   params: Promise<{ id: string }>;
@@ -22,7 +27,10 @@ interface EnterpriseContractDetailPageProps {
 export default async function EnterpriseContractDetailPage({
   params,
 }: EnterpriseContractDetailPageProps) {
-  const { id } = await params;
+  const [{ id }, t] = await Promise.all([
+    params,
+    getTranslations("App.Admin.EnterpriseContracts"),
+  ]);
   const result = await getEnterpriseContractAction({ id });
 
   if (!result.ok) {
@@ -32,9 +40,9 @@ export default async function EnterpriseContractDetailPage({
 
     return (
       <div className="min-h-full w-full">
-        <div className="mx-auto max-w-6xl space-y-6 px-4 py-2">
+        <div className="w-full space-y-6 py-2">
           <Button variant="outline" asChild>
-            <Link href="/admin/enterprise-contracts">Back to list</Link>
+            <Link href="/admin/enterprise-contracts">{t("backToList")}</Link>
           </Button>
           <ContractLoadError message={result.error.message} />
         </div>
@@ -44,9 +52,9 @@ export default async function EnterpriseContractDetailPage({
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-2">
+      <div className="w-full space-y-6 py-2">
         <Button variant="outline" asChild>
-          <Link href="/admin/enterprise-contracts">Back to list</Link>
+          <Link href="/admin/enterprise-contracts">{t("backToList")}</Link>
         </Button>
         <ContractDetail contract={result.value} />
       </div>

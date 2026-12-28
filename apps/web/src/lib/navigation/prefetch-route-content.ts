@@ -39,7 +39,20 @@ export function prefetchRouteContent(
   href: string,
   { keepLoaded }: PrefetchRouteContentOptions = {},
 ): void {
-  load(router, href, keepLoaded, MAX_CONTENT_RELOADS);
+  load(router, href, keepLoaded, MAX_CONTENT_RELOADS, PrefetchKind.FULL);
+}
+
+/**
+ * Prefetches only the route's loading shell, for a link that mounts too late
+ * (inside a menu) for the router's own prefetch. It reloads after a refresh
+ * at most `MAX_CONTENT_RELOADS` times, and only while `keepLoaded` holds.
+ */
+export function prefetchRouteShell(
+  router: AppRouterInstance,
+  href: string,
+  { keepLoaded }: PrefetchRouteContentOptions = {},
+): void {
+  load(router, href, keepLoaded, MAX_CONTENT_RELOADS, PrefetchKind.AUTO);
 }
 
 function load(
@@ -47,15 +60,17 @@ function load(
   href: string,
   keepLoaded: (() => boolean) | undefined,
   reloadsLeft: number,
+  kind: PrefetchKind,
 ): void {
   router.prefetch(href, {
-    kind: PrefetchKind.FULL,
+    kind,
     // A `router.refresh()` drops prefetched pages. Next loads a visible
     // link's App Shell again, never this content.
     onInvalidate:
       keepLoaded && reloadsLeft > 0
         ? () => {
-            if (keepLoaded()) load(router, href, keepLoaded, reloadsLeft - 1);
+            if (keepLoaded())
+              load(router, href, keepLoaded, reloadsLeft - 1, kind);
           }
         : undefined,
   });

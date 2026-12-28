@@ -1,44 +1,10 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import {
   readSeoStatisticsNote,
-  SEO_CAPABILITIES,
-  SEO_CAPABILITY_GROUPS,
-  type SeoCapability,
   type SeoStatisticsNoteGap,
 } from "@sokosumi/utils";
 import { seoIndexAssessments } from "./seo-index-triage-model";
 import { latestSeoMeasurements } from "./seo-statistics-model";
-
-/** The items not built yet, in the doc's groups and order; a group with no open item is left out. */
-export function seoCapabilityGroups(
-  catalog: readonly SeoCapability[] = SEO_CAPABILITIES,
-) {
-  const open = catalog.filter((item) => item.status !== "built");
-  return SEO_CAPABILITY_GROUPS.map((group) => ({
-    group,
-    items: open.filter((item) => item.group === group),
-  })).filter((group) => group.items.length > 0);
-}
-
-/** Related roadmap entries become one customer-facing limit, rather than a feature backlog. */
-const CUSTOMER_LIMITATIONS = [
-  { message: "site", groups: ["technical"] },
-  { message: "content", groups: ["content"] },
-  { message: "research", groups: ["keywords", "links"] },
-  { message: "measurement", groups: ["local", "measurement", "ai"] },
-  { message: "publishing", groups: ["workflow"] },
-] as const;
-
-export function seoCustomerLimitations(
-  catalog: readonly SeoCapability[] = SEO_CAPABILITIES,
-) {
-  const openGroups = new Set(
-    seoCapabilityGroups(catalog).map(({ group }) => group),
-  );
-  return CUSTOMER_LIMITATIONS.filter((limit) =>
-    limit.groups.some((group) => openGroups.has(group)),
-  ).map((limit) => limit.message);
-}
 
 /** The step that fills a gap, where the reader may take it. */
 export type SeoAuditGapFix =
@@ -117,6 +83,26 @@ function connectedSources(data: ProjectSeoWorkspace) {
   };
 }
 
+function latestSeoCheck(data: ProjectSeoWorkspace) {
+  return data.observations.find(
+    ({ coverage }) =>
+      coverage.checked + coverage.skipped + coverage.failed > 0 ||
+      coverage.modules !== undefined,
+  );
+}
+
+export function seoHelpContext(
+  data: ProjectSeoWorkspace,
+  narrowed: boolean,
+  running: boolean,
+) {
+  const coverage = latestSeoCheck(data)?.coverage;
+  const gaps = seoCustomerAuditGaps(data, narrowed).filter(
+    (gap) => !running || gap.message !== "noCheck",
+  );
+  return { coverage, gaps, running };
+}
+
 /**
  * What the data of these pages leaves out, from what the workspace already holds: the Google sources with no
  * sync, the notes of the last sync, the search rows Google cut, the tests of the newest check without a result,
@@ -174,11 +160,7 @@ export function seoAuditGaps(
       fix: null,
     });
   // Observations come newest first; a statistics sync has no tests.
-  const newest = data.observations.find(
-    ({ coverage }) =>
-      coverage.checked + coverage.skipped + coverage.failed > 0 ||
-      coverage.modules !== undefined,
-  );
+  const newest = latestSeoCheck(data);
   // A date filter or a cut of the checks can hide a check: no check in view is then no proof of none.
   const partView = Boolean(
     data.scope.from || data.scope.to || data.history.evidenceLimited,

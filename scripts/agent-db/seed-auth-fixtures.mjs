@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NETWORK_TO_SHARED_KEYS } from "../../apps/core/src/lib/db/crossing-keys.ts";
-import { readState, readUrlsFile } from "./apply-env.mjs";
+import { readState } from "./apply-env.mjs";
 import { assertAgentFixtureSafety } from "./assert-agent-database.mjs";
 import {
   AUTH_FIXTURES,
@@ -33,64 +33,14 @@ const { v7: uuidv7 } = await importFromCore("uuid");
 
 const ZERO_WORKSPACE_RESET_SAVEPOINT = "zero_workspace_reset";
 
-/** Core validates the layout once before the seed connects. */
-async function parseLayout(env) {
-  const { networkLayoutSchema } = await import(
-    "../../apps/core/src/config/network-layout.ts"
-  );
-  const layout = networkLayoutSchema.safeParse(env);
-  if (!layout.success) {
-    throw new Error(
-      `Auth fixtures blocked: ${layout.error.issues
-        .map((issue) => [issue.path.join("."), issue.message].join(" "))
-        .join("; ")
-        .trim()}`,
-    );
-  }
-  return layout.data;
-}
-
-/** @param {Awaited<ReturnType<typeof parseLayout>>} layout @returns {SharedTable} */
-function sharedTableOf(layout) {
-  return (table) => `"${layout.DATABASE_SCHEMA_SHARED}"."${table}"`;
-}
-
-/** Each Network's schema once: one name on today's layout, two on the split. */
-function networkSchemasOf(layout) {
-  return [
-    ...new Set([
-      layout.DATABASE_SCHEMA_MAINNET,
-      layout.DATABASE_SCHEMA_PREPROD,
-    ]),
-  ];
-}
-
 /**
- * Names the shared tables of one layout with their schema,
- * `"<schema>"."<table>"`, as `sharedTable` of `@sokosumi/database/sql-tables`
- * does (plain Node cannot import that module: it needs the generated client).
- * The layout is read once, before any query, by Core's own parser, so a
- * layout Core refuses stops the seed: a name that is no schema name, a
- * PostgreSQL system schema, or only some of the three names set.
- *
- * @param {Record<string, string | undefined>} env The `DATABASE_SCHEMA_*` variables
- *   and `NETWORK_PREPROD_ENABLED`; blank or missing is `public` and off.
- * @returns {Promise<SharedTable>}
+ * Agent and local databases are built on the split layout only. Names a
+ * shared table as `sharedTable` of `@sokosumi/database/sql-tables` does
+ * (plain Node cannot import that module: it needs the generated client).
+ * @type {SharedTable}
  */
-export async function sharedTableFor(env) {
-  return sharedTableOf(await parseLayout(env));
-}
-
-/**
- * The distinct schema names of the two Networks, from the same parse as
- * `sharedTableFor`.
- *
- * @param {Record<string, string | undefined>} env
- * @returns {Promise<string[]>}
- */
-export async function networkSchemasFor(env) {
-  return networkSchemasOf(await parseLayout(env));
-}
+const sharedTable = (table) => `"shared"."${table}"`;
+const networkSchemas = ["mainnet", "preprod"];
 
 /**
  * @typedef {(table: "account" | "member" | "organization" | "preprod_access_change" | "project" | "session" | "soko_bot" | "user" | "workspace") => string} SharedTable
@@ -491,33 +441,558 @@ async function upsertFixtureOrganization(
   return organizationId;
 }
 
+/** Refuses every database but a disposable local `soko_e2e`. */
+function playwrightDatabaseUrl() {
+  const databaseUrl = process.env.DATABASE_URL;
+  // Container jobs reach the disposable service by its Actions service name.
+  if (
+    process.env.GITHUB_ACTIONS !== "true" ||
+    databaseUrl !== "postgresql://user:password@postgres:5432/soko_e2e"
+  ) {
+    assertAgentFixtureSafety({ databaseUrl, force: true });
+    const target = new URL(databaseUrl);
+    if (target.pathname !== "/soko_e2e" || target.search) {
+      throw new Error(
+        "Playwright requires a disposable local soko_e2e database",
+      );
+    }
+  }
+  return databaseUrl;
+}
+
 /**
- * The database to seed and the variables that name its layout. The two come
- * from the same place: a provisioned agent branch is migrated on today's
- * layout (all `public`), so schema names exported in the shell describe
- * another database. That is the URL the provisioner passes, and the URL
- * `with-db.mjs` puts into the environment from the provisioned URLs file. Any
- * other URL from the environment takes its layout from the environment.
+ * One fresh owner per Playwright test, with an optional teammate in the same
+ * Organization. The disposable database owns teardown.
+ *
+ * @param {{ name?: string, teammate?: string }} [options]
+ */
+export async function seedPlaywrightUser({
+  name = "Playwright",
+  teammate,
+  personalWorkspace = true,
+} = {}) {
+  const databaseUrl = playwrightDatabaseUrl();
+  const [{ hashPassword }, { default: pg }] = await Promise.all([
+    importFromCore("better-auth/crypto"),
+    importFromCore("pg"),
+  ]);
+  const slug = `e2e-${randomUUID()}`;
+  const email = `${slug}@sokosumi.test`;
+  const password = randomUUID();
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const passwordHash = await hashPassword(password);
+    const { userId } = await upsertFixtureUser(
+      client,
+      {
+        email,
+        name,
+        role: "user",
+        createPersonalWorkspace: personalWorkspace,
+      },
+      passwordHash,
+      sharedTable,
+      networkSchemas,
+    );
+    const organizationId = await upsertFixtureOrganization(
+      client,
+      userId,
+      { name: "Test Studio", slug },
+      sharedTable,
+    );
+    let mate;
+    if (teammate) {
+      mate = { email: `${slug}-mate@sokosumi.test`, password };
+      const { userId: mateId } = await upsertFixtureUser(
+        client,
+        { email: mate.email, name: teammate, role: "user" },
+        passwordHash,
+        sharedTable,
+        networkSchemas,
+      );
+      await client.query(
+        `INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role, "createdAt")
+         VALUES ($1, $2, $3, 'member', NOW())`,
+        [randomUUID(), mateId, organizationId],
+      );
+    }
+    await client.query("COMMIT");
+    return { email, password, organizationId, teammate: mate };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * One free Mainnet Agent the catalog lists, and the rate the catalog refuses
+ * to list without. The same row for every test: Web caches the catalog for all
+ * users, so an Agent added after the first read would not show.
+ */
+export async function seedPlaywrightCatalogAgent() {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const id = "e2e-catalog-agent";
+  const name = "E2E Research Scout";
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO "mainnet"."CreditCost" (id, "updatedAt", unit, "centsPerUnit")
+       VALUES ($1, NOW(), $1, 1) ON CONFLICT DO NOTHING`,
+      [id],
+    );
+    await client.query(
+      `INSERT INTO "mainnet"."AgentPricing" (id, "updatedAt", "pricingType")
+       VALUES ($1, NOW(), 'FREE') ON CONFLICT DO NOTHING`,
+      [id],
+    );
+    await client.query(
+      `INSERT INTO "mainnet"."Agent" (
+         id, "updatedAt", "blockchainIdentifier", name, description,
+         "apiBaseUrl", "isShown", "lastUptimeCheck", "uptimeCount",
+         "uptimeCheckCount", "pricingId"
+       ) VALUES ($1, NOW(), $1, $2, 'Finds sources for a question.',
+         'https://agent.example.invalid', true, NOW(), 1, 1, $1)
+       ON CONFLICT DO NOTHING`,
+      [id, name],
+    );
+    await client.query("COMMIT");
+    return { name };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * One whitelisted Coworker with `tasks` capability for journeys that search
+ * or assign a Coworker. Idempotent fixed row.
+ */
+export async function seedPlaywrightCoworker() {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const vendorId = "00000000-0000-4000-8000-0000000e2e01";
+  const id = "e2e-seo-coworker";
+  const slug = "e2e-seo-coworker";
+  const name = "E2E SEO Helper";
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO "shared"."vendor" (id, "updatedAt", name, slug)
+       VALUES ($1, NOW(), 'E2E Vendor', 'e2e-vendor')
+       ON CONFLICT DO NOTHING`,
+      [vendorId],
+    );
+    await client.query(
+      `INSERT INTO "shared"."coworker" (
+         id, "updatedAt", slug, name, "isWhitelisted", capabilities, "vendorId"
+       ) VALUES ($1, NOW(), $2, $3, true, ARRAY['tasks']::text[], $4)
+       ON CONFLICT DO NOTHING`,
+      [id, slug, name, vendorId],
+    );
+    await client.query("COMMIT");
+    return { id, name };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * Seeds one credit ledger top-up row for the given owner and Organization so
+ * `/history` renders a non-empty list without needing mail.tm signup.
+ *
+ * @param {{ email: string, organizationId: string }} options
+ */
+export async function seedPlaywrightTransaction({ email, organizationId }) {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const userRes = await client.query(
+      `SELECT id FROM ${sharedTable("user")} WHERE email = $1 LIMIT 1`,
+      [email],
+    );
+    const userId = userRes.rows[0]?.id;
+    if (!userId) {
+      throw new Error(`Seeded user not found for email ${email}`);
+    }
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO "mainnet"."Transaction" (
+         id, "updatedAt", amount, "userId", "organizationId"
+       ) VALUES ($1, NOW(), $2, $3, $4)`,
+      [id, "100000000000000", userId, organizationId],
+    );
+    await client.query("COMMIT");
+    return { id };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * Seeds a third-party Coworker plus two Tasks owned by the seeded user:
+ * one with a PENDING `TaskSpendApproval` and one with an OPEN_WINDOW Masumi
+ * `TaskPaymentClaim`.
+ *
+ * @param {{ email: string, organizationId: string }} options
+ */
+export async function seedPlaywrightCoworkerCreditSafety({
+  email,
+  organizationId,
+}) {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const vendorId = "00000000-0000-4000-8000-0000000e2e02";
+  const coworkerId = "e2e-third-party-coworker";
+  const coworkerSlug = "e2e-third-party-coworker";
+  const coworkerName = "E2E Third-Party Helper";
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const userRes = await client.query(
+      `SELECT id FROM ${sharedTable("user")} WHERE email = $1 LIMIT 1`,
+      [email],
+    );
+    const userId = userRes.rows[0]?.id;
+    if (!userId) {
+      throw new Error(`Seeded user not found for email ${email}`);
+    }
+    const wsRes = await client.query(
+      `SELECT id FROM ${sharedTable("workspace")} WHERE "organizationId" = $1 LIMIT 1`,
+      [organizationId],
+    );
+    const workspaceId = wsRes.rows[0]?.id;
+    if (!workspaceId) {
+      throw new Error(`Workspace not found for organization ${organizationId}`);
+    }
+    await client.query(
+      `INSERT INTO "shared"."vendor" (id, "updatedAt", name, slug, "trustTier")
+       VALUES ($1, NOW(), 'E2E Third-Party Vendor', 'e2e-third-party-vendor', 'THIRD_PARTY')
+       ON CONFLICT (id) DO NOTHING`,
+      [vendorId],
+    );
+    await client.query(
+      `INSERT INTO "shared"."coworker" (
+         id, "updatedAt", slug, name, "isWhitelisted", "legacyUnrestricted",
+         capabilities, "vendorId"
+       ) VALUES ($1, NOW(), $2, $3, true, false, ARRAY['tasks']::text[], $4)
+       ON CONFLICT (id) DO NOTHING`,
+      [coworkerId, coworkerSlug, coworkerName, vendorId],
+    );
+
+    const approvalTaskId = randomUUID();
+    const approvalId = randomUUID();
+    await client.query(
+      `INSERT INTO "shared"."task" (
+         id, "updatedAt", "ownerId", "organizationId", "workspaceId",
+         name, description, status, "assigneeId", "creatorUserId"
+       ) VALUES ($1, NOW(), $2, $3, $4, $5, $6, 'APPROVAL_REQUIRED', $7, $2)`,
+      [
+        approvalTaskId,
+        userId,
+        organizationId,
+        workspaceId,
+        "E2E spend approval task",
+        "Task waiting on third-party spend approval.",
+        coworkerId,
+      ],
+    );
+    await client.query(
+      `INSERT INTO "shared"."task_spend_approval" (
+         id, "updatedAt", "taskId", "coworkerId", "workspaceId",
+         network, rail, "agentName", "quotedCents", reason, status, "expiresAt"
+       ) VALUES ($1, NOW(), $2, $3, $4, 'mainnet', 'MASUMI_PAYMENT', 'E2E Scout', 250, 'APPROVE_EACH', 'PENDING', NOW() + interval '1 day')`,
+      [approvalId, approvalTaskId, coworkerId, workspaceId],
+    );
+
+    const disputeTaskId = randomUUID();
+    const eventId = randomUUID();
+    const transactionId = randomUUID();
+    const claimId = randomUUID();
+    const unlockTime = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
+    await client.query(
+      `INSERT INTO "shared"."task" (
+         id, "updatedAt", "ownerId", "organizationId", "workspaceId",
+         name, description, status, "assigneeId", "creatorUserId"
+       ) VALUES ($1, NOW(), $2, $3, $4, $5, $6, 'RUNNING', $7, $2)`,
+      [
+        disputeTaskId,
+        userId,
+        organizationId,
+        workspaceId,
+        "E2E dispute window task",
+        "Task with an open Masumi payment dispute window.",
+        coworkerId,
+      ],
+    );
+    await client.query(
+      `INSERT INTO "shared"."taskEvent" (
+         id, "updatedAt", "taskId", status, "agentName", comment, cents,
+         "coworkerId", network
+       ) VALUES ($1, NOW(), $2, 'RUNNING', 'E2E Scout', 'Paid Masumi job.', 250, $3, 'mainnet')`,
+      [eventId, disputeTaskId, coworkerId],
+    );
+    await client.query(
+      `INSERT INTO "mainnet"."Transaction" (
+         id, "updatedAt", amount, "userId", "organizationId",
+         "coworkerId", "workspaceId", "taskId"
+       ) VALUES ($1, NOW(), -2500000000000, $2, $3, $4, $5, $6)`,
+      [
+        transactionId,
+        userId,
+        organizationId,
+        coworkerId,
+        workspaceId,
+        disputeTaskId,
+      ],
+    );
+    await client.query(
+      `INSERT INTO "mainnet"."task_payment_claim" (
+         id, "updatedAt", network, "blockchainIdentifier", "purchasePayload",
+         status, "taskEventId", "transactionId"
+       ) VALUES ($1, NOW(), 'mainnet', $2, $3::jsonb, 'PURCHASED', $4, $5)`,
+      [
+        claimId,
+        `e2e-chain-${claimId}`,
+        JSON.stringify({
+          unlockTime,
+          externalDisputeUnlockTime: unlockTime + 7 * 24 * 60 * 60,
+        }),
+        eventId,
+        transactionId,
+      ],
+    );
+
+    await client.query("COMMIT");
+    return { coworkerName, approvalTaskId, disputeTaskId };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * Seeds an idempotent whitelisted chat Coworker with example first prompts for
+ * Playwright tests on a disposable database.
+ */
+export async function seedPlaywrightChatCoworker() {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const vendorId = "00000000-0000-4000-8000-0000000e2e01";
+  const id = "e2e-hannah-coworker";
+  const slug = "e2e-hannah-coworker";
+  const name = "Hannah";
+  const metadata = {
+    profile: {
+      examples: [
+        "Draft a launch announcement for our new product",
+        "Summarize this week's open feedback",
+      ],
+    },
+  };
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO "shared"."vendor" (id, "updatedAt", name, slug)
+       VALUES ($1, NOW(), 'E2E Vendor', 'e2e-vendor')
+       ON CONFLICT DO NOTHING`,
+      [vendorId],
+    );
+    await client.query(
+      `INSERT INTO "shared"."coworker" (
+         id, "updatedAt", slug, name, "isWhitelisted", capabilities, "vendorId", "baseURL", metadata
+       ) VALUES ($1, NOW(), $2, $3, true, ARRAY['chat']::text[], $4, $5, $6::jsonb)
+       ON CONFLICT (id) DO UPDATE SET "baseURL" = EXCLUDED."baseURL", metadata = EXCLUDED.metadata`,
+      [
+        id,
+        slug,
+        name,
+        vendorId,
+        "https://coworker.e2e.invalid",
+        JSON.stringify(metadata),
+      ],
+    );
+    await client.query("COMMIT");
+    return { id, name };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * Seeds a Project in the user's Organization workspace with `NEEDS_APPROVAL`
+ * Social posts (no time, no account) so bulk-approve journeys run without a
+ * paid bot turn.
+ *
+ * @param {{ organizationId: string, ownerEmail: string, projectName?: string, texts?: string[] }} options
+ */
+export async function seedPlaywrightSocialDrafts({
+  organizationId,
+  ownerEmail,
+  projectName = "E2E Social Launch",
+  texts = [
+    "First post waiting for approval in the launch plan.",
+    "Second post waiting for approval in the launch plan.",
+  ],
+}) {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const userResult = await client.query(
+      `SELECT id FROM ${sharedTable("user")} WHERE email = $1 LIMIT 1`,
+      [ownerEmail],
+    );
+    const userId = userResult.rows[0]?.id;
+    if (!userId) {
+      throw new Error(`No seeded user found for ${ownerEmail}`);
+    }
+    const workspaceResult = await client.query(
+      `SELECT id FROM ${sharedTable("workspace")} WHERE "organizationId" = $1 LIMIT 1`,
+      [organizationId],
+    );
+    const workspaceId = workspaceResult.rows[0]?.id;
+    if (!workspaceId) {
+      throw new Error(`No workspace found for organization ${organizationId}`);
+    }
+    const projectId = uuidv7();
+    await client.query(
+      `INSERT INTO ${sharedTable("project")} (
+         id, "workspaceId", name, "createdAt", "updatedAt"
+       ) VALUES ($1, $2, $3, NOW(), NOW())`,
+      [projectId, workspaceId, projectName],
+    );
+    const postIds = [];
+    for (const text of texts) {
+      const postId = uuidv7();
+      await client.query(
+        `INSERT INTO "shared"."social_post" (
+           id, "projectId", "workspaceId", provider, text, status,
+           "creatorUserId", "createdAt", "updatedAt"
+         ) VALUES ($1, $2, $3, 'x', $4, 'NEEDS_APPROVAL', $5, NOW(), NOW())`,
+        [postId, projectId, workspaceId, text, userId],
+      );
+      postIds.push(postId);
+    }
+    await client.query("COMMIT");
+    return { projectId, projectName, postIds };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * One completed free Job with the fixed catalog Agent, owned by the given
+ * user in their personal Workspace. Ensures the catalog Agent exists first.
+ *
+ * @param {string} email
+ */
+export async function seedPlaywrightAgentJob(email) {
+  await seedPlaywrightCatalogAgent();
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const agentId = "e2e-catalog-agent";
+  const jobId = uuidv7();
+  const eventId = uuidv7();
+  const agentJobId = `e2e-agent-job-${randomUUID()}`;
+  const jobName = "E2E sample research job";
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const userResult = await client.query(
+      `SELECT u.id AS "userId", w.id AS "workspaceId"
+       FROM ${sharedTable("user")} u
+       INNER JOIN ${sharedTable("workspace")} w ON w."userId" = u.id
+       WHERE u.email = $1
+       LIMIT 1`,
+      [email],
+    );
+    const row = userResult.rows[0];
+    if (!row) {
+      throw new Error(`No user/personal workspace found for ${email}`);
+    }
+    await client.query(
+      `INSERT INTO "mainnet"."Job" (
+         id, "updatedAt", "ownerId", "creatorUserId", "agentId",
+         "agentJobId", "jobType", name, "workspaceId"
+       ) VALUES ($1, NOW(), $2, $2, $3, $4, 'FREE', $5, $6)`,
+      [jobId, row.userId, agentId, agentJobId, jobName, row.workspaceId],
+    );
+    await client.query(
+      `INSERT INTO "mainnet"."jobEvent" (
+         id, "updatedAt", "jobId", status, result
+       ) VALUES ($1, NOW(), $2, 'COMPLETED', 'Sample research summary for E2E.')`,
+      [eventId, jobId],
+    );
+    await client.query("COMMIT");
+    return { agentId, jobId, jobName };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * The sign-up code Core stored for this address: a disposable stack sends no
+ * email. Core keeps it encrypted with the auth secret (`storeOTP`).
+ *
+ * @param {string} email
+ */
+export async function readPlaywrightEmailCode(email) {
+  const databaseUrl = playwrightDatabaseUrl();
+  const [{ symmetricDecrypt }, { default: pg }] = await Promise.all([
+    importFromCore("better-auth/crypto"),
+    importFromCore("pg"),
+  ]);
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      `SELECT value FROM "shared"."verification"
+       WHERE identifier = $1 ORDER BY "createdAt" DESC LIMIT 1`,
+      [`sign-in-otp-${email.toLowerCase()}`],
+    );
+    const value = rows[0]?.value;
+    if (!value) return null;
+    return symmetricDecrypt({
+      key: process.env.BETTER_AUTH_SECRET,
+      data: value.slice(0, value.lastIndexOf(":")),
+    });
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * The database to seed: the URL the caller passes (the provisioner), else the
+ * environment's, which `with-db.mjs` sets from the provisioned URLs file.
  *
  * @param {string | undefined} passedUrl
  * @param {Record<string, string | undefined>} env
- * @param {{ databaseUrl: string, databaseUrlUnpooled: string } | null} provisioned
- * @returns {{ databaseUrl: string, layoutEnv: Record<string, string | undefined> }}
+ * @returns {{ databaseUrl: string }}
  */
-export function seedDatabase(passedUrl, env, provisioned) {
-  const passed = passedUrl?.trim();
-  const databaseUrl =
-    passed ||
-    env.DATABASE_URL_UNPOOLED?.trim() ||
-    env.DATABASE_URL?.trim() ||
-    "";
-  const isProvisioned =
-    Boolean(passed) ||
-    (databaseUrl !== "" &&
-      [provisioned?.databaseUrl, provisioned?.databaseUrlUnpooled].includes(
-        databaseUrl,
-      ));
-  return { databaseUrl, layoutEnv: isProvisioned ? {} : env };
+export function seedDatabase(passedUrl, env) {
+  return {
+    databaseUrl:
+      passedUrl?.trim() ||
+      env.DATABASE_URL_UNPOOLED?.trim() ||
+      env.DATABASE_URL?.trim() ||
+      "",
+  };
 }
 
 /**
@@ -534,11 +1009,7 @@ export async function seedAuthFixtures(options = {}) {
   }
 
   const state = options.localOnly ? null : await readState(REPO_ROOT);
-  const { databaseUrl, layoutEnv } = seedDatabase(
-    options.databaseUrl,
-    process.env,
-    options.localOnly ? null : await readUrlsFile(REPO_ROOT),
-  );
+  const { databaseUrl } = seedDatabase(options.databaseUrl, process.env);
   const force =
     options.force === true || process.env.CLOUD_AGENT_DB_FORCE === "1";
 
@@ -554,9 +1025,6 @@ export async function seedAuthFixtures(options = {}) {
       "Auth fixtures blocked: no admin fixture to record Preprod access changes as",
     );
   }
-  const layout = await parseLayout(layoutEnv);
-  const sharedTable = sharedTableOf(layout);
-  const networkSchemas = networkSchemasOf(layout);
 
   const [{ hashPassword }, { default: pg }] = await Promise.all([
     importFromCore("better-auth/crypto"),

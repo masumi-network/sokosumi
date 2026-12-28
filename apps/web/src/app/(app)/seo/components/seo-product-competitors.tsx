@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  ArrowUpRight,
-  BookmarkPlus,
-  Check,
-  MessageSquare,
-  Plus,
-} from "lucide-react";
+import { ArrowUpRight, BookmarkPlus, Check, Plus } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { Fragment, useState } from "react";
@@ -16,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { addCompetitor } from "@/lib/actions/competitors/action";
 import { cn } from "@/lib/utils";
+import { SeoAgentButton } from "./seo-agent-button";
 import {
   buildProductCompetitorComparison,
   matchProductCompetitors,
@@ -47,6 +42,7 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [trackingId, setTrackingId] = useState<string | null>(null);
   const raw = model.data.productCompetitors ?? [];
   const projectId = model.data.projectId;
   const competitorsHref = projectId
@@ -111,47 +107,28 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
   return (
     <SeoSection
       title={t("competitors.productTitle")}
-      description={t("competitors.productHelp")}
+      description={t(
+        projectId
+          ? "competitors.productHelp"
+          : "competitors.productHelpNoProject",
+      )}
       strong
       actions={
-        matched.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1">
-            {canCompareWithAgent ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={() =>
-                  model.openChat(t("competitors.productComparePrompt"))
-                }
-              >
-                <MessageSquare className="size-3.5" aria-hidden />
-                <span>{t("competitors.productCompareAction")}</span>
-              </Button>
-            ) : null}
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <Link href={competitorsHref}>
-                <span>{t("competitors.manageProduct")}</span>
-                <ArrowUpRight className="size-3.5" aria-hidden />
-              </Link>
-            </Button>
-          </div>
+        matched.length > 0 && canCompareWithAgent ? (
+          <SeoAgentButton
+            onClick={() =>
+              model.openChat(t("competitors.productComparePrompt"))
+            }
+          >
+            <span>{t("competitors.productCompareAction")}</span>
+          </SeoAgentButton>
         ) : undefined
       }
     >
       {!siteShare && sitePriceModelKey ? (
         <p
           data-testid="seo-product-site-pricing"
-          className={cn(
-            HOLDER_ITEM_CLASS,
-            "text-muted-foreground px-4 py-2.5 text-xs",
-          )}
+          className="text-muted-foreground px-2 pb-1 text-xs"
         >
           {t("competitors.productSitePricing", {
             model: t(sitePriceModelKey),
@@ -389,7 +366,10 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                           type="button"
                           variant="ghost"
                           size="sm"
-                          disabled={savingId !== null}
+                          loading={savingId === competitor.id}
+                          disabled={
+                            savingId !== null && savingId !== competitor.id
+                          }
                           onClick={() => {
                             void saveToProjectCompetitors(competitor);
                           }}
@@ -416,19 +396,27 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                           type="button"
                           variant="outline"
                           size="sm"
-                          disabled={model.pending}
+                          loading={trackingId === competitor.id}
+                          disabled={
+                            (model.pending || trackingId !== null) &&
+                            trackingId !== competitor.id
+                          }
                           onClick={() => {
                             if (!competitor.websiteUrl) return;
-                            void model.execute({
-                              kind: "save_competitor",
-                              body: {
-                                url: competitor.websiteUrl,
-                                confirmed: true,
-                                ...(existingVersion !== null
-                                  ? { expectedVersion: existingVersion }
-                                  : {}),
-                              },
-                            });
+                            const url = competitor.websiteUrl;
+                            setTrackingId(competitor.id);
+                            void Promise.resolve(
+                              model.execute({
+                                kind: "save_competitor",
+                                body: {
+                                  url,
+                                  confirmed: true,
+                                  ...(existingVersion !== null
+                                    ? { expectedVersion: existingVersion }
+                                    : {}),
+                                },
+                              }),
+                            ).finally(() => setTrackingId(null));
                           }}
                         >
                           <Plus className="size-3.5" aria-hidden />
@@ -442,6 +430,15 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
               );
             },
           )}
+          {/* The last row of the list: a rival added here is the next row of it. The header keeps the agent alone. */}
+          <li className="px-2 py-2">
+            <Button asChild variant="ghost" size="sm">
+              <Link href={competitorsHref}>
+                <Plus className="size-3.5" aria-hidden />
+                <span>{t("competitors.manageProduct")}</span>
+              </Link>
+            </Button>
+          </li>
         </ul>
       ) : (
         <div

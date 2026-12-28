@@ -71,6 +71,8 @@ model MarketingStrategyFile {
   /// Project ad account and the provider's campaign id.
   adAccountId  String? @db.Uuid
   adCampaignId String?
+  adReview     Json?
+  metaPackage  Json?
 
   @@unique([marketingStrategyId, entryId])
   @@index([fileResourceId])

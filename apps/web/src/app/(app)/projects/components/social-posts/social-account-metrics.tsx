@@ -47,13 +47,9 @@ const ACCOUNT_METRIC_LABELS: Record<string, string> = {
 
 interface SocialMetricTilesProps {
   metrics: SocialAccountMetric[];
-  showLifetime?: boolean;
 }
 
-export function SocialMetricTiles({
-  metrics,
-  showLifetime = true,
-}: SocialMetricTilesProps) {
+export function SocialMetricTiles({ metrics }: SocialMetricTilesProps) {
   const t = useTranslations("App.Projects.SocialPosts.statistics");
   const formatter = useFormatter();
 
@@ -93,7 +89,7 @@ export function SocialMetricTiles({
                 </span>
               ) : null}
             </dd>
-            {metric.period && (showLifetime || metric.period !== "lifetime") ? (
+            {metric.period && metric.period !== "lifetime" ? (
               <dd className="text-muted-foreground text-xs">
                 {t.has(`periods.${metric.period}`)
                   ? t(`periods.${metric.period}`)

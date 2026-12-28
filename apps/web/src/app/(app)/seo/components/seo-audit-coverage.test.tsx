@@ -21,15 +21,11 @@ it("opens the verdict evidence on the SEO page and keeps research outside the ru
         gaps: [
           {
             pageUrl,
-            rowId: "EX-01",
             device: "mobile",
-            reason: "Field measurements were unavailable.",
           },
           {
             pageUrl,
-            rowId: "EX-01",
             device: "desktop",
-            reason: "Field measurements were unavailable.",
           },
         ],
         research: [
@@ -83,7 +79,7 @@ it("opens the verdict evidence on the SEO page and keeps research outside the ru
     </NextIntlClientProvider>,
   );
   const tile = screen.getByTestId("seo-summary-tests");
-  expect(screen.getByText("Checklist verdicts")).toBeVisible();
+  expect(screen.getByText("Checks with a result")).toBeVisible();
   expect(tile).toHaveTextContent("3 of 5");
   const open = within(tile).getByText("View results");
   expect(open.closest("a")).toBeNull();
@@ -91,12 +87,18 @@ it("opens the verdict evidence on the SEO page and keeps research outside the ru
   expect(
     within(tile).getByText("2 passed, 1 flagged, 2 without a verdict"),
   ).toBeVisible();
+  // The audit's own wording and rule ids stay out of the page: the reader gets a plain reason and the pages.
   expect(
-    within(tile).getAllByText("Field measurements were unavailable."),
-  ).toHaveLength(1);
+    within(tile).queryByText("Field measurements were unavailable."),
+  ).toBeNull();
+  expect(tile).not.toHaveTextContent("EX-01");
+  expect(
+    within(tile).getByText(
+      "A check has no verdict when the audit could not measure or judge it on a page.",
+    ),
+  ).toBeVisible();
   expect(screen.getByText("Audit research")).toBeVisible();
-  expect(screen.getByText("Visitor action check")).not.toBeVisible();
-  fireEvent.click(screen.getByText("Research checks"));
+  expect(screen.getByText("Visitor action check")).toBeVisible();
   fireEvent.click(screen.getByText("Visitor action check"));
   expect(screen.getByText("No verified viewport.")).toBeVisible();
   fireEvent.click(screen.getByText("Google Trends"));
@@ -143,7 +145,6 @@ it("keeps the last full audit's research visible after a focused check and with 
     </NextIntlClientProvider>
   );
   const mounted = render(view(workspace));
-  fireEvent.click(screen.getByText("Research checks"));
   expect(screen.getByText("No new finding")).toBeVisible();
   mounted.rerender(view({ ...workspace, observations: [audit] }));
   expect(screen.getByText("Audit research")).toBeVisible();
@@ -183,4 +184,49 @@ it("keeps a historical full audit's aggregate on the SEO page when per-rule evid
       "This audit saved totals only. A breakdown by check is unavailable.",
     ),
   ).toBeVisible();
+});
+
+it("compares HTML against settled JavaScript and never treats an incomplete capture as missing content", () => {
+  const workspace = seoTestWorkspace();
+  const html = { title: "Page", description: "", h1: "", words: 2, links: 1 };
+  const rendered = { ...html, h1: "A custom story", words: 580 };
+  workspace.observations = [
+    {
+      ...seoTestObservation(workspace),
+      kind: "audit_full",
+      checklistBreakdown: {
+        passed: 1,
+        flagged: 0,
+        gaps: [],
+        research: [
+          {
+            scope: "page",
+            pageUrl: "https://example.test/",
+            stages: [],
+            crawlerViews: [
+              { device: "desktop", html, rendered, settled: true },
+              { device: "mobile", html, rendered: null, settled: false },
+            ],
+          },
+        ],
+      },
+    },
+  ];
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoAuditResearch workspace={workspace} />
+    </NextIntlClientProvider>,
+  );
+  fireEvent.click(screen.getByText("What crawlers can read"));
+  fireEvent.click(screen.getByText(/Consider server rendering/));
+  expect(screen.getByText("A custom story")).toBeVisible();
+  expect(screen.getAllByText(/Consider server rendering/)).toHaveLength(1);
+  expect(screen.getByText(/No comparison is possible/)).toBeVisible();
+  const review = screen.getByText("Check against your code");
+  expect(review.closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(review);
+  const preview = review.closest("details")!.querySelector("pre")!;
+  expect(preview.textContent).toContain("A custom story");
+  expect(preview.textContent).toContain("Do not edit files");
+  expect(preview.textContent).not.toContain("auditId");
 });

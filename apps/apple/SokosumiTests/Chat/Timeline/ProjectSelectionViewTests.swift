@@ -33,7 +33,7 @@
   private typealias Helpers = NativeWindowTests.SokoBotResultPreviewsTests
 
   extension NativeWindowTests {
-    /// Row 38h1: a Soko Bot's project question and the reply that answers it (web `ChatProjectSelection` and
+    /// A Soko Bot's project question and the reply that answers it (web `ChatProjectSelection` and
     /// `ProjectSelectionMessage`, #5806). Words and controls come from the hosted views' accessibility nodes.
     @MainActor struct ProjectSelectionViewTests {
       private static let created = Date(timeIntervalSince1970: 1_791_381_900)

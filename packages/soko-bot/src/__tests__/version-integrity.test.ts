@@ -14,7 +14,7 @@ import {
 import {
   type TurnToolProfile,
   versionIntegrityProblems,
-} from "../versions/integrity.js";
+} from "./support/integrity.js";
 
 const VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
@@ -132,11 +132,27 @@ describe("version integrity", () => {
       "v41",
       "v42",
       "v43",
+      "v44",
+      "v45",
+      "v46",
       "cmo-v29",
       "cmo-v30",
       "cmo-v31",
       "cmo-v32",
       "cmo-v33",
+      "cmo-v34",
+      "cmo-v35",
+      "cmo-v36",
+      "cmo-v37",
+      "cmo-v38",
+      "cmo-v39",
+      "cmo-v40",
+      "cmo-v41",
+      "cmo-v42",
+      "cmo-v43",
+      "cmo-v44",
+      "cmo-v45",
+      "cmo-v46",
     ]);
 
     const v33 = getSokoBotVersion("v33");
@@ -177,7 +193,26 @@ describe("version integrity", () => {
       VERSIONS.filter((version) => version.strongPostWriter === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31", "cmo-v32", "cmo-v33"]);
+    ).toEqual([
+      "cmo-v29",
+      "cmo-v30",
+      "cmo-v31",
+      "cmo-v32",
+      "cmo-v33",
+      "cmo-v34",
+      "cmo-v35",
+      "cmo-v36",
+      "cmo-v37",
+      "cmo-v38",
+      "cmo-v39",
+      "cmo-v40",
+      "cmo-v41",
+      "cmo-v42",
+      "cmo-v43",
+      "cmo-v44",
+      "cmo-v45",
+      "cmo-v46",
+    ]);
 
     const v36 = getSokoBotVersion("v36");
     expect(
@@ -204,6 +239,41 @@ describe("version integrity", () => {
     ).toEqual([]);
   });
 
+  it("reserves singlePassSocialPosts for cmo-v37 through cmo-v40 and requires a CMO strong model", () => {
+    expect(
+      VERSIONS.filter((version) => version.singlePassSocialPosts === true).map(
+        (version) => version.id,
+      ),
+    ).toEqual([
+      "cmo-v37",
+      "cmo-v38",
+      "cmo-v39",
+      "cmo-v40",
+      "cmo-v41",
+      "cmo-v42",
+      "cmo-v43",
+      "cmo-v44",
+      "cmo-v45",
+      "cmo-v46",
+    ]);
+
+    const personal = getSokoBotVersion("v36");
+    expect(
+      versionIntegrityProblems(
+        { ...personal, singlePassSocialPosts: true },
+        everyTurn(personal),
+      ),
+    ).toContain("singlePassSocialPosts is only supported on CMO versions");
+
+    const cmo = getSokoBotVersion("cmo-v9");
+    expect(
+      versionIntegrityProblems(
+        { ...cmo, singlePassSocialPosts: true },
+        everyTurn(cmo),
+      ),
+    ).toContain("singlePassSocialPosts requires strongModel");
+  });
+
   it("keeps postWriterModel off on frozen versions before cmo-v32 and enforces CMO + provider/model format", () => {
     expect(
       VERSIONS.filter((version) => version.postWriterModel !== undefined).map(
@@ -212,6 +282,19 @@ describe("version integrity", () => {
     ).toEqual([
       ["cmo-v32", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v33", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v34", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v35", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v36", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v37", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v38", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v39", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v40", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v41", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v42", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v43", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v44", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v45", "openai/gpt-6.2-sol"],
+      ["cmo-v46", "openai/gpt-6.2-sol"],
     ]);
 
     const v36 = getSokoBotVersion("v36");
@@ -244,7 +327,26 @@ describe("version integrity", () => {
         VERSIONS.filter((version) => version.cmoChatGuidance === true).map(
           (version) => version.id,
         ),
-      ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31", "cmo-v32", "cmo-v33"]);
+      ).toEqual([
+        "cmo-v29",
+        "cmo-v30",
+        "cmo-v31",
+        "cmo-v32",
+        "cmo-v33",
+        "cmo-v34",
+        "cmo-v35",
+        "cmo-v36",
+        "cmo-v37",
+        "cmo-v38",
+        "cmo-v39",
+        "cmo-v40",
+        "cmo-v41",
+        "cmo-v42",
+        "cmo-v43",
+        "cmo-v44",
+        "cmo-v45",
+        "cmo-v46",
+      ]);
     });
 
     it("appends general review and unconnected-channel guidance only on opted-in CMO versions", () => {
@@ -473,7 +575,20 @@ describe("version integrity", () => {
           version.id === "cmo-v30" ||
           version.id === "cmo-v31" ||
           version.id === "cmo-v32" ||
-          version.id === "cmo-v33"
+          version.id === "cmo-v33" ||
+          version.id === "cmo-v34" ||
+          version.id === "cmo-v35" ||
+          version.id === "cmo-v36" ||
+          version.id === "cmo-v37" ||
+          version.id === "cmo-v38" ||
+          version.id === "cmo-v39" ||
+          version.id === "cmo-v40" ||
+          version.id === "cmo-v41" ||
+          version.id === "cmo-v42" ||
+          version.id === "cmo-v43" ||
+          version.id === "cmo-v44" ||
+          version.id === "cmo-v45" ||
+          version.id === "cmo-v46"
         )
           continue;
         expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);

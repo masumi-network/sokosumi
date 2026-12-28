@@ -40,7 +40,10 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
-import { approveMarketingStrategy } from "@/services/marketing-strategy.service";
+import {
+  approveMarketingStrategy,
+  sameTitle,
+} from "@/services/marketing-strategy.service";
 
 function makePlan(calendar: Record<string, unknown>[]) {
   return marketingStrategyPlanSchema.parse({
@@ -58,6 +61,13 @@ function makePlan(calendar: Record<string, unknown>[]) {
     calendar,
   });
 }
+
+it("compares full Unicode titles without collapsing unrelated words or symbols", () => {
+  expect(sameTitle("新製品の紹介", "料金の変更")).toBe(false);
+  expect(sameTitle("新製品の紹介", "新製品 の 紹介。")).toBe(true);
+  expect(sameTitle("Café", "CAFE\u0301!")).toBe(true);
+  expect(sameTitle("!", "?")).toBe(false);
+});
 
 describe("approveMarketingStrategy timezone and published-post preservation", () => {
   beforeEach(() => {
@@ -189,6 +199,10 @@ describe("approveMarketingStrategy timezone and published-post preservation", ()
           return [
             {
               id: "post-evening-1",
+              provider: "linkedin",
+              socialConnectionId: null,
+              revision: 1,
+              scheduledAt: new Date("2026-12-09T04:00:00Z"),
               planning: {
                 id: "evening-tonight",
                 title: "Evening post tonight",
@@ -227,7 +241,9 @@ describe("approveMarketingStrategy timezone and published-post preservation", ()
 
     expect(txMock.socialPost.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: { in: ["post-evening-1"] } },
+        where: expect.objectContaining({
+          OR: [{ id: "post-evening-1", revision: 1 }],
+        }),
         data: { marketingStrategyId: "ver-3", revision: { increment: 1 } },
       }),
     );
@@ -282,11 +298,15 @@ describe("approveMarketingStrategy timezone and published-post preservation", ()
           return [
             {
               id: "post-tt-copy",
+              provider: "tiktok",
+              socialConnectionId: null,
+              revision: 1,
+              scheduledAt: new Date("2026-12-09T03:00:00Z"),
               planning: {
                 id: "vid-1@tiktok",
                 videoOf: "vid-1",
                 title: "Founder walkthrough",
-                format: "short",
+                format: "video",
               },
             },
           ];
@@ -306,7 +326,7 @@ describe("approveMarketingStrategy timezone and published-post preservation", ()
               id: "vid-1@tiktok",
               videoOf: "vid-1",
               title: "Founder walkthrough",
-              format: "short",
+              format: "video",
             },
           },
         ];
@@ -323,7 +343,9 @@ describe("approveMarketingStrategy timezone and published-post preservation", ()
     // Still-scheduled TikTok copy was carried over to ver-2 instead of canceled!
     expect(txMock.socialPost.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: { in: ["post-tt-copy"] } },
+        where: expect.objectContaining({
+          OR: [{ id: "post-tt-copy", revision: 1 }],
+        }),
         data: { marketingStrategyId: "ver-2", revision: { increment: 1 } },
       }),
     );
@@ -371,7 +393,7 @@ describe("approveMarketingStrategy timezone and published-post preservation", ()
                 id: "vid-2@tiktok",
                 videoOf: "vid-2",
                 title: "Customer story",
-                format: "short",
+                format: "video",
               },
             },
           ];
@@ -380,6 +402,10 @@ describe("approveMarketingStrategy timezone and published-post preservation", ()
           return [
             {
               id: "post-ig-primary",
+              provider: "instagram",
+              socialConnectionId: null,
+              revision: 1,
+              scheduledAt: new Date("2026-12-09T03:00:00Z"),
               planning: {
                 id: "vid-2",
                 title: "Customer story",
@@ -421,7 +447,9 @@ describe("approveMarketingStrategy timezone and published-post preservation", ()
     // Still-scheduled primary Instagram reel was carried over to ver-2.
     expect(txMock.socialPost.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: { in: ["post-ig-primary"] } },
+        where: expect.objectContaining({
+          OR: [{ id: "post-ig-primary", revision: 1 }],
+        }),
         data: { marketingStrategyId: "ver-2", revision: { increment: 1 } },
       }),
     );

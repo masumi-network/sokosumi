@@ -1,4 +1,5 @@
 import type { AdminSeoAlerts } from "@sokosumi/core-client";
+import { ExperimentComparison } from "@/components/admin/experiment-comparison";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -28,6 +29,7 @@ const COLUMNS = 8;
 
 export function SeoAuditBilling({
   rows,
+  experiments,
   query,
   total,
   now,
@@ -35,6 +37,7 @@ export function SeoAuditBilling({
   format,
 }: {
   rows: AdminSeoAlerts["billing"];
+  experiments?: AdminSeoAlerts["experiments"];
   query: SeoAlertsQuery;
   total: number;
   now: Date;
@@ -52,9 +55,23 @@ export function SeoAuditBilling({
     value == null ? NO_VALUE : t("credits", { credits: value });
   return (
     <>
+      {experiments?.length ? (
+        <ExperimentComparison
+          groups={experiments}
+          outcome={t("verifiedFixes")}
+          explanation={t("testContext")}
+        />
+      ) : null}
       <p className="text-muted-foreground text-sm">{t("billingDescription")}</p>
       {rows.length ? (
-        <Table>
+        <Table
+          containerClassName="@container scroll-edge-x focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+          containerProps={{
+            role: "region",
+            "aria-label": t("billingTab"),
+            tabIndex: 0,
+          }}
+        >
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <SeoAlertsSortHead
@@ -72,6 +89,7 @@ export function SeoAuditBilling({
                 query={query}
                 sortKey="charged"
                 label={t("charged")}
+                align="end"
                 className="text-end"
               />
               <TableHead className="text-end">{t("colCap")}</TableHead>
@@ -79,6 +97,7 @@ export function SeoAuditBilling({
                 query={query}
                 sortKey="cost"
                 label={t("colCost")}
+                align="end"
                 className="text-end"
               />
               <SeoAlertsSortHead
@@ -97,6 +116,11 @@ export function SeoAuditBilling({
                 key={row.id}
                 columns={COLUMNS}
                 label={t("details")}
+                itemLabel={t("detailsFor", {
+                  label: t("details"),
+                  item:
+                    row.auditName ?? row.siteUrl ?? row.workspaceName ?? row.id,
+                })}
                 cells={
                   <>
                     <TableCell>
@@ -115,6 +139,11 @@ export function SeoAuditBilling({
                       <div className="max-w-64 truncate">
                         {row.auditName ?? NO_VALUE}
                       </div>
+                      {row.experiment && (
+                        <div className="text-muted-foreground text-xs">
+                          {t("testAssignment", row.experiment)}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-end tabular-nums">
                       {/* A run that tried a charge shows what it charged, 0 included. */}

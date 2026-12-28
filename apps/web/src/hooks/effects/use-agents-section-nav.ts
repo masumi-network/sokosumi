@@ -65,9 +65,12 @@ export function useAgentsSectionNav(
     // The opaque bar covers the scroller's top: focus scrolling and jumps
     // must keep targets below it (WCAG 2.4.11), so pad the scrollport.
     const paddingBefore = scroller.style.scrollPaddingTop;
-    scroller.style.scrollPaddingTop = `${Math.round(
-      bar.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top,
-    )}px`;
+    // Where the bar sits once stuck: the page header above it scrolls away.
+    const stuckBottom =
+      (Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0) +
+      (Number.parseFloat(getComputedStyle(bar).top) || 0) +
+      bar.offsetHeight;
+    scroller.style.scrollPaddingTop = `${Math.round(stuckBottom)}px`;
 
     function read(): string | undefined {
       const present = sectionIds.filter((id) => document.getElementById(id));

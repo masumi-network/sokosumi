@@ -53,7 +53,7 @@
       #expect(measurements[2].height < 100)
     }
 
-    /// Row 21a at the inspector's minimum width: a written pin, a quote-only pin, a quote-only pin whose
+    /// At the inspector's minimum width: a written pin, a quote-only pin, a quote-only pin whose
     /// author and snippet are both too long, and a blank pin with no quote, which stays sender and time.
     @Test(arguments: [false, true])
     func quoteOnlyPinShowsItsQuoteBesideAWrittenPin(dark: Bool) async throws {

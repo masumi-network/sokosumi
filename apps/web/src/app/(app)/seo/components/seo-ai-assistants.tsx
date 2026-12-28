@@ -10,13 +10,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { SeoPeriod } from "./seo-date";
 import { SeoFold } from "./seo-fold";
-import {
-  SEO_STACKED_TABLE_CLASS,
-  SeoPageLink,
-  SeoPeriod,
-  seoSiteUrl,
-} from "./seo-shared";
+import { SEO_STACKED_TABLE_CLASS, SeoPageLink, seoSiteUrl } from "./seo-shared";
 import { seoAiAssistants } from "./seo-traffic-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 

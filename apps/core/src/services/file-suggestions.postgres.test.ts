@@ -34,8 +34,8 @@ import { updateFileMetadata } from "@/services/file-metadata.service";
 import {
   processFileSuggestionJobs,
   runSuggestionJob,
-  SUGGESTION_VOCABULARY_MAX,
 } from "@/services/file-suggestions.service";
+import { SUGGESTION_VOCABULARY_MAX } from "@/services/file-vocabulary-allocation";
 
 /**
  * Does the suggestion pipeline actually suggest anything?

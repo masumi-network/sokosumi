@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -11,16 +11,7 @@ import {
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { projectHideResultSchema } from "@/schemas/project.schema";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-    }),
-});
+import { projectParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -30,7 +21,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Hide a project for the current user (ADR 0036). A Hide is personal and never shared, and it is the opposite of a Pin: hiding a Pinned project unpins it. A Hidden project leaves the open project list, the project switcher and recent activity; requests waiting on the user still reach them. Idempotent: hiding an already-Hidden project keeps the original hiddenAt.",
     tags: ["Projects"],
     request: {
-      params: paramsSchema,
+      params: projectParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(projectHideResultSchema, "Project hidden"),

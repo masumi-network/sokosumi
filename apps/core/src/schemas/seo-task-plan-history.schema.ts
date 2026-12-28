@@ -36,7 +36,7 @@ export const seoHistoryStepSchema = z.object({
 const previousPlan = z.object({
   /** UTC date of the imported audit's observedAt timestamp. */
   deliveredOn: z.iso.date(),
-  source: z.enum(["search_console", "public"]),
+  source: z.enum(["search_console", "ga4", "public"]),
   thesis: bounded(limits.thesis).optional(),
   levers: z.array(seoHistoryLeverSchema).max(limits.levers).optional(),
   steps: z.array(seoHistoryStepSchema).min(1).max(limits.steps),

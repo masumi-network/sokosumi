@@ -747,10 +747,11 @@ function TableWorkspace({
   return (
     <div className="-m-4 flex h-[calc(100dvh-4rem-var(--app-strip-height,0px))] min-w-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1.5 px-3.5">
+        <h1 className="sr-only">{table.title}</h1>
         <Link
           href="/tables"
           aria-label={t("backToFiles")}
-          className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring grid size-7 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2"
+          className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring grid size-7 shrink-0 place-items-center rounded-md outline-hidden focus-visible:ring-2"
         >
           <ChevronLeft aria-hidden className="size-4" />
         </Link>
@@ -761,16 +762,19 @@ function TableWorkspace({
           readOnly={!!table.archivedAt}
           onBlur={(event) => saveTitle(event.currentTarget.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) {
+              return;
+            }
             if (event.key === "Enter") event.currentTarget.blur();
             if (event.key === "Escape") {
               event.currentTarget.value = table.title;
               event.currentTarget.blur();
             }
           }}
-          className="hover:bg-accent focus:bg-accent max-w-[40vw] min-w-16 rounded-md bg-transparent px-1.5 py-1 text-base font-semibold tracking-tight outline-none"
+          className="hover:bg-accent focus:bg-accent focus-visible:ring-ring max-w-[40vw] min-w-16 rounded-md bg-transparent px-1.5 py-1 text-base font-semibold tracking-tight outline-hidden focus-visible:ring-2"
           style={{ width: `${Math.max(8, table.title.length + 2)}ch` }}
         />
-        <div className="hidden min-w-0 items-center gap-1.5 overflow-hidden md:flex">
+        <div className="-my-1.5 hidden min-w-0 items-center gap-1.5 overflow-x-clip py-1.5 md:flex">
           {project && (
             <Link
               href={`/projects/${project.id}`}
@@ -784,11 +788,11 @@ function TableWorkspace({
             <button
               type="button"
               onClick={() => viewSelect(null)}
-              className={cn(chip, "pe-1.5")}
+              className={cn(chip, "hit-area pe-1.5")}
               aria-label={t("sheet.leaveView", { name: view.name })}
             >
               {view.name}
-              <X aria-hidden className="text-tertiary hit-area size-3" />
+              <X aria-hidden className="text-tertiary size-3" />
             </button>
           )}
           {sort && (
@@ -856,7 +860,7 @@ function TableWorkspace({
         </div>
         <div className="flex-1" />
         {findOpen ? (
-          <div className="bg-accent flex h-7 items-center gap-1.5 rounded-md ps-2 pe-1">
+          <div className="bg-accent focus-within:ring-ring flex h-7 items-center gap-1.5 rounded-md ps-2 pe-1 focus-within:ring-2">
             <Search aria-hidden className="text-muted-foreground size-3.5" />
             <input
               ref={findInput}
@@ -868,6 +872,9 @@ function TableWorkspace({
                 setFindIndex(0);
               }}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                  return;
+                }
                 if (event.key === "Enter") {
                   event.preventDefault();
                   jumpToMatch(event.shiftKey ? -1 : 1);
@@ -878,7 +885,7 @@ function TableWorkspace({
               }}
               placeholder={t("sheet.find")}
               aria-label={t("sheet.find")}
-              className="w-28 bg-transparent text-sm outline-none md:w-44"
+              className="w-28 bg-transparent text-sm outline-hidden md:w-44"
             />
             <span className="text-muted-foreground text-xs tabular-nums">
               {needle
@@ -1679,6 +1686,12 @@ function TableWorkspace({
                         onChange={(event) => setFilterDraft(event.target.value)}
                         onBlur={() => handleFilterValue(filterDraft)}
                         onKeyDown={(event) => {
+                          if (
+                            event.nativeEvent.isComposing ||
+                            event.keyCode === 229
+                          ) {
+                            return;
+                          }
                           if (event.key === "Enter")
                             handleFilterValue(filterDraft);
                         }}

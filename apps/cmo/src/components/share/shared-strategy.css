@@ -4,7 +4,7 @@
   color: var(--foreground);
 }
 
-.share-head {
+.shared-head {
   position: sticky;
   top: 0;
   z-index: 20;
@@ -12,7 +12,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-.share-head-inner {
+.shared-head-inner {
   max-width: 960px;
   margin: 0 auto;
   padding: 14px 20px;

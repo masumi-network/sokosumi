@@ -1,25 +1,36 @@
 import { type ComponentProps, useId } from "react";
 
-interface SocialIconProps {
+interface SocialIconProps extends Omit<ComponentProps<"svg">, "color"> {
   size?: string | number | undefined;
   color?: string | undefined;
 }
 
-const defaultProps: SocialIconProps = {
+const defaultProps: Pick<SocialIconProps, "size" | "color"> = {
   size: "26px",
   color: "#FFFFFF",
 };
 
-export function GoogleIcon({ size = defaultProps.size }: SocialIconProps) {
+export function GoogleIcon({
+  size = defaultProps.size,
+  ...props
+}: SocialIconProps) {
+  const id = useId();
+  const redGradientId = `${id}-red`;
+  const yellowGradientId = `${id}-yellow`;
+  const greenGradientId = `${id}-green`;
+  const blueGradientId = `${id}-blue`;
+
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 64 64"
       width={size}
       height={size}
+      aria-hidden="true"
+      {...props}
     >
       <linearGradient
-        id="95yY7w43Oj6n2vH63j6HJb"
+        id={redGradientId}
         x1="29.401"
         x2="29.401"
         y1="4.064"
@@ -33,12 +44,12 @@ export function GoogleIcon({ size = defaultProps.size }: SocialIconProps) {
         <stop offset="1" stopColor="#fa528c" />
       </linearGradient>
       <path
-        fill="url(#95yY7w43Oj6n2vH63j6HJb)"
+        fill={`url(#${redGradientId})`}
         d="M47.46,15.5l-1.37,1.48c-1.34,1.44-3.5,1.67-5.15,0.6c-2.71-1.75-6.43-3.13-11-2.37	c-4.94,0.83-9.17,3.85-11.64,
           7.97l-8.03-6.08C14.99,9.82,23.2,5,32.5,5c5,0,9.94,1.56,14.27,4.46	C48.81,10.83,49.13,13.71,47.46,15.5z"
       />
       <linearGradient
-        id="95yY7w43Oj6n2vH63j6HJc"
+        id={yellowGradientId}
         x1="12.148"
         x2="12.148"
         y1=".872"
@@ -51,12 +62,12 @@ export function GoogleIcon({ size = defaultProps.size }: SocialIconProps) {
         <stop offset="1" stopColor="#ffde44" />
       </linearGradient>
       <path
-        fill="url(#95yY7w43Oj6n2vH63j6HJc)"
+        fill={`url(#${yellowGradientId})`}
         d="M16.01,30.91c-0.09,2.47,0.37,4.83,1.27,6.96l-8.21,6.05c-1.35-2.51-2.3-5.28-2.75-8.22	c-1.06-6.88,0.54-13.38,
           3.95-18.6l8.03,6.08C16.93,25.47,16.1,28.11,16.01,30.91z"
       />
       <linearGradient
-        id="95yY7w43Oj6n2vH63j6HJd"
+        id={greenGradientId}
         x1="29.76"
         x2="29.76"
         y1="32.149"
@@ -69,12 +80,12 @@ export function GoogleIcon({ size = defaultProps.size }: SocialIconProps) {
         <stop offset="1" stopColor="#34b171" />
       </linearGradient>
       <path
-        fill="url(#95yY7w43Oj6n2vH63j6HJd)"
+        fill={`url(#${greenGradientId})`}
         d="M50.45,51.28c-4.55,4.07-10.61,6.57-17.36,6.71C22.91,58.2,13.66,52.53,9.07,43.92l8.21-6.05	C19.78,43.81,
           25.67,48,32.5,48c3.94,0,7.52-1.28,10.33-3.44L50.45,51.28z"
       />
       <linearGradient
-        id="95yY7w43Oj6n2vH63j6HJe"
+        id={blueGradientId}
         x1="46"
         x2="46"
         y1="3.638"
@@ -89,7 +100,7 @@ export function GoogleIcon({ size = defaultProps.size }: SocialIconProps) {
         <stop offset="1" stopColor="#2eb5f0" />
       </linearGradient>
       <path
-        fill="url(#95yY7w43Oj6n2vH63j6HJe)"
+        fill={`url(#${blueGradientId})`}
         d="M59,31.97c0.01,7.73-3.26,14.58-8.55,19.31l-7.62-6.72c2.1-1.61,3.77-3.71,4.84-6.15
           c0.29-0.66-0.2-1.41-0.92-1.41H37c-2.21,0-4-1.79-4-4v-2c0-2.21,1.79-4,4-4h17C56.75,27,59,29.22,59,31.97z"
       />
@@ -100,6 +111,7 @@ export function GoogleIcon({ size = defaultProps.size }: SocialIconProps) {
 export function MicrosoftIcon({
   size = defaultProps.size,
   color = defaultProps.color,
+  ...props
 }: SocialIconProps) {
   return (
     <svg
@@ -110,6 +122,8 @@ export function MicrosoftIcon({
       x="0px"
       y="0px"
       viewBox="0 0 48 48"
+      aria-hidden="true"
+      {...props}
     >
       <path fill="#ff5722" d="M6 6H22V22H6z" transform="rotate(-180 14 14)" />
       <path fill="#4caf50" d="M26 6H42V22H26z" transform="rotate(-180 34 14)" />
@@ -127,6 +141,7 @@ export function MicrosoftIcon({
 export function XIcon({
   size = defaultProps.size,
   color = "currentColor",
+  ...props
 }: SocialIconProps) {
   return (
     <svg
@@ -135,10 +150,33 @@ export function XIcon({
       height={size}
       viewBox="-4 -4 32 32"
       aria-hidden="true"
+      {...props}
     >
       <path
         fill={color}
         d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
+      />
+    </svg>
+  );
+}
+
+/** Claude's mark in its own color, padded like `XIcon` (Sign in with Claude). */
+export function ClaudeIcon({
+  size = defaultProps.size,
+  ...props
+}: SocialIconProps) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="-4 -4 32 32"
+      aria-hidden="true"
+      {...props}
+    >
+      <path
+        fill="#D97757"
+        d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"
       />
     </svg>
   );

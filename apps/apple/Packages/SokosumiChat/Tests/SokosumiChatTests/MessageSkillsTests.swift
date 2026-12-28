@@ -3,7 +3,7 @@ import Foundation
 import SokosumiChat
 import Testing
 
-/// Mirrors web `room-helpers.skills.test.ts`, `skill-picker.test.tsx` and `skill-chip.test.tsx` (row 42).
+/// Mirrors web `room-helpers.skills.test.ts`, `skill-picker.test.tsx` and `skill-chip.test.tsx`.
 private let viewer = Components.Schemas.ChatRoomUserParticipant(id: "me", name: "Me", email: "me@example.com", presence: .online)
 private let peer = Components.Schemas.ChatRoomUserParticipant(id: "peer", name: "Peer", email: "peer@example.com", presence: .online)
 private let coworker = Components.Schemas.ChatRoomCoworkerParticipant(id: "cow", name: "Helper", slug: "helper", presence: .online)

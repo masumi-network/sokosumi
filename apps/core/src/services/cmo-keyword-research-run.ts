@@ -54,7 +54,7 @@ export async function researchKeywordRun(
   const open = await prisma.projectSeoSuggestion.findMany({
     where: {
       projectId: cuso.projectId,
-      status: "open",
+      status: { in: ["open", "approved"] },
       keyword: { not: null },
     },
     select: { keyword: true },

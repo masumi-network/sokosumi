@@ -7,12 +7,12 @@ import {
   parseEvent,
 } from "@/lib/contacts/capture-provider";
 import { WINDOWS_TIME_ZONES } from "@/lib/contacts/windows-time-zones";
-import prisma from "@/lib/db/prisma";
 import { uniqueGuests } from "@/lib/soko-bot/integration-addresses";
 import {
   type ActiveIntegration,
   activeIntegrationsForBot,
   fetchCalendarPage,
+  stampCalendarRead,
 } from "@/services/soko-bot-integrations.service";
 
 export interface MeetingCalendarEvent extends SokoBotCalendarEvent {
@@ -189,12 +189,9 @@ export async function meetingCalendarEvents(
   for (const integration of integrations) {
     const page = await calendarPages(integration, from, to, limit, maxPages);
     if (!page) continue;
-    await prisma.sokoBotIntegration
-      .update({
-        where: { id: integration.id },
-        data: { lastIngestAt: new Date() },
-      })
-      .catch(() => undefined);
+    // Not a Prisma update: bumping `updatedAt` would change the Meetings
+    // cache key, so the next Calendar read would wait on the provider.
+    await stampCalendarRead(integration.id).catch(() => undefined);
     // The normalized events are sorted. Match raw evidence by event id, never position.
     const identities = new Map(
       page.raw.flatMap((raw) => {

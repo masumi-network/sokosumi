@@ -102,23 +102,20 @@ export async function ensureEvidenceScope(
  * `scopeVersion` is written once and never advanced. Read this before
  * relying on it.
  *
- * There used to be an `advanceEvidenceScopeVersion` helper here, and three
- * comments across the feature described a scope-invalidation layer built on
- * it. Nothing ever called it, so the layer did not exist: the
- * `fes.scopeVersion = fc.scopeVersion` join in retrieval never excluded a
- * row, and `resolveScopeEpoch`'s sum and max components could only change
- * when a scope row was added.
+ * There is no scope-invalidation layer: the
+ * `fes.scopeVersion = fc.scopeVersion` join in retrieval never excludes a
+ * row, and `resolveScopeEpoch`'s sum and max components only change when a
+ * scope row is added.
  *
- * The helper is deleted rather than wired, deliberately. Wiring it means
- * calling it from every canonical mutation that changes who may read a
- * store *and* adding the scope predicate to the label, project and hydrate
- * queries — real work, and a half-wired version would be worse than none
- * because it would look enforced.
+ * Leaving it unwired is deliberate. Wiring it means advancing the version from
+ * every canonical mutation that changes who may read a store *and* adding the
+ * scope predicate to the label, project and hydrate queries — real work, and a
+ * half-wired version would be worse than none because it would look enforced.
  *
- * Nothing is unprotected in the meantime. Authorization is re-evaluated from
- * the canonical source on every read: `loadLiveResources` runs on every
- * page, and the task-visibility and membership checks are live SQL. What is
- * missing is a defence-in-depth layer, not the defence.
+ * Nothing is unprotected. Authorization is re-evaluated from the canonical
+ * source on every read: `loadLiveResources` runs on every page, and the
+ * task-visibility and membership checks are live SQL. What is missing is a
+ * defence-in-depth layer, not the defence.
  */
 
 /**

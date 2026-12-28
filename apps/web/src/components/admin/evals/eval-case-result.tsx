@@ -1,6 +1,6 @@
 import type { EvalResult } from "@sokosumi/core-client";
 import { Check, X } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import { EvalRepeatMarks, formatCost } from "./eval-marks";
@@ -87,6 +87,7 @@ export function EvalCaseResult({
   heading: string;
 }) {
   const t = useTranslations("App.Admin.Evals.Case");
+  const formatter = useFormatter();
   const answer =
     typeof result.output.answer === "string" ? result.output.answer : null;
   const tools = toolCalls(result.output);
@@ -104,8 +105,8 @@ export function EvalCaseResult({
             result.durationMs === null
               ? null
               : t("seconds", { seconds: Math.round(result.durationMs / 1000) }),
-            formatCost(result.costUsd),
-            result.turnId ? `turn ${result.turnId.slice(0, 8)}` : null,
+            formatCost(result.costUsd, formatter),
+            result.turnId ? t("turn", { id: result.turnId.slice(0, 8) }) : null,
           ]
             .filter(Boolean)
             .join(" · ")}

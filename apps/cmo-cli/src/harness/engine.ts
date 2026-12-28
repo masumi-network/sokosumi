@@ -170,7 +170,7 @@ export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   },
 ];
 
-export interface HarnessTurnResult {
+interface HarnessTurnResult {
   kind: "cuso" | "tool" | "system" | "clear" | "exit" | "init";
   title?: string;
   text: string;
@@ -179,14 +179,14 @@ export interface HarnessTurnResult {
   toolName?: string;
 }
 
-export interface HarnessCallbacks {
+interface HarnessCallbacks {
   onStatus?: (message: string) => void;
   onToolStart?: (toolName: string, args: Record<string, unknown>) => void;
   onProgress?: (event: McpProgressEvent) => void;
   openUrl?: (url: string) => void;
 }
 
-export interface CmoHarnessOptions {
+interface CmoHarnessOptions {
   mcpUrl?: string;
   token?: string;
   projectId?: string;
@@ -197,9 +197,7 @@ export interface CmoHarnessOptions {
 }
 
 /** The one split of a slash command line, shared by dispatch and masking. */
-export function parseSlashCommand(
-  line: string,
-): { cmd: string; rest: string } | null {
+function parseSlashCommand(line: string): { cmd: string; rest: string } | null {
   const match = /^(\/\S*)(?:\s+([\s\S]*))?$/.exec(line.trim());
   if (!match?.[1]) return null;
   return { cmd: match[1].toLowerCase(), rest: match[2]?.trim() ?? "" };
@@ -233,7 +231,6 @@ export function formatHelpText(): string {
 
 export class CmoHarness {
   private config: CmoConfig;
-  private readonly mcpUrlOverride?: string;
   private readonly tokenOverride?: string;
   private readonly projectIdOverride?: string;
   private readonly cwd: string;
@@ -245,7 +242,6 @@ export class CmoHarness {
 
   private constructor(config: CmoConfig, options: CmoHarnessOptions) {
     this.config = config;
-    this.mcpUrlOverride = options.mcpUrl;
     this.tokenOverride = options.token;
     this.projectIdOverride = options.projectId;
     this.cwd = options.cwd ?? process.cwd();
@@ -547,29 +543,14 @@ export class CmoHarness {
           errorMessage?: string | null;
         };
       };
-      let waited: { data?: WaitData | null } | null = null;
-      try {
-        waited = await this.client.callTool<WaitData>("cuso_wait", waitArgs, {
+      const waited = await this.client
+        .callTool<WaitData>("cuso_wait", waitArgs, {
           onProgress: (event) => {
             callbacks.onProgress?.(event);
             if (event.message) callbacks.onStatus?.(event.message);
           },
-        });
-      } catch {
-        // Fallback when chat_reply wait is unavailable: wait on turn completion
-        waited = await this.client
-          .callTool<WaitData>(
-            "cuso_wait",
-            { projectId, target: "turn", timeoutSeconds: 20 },
-            {
-              onProgress: (event) => {
-                callbacks.onProgress?.(event);
-                if (event.message) callbacks.onStatus?.(event.message);
-              },
-            },
-          )
-          .catch(() => null);
-      }
+        })
+        .catch(() => null);
 
       if (waited?.data?.reply) {
         return {

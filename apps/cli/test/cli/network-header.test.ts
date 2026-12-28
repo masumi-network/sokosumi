@@ -17,6 +17,7 @@ import {
   CLI_SURFACE_FIXTURES,
   type CliSurfaceFixture,
   core,
+  UNCONFINED_RUNTIME,
 } from "./agent-surface.fixtures.js";
 
 const NETWORK_HEADER = "x-sokosumi-network";
@@ -31,7 +32,8 @@ const NEVER_REACH_CORE: Readonly<Record<string, string>> = {
   update: "asks the package registry, never Core",
   "config set": "writes a home preference",
   "auth login": "OAuth requests only, which never carry the header (row 8)",
-  "auth logout": "clears the local credential store",
+  "auth logout":
+    "clears the local credential store; its OAuth revoke never carries the header",
 };
 
 const TASK = "22222222-2222-4222-8222-222222222222";
@@ -64,7 +66,6 @@ const DISPATCH_CASES: Readonly<Record<string, DispatchCase>> = {
       "--json",
     ],
     reachesCore: true,
-    oldHost: true,
   },
   "tasks relink": {
     argv: [
@@ -79,8 +80,16 @@ const DISPATCH_CASES: Readonly<Record<string, DispatchCase>> = {
     ],
     reachesCore: true,
   },
+  "coworkers setup": {
+    argv: ["coworkers", "setup", "--check", "--json"],
+    reachesCore: true,
+  },
   "tasks subtasks": {
     argv: ["tasks", "subtasks", TASK, "--json"],
+    reachesCore: true,
+  },
+  "tasks wait": {
+    argv: ["tasks", "wait", "--task", TASK, "--timeout", "1ms", "--json"],
     reachesCore: true,
   },
 };
@@ -192,6 +201,7 @@ async function run(
         },
       },
       readStdin: () => options.fixture?.stdin ?? "",
+      runtime: UNCONFINED_RUNTIME,
       evalsSleep: async () => {},
     });
     return { requests, stdout };
@@ -289,11 +299,13 @@ describe("every command that reaches Core, with and without SOKOSUMI_NETWORK", (
     assert.ok(named > 0, "no fixture sent a request that names Preprod");
   });
 
-  // `runtime *` commands return from `runCli` before the session is built:
-  // they use the Coworker client, never name a Network, and a value they
-  // ignore must not stop a Coworker's events or usage report.
+  // Task `runtime *` commands return from `runCli` before the session is
+  // built: they use the Coworker client, never name a Network, and a value
+  // they ignore must not stop a Coworker's events or usage report.
+  // `runtime serve` is the exception: a chat runtime key belongs to one
+  // Network, so it reads SOKOSUMI_NETWORK like every person's command.
   const isRuntime = (fixture: CliSurfaceFixture) =>
-    fixture.argv[0] === "runtime";
+    fixture.argv[0] === "runtime" && fixture.argv[1] !== "serve";
 
   test("with an invalid SOKOSUMI_NETWORK no request is sent and the run fails with exit code 2", async () => {
     const failures: string[] = [];
@@ -813,4 +825,49 @@ test.skipIf(!DUMP_DIR)("request dump", async () => {
         error: error?.message ?? null,
       });
     }
+});
+
+test("Task writes take the per-call label before the environment and reads omit it", async () => {
+  const env = { SOKOSUMI_AGENT_NAME: "Local" };
+  const event = {
+    id: "evt",
+    agentName: "Claude Code",
+    actor: { type: "user", user: { name: "Ada" } },
+  };
+  const argv = ["tasks", "comment", TASK, "--comment", "Hi"];
+  const respond = () => Response.json({ data: event });
+  const flagged = await run(["--agent-name", "Claude Code", ...argv], {
+    env,
+    respond,
+  });
+  assert.ifError(flagged.error);
+  assert.match(flagged.stdout, /Ada, via Claude Code/);
+  const fromEnv = await run(argv, { env, respond });
+  const read = await run(["tasks", "events", TASK], {
+    env,
+    respond: () => Response.json({ data: [event] }),
+  });
+  assert.match(read.stdout, /Ada, via Claude Code/);
+  const name = (result: Run) =>
+    new Headers(result.requests[0].headers).get("X-Sokosumi-Agent-Name");
+  assert.equal(name(flagged), "Claude Code");
+  assert.equal(name(fromEnv), "Local");
+  assert.equal(name(read), null);
+});
+
+test.each([
+  ["", null],
+  ["   ", null],
+  ["  Claude Code  ", "Claude Code"],
+  ["  Zoë 🤖  ", "UTF-8''Zo%C3%AB%20%F0%9F%A4%96"],
+])("normalizes SOKOSUMI_AGENT_NAME %j on writes", async (value, expected) => {
+  const result = await run(["tasks", "comment", TASK, "--comment", "Hi"], {
+    env: { SOKOSUMI_AGENT_NAME: value },
+    respond: () => Response.json({ data: { id: "event" } }),
+  });
+  assert.ifError(result.error);
+  assert.equal(
+    new Headers(result.requests[0].headers).get("X-Sokosumi-Agent-Name"),
+    expected,
+  );
 });

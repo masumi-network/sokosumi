@@ -1278,7 +1278,7 @@
           "binds": ["<id 3>", "01960001-0001-7001-8001-000000030002", "1", "0"]
         },
         {
-          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\", \"shared\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1325,7 +1325,7 @@
           ]
         }
       ],
-      "digest": "73149cfbb2925cc8df8107918afc8a1d215c81ce00dc9417ec1d4d32426e6e14"
+      "digest": "9b2cfd3b2b285177f1e4486ef48abe9ee84a7e79165400546a802af43fcb9fbb"
     },
     "message": {
       "outcome": {
@@ -1386,7 +1386,7 @@
           "binds": ["<id 3>", "01960001-0001-7001-8001-000000030002", "1", "0"]
         },
         {
-          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\", \"shared\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1416,7 +1416,7 @@
           ]
         }
       ],
-      "digest": "fde9c59eaf7a436ced65de4461cce63aa8fe0a8053477e00d0df88e461a24fc2"
+      "digest": "43c3c887bfe24dc5acf1903423090b322c2bb616d67440b5e022a910fca275c6"
     },
     "turn-results": {
       "outcome": {
@@ -1455,7 +1455,7 @@
           ]
         },
         {
-          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\", \"shared\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1485,7 +1485,7 @@
           ]
         }
       ],
-      "digest": "151553593ff0f395dcad63173a200d63ca91a207af2da8fcab4ae8aa866c6115"
+      "digest": "84cb7a6f3e45f4f4090482e4d39b2bd9e268bcc6b0b60cad50cd709e6ed3f8b4"
     },
     "turn-results-by-id": {
       "outcome": {
@@ -1535,7 +1535,7 @@
           ]
         },
         {
-          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\", \"shared\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1569,7 +1569,7 @@
           ]
         }
       ],
-      "digest": "44c1e5d6e7dbf2c897996e86c844c09bc42f4e3db61a912056facf5e9a2947b8"
+      "digest": "c9e7dc0921529960c3a76d4b64beb002fa83720d1179e984db04fd9bade0b258"
     },
     "turn-results-mainnet": {
       "outcome": {
@@ -1608,7 +1608,7 @@
           ]
         },
         {
-          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\", \"shared\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1638,7 +1638,7 @@
           ]
         }
       ],
-      "digest": "151553593ff0f395dcad63173a200d63ca91a207af2da8fcab4ae8aa866c6115"
+      "digest": "84cb7a6f3e45f4f4090482e4d39b2bd9e268bcc6b0b60cad50cd709e6ed3f8b4"
     }
   }
 }

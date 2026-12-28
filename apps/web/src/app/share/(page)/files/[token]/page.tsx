@@ -58,7 +58,7 @@ export default async function SharedFilesPage({
         APP_MAIN_MOBILE_PT_CLASS,
       )}
     >
-      <section className="bg-card-background w-full max-w-2xl rounded-xl border p-5 md:p-6">
+      <section className="bg-card-background w-full max-w-2xl rounded-xl p-5 md:p-6">
         <header className="mb-5 flex min-w-0 items-center gap-3">
           <span className="bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg">
             <Icon aria-hidden className="size-5" />

@@ -361,7 +361,9 @@ describe("publishTikTokVideo", () => {
 
 describe("TikTok through Zernio", () => {
   const info = {
-    creator: { nickname: "Alice", canPostMore: true },
+    platform: "tiktok",
+    canPostMore: true,
+    creator: { nickname: "Alice" },
     privacyLevels: [{ value: "SELF_ONLY" }, { value: "PUBLIC_TO_EVERYONE" }],
     postingLimits: {
       maxVideoDurationSec: 120,
@@ -387,17 +389,16 @@ describe("TikTok through Zernio", () => {
   };
   function result(status: string) {
     return {
-      post: {
-        _id: "zpost",
-        platforms: [
-          {
-            platform: "tiktok",
-            status,
-            platformPostId: "7543333333333333333",
-            platformPostUrl: null,
-          },
-        ],
-      },
+      id: "zpost",
+      platforms: [
+        {
+          platform: "tiktok",
+          accountId: "alpha",
+          status,
+          platformPostId: "7543333333333333333",
+          platformPostUrl: null,
+        },
+      ],
     };
   }
 
@@ -415,7 +416,7 @@ describe("TikTok through Zernio", () => {
       max_video_post_duration_sec: 120,
     });
     expect(zernioRequest).toHaveBeenCalledWith(
-      "/accounts/alpha/tiktok/creator-info?mediaType=video",
+      "/accounts/alpha/publishing-limits?mediaType=video",
       { signal: undefined },
     );
   });
@@ -458,18 +459,23 @@ describe("TikTok through Zernio", () => {
       body: {
         content: context.text,
         mediaItems: [{ type: "video", url: context.media[0].fileUrl }],
-        platforms: [{ platform: "tiktok", accountId: "alpha" }],
+        platforms: [
+          {
+            platform: "tiktok",
+            accountId: "alpha",
+            platformOptions: {
+              videoMadeWithAi: true,
+              privacyLevel: "PUBLIC_TO_EVERYONE",
+              allowComment: true,
+              allowDuet: false,
+              allowStitch: false,
+              commercialContentType: "brand_organic",
+              contentPreviewConfirmed: true,
+              expressConsentGiven: true,
+            },
+          },
+        ],
         publishNow: true,
-        tiktokSettings: {
-          videoMadeWithAi: true,
-          privacy_level: "PUBLIC_TO_EVERYONE",
-          allow_comment: true,
-          allow_duet: false,
-          allow_stitch: false,
-          commercial_content_type: "brand_organic",
-          content_preview_confirmed: true,
-          express_consent_given: true,
-        },
       },
     });
     expect(zernioRequest).toHaveBeenNthCalledWith(3, "/posts/zpost", {
@@ -485,7 +491,13 @@ describe("TikTok through Zernio", () => {
       "/posts",
       expect.objectContaining({
         body: expect.objectContaining({
-          tiktokSettings: expect.objectContaining({ videoMadeWithAi: true }),
+          platforms: [
+            expect.objectContaining({
+              platformOptions: expect.objectContaining({
+                videoMadeWithAi: true,
+              }),
+            }),
+          ],
         }),
       }),
     );
@@ -500,16 +512,14 @@ describe("TikTok through Zernio", () => {
 
   it("does not attribute a replayed post to a different account", async () => {
     vi.mocked(zernioRequest).mockResolvedValueOnce({
-      post: {
-        _id: "zpost",
-        platforms: [
-          {
-            platform: "tiktok",
-            status: "published",
-            accountId: { _id: "previous-account" },
-          },
-        ],
-      },
+      id: "zpost",
+      platforms: [
+        {
+          platform: "tiktok",
+          status: "published",
+          accountId: "previous-account",
+        },
+      ],
     });
     await expect(publishTikTokVideo(input)).rejects.toBeInstanceOf(
       ComposioPublishOutcomeUnknownError,

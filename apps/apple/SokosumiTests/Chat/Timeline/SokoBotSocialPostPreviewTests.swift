@@ -11,7 +11,7 @@
   private typealias Social = Components.Schemas.ChatResultAvailable.SocialPayload
 
   extension NativeWindowTests {
-    /// Row 38g: a Soko Bot's `social_post` result draws web's `SocialPostPreview` (`social-post-preview.tsx`, as
+    /// A Soko Bot's `social_post` result draws web's `SocialPostPreview` (`social-post-preview.tsx`, as
     /// `result-previews.tsx` passes it) in place of the whole result card. Words and controls come from the hosted
     /// view's accessibility nodes; the pictures load through a stub of the coordinator's protected-output loader.
     @MainActor struct SokoBotSocialPostPreviewTests {
@@ -121,7 +121,7 @@
           #expect(!texts.contains(text), "\(text) shown in \(texts)")
         }
         #expect(!texts.contains { $0.hasPrefix("Recorded") }, "\(texts)")
-        // Both pictures load through Core with the session, as 38e2's outputs do.
+        // Both pictures load through Core with the session, as result outputs do.
         try await Self.until { recorder.answered == 2 }
         #expect(Set(recorder.loads) == [.driveFile(id: "f1", scope: .personal, organizationId: nil, download: false),
                                         .driveFile(id: "f2", scope: .personal, organizationId: nil, download: false)])

@@ -29,11 +29,13 @@ function renderTabs(
     accounts = [],
     campaigns = null,
     market = null,
+    newCampaign = null,
     toolbar = null,
   }: {
     accounts?: ProjectAdAccount[];
     campaigns?: React.ReactNode;
     market?: React.ReactNode;
+    newCampaign?: React.ReactNode;
     toolbar?: React.ReactNode;
   } = {},
 ) {
@@ -43,6 +45,7 @@ function renderTabs(
         accounts={accounts}
         campaigns={campaigns}
         market={market}
+        newCampaign={newCampaign}
         projectId="project-1"
         toolbar={toolbar}
       />
@@ -130,12 +133,18 @@ describe("AdsTabs", () => {
     expect(screen.getByText("campaign rows skeleton")).toBeVisible();
   });
 
-  it("puts the Campaigns controls on the tab row, only on Campaigns", async () => {
+  it("puts the Campaigns controls in the page header, only on Campaigns", async () => {
     const user = userEvent.setup();
-    renderTabs("", { toolbar: <div>campaigns toolbar</div> });
+    renderTabs("", {
+      newCampaign: <div>new campaign</div>,
+      toolbar: <div>campaigns toolbar</div>,
+    });
 
-    expect(screen.getByText("campaigns toolbar")).toBeVisible();
+    const header = screen.getByRole("heading", { level: 1 }).closest("header");
+    expect(header).toContainElement(screen.getByText("campaigns toolbar"));
+    expect(header).toContainElement(screen.getByText("new campaign"));
     await user.click(screen.getByRole("tab", { name: "tabs.market" }));
     expect(screen.queryByText("campaigns toolbar")).toBeNull();
+    expect(screen.queryByText("new campaign")).toBeNull();
   });
 });

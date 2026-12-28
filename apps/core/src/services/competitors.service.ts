@@ -1,9 +1,8 @@
 import type { Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { instagramHandle } from "@/lib/competitors/instagram";
 import { discoverCompetitorFromHomepage } from "@/lib/competitors/page-read";
 import prisma from "@/lib/db/prisma";
@@ -54,9 +53,10 @@ export function listTrackedCompetitors(
 
 /**
  * Holds the Project's competitor list while a write checks and changes it,
- * so two writes never take the list past the cap or share a name.
+ * so two writes never take the list past the cap or share a name, and two
+ * runs never both start a check.
  */
-async function lockCompetitors(
+export async function lockCompetitors(
   tx: Prisma.TransactionClient,
   projectId: string,
 ): Promise<void> {

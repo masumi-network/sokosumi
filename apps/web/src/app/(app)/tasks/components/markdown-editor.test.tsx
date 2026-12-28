@@ -579,29 +579,6 @@ describe("MarkdownEditor", () => {
     });
   });
 
-  it("keeps attach on the field strip and off the document bubble", () => {
-    const { rerender } = render(
-      <MarkdownEditor
-        value=""
-        onChange={vi.fn()}
-        onAttachClick={vi.fn()}
-        attachLabel="Upload File"
-      />,
-    );
-    expect(screen.getByLabelText("Upload File")).toBeInTheDocument();
-
-    rerender(
-      <MarkdownEditor
-        value=""
-        onChange={vi.fn()}
-        variant="document"
-        onAttachClick={vi.fn()}
-        attachLabel="Upload File"
-      />,
-    );
-    expect(screen.queryByLabelText("Upload File")).not.toBeInTheDocument();
-  });
-
   it("disables Inter contextual alternates so ** markers stay aligned", () => {
     render(<MarkdownEditor value="" onChange={vi.fn()} />);
     expect(screen.getByRole("textbox")).toHaveClass("markdown-compose-surface");

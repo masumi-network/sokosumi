@@ -71,6 +71,19 @@ vi.mock("@/services/soko-bot-activity-stats.service", () => ({
   activityStats: activityStatsMock,
   activityStatsLines: () => ["## This week in numbers", "- (stats)", ""],
 }));
+vi.mock("@/services/connected-calendar-events", async () => {
+  const { botCalendarReads } = await import("@/test/bot-calendar-reads");
+  const integrations = await import("@/services/soko-bot-integrations.service");
+  return {
+    connectedCalendarEvents: {
+      readForBot: botCalendarReads(
+        (...args) => integrations.activeIntegrationsForBot(...args),
+        (integration, range) =>
+          integrations.fetchCalendarEvents(integration, { ...range, limit: 0 }),
+      ),
+    },
+  };
+});
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   activeIntegrationsForBot: vi.fn(),
   fetchCalendarEvents: vi.fn(),

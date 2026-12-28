@@ -3,7 +3,7 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ArrowUpRight, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
@@ -13,10 +13,7 @@ import {
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useSeoResultFormatter } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-
-export { SeoDate, SeoPeriod } from "./seo-date";
 
 /** A column header names its column: it is quiet and in the weight of body text, so the rows lead. */
 const SEO_QUIET_HEADERS_CLASS =
@@ -130,9 +127,6 @@ export function seoSectionClass(shown: boolean) {
 
 /** A search box helps only in a list longer than about one screen. */
 export const SEO_SEARCH_MIN_ROWS = 20;
-export { SEO_LIST_PAGE_SIZE, seoFoldCount } from "./seo-list-model";
-/** The mark of the chosen one in a set of bordered toggle buttons. */
-export const SEO_CHOSEN_CLASS = "bg-quinary border-foreground";
 /**
  * A long label wraps inside a narrow column; the app's buttons do not by default.
  * 5px of padding and the 1px border keep one line at the 32px of a small button.
@@ -176,10 +170,17 @@ export function SeoSection({
   titleHidden?: boolean;
 }) {
   return (
-    <section lang={lang} className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}>
-      <div className={cn("space-y-0.5 px-2 pt-1", titleHidden && "sr-only")}>
+    <section
+      lang={lang}
+      className={cn(
+        HOLDER_CLASS,
+        "min-w-0",
+        description ? "space-y-3" : "space-y-2",
+      )}
+    >
+      <div className={cn("space-y-1 px-2 pt-1", titleHidden && "sr-only")}>
         {/* The button stands on the line of the title, on a phone too: a row of its own pushed the list down. */}
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Beside a button the title takes the room that is left and breaks inside it, so the button never drops to a
               row of its own. Its first line has the button's height, so the two share a middle line. */}
           <h2
@@ -361,7 +362,7 @@ export function SeoPageLink({
       rel="noopener noreferrer"
       // The break points split the text; the name stays the whole address.
       aria-label={label || url}
-      title={path ? url : undefined}
+      title={path || clamp ? url : undefined}
       className={cn(
         "inline-flex max-w-full min-w-0 items-start gap-1 underline-offset-4 hover:underline",
         quiet ? "text-muted-foreground text-xs" : "text-sm",
@@ -470,11 +471,12 @@ const SEO_BAR_MIN_PERCENT = 4;
  * phone the label of its cell, so the count carries no unit; the bar goes below the sm breakpoint.
  */
 export function SeoBarNumber({ value, max }: { value: number; max: number }) {
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
+  const locale = useLocale();
   return (
     <span
-      lang="en"
-      className="inline-flex flex-col items-end gap-1 max-sm:items-start"
+      lang={locale}
+      className="inline-flex flex-col items-end gap-1 tabular-nums max-sm:items-start"
     >
       {format.number(value)}
       {max > 0 ? (
@@ -513,6 +515,7 @@ export function SeoPageText({
   if (skipPrimary && seoIsOnlyPrimary(workspace, url)) return null;
   return (
     <bdi
+      title={oneLine ? url : undefined}
       className={cn(
         "text-muted-foreground block text-xs [overflow-wrap:anywhere]",
         oneLine && "max-sm:truncate",
@@ -544,15 +547,18 @@ export function SeoAddButton({
       size="sm"
       variant="ghost"
       aria-label={label}
-      // The plus alone keeps the 40 px width of an icon button.
+      // Keep the label when this is the only way to add the first item.
       className={cn(
         "max-sm:min-w-10",
+        lead && "max-sm:h-auto max-sm:min-h-10 max-sm:max-w-full",
         !lead && "sm:text-muted-foreground sm:focus-visible:text-foreground",
       )}
       onClick={onClick}
     >
       <Plus className="size-4" />
-      <span className="max-sm:hidden">{label}</span>
+      <span className={lead ? "max-sm:whitespace-normal" : "max-sm:hidden"}>
+        {label}
+      </span>
     </Button>
   );
 }

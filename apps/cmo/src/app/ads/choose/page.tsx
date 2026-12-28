@@ -25,8 +25,11 @@ export default async function ChooseAdAccountPage({
   if (project) params.set("project", project);
   const back = (inApp ? "/channels" : "/") + (params.size ? `?${params}` : "");
   if (!connection || !project) redirect(back);
-  const accounts = await loadAdChoices(project, connection).catch(() => []);
-  if (accounts.length === 0) redirect(back);
+  const accounts = await loadAdChoices(project, connection).catch(() => null);
+  if (!accounts?.length) {
+    params.set("ads", accounts ? "none" : "failed");
+    redirect((inApp ? "/channels?" : "/?") + params.toString());
+  }
 
   async function choose(formData: FormData) {
     "use server";

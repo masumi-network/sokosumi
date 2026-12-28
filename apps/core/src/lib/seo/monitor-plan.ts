@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { hideSeoAuditRequest } from "@sokosumi/utils";
+import { hideSeoAuditRequest, seoFullAuditAutoPages } from "@sokosumi/utils";
 import { conflict, unprocessableEntity } from "@/helpers/error";
 import { seoAuditTextUnchanged } from "@/helpers/seo-task-execution";
 import { toLocalDateKey } from "@/helpers/task-schedule";
@@ -30,6 +30,7 @@ const planFields = {
   requiresApprovalRecord: z.literal(true).optional(),
   scopeVersion: z.number().int().nonnegative(),
   analysis: requestSeoAnalysisSchema,
+  autoPages: z.number().int().min(0).max(seoFullAuditAutoPages(1)).optional(),
   lightAuditPrice: seoLightAuditPriceSchema.optional(),
 };
 const legacyRuleFields = {
@@ -50,6 +51,7 @@ const seoMonitorPacketSchema = z.union([
   ownerVersions({ ...planFields, rule: seoMonitorRuleSchema }),
   ownerVersions({
     ...planFields,
+    autoPages: z.never().optional(),
     lightAuditPrice: z.never().optional(),
     ...legacyRuleFields,
   }),
@@ -63,6 +65,7 @@ export type SeoMonitorPlan = (
   rule: SeoMonitorRule;
   scopeVersion: number;
   analysis: z.infer<typeof requestSeoAnalysisSchema>;
+  autoPages?: number;
   lightAuditPrice?: SeoLightAuditPrice;
 };
 
@@ -118,6 +121,7 @@ export function parseSeoMonitorPlan(
     rule,
     scopeVersion: data.scopeVersion,
     analysis: data.analysis,
+    ...(data.autoPages !== undefined && { autoPages: data.autoPages }),
     ...(data.lightAuditPrice && { lightAuditPrice: data.lightAuditPrice }),
   };
 }

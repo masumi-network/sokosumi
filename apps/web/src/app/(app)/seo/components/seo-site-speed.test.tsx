@@ -128,7 +128,7 @@ it("says the trend in words, why a short check used one device and how many page
   );
   expect(
     screen.getByText(
-      "Pages not checked: 4. The audit checks a limited number of pages for speed.",
+      `4 more pages were not tested. ${messages.App.Seo.siteSpeed.gap.limit}`,
     ),
   ).toBeVisible();
   const pricing = within(screen.getByRole("row", { name: /pricing/ }));
@@ -199,7 +199,7 @@ it("says how many pages wait, and why, when the audit tested no page", () => {
   );
   expect(
     screen.getByText(
-      `Pages not checked: 4. ${messages.App.Seo.siteSpeed.gap.quota}`,
+      `4 pages were not tested. ${messages.App.Seo.siteSpeed.gap.quota}`,
     ),
   ).toBeVisible();
   expect(screen.queryByRole("table")).toBeNull();
@@ -211,6 +211,30 @@ it("says how many pages wait, and why, when the audit tested no page", () => {
     </NextIntlClientProvider>,
   );
   expect(view.container).toBeEmptyDOMElement();
+});
+
+it("opens the pages the audit named as left out, and counts the ones it did not name", () => {
+  const workspace = seoTestWorkspace();
+  workspace.siteSpeed = {
+    rows: [],
+    dropped: 0,
+    notChecked: {
+      count: 3,
+      reason: "limit",
+      pages: ["https://example.com/left-a", "https://example.com/left-b"],
+    },
+    observationId: "b5efedab-c394-4ce9-a089-0979e8a18fdb",
+    observedAt: new Date("2026-11-11T00:26:00Z"),
+  };
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoSiteSpeed workspace={workspace} />
+    </NextIntlClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "3 pages" }));
+  expect(screen.getByText("https://example.com/left-a")).toBeVisible();
+  expect(screen.getByText("https://example.com/left-b")).toBeVisible();
+  expect(screen.getByText("1 more page is not listed here.")).toBeVisible();
 });
 
 it("names the audited page whose measurement a row shows after a redirect", () => {

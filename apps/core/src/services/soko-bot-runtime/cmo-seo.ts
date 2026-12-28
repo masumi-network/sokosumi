@@ -38,6 +38,8 @@ function forCuso(seo: CmoSeo) {
   });
   return {
     website: seo.websiteUrl,
+    brief: seo.brief,
+    outcomes: seo.outcomes,
     market: `${seo.countryCode}, ${seo.languageCode}`,
     weeklyAudit: {
       status: seo.audit.status,

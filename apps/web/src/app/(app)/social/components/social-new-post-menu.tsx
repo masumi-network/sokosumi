@@ -109,7 +109,7 @@ export function SocialNewPostMenu({
           <Button
             type="button"
             size="sm"
-            className="h-11 shrink-0 md:h-10"
+            className="shrink-0"
             loading={isOpeningChat}
           >
             <Plus className="size-4" aria-hidden />

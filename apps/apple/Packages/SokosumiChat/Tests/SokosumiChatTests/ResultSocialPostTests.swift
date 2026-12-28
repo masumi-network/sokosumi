@@ -3,7 +3,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// Row 38g: a `social_post` result draws web's `SocialPostPreview` (`social-post-preview.tsx`) from the preview's
+/// A `social_post` result draws web's `SocialPostPreview` (`social-post-preview.tsx`) from the preview's
 /// `social` object, the post's text and its image and video outputs. Fixed ids and times; the cards decode through
 /// the real generated client. Expectations follow web's helpers (`accountName`, `accountHandle`, `getInitials`,
 /// `useFold`, `PreviewRichText`) as their tests and source state them.

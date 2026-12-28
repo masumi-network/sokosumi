@@ -88,7 +88,11 @@ describe("isEvalWorkspaceNow", () => {
 
 describe("evalPaidMediaRefusal", () => {
   it("refuses paid media that has no stub, and nothing else", () => {
-    for (const tool of ["generate_talking_video", "generate_voiceover"]) {
+    for (const tool of [
+      "generate_talking_video",
+      "generate_edited_video",
+      "generate_voiceover",
+    ]) {
       expect(evalPaidMediaRefusal(tool), tool).toMatch(/benchmark lane/);
       expect(simulatedEvalTool(tool, {}), tool).toBeNull();
     }
@@ -150,6 +154,16 @@ describe("simulatedEvalTool", () => {
       executed: true,
       status: "ACCEPTED",
     });
+  });
+
+  it("simulates pause_production, so one case never holds the lane's month", () => {
+    expect(
+      simulatedEvalTool("pause_production", { action: "pause" }),
+    ).toMatchObject({ action: "pause", paused: true, stoppedRuns: 0 });
+    expect(
+      simulatedEvalTool("pause_production", { action: "resume" }),
+    ).toMatchObject({ action: "resume", paused: false });
+    expect(simulatedEvalTool("pause_production", { action: "x" })).toBeNull();
   });
 
   it("lets manage_trend_watchlist list run for real and simulates add/remove", () => {

@@ -8,9 +8,10 @@ import {
   type Transition,
 } from "motion/react";
 import { useTranslations } from "next-intl";
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 import { SidebarMenu, SidebarRowSlot } from "@/components/ui/sidebar";
 import { SIDEBAR_ROW_CLASS } from "@/components/ui/sidebar-classes";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { cn } from "@/lib/utils";
 import {
   ChatRoomSidebarRow,
@@ -78,6 +79,13 @@ const UNREAD_FILTER_ROW_PRESENCE = {
 
 type RoomRowProps = (room: ChatRoom) => ChatRoomSidebarRowProps;
 
+/** The Unreads chip of the sidebar group around `node`. */
+function unreadsChipOf(node: Element | null) {
+  return node
+    ?.closest('[data-slot="sidebar-group"]')
+    ?.querySelector<HTMLElement>('[data-slot="unreads-filter-chip"]');
+}
+
 export function UnreadInboxSection({
   caughtUp,
   showsReadLabel,
@@ -85,8 +93,11 @@ export function UnreadInboxSection({
   needsYou,
   other,
   roomRowProps,
+  onShowAll,
 }: {
   caughtUp: boolean;
+  /** Turns the All unreads filter off, from the caught-up message. */
+  onShowAll: () => void;
   showsReadLabel: boolean;
   hasNeedsYou: boolean;
   needsYou: readonly ChatRoom[];
@@ -97,16 +108,43 @@ export function UnreadInboxSection({
   // The app sidebar and the mobile `/chat` page each mount this list.
   const inboxReadLabelId = useId();
   const inboxNeedsYouLabelId = useId();
+  // An unread arriving takes the caught-up message away under a focused Show
+  // all. Once it has left, focus nothing else claimed goes to the chip, so it
+  // does not fall to the page. Leaving with the whole list moves nothing.
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const showAllFocused = useRef(false);
+  const [showAllLeftFocused, setShowAllLeftFocused] = useState(0);
+  useFocusWhen(
+    () => {
+      const chip = unreadsChipOf(sectionRef.current);
+      const unclaimed =
+        document.activeElement === null ||
+        document.activeElement === document.body;
+      return chip?.isConnected && chip.checkVisibility() && unclaimed
+        ? chip
+        : null;
+    },
+    showAllLeftFocused > 0,
+    { deferToFrame: true, resetKey: showAllLeftFocused },
+  );
   return (
     // Present for the whole pass, empty or not, so a room arriving in an
     // empty list animates in: `initial={false}` only spares the rows
     // already here when the filter comes on. Hidden while it holds
     // nothing, so it adds no gap.
-    <div className="[&:not(:has(li,[role=status]))]:hidden">
-      <AnimatePresence initial={false}>
+    <div ref={sectionRef} className="[&:not(:has(li,[role=status]))]:hidden">
+      <AnimatePresence
+        initial={false}
+        onExitComplete={() => {
+          if (showAllFocused.current) {
+            showAllFocused.current = false;
+            setShowAllLeftFocused((count) => count + 1);
+          }
+        }}
+      >
         {caughtUp ? (
-          // A message, not a row: nothing here opens. The way back to
-          // every room is the tinted Unreads chip above it. Row
+          // A message, not a row: nothing here opens. Show all is the way
+          // back to every room, beside the words that say none is left. Row
           // sized, so a room arriving takes its place and nothing below
           // moves. Muted like a read row: the tinted circle and weight
           // are the unread signal, and this says there is none.
@@ -122,9 +160,27 @@ export function UnreadInboxSection({
               <SidebarRowSlot>
                 <CheckCheck aria-hidden />
               </SidebarRowSlot>
-              <span className="min-w-0 truncate">
+              <span className="min-w-0 flex-1 truncate">
                 {t("UnreadNav.caughtUp")}
               </span>
+              <button
+                type="button"
+                onFocus={() => {
+                  showAllFocused.current = true;
+                }}
+                onBlur={() => {
+                  showAllFocused.current = false;
+                }}
+                onClick={(event) => {
+                  // The filter going off takes this button away: focus goes
+                  // to the chip that now says it is off.
+                  unreadsChipOf(event.currentTarget)?.focus();
+                  onShowAll();
+                }}
+                className="text-foreground hover:decoration-foreground decoration-muted-foreground flex h-11 shrink-0 items-center rounded-sm text-sm font-medium underline underline-offset-4 md:h-7"
+              >
+                {t("UnreadNav.showAll")}
+              </button>
             </div>
           </motion.div>
         ) : null}

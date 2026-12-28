@@ -238,7 +238,10 @@ body:has(.cookie-panel) .ob-hire {
   overflow-x: clip;
 }
 
-.ob-main-centered {
+.ob-main-centered,
+/* Research is a short screen: it stays centred like the website step before
+   it, so a tall window does not leave it stranded at the top. */
+.ob-main:has(> .ob-site) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -255,6 +258,7 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .ob-main > .ob-hire {
+  gap: 16px;
   --ob-col: 820px;
 }
 
@@ -271,7 +275,7 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .ob-main > .ob-launch-done {
-  --ob-col: 960px;
+  --ob-col: 1040px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -737,24 +741,6 @@ body:has(.cookie-panel) .ob-hire {
   }
 }
 
-.ob-skeleton {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-}
-
-.ob-skeleton span {
-  height: 8px;
-  border-radius: var(--radius-mark);
-  background: var(--border);
-}
-
-.ob-skeleton span:last-child {
-  width: 60%;
-}
-
 /* The goal: an ink block that inverts again in dark. */
 .ob-goal {
   display: grid;
@@ -829,14 +815,6 @@ body:has(.cookie-panel) .ob-hire {
 /* Write a new strategy: a quiet button under the goal, not a bar. */
 .ob-plan-body > .button-small {
   justify-self: center;
-}
-
-/* Where: the networks as marks, named for screen readers and on hover. */
-.ob-goal-networks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 4px;
 }
 
 /* Tiles: one idea a row, in one group; the row opens its sheet. */
@@ -1038,14 +1016,6 @@ body:has(.cookie-panel) .ob-hire {
   line-height: 0.875rem;
 }
 
-/* The assumption chip: panel fill, a yellow "!", Yes and the alternative. */
-.ob-chip {
-  display: grid;
-  gap: 8px;
-  padding: 14px 20px;
-  background: var(--surface);
-}
-
 /* A no the strategy does not show yet: what to do, beside the checks. */
 .ob-checks > .ob-unfitted {
   display: flex;
@@ -1056,24 +1026,6 @@ body:has(.cookie-panel) .ob-hire {
   padding: 14px 20px;
   background: var(--warn);
   color: var(--primary-foreground);
-}
-
-.ob-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.ob-chip-question {
-  flex: 1;
-  min-width: 200px;
-}
-
-.ob-chip-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .ob-change-row input,
@@ -1145,6 +1097,23 @@ body:has(.cookie-panel) .ob-hire {
   font-size: 0.75rem;
 }
 
+/* Every question sits in one cell; the hidden ones hold the tallest height. */
+.ob-question-stack {
+  display: grid;
+}
+
+.ob-question-stack > * {
+  grid-area: 1 / 1;
+}
+
+.ob-question-ghost {
+  visibility: hidden;
+}
+
+.ob-question-ghost::before {
+  content: attr(data-text);
+}
+
 .ob-question-text {
   font-size: 1.5rem;
   line-height: 1.75rem;
@@ -1208,6 +1177,145 @@ body:has(.cookie-panel) .ob-hire {
   max-width: 520px;
 }
 
+.ob-hire-intro {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.ob-hire-intro .ob-display {
+  margin: 0;
+  font-size: clamp(1.75rem, 4vw, 2.75rem);
+}
+
+.ob-google {
+  width: min(100%, 520px);
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  text-align: left;
+}
+
+.ob-google-sources {
+  min-width: 0;
+  margin: 0;
+  padding: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ob-google-intro {
+  padding: 16px 0 14px;
+}
+
+.ob-google-intro strong {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ob-google-intro p,
+.ob-google-sources small {
+  display: block;
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.ob-google-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.ob-google-row b {
+  font-weight: 600;
+}
+.ob-google-row small {
+  margin-top: 2px;
+}
+label.ob-google-row {
+  cursor: pointer;
+}
+.ob-google-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.ob-google-row input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--foreground);
+}
+.ob-google-row:has(:focus-visible) {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+.ob-google-sources .ob-google-hint {
+  padding: 12px 0;
+  margin: 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+}
+.ob-google-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.ob-google-actions .ob-link {
+  min-height: 40px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+
+.ob-google-actions .button {
+  margin-left: auto;
+  order: 1;
+}
+.ob-google-actions .button-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 540px) {
+  .ob-google-actions {
+    justify-content: center;
+  }
+  .ob-google-actions .button {
+    order: 0;
+    width: 100%;
+  }
+  .ob-google-sources {
+    padding-inline: 12px;
+  }
+  .ob-google-row {
+    gap: 8px;
+  }
+  .ob-google-row .status-text {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
 .ob-hire-row {
   display: flex;
   flex-wrap: wrap;
@@ -1216,12 +1324,6 @@ body:has(.cookie-panel) .ob-hire {
 
 .ob-hire-row input {
   flex: 1 1 220px;
-}
-
-.ob-hire-lead {
-  max-width: 46ch;
-  font-size: 1rem;
-  line-height: 1.5rem;
 }
 
 /* Quiet capability pills under the hire intro: wrap cleanly on any screen. */
@@ -1495,10 +1597,13 @@ body:has(.cookie-panel) .ob-hire {
   font-weight: 600;
 }
 
+/* Mint marks the paid-ads choice, so it never reads as part of the plan. */
 .ob-budget {
   display: grid;
   gap: 12px;
   padding: 14px 20px;
+  border-radius: var(--radius);
+  background: var(--ads-surface);
 }
 
 .ob-approved {
@@ -1857,7 +1962,7 @@ body:has(.cookie-panel) .ob-hire {
   color: var(--muted);
 }
 
-/* ── Step 4: Subscribe (the CMO plan checkout) ── */
+/* ── Step 5: Subscribe (the CMO plan checkout) ── */
 .ob-checkout {
   display: grid;
   justify-items: center;
@@ -1910,8 +2015,49 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 /* Monthly / Yearly is the page's one switch, so it reads a size up. */
+.ob-tabs.ob-billing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-items: stretch;
+  position: relative;
+  isolation: isolate;
+  column-gap: 0;
+  width: min(100%, 236px);
+  padding: 4px 4px 0;
+}
+
+.ob-billing::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 48px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  z-index: -1;
+}
+
+.ob-checkout .ob-billing button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.ob-checkout .ob-billing button[aria-pressed="true"] {
+  background: var(--card);
+  border-color: var(--control-line-strong);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.ob-checkout .ob-billing button[aria-pressed="false"]:hover {
+  color: var(--foreground);
+}
+
 .ob-billing button {
   display: inline-flex;
+  justify-content: center;
   align-items: center;
   gap: 8px;
   height: 40px;
@@ -1919,19 +2065,73 @@ body:has(.cookie-panel) .ob-hire {
   font-size: 0.875rem;
 }
 
-/* The yearly saving as a count pill: ink with inverted text. */
-.ob-save {
-  padding: 2px 8px;
-  border-radius: var(--radius);
-  background: var(--strip);
-  color: var(--strip-foreground);
-  font-size: 0.75rem;
-  font-weight: 600;
+/* The yearly saving as a count pill: ink with inverted text.
+   Replaced by a plain caption so the billing buttons stay equal in size. */
+/* One line of text with the gift inline, so a wrap keeps the gift beside its words. */
+.ob-yearly-note {
+  display: block;
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: center;
+  text-wrap: balance;
 }
 
-.ob-save-vip {
+.ob-yearly-note > svg {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+/* Alexa-In-The-Loop, the pricing page's bonus, at the foot of every plan. */
+.ob-checkout .ob-plan-option {
+  display: flex;
+  flex-direction: column;
+}
+
+.ob-plan-bonus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 0.8125rem;
+}
+
+.ob-plan-bonus img {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.ob-plan-bonus-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ob-plan-bonus-tag {
+  padding: 2px 5px;
+  border-radius: var(--radius-mark);
   background: var(--primary);
   color: var(--primary-foreground);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ob-plan-bonus-text {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  line-height: 1.35;
 }
 
 /* Lightweight VIP/referral offer note above the billing toggle (no outer capsule). */
@@ -2032,61 +2232,33 @@ body:has(.cookie-panel) .ob-hire {
   max-width: 640px;
 }
 
-.ob-checkout-foot {
-  display: grid;
-  justify-items: center;
-  gap: 24px;
-  width: 100%;
-  max-width: 640px;
-  margin-top: 16px;
-  padding-top: 32px;
-  border-top: 1px solid var(--border);
-}
-
-/* One customer in their own words: calm, below the action and guarantee. */
-.ob-quote {
-  display: grid;
-  gap: 12px;
-  width: 100%;
-  margin: 0;
-  padding: 0 0 0 16px;
-  border-left: 1px solid var(--line);
-}
-
-.ob-quote blockquote {
-  margin: 0;
-  font-size: 1rem;
-  line-height: 1.5rem;
-  text-wrap: pretty;
-}
-
-.ob-quote figcaption {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.875rem;
-}
-
-.ob-quote figcaption > span:last-child {
-  display: grid;
-}
-
-.ob-quote-name {
-  font-weight: 600;
-}
-
-.ob-quote-avatar {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--strip);
-  object-fit: cover;
-}
-
+/* The start button stays on screen while the plans scroll, on the same dock
+   as the Brand and Strategy steps. */
 .ob-start {
+  position: sticky;
+  bottom: var(--cookie-bar-h, 0px);
+  z-index: 2;
   width: 100%;
   max-width: 480px;
+  padding: 16px 0;
+}
+
+.ob-start::before {
+  content: "";
+  position: absolute;
+  inset: 0 -100vw;
+  z-index: -1;
+  border-top: 1px solid var(--border);
+  background: var(--background);
+}
+
+/* Why the checkout did not open, on the button that was pressed. */
+.ob-start > .alert {
+  margin-bottom: 8px;
+}
+
+.ob-selection {
+  display: none;
 }
 
 /* What makes saying yes safe, right under the button. */
@@ -2253,6 +2425,10 @@ body:has(.cookie-panel) .ob-hire {
     margin-top: 8px;
   }
 
+  .ob-billing::before {
+    height: 44px;
+  }
+
   .ob-checkout .ob-billing button {
     height: 36px;
   }
@@ -2317,7 +2493,7 @@ body:has(.cookie-panel) .ob-hire {
   gap: 8px;
 }
 
-/* ── Step 5: Launch ── */
+/* ── Step 6: Launch ── */
 .ob-launch {
   justify-items: center;
 }
@@ -2356,6 +2532,190 @@ body:has(.cookie-panel) .ob-hire {
   font-weight: 500;
 }
 
+/* A source of numbers has no network mark: its icon in a hairline box. */
+.ob-network-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+
+.ob-networks-panel {
+  display: grid;
+  gap: 8px;
+}
+
+/* Who posts: two whole-card answers, nothing picked until the owner picks. */
+.ob-choice {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ob-choice-card {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 16px 44px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ob-choice-card:hover {
+  background: var(--surface);
+}
+
+.ob-choice-card[aria-checked="true"] {
+  border-color: var(--control-line-strong);
+  box-shadow: inset 0 0 0 1px var(--control-line-strong);
+  background: var(--surface);
+}
+
+.ob-choice-card:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.ob-choice-check {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--field-line);
+  border-radius: 50%;
+  background: var(--card);
+}
+
+.ob-choice-card[aria-checked="true"] .ob-choice-check {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+
+.ob-choice-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
+.ob-self {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 20px;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.ob-self li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ob-self svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.ob-networks-head {
+  margin: 0;
+}
+
+/* Auto-publish: a quiet switch beside Connect, on unless the owner says no. */
+.auto-switch,
+.auto-switch-note {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.auto-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.auto-switch input {
+  position: relative;
+  flex: none;
+  appearance: none;
+  width: 40px;
+  height: 22px;
+  margin: 0;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+  background: var(--border);
+  cursor: pointer;
+}
+
+/* A round knob that slides: the shape everyone reads as a switch. */
+.auto-switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px var(--field-line);
+}
+
+.auto-switch input:checked {
+  border-color: var(--foreground);
+  background: var(--foreground);
+}
+
+.auto-switch input:checked::after {
+  translate: 18px 0;
+}
+
+.auto-switch input:hover:not(:disabled) {
+  border-color: var(--control-line-strong);
+}
+
+.auto-switch input:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.auto-switch:has(input:disabled) {
+  cursor: default;
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auto-switch input,
+  .auto-switch input::after {
+    transition:
+      background-color 150ms,
+      border-color 150ms,
+      translate 150ms;
+  }
+}
+
 .ob-connected {
   display: inline-flex;
   align-items: center;
@@ -2379,11 +2739,26 @@ body:has(.cookie-panel) .ob-hire {
   text-align: center;
 }
 
-.ob-launch-done {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  align-items: center;
+/* Launched: Cuso leads as on every step, then the hello beside the month.
+   The footer is gone here, so the screen centres in the window. */
+.ob-main:has(> .ob-launch-done) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.ob-celebration {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 32px;
-  justify-items: stretch;
+}
+
+@media (max-width: 780px) {
+  .ob-celebration {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
 }
 
 .ob-celebration-copy {
@@ -2392,14 +2767,65 @@ body:has(.cookie-panel) .ob-hire {
   gap: 16px;
 }
 
-.ob-celebration {
-  display: grid;
-  place-items: center;
+.ob-celebration-copy > .live-gen-inline {
   width: 100%;
-  padding: 28px;
+}
+
+.ob-welcome-card {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  text-align: left;
+}
+
+.ob-welcome-video-frame {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ob-welcome-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ob-welcome-note {
+  display: grid;
+  gap: 8px;
+  padding: 2px 4px 4px;
+}
+
+.ob-welcome-kicker {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.ob-welcome-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.ob-welcome-email {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ob-welcome-email:hover {
+  color: var(--ink);
 }
 
 .ob-summary {
@@ -2432,16 +2858,25 @@ body:has(.cookie-panel) .ob-hire {
 @media (max-width: 768px) {
   .ob-steps {
     justify-content: center;
+    align-items: center;
   }
 
   /* Without its underlined name, a step to go back to stands on the panel
      fill, so it still reads as the one to tap. */
   .ob-step > button {
+    min-height: 44px;
+    height: auto;
     background: var(--surface);
   }
 
-  /* Five labels are wider than a phone; the other steps keep their number or tick. */
-  .ob-step:not(.now) .ob-step-label {
+  /* Six labels are wider than a phone; the other steps keep their number or tick. */
+  /* Keep the names of steps the owner can reopen. */
+  .ob-step > span,
+  .ob-step > button {
+    padding-inline: 4px;
+  }
+
+  .ob-step:not(.now) > span .ob-step-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2463,8 +2898,7 @@ body:has(.cookie-panel) .ob-hire {
   }
 
   .ob-lead .cuso-avatar,
-  .ob-lead .ob-subscribe-cuso,
-  .ob-scene .cuso-video-stage,
+  .ob-lead .cuso-video-stage,
   .ob-hire-cuso {
     zoom: 0.8;
   }
@@ -2553,10 +2987,67 @@ body:has(.cookie-panel) .ob-hire {
     flex-wrap: wrap;
   }
 
+  /* A network's words keep the first row; its switch and Connect share the
+     second, so neither squeezes the other. */
+  .ob-network:has(.auto-switch, .auto-switch-note) .ob-network-text {
+    flex-basis: calc(100% - 34px);
+  }
+
+  .ob-main .ob-network .button:not(.button-small):not(.button-ghost) {
+    flex: none;
+    width: auto;
+    margin-left: auto;
+  }
+
   /* Under 768px every plan card stacks in one column and Start stays on screen
      while scrolling the plans, clear of the home indicator. */
   .ob-checkout > .ob-plan-options {
     grid-template-columns: 1fr;
+  }
+
+  .ob-checkout .ob-plan-option {
+    min-width: 0;
+    padding: 16px;
+    gap: 10px;
+    scroll-margin-block: 20px 104px;
+  }
+
+  .ob-checkout .ob-plan-frame-room,
+  .ob-checkout .ob-plan-price > [aria-hidden] {
+    display: none;
+  }
+
+  .ob-checkout .ob-plan-option[aria-pressed="false"] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .ob-plan-option[aria-pressed="false"] :is(.ob-plan-desc, .ob-plan-includes) {
+    display: none;
+  }
+
+  .ob-checkout
+    .ob-plan-option[aria-pressed="false"]
+    :is(.ob-value, .ob-price-zero) {
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+
+  .ob-checkout
+    .ob-plan-option[aria-pressed="false"]
+    .ob-plan-billing
+    > :nth-child(2) {
+    display: none;
+  }
+
+  .ob-selection {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 8px;
+    margin: 0 0 8px;
   }
 
   .ob-start {
@@ -2564,12 +3055,17 @@ body:has(.cookie-panel) .ob-hire {
     bottom: var(--cookie-bar-h, 0px);
     z-index: 2;
     max-width: none;
-    width: calc(100% + 32px);
+    width: auto;
+    justify-self: stretch;
     margin-top: 0;
     margin-inline: -16px;
     padding: 12px 16px max(12px, env(safe-area-inset-bottom));
     border-top: 1px solid var(--border);
     background: var(--background);
+  }
+
+  .ob-start::before {
+    content: none;
   }
 }
 
@@ -2842,8 +3338,13 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 /* ── Cuso picker ── */
+.ob-top {
+  padding: 20px 32px 0;
+}
+
 .ob-main:has(> .ob-picker) {
   max-width: var(--cuso-picker-width);
+  margin: 0 auto;
 }
 
 .ob-picker {

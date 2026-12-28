@@ -16,14 +16,14 @@ struct SokosumiApp: App {
   init() {
     let auth = AuthState()
     let cooldown = ChatReadCooldown()
-    // The Unreads filter is remembered per install (row 24f2); tests and previews leave it transient.
+    // The Unreads filter is remembered per install; tests and previews leave it transient.
     let workspaces = WorkspaceState(
       auth: auth,
       clientProvider: { auth in
         auth.oauthSession.map { Client.workspace(session: $0, cooldown: cooldown, baseURL: CoreSettings.baseURL, build: CoreSettings.build) }
       },
       unreadsFilter: .standard,
-      // Live room updates over Ably (SOK-976); the state drives the socket.
+      // Live room updates over Ably; the state drives the socket.
       realtimeConnectionFactory: { AblyRealtimeConnection() },
       notificationPresenter: ChatNotificationCenter.shared
     )
@@ -57,7 +57,7 @@ struct SokosumiApp: App {
         .keyboardShortcut("q", modifiers: [.command, .shift])
         .disabled(!auth.isSignedIn)
       }
-      // Row 24f2 / SOK-1201: the sidebar's Unreads filter had no keyboard path, because the List's selection
+      // The sidebar's Unreads filter had no keyboard path, because the List's selection
       // never reaches the toggle row. These View-menu commands are it: ⌘⇧U toggles the filter (the same
       // shortcut as web), and Mark all as read is offered under the rule that shows the sidebar row's button.
       // A bulk action carries no shortcut of its own.

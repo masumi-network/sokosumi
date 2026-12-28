@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  isTaskArchived,
+  getArchivedTaskIds,
   markTaskArchived,
 } from "@/app/tasks/utils/archived-task-ids";
 
@@ -50,7 +50,7 @@ describe("ArchivedTaskRestoreButton", () => {
       expect(replaceMock).toHaveBeenCalledWith("/tasks/SOK-7-plan-launch"),
     );
     expect(restoreMock).toHaveBeenCalledWith("t1");
-    expect(isTaskArchived("t1")).toBe(false);
+    expect(getArchivedTaskIds().has("t1")).toBe(false);
     expect(toastSuccessMock).toHaveBeenCalledWith("restored");
   });
 

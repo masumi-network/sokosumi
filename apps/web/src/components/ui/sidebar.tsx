@@ -28,6 +28,7 @@ import {
   SIDEBAR_HIDE_TRANSITION,
   SIDEBAR_ROW_CLASS,
 } from "@/components/ui/sidebar-classes";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 
 const SIDEBAR_WIDTH = "14rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";
@@ -197,7 +198,16 @@ function SidebarProvider({
       setOpenMobile,
       toggleSidebar,
     }),
-    [state, open, setOpen, isMobile, isCompact, openMobile, setOpenMobile, toggleSidebar],
+    [
+      state,
+      open,
+      setOpen,
+      isMobile,
+      isCompact,
+      openMobile,
+      setOpenMobile,
+      toggleSidebar,
+    ],
   );
 
   return (
@@ -240,6 +250,7 @@ function Sidebar({
   mobileTriggerId?: string;
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+  const t = useUiMessages();
 
   const mobileOpener = React.useRef<HTMLElement | null>(null);
 
@@ -281,14 +292,17 @@ function Sidebar({
           }}
           onCloseAutoFocus={() => {
             mobileOpener.current?.focus();
-            if (document.activeElement !== mobileOpener.current && mobileTriggerId) {
+            if (
+              document.activeElement !== mobileOpener.current &&
+              mobileTriggerId
+            ) {
               document.getElementById(mobileTriggerId)?.focus();
             }
           }}
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+            <SheetTitle>{t("sidebarTitle")}</SheetTitle>
+            <SheetDescription>{t("sidebarDescription")}</SheetDescription>
           </SheetHeader>
           <div className="flex size-full flex-col">{children}</div>
         </SheetContent>
@@ -538,10 +552,9 @@ const sidebarMenuButtonVariants = cva(
     variants: {
       variant: {
         default: "hover:bg-sidebar-hover hover:text-sidebar-accent-foreground",
-        // A `0 0 0 1px` shadow is `ring-1`. This variant used to wrap the
-        // token in `hsl()`, which upstream shadcn needs because its tokens are
-        // bare HSL triplets; ours are full `hsla()` colors, so `hsl(hsla(...))`
-        // was invalid and the outline never drew at all.
+        // A `0 0 0 1px` shadow is `ring-1`. Do not wrap the token in `hsl()`:
+        // ours are full `hsla()` colors, not bare HSL triplets as in upstream
+        // shadcn, so `hsl(hsla(...))` is invalid and the outline never draws.
         outline:
           "bg-background ring-sidebar-border hover:bg-sidebar-hover hover:text-sidebar-accent-foreground hover:ring-sidebar-accent ring-1",
       },

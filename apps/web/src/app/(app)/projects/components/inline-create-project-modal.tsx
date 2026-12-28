@@ -2,13 +2,17 @@
 
 import type { Project } from "@sokosumi/core-client";
 
-import { CreateProjectWizard } from "./create-project-wizard";
-import type { ProjectCreationSource } from "./project-form";
+import {
+  CreateProjectWizard,
+  type ProjectCreationSource,
+} from "./create-project-wizard";
 
 interface InlineCreateProjectModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialName?: string;
+  suggestedWebsite?: string;
+  suggestedName?: string;
   onCreated: (result: {
     projectId: string;
     name: string;
@@ -23,6 +27,8 @@ export function InlineCreateProjectModal({
   open,
   onOpenChange,
   initialName = "",
+  suggestedWebsite,
+  suggestedName,
   onCreated,
   onCloseAutoFocus,
   creationSource = "task_form",
@@ -42,6 +48,8 @@ export function InlineCreateProjectModal({
       open={open}
       onOpenChange={onOpenChange}
       initialName={initialName}
+      suggestedWebsite={suggestedWebsite}
+      suggestedName={suggestedName}
       creationSource={creationSource}
       onSuccess={handleSuccess}
       onCloseAutoFocus={onCloseAutoFocus}

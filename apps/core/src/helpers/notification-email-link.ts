@@ -1,6 +1,7 @@
 import type { Notification, NotificationKind } from "@sokosumi/database";
 import {
   COWORKER_ACCESS_PENDING_MESSAGE_KEY,
+  mailboxNotificationPath,
   taskNotificationHref,
   VENDOR_GRANT_PENDING_MESSAGE_KEY,
   withNetworkQuery,
@@ -84,6 +85,9 @@ export function notificationEmailLink(
 
     case "SYSTEM":
       return accessRequestLink(base, input);
+
+    case "MAILBOX":
+      return `${base}${mailboxNotificationPath(input.referenceId) ?? "/mailboxes"}`;
 
     case "BILLING":
       return `${base}/billing?tab=credits`;

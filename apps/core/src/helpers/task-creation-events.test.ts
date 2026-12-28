@@ -20,6 +20,7 @@ describe("taskCreationEvents", () => {
       channel: Channel.SLACK,
       actorFields: { userId: "user_123" },
       statusEventId: "event_effect",
+      agentName: "Claude Code",
     });
 
     expect(rest).toEqual([]);
@@ -28,6 +29,7 @@ describe("taskCreationEvents", () => {
       comment: null,
       channel: Channel.SLACK,
       userId: "user_123",
+      agentName: "Claude Code",
     });
     expect(created.id).toBeUndefined();
     expect(status).toMatchObject({
@@ -36,6 +38,7 @@ describe("taskCreationEvents", () => {
       comment: null,
       channel: Channel.SLACK,
       userId: "user_123",
+      agentName: "Claude Code",
     });
     expect((status.createdAt as Date).getTime()).toBe(
       (created.createdAt as Date).getTime() + 1,

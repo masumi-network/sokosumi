@@ -8,13 +8,7 @@ import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 const taskSellerReceiptSchema = z
   .object({
@@ -39,7 +33,7 @@ const route = createRoute({
     "Prove the intended seller receipt for a Coworker Task payment. Resolves the task's payment claim through the Masumi Payment Service; settled is true only when the escrow paid the seller on-chain: onChainState Withdrawn, or DisputedWithdrawn with a seller payout. Returns 502 when the payment node fails, or when its purchase does not match a task payment that was not refunded.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(taskSellerReceiptSchema, "Task seller receipt"),

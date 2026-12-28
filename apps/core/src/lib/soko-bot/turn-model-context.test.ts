@@ -22,6 +22,10 @@ vi.mock("./active-background-runs", () => ({
   withActiveBackgroundRuns: async (_turnId: string, text: string) => text,
 }));
 
+vi.mock("@/services/soko-bot-runtime/x402-lookup-first", () => ({
+  withX402ResearchNote: async (_turnId: string, text: string) => text,
+}));
+
 describe("contextBlock with a small packet (v38 on)", () => {
   const now = Date.parse("2026-09-30T21:27:00Z");
   const turns = [

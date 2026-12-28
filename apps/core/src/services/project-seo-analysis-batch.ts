@@ -1,10 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
-import {
-  seoAuditPlan,
-  seoAuditSiteHost,
-  seoFullAuditAutoPages,
-} from "@sokosumi/utils";
+import { seoAuditPlan, seoAuditSiteHost } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import {
   badRequest,
@@ -41,7 +37,7 @@ import {
   seoOwnerWhere,
   sha256,
 } from "./project-seo-store";
-import { checkAuditGoogleAnalytics } from "./seo-audit-google-analytics";
+import { verifyRequestedAnalytics } from "./seo-audit-google-analytics";
 import {
   type AuditSearchConsoleProof,
   checkAuditSearchConsole,
@@ -73,6 +69,18 @@ export function seoAnalysisBatchChildren(
     throw badRequest("Choose each shared goal once from the audited pages");
   if (input.setupGoal && !inScope(input.setupGoal.pageId))
     throw badRequest("Set a goal for one of the audited pages");
+  // GA4 landing paths alone cannot distinguish different sites sharing the same path.
+  if (
+    input.requireAnalytics &&
+    new Set(
+      scopePages
+        .filter((p) => focus.includes(p.id))
+        .map((p) => seoAuditSiteHost(p.url)),
+    ).size > 1
+  )
+    throw badRequest(
+      "Choose focus pages on one site to use this Analytics property",
+    );
   const plan = seoAuditPlan(scopePages, focus);
   // Each focus page starts its own paid audit, so the per-audit URL check cannot see two encodings of one page:
   // a focus page in one audit and a secondary page in another one. The free page check has no URL check of its own.
@@ -113,14 +121,16 @@ export function seoAnalysisBatchChildren(
     const host = pages[0] && canonicalHost(pages[0].url);
     // Every page a sibling audit of this host reads, its focus page and the pages it was given: that audit pays for them.
     // An audit that adds no pages gets no list, as its packet sends none.
-    const excludePageUrls = seoFullAuditAutoPages(pages.length)
-      ? scopePages
-          .filter(
-            (page) =>
-              !pageIds.includes(page.id) && canonicalHost(page.url) === host,
-          )
-          .map((page) => page.url)
-      : [];
+    const excludePageUrls =
+      pages.length < SEO_MAX_PAGES ||
+      (input.fullAuditPrice && input.fullAuditPrice.maxCredits === undefined)
+        ? scopePages
+            .filter(
+              (page) =>
+                !pageIds.includes(page.id) && canonicalHost(page.url) === host,
+            )
+            .map((page) => page.url)
+        : [];
     // The worker refuses a longer list, so the batch fails here before it writes a Task.
     if (excludePageUrls.length > SEO_MAX_PAGES)
       throw badRequest("Select fewer pages of one site for focus-page audits");
@@ -282,7 +292,11 @@ export async function requestProjectSeoAnalysisBatch(
   // One optional GA4 check for the batch. Every full audit in it gets the same grant or none.
   const analyticsAccess = limited
     ? undefined
-    : await checkAuditGoogleAnalytics(actor, input.analyticsPropertyId);
+    : await verifyRequestedAnalytics(
+        actor,
+        input.analyticsPropertyId,
+        input.requireAnalytics,
+      );
   return serializableTransaction(async (tx) => {
     await requireLockedSeoOwner(tx, actor);
     await hooks.authorize?.(tx);
@@ -327,6 +341,7 @@ export async function requestProjectSeoAnalysisBatch(
         userId: actor.userId,
         organizationId: actor.organizationId,
         projectId,
+        sokoBotId: actor.sokoBotId,
       },
       children.reduce(
         (sum, child) =>

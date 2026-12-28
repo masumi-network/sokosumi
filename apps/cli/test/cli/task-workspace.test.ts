@@ -314,3 +314,57 @@ test("Core Workspace denial is returned once without falling back to personal co
     /Organization membership required/,
   );
 });
+
+test("repeated --label and --remove-label reach tasks update as lists", async () => {
+  const f = fixture();
+  const patches: unknown[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (init?.method === "PATCH") patches.push(JSON.parse(String(init.body)));
+      if (url.pathname === "/v1/drive/labels")
+        return Response.json({
+          data: [
+            { id: "00000000-0000-4000-8000-00000000000a", displayName: "A" },
+            { id: "00000000-0000-4000-8000-00000000000b", displayName: "B" },
+          ],
+        });
+      return Response.json({
+        data: {
+          id: "task-1",
+          organizationId: null,
+          workspace: { id: "ws-1", organizationId: null },
+          workspaceTags: [
+            { id: "00000000-0000-4000-8000-00000000000c", displayName: "C" },
+          ],
+        },
+      });
+    },
+  );
+  await runCli(
+    [
+      "--api-url",
+      "https://fixture.invalid",
+      "tasks",
+      "update",
+      "task-1",
+      "--label",
+      "A",
+      "--label",
+      "B",
+      "--remove-label",
+      "C",
+      "--json",
+    ],
+    f.deps,
+  );
+  assert.deepEqual(patches, [
+    {
+      workspaceTagIds: [
+        "00000000-0000-4000-8000-00000000000a",
+        "00000000-0000-4000-8000-00000000000b",
+      ],
+      expectedWorkspaceTagIds: ["00000000-0000-4000-8000-00000000000c"],
+    },
+  ]);
+});

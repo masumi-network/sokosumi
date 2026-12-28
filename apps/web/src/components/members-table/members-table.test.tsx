@@ -5,6 +5,7 @@ import {
 } from "@sokosumi/core-client";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type ReactNode, useCallback, useState } from "react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -47,6 +48,28 @@ function invitation(email: string): PendingInvitation {
     organizationId: "org-1",
     expiresAt: new Date(Date.now() + 60_000),
   } as PendingInvitation;
+}
+
+/** The page around the table: its header search, and how many rows it lists. */
+function Page({ children }: { children: ReactNode }) {
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState(0);
+  const register = useCallback((count: number) => {
+    setHits(count);
+    return () => {};
+  }, []);
+  return (
+    <PageListSearchContext.Provider value={{ query, setQuery, register, hits }}>
+      <input
+        type="search"
+        aria-label="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <p role="status">{query ? `matches ${hits}` : ""}</p>
+      {children}
+    </PageListSearchContext.Provider>
+  );
 }
 
 function renderTable() {
@@ -198,11 +221,13 @@ function elevenMembers(count = 11): Member[] {
 
 function renderEleven() {
   return render(
-    <MembersTable
-      me={{ id: "member-0", role: MemberRole.OWNER }}
-      members={elevenMembers()}
-      pendingInvitations={[invitation("pending@example.com")]}
-    />,
+    <Page>
+      <MembersTable
+        me={{ id: "member-0", role: MemberRole.OWNER }}
+        members={elevenMembers()}
+        pendingInvitations={[invitation("pending@example.com")]}
+      />
+    </Page>,
   );
 }
 
@@ -229,26 +254,28 @@ describe("searching members", () => {
     expect(screen.queryByText("Person 11")).toBeNull();
   });
 
-  it("announces how many rows match, including none", async () => {
+  it("tells the page how many rows match, including none", async () => {
     renderEleven();
     const search = screen.getByRole("searchbox", { name: "search" });
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("");
 
     await userEvent.type(search, "p1");
-    expect(status).toHaveTextContent("searchResults 3");
+    expect(status).toHaveTextContent("matches 3");
     await userEvent.type(search, "zzz");
-    expect(status).toHaveTextContent("searchResults 0");
+    expect(status).toHaveTextContent("matches 0");
     expect(screen.getByText("noResults")).toBeInTheDocument();
   });
 
   it("pages through more than ten matches and starts over on page one when the query changes", async () => {
     render(
-      <MembersTable
-        me={{ id: "member-0", role: MemberRole.OWNER }}
-        members={elevenMembers(25)}
-        pendingInvitations={[]}
-      />,
+      <Page>
+        <MembersTable
+          me={{ id: "member-0", role: MemberRole.OWNER }}
+          members={elevenMembers(25)}
+          pendingInvitations={[]}
+        />
+      </Page>,
     );
     const search = screen.getByRole("searchbox", { name: "search" });
 

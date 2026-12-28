@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Row 24b: mute or unmute the open thread from the thread view's toolbar (web `ThreadMuteButton`).
+/// Mute or unmute the open thread from the thread view's toolbar (web `ThreadMuteButton`).
 /// The label names the action and the bell shows the state, as web's megaphone does; the toggle stays
 /// pressed while the thread is muted and is disabled while Core settles a change.
 struct ThreadMuteToggle: View {

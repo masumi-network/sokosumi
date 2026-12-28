@@ -136,7 +136,7 @@ export async function AdminSokoBotOverview({ bot }: AdminSokoBotOverviewProps) {
             />
             <div className="space-y-3 border-t pt-4">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+                <h3 className="text-muted-foreground text-xs font-medium">
                   {t("runtime")}
                 </h3>
                 {health ? (

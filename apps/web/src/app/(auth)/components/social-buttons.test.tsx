@@ -145,6 +145,7 @@ vi.mock("react-social-login-buttons", () => ({
   GoogleLoginButton: MockSocialButton,
   MicrosoftLoginButton: MockSocialButton,
   XLoginButton: MockSocialButton,
+  createButton: () => MockSocialButton,
 }));
 
 describe("SocialButtons", () => {
@@ -155,7 +156,14 @@ describe("SocialButtons", () => {
       expect(
         screen.queryByRole("button", { name: "continue-with-X" }),
       ).not.toBeInTheDocument();
-      rerender(<SocialButtons eventType={eventType} xSignInEnabled />);
+      await act(async () => {
+        rerender(
+          <SocialButtons
+            eventType={eventType}
+            socialProviders={Promise.resolve({ twitter: true, claude: false })}
+          />,
+        );
+      });
       const xButton = screen.getByRole("button", { name: "continue-with-X" });
       const xSvg = xButton.querySelector("svg");
       expect(xSvg).toHaveAttribute("width", "26px");
@@ -167,6 +175,89 @@ describe("SocialButtons", () => {
       );
     },
   );
+  it("shows Claude first, only when the page asks for it", async () => {
+    const socialProviders = Promise.resolve({ twitter: true, claude: true });
+    const { rerender } = render(<SocialButtons />);
+    await act(async () => {
+      rerender(<SocialButtons socialProviders={socialProviders} />);
+    });
+    expect(
+      screen.queryByRole("button", { name: "continue-with-Claude" }),
+    ).not.toBeInTheDocument();
+
+    await act(async () => {
+      rerender(
+        <SocialButtons offerClaudeSignIn socialProviders={socialProviders} />,
+      );
+    });
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "continue-with-Claude",
+      "continue-with-Google",
+      "continue-with-Microsoft",
+      "continue-with-X",
+    ]);
+    expect(buttons[0]?.querySelector("svg")).toBeInTheDocument();
+    // It never starts by itself.
+    expect(mockSocialSignIn).not.toHaveBeenCalled();
+
+    await userEvent.click(buttons[0] as HTMLElement);
+    expect(mockSocialSignIn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ provider: "claude" }),
+    );
+  });
+
+  it("keeps the optional rows' height before and after Core answers", async () => {
+    let answer = (_: { twitter: boolean; claude: boolean }) => {};
+    const socialProviders = new Promise<{ twitter: boolean; claude: boolean }>(
+      (resolve) => {
+        answer = resolve;
+      },
+    );
+    let container = document.body;
+    await act(async () => {
+      ({ container } = render(
+        <SocialButtons
+          offerClaudeSignIn
+          showPasskey
+          socialProviders={socialProviders}
+        />,
+      ));
+    });
+    const reservedRows = () => container.querySelectorAll(".min-h-10:empty");
+    // The other buttons are usable while Core has not answered.
+    expect(
+      screen.getByRole("button", { name: "continue-with-Google" }),
+    ).toBeEnabled();
+    expect(reservedRows()).toHaveLength(2);
+
+    await act(async () => answer({ twitter: false, claude: false }));
+
+    expect(screen.getAllByRole("button")).toHaveLength(3);
+    expect(reservedRows()).toHaveLength(2);
+  });
+
+  it("lets the person pick again when the Claude sign-in cannot start", async () => {
+    mockSocialSignIn.mockResolvedValue({ error: { message: "Provider off" } });
+    await act(async () => {
+      render(
+        <SocialButtons
+          offerClaudeSignIn
+          socialProviders={Promise.resolve({ twitter: false, claude: true })}
+        />,
+      );
+    });
+    const claude = screen.getByRole("button", { name: "continue-with-Claude" });
+
+    await userEvent.click(claude);
+
+    expect(mockToastError).toHaveBeenCalledWith("Provider off");
+    await waitFor(() => expect(claude).toBeEnabled());
+    expect(
+      screen.getByRole("button", { name: "continue-with-Google" }),
+    ).toBeEnabled();
+  });
+
   beforeEach(() => {
     mockSocialSignIn.mockReset();
     mockSocialSignIn.mockResolvedValue({});

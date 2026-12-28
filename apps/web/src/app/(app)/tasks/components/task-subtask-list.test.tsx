@@ -443,6 +443,7 @@ describe("TaskSubtaskList", () => {
       expect(setTaskStatusFromDrag).toHaveBeenCalledWith({
         taskId: "a",
         desiredStatus: TaskStatus.READY,
+        expectedStatus: TaskStatus.COMPLETED,
       }),
     );
   });
@@ -465,6 +466,7 @@ describe("TaskSubtaskList", () => {
       expect(setTaskStatusFromDrag).toHaveBeenCalledWith({
         taskId: "a",
         desiredStatus: TaskStatus.DRAFT,
+        expectedStatus: TaskStatus.COMPLETED,
       }),
     );
   });

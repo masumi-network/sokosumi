@@ -51,8 +51,21 @@ model User {
   // Notifications
   notificationsOptIn Boolean @default(true) // Whether the user wants to receive notifications
   pushOptIn          Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
+  /// CMO recovery emails: Cuso's reminders about an unfinished hiring step,
+  /// sent to the person who hired him. On by default; one click turns them off.
+  cmoRecoveryEmailsOptIn Boolean @default(true)
 
   pushDeviceConsents      PushDeviceConsent[]
+  cusoEmailThreads        CusoEmailThread[]
+  cusoEmailAskOptIns      CusoEmailAskOptIn[]
+  mailboxesCreated        Mailbox[]               @relation("MailboxCreatedBy")
+  mailboxMemberships      MailboxMember[]         @relation("MailboxMemberUser")
+  mailboxMembersAdded     MailboxMember[]         @relation("MailboxMemberAddedBy")
+  mailboxEmailsSent       MailboxEmail[]          @relation("MailboxEmailSentBy")
+  mailboxThreadReads      MailboxThreadReadState[] @relation("MailboxThreadReader")
+  mailboxThreadsAssigned  MailboxThread[]         @relation("MailboxThreadAssignee")
+  mailboxThreadNotes      MailboxThreadNote[]     @relation("MailboxThreadNoteAuthor")
+  mailboxDraftsSaved      MailboxSavedDraft[]     @relation("MailboxSavedDraftEditor")
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 
@@ -77,6 +90,7 @@ model User {
   // Vendor membership and coworker assignments
   vendorMembers           VendorMember[]
   coworkerAssignments     CoworkerAssignment[]
+  chatRuntimeCoworkers    Coworker[]           @relation("CoworkerChatRuntimeOwner")
   createdVendors          Vendor[]             @relation("VendorCreatedBy")
   vendorMemberInvitesSent VendorMemberInvite[] @relation("VendorMemberInviteInvitedBy")
   vendorMemberInvitesGot  VendorMemberInvite[] @relation("VendorMemberInviteAcceptedBy")
@@ -114,6 +128,10 @@ model User {
   vendorGrantsResolved  VendorGrant[] @relation("VendorGrantResolvedBy")
   vendorGrantsRequested VendorGrant[] @relation("VendorGrantRequestedBy")
 
+  coworkerGrantsResolved     CoworkerGrant[]     @relation("CoworkerGrantResolvedBy")
+  coworkerGrantsRequested    CoworkerGrant[]     @relation("CoworkerGrantRequestedBy")
+  taskSpendApprovalsApproved TaskSpendApproval[] @relation("TaskSpendApprovalApprovedBy")
+
   coworkerWorkspaceAccessResolved  CoworkerWorkspaceAccess[] @relation("CoworkerWorkspaceAccessResolvedBy")
   coworkerWorkspaceAccessRequested CoworkerWorkspaceAccess[] @relation("CoworkerWorkspaceAccessRequestedBy")
 
@@ -123,6 +141,8 @@ model User {
   dataRoomColleagues DataRoomColleague[]
   companyPeople      CompanyPerson[]
   calendarEvents     CalendarEvent[]
+  omiSnippets        OmiSnippet[]
+  omiDailySummaries  OmiDailySummary[]
 
   createdChatRooms                 ChatRoom[]                    @relation("ChatRoomCreator")
   chatRoomMemberships              ChatRoomUserMember[]

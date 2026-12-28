@@ -68,6 +68,37 @@ describe("brand visual", () => {
     ).toBeNull();
   });
 
+  it("skips a logo the site serves for someone else", () => {
+    const base = "https://www.nmkr.io/";
+    expect(
+      findLogo(
+        '<img src="/assets/80a8.svg" alt="cardano logo" class="chain-icon"><img src="/assets/nmkr.svg" alt="NMKR logo" class="logo">',
+        base,
+      ),
+    ).toBe("https://www.nmkr.io/assets/nmkr.svg");
+    expect(
+      findLogo(
+        '<img src="/assets/80a8.svg" alt="cardano logo"><link rel="apple-touch-icon" href="/touch.png">',
+        base,
+      ),
+    ).toBe("https://www.nmkr.io/touch.png");
+    expect(
+      findLogo('<img class="logo" src="/l.svg" alt="Go to homepage">', base),
+    ).toBe("https://www.nmkr.io/l.svg");
+    expect(
+      findLogo(
+        '<img src="/assets/80a8.svg" alt="cardano logo"><img src="/assets/c3f4.svg" alt="nmkr">',
+        base,
+      ),
+    ).toBe("https://www.nmkr.io/assets/c3f4.svg");
+    expect(
+      findLogo(
+        '<img src="https://app.sokosumi.com/images/logos/serviceplan-logo.png" alt="Serviceplan Group"><link rel="apple-touch-icon" href="/touch.png">',
+        "https://www.sokosumi.com/",
+      ),
+    ).toBe("https://www.sokosumi.com/touch.png");
+  });
+
   it("names the business from the title part that matches the domain", () => {
     const base = "https://www.tartinebakery.com/";
     expect(

@@ -245,42 +245,232 @@ export const AdminSeoAlertsSchema = {
                         minimum: 0
                     },
                     cost: {
-                        type: [
-                            'object',
-                            'null'
-                        ],
+                        anyOf: [
+                            {
+                                type: 'object',
+                                properties: {
+                                    version: {
+                                        type: 'number',
+                                        enum: [
+                                            1
+                                        ]
+                                    },
+                                    gatewayMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    directModelMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    dataForSeoMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    otherApiMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'version',
+                                    'gatewayMicroUsd',
+                                    'directModelMicroUsd',
+                                    'dataForSeoMicroUsd',
+                                    'otherApiMicroUsd'
+                                ],
+                                additionalProperties: false
+                            },
+                            {
+                                type: 'object',
+                                properties: {
+                                    version: {
+                                        type: 'number',
+                                        enum: [
+                                            2
+                                        ]
+                                    },
+                                    gatewayMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    directModelMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    dataForSeoMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    otherApiMicroUsd: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    markets: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                countryCode: {
+                                                    type: 'string',
+                                                    pattern: '^[A-Z]{2}$'
+                                                },
+                                                languageCode: {
+                                                    type: 'string',
+                                                    pattern: '^[a-z]{2}$'
+                                                },
+                                                delivered: {
+                                                    type: 'boolean'
+                                                },
+                                                microUsd: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'countryCode',
+                                                'languageCode',
+                                                'delivered',
+                                                'microUsd'
+                                            ],
+                                            additionalProperties: false
+                                        },
+                                        minItems: 1,
+                                        maxItems: 2
+                                    }
+                                },
+                                required: [
+                                    'version',
+                                    'gatewayMicroUsd',
+                                    'directModelMicroUsd',
+                                    'dataForSeoMicroUsd',
+                                    'otherApiMicroUsd',
+                                    'markets'
+                                ],
+                                additionalProperties: false
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    hasTimeline: {
+                        type: 'boolean'
+                    },
+                    reportFormats: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            enum: [
+                                'pdf',
+                                'markdown',
+                                'json'
+                            ]
+                        },
+                        maxItems: 3
+                    },
+                    experiment: {
+                        type: 'object',
                         properties: {
-                            version: {
-                                type: 'number',
+                            test: {
+                                type: 'string',
+                                pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$'
+                            },
+                            epoch: {
+                                type: 'integer',
+                                exclusiveMinimum: 0
+                            },
+                            arm: {
+                                type: 'string',
                                 enum: [
-                                    1
+                                    'A',
+                                    'B'
                                 ]
                             },
-                            gatewayMicroUsd: {
-                                type: 'integer',
-                                minimum: 0
-                            },
-                            directModelMicroUsd: {
-                                type: 'integer',
-                                minimum: 0
-                            },
-                            dataForSeoMicroUsd: {
-                                type: 'integer',
-                                minimum: 0
-                            },
-                            otherApiMicroUsd: {
-                                type: 'integer',
-                                minimum: 0
+                            release: {
+                                type: 'string',
+                                enum: [
+                                    'baseline',
+                                    'candidate'
+                                ]
                             }
                         },
                         required: [
-                            'version',
-                            'gatewayMicroUsd',
-                            'directModelMicroUsd',
-                            'dataForSeoMicroUsd',
-                            'otherApiMicroUsd'
+                            'test',
+                            'epoch',
+                            'arm',
+                            'release'
                         ],
                         additionalProperties: false
+                    },
+                    recheck: {
+                        type: 'object',
+                        properties: {
+                            baselineId: {
+                                type: 'string',
+                                minLength: 1
+                            },
+                            baselineAt: {
+                                type: 'string',
+                                format: 'date-time',
+                                example: '2021-01-01T00:00:00.000Z'
+                            },
+                            actions: {
+                                type: 'object',
+                                properties: {
+                                    passed: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    stillOpen: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    unverified: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    partial: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'passed',
+                                    'stillOpen',
+                                    'unverified',
+                                    'partial'
+                                ]
+                            },
+                            findings: {
+                                type: 'object',
+                                properties: {
+                                    passed: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    stillOpen: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    unverified: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'passed',
+                                    'stillOpen',
+                                    'unverified'
+                                ]
+                            }
+                        },
+                        required: [
+                            'baselineId',
+                            'baselineAt',
+                            'actions',
+                            'findings'
+                        ]
                     },
                     costDetail: {
                         anyOf: [
@@ -426,6 +616,138 @@ export const AdminSeoAlertsSchema = {
                     'dataBudgetUsd',
                     'chargedCredits',
                     'cost'
+                ]
+            }
+        },
+        experiments: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    environment: {
+                        type: 'string'
+                    },
+                    test: {
+                        type: 'string'
+                    },
+                    epoch: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    enrollmentBps: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    candidateBps: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    windowDays: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    timeLimit: {
+                        type: 'number'
+                    },
+                    costLimit: {
+                        type: 'number'
+                    },
+                    timeRatio: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    costRatio: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    arms: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                arm: {
+                                    type: 'string',
+                                    enum: [
+                                        'A',
+                                        'B'
+                                    ]
+                                },
+                                release: {
+                                    type: 'string'
+                                },
+                                assigned: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                exposureConfirmed: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                mature: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                delivered: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                failed: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                verified: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                observed: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                p95Ms: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                meanCostMicroUsd: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'arm',
+                                'release',
+                                'assigned',
+                                'exposureConfirmed',
+                                'mature',
+                                'delivered',
+                                'failed',
+                                'verified',
+                                'observed',
+                                'p95Ms',
+                                'meanCostMicroUsd'
+                            ]
+                        }
+                    }
+                },
+                required: [
+                    'environment',
+                    'test',
+                    'epoch',
+                    'enrollmentBps',
+                    'candidateBps',
+                    'windowDays',
+                    'timeLimit',
+                    'costLimit',
+                    'timeRatio',
+                    'costRatio',
+                    'arms'
                 ]
             }
         },
@@ -952,6 +1274,9 @@ export const SeoFullAuditCostDetailSchema = {
                 1
             ]
         },
+        timeline: {
+            $ref: '#/components/schemas/SeoAuditTimeline'
+        },
         models: {
             type: 'array',
             items: {
@@ -1104,6 +1429,403 @@ export const SeoFullAuditCostDetailSchema = {
         'models',
         'dataForSeo',
         'steps'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoAuditTimelineSchema = {
+    type: 'object',
+    properties: {
+        spans: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    step: {
+                        type: 'string',
+                        pattern: '^[a-zA-Z0-9_.:/@-]{1,120}$'
+                    },
+                    snapshot: {
+                        type: 'string',
+                        pattern: '^(?:[0-9]{1,6}|m[a-f0-9]{64})$'
+                    },
+                    startMs: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    endMs: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    page: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    failed: {
+                        type: 'boolean'
+                    },
+                    records: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    gaps: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    model: {
+                        type: 'string',
+                        pattern: '^[a-zA-Z0-9_.:/@-]{1,120}$'
+                    },
+                    provider: {
+                        type: 'string',
+                        pattern: '^[a-zA-Z0-9_.:/@-]{1,120}$'
+                    },
+                    attempt: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    inputTokens: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    outputTokens: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    cacheTokens: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    microUsd: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    input: {
+                        type: 'object',
+                        properties: {
+                            urls: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    maxLength: 180,
+                                    pattern: '^https?:\\/\\/[^?#@\\s]+$'
+                                },
+                                maxItems: 6
+                            },
+                            amounts: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    pattern: '^(?:[$€£]\\d{1,6}(?:[.,]\\d{1,2})?|\\d{1,6}(?:[.,]\\d{1,2})?(?:USD|EUR|GBP))$'
+                                },
+                                maxItems: 12
+                            },
+                            items: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            refs: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            steps: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            keywords: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            features: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            topics: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            actions: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            pages: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            competitors: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            ideas: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            queries: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            products: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            links: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            candidates: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            hosts: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            rows: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            ok: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            errors: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            walls: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            empty: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            checks: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            cases: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            findings: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            seeds: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            forms: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            }
+                        },
+                        additionalProperties: false
+                    },
+                    results: {
+                        type: 'object',
+                        properties: {
+                            urls: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    maxLength: 180,
+                                    pattern: '^https?:\\/\\/[^?#@\\s]+$'
+                                },
+                                maxItems: 6
+                            },
+                            amounts: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    pattern: '^(?:[$€£]\\d{1,6}(?:[.,]\\d{1,2})?|\\d{1,6}(?:[.,]\\d{1,2})?(?:USD|EUR|GBP))$'
+                                },
+                                maxItems: 12
+                            },
+                            items: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            refs: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            steps: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            keywords: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            features: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            topics: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            actions: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            pages: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            competitors: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            ideas: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            queries: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            products: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            links: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            candidates: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            hosts: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            rows: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            ok: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            errors: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            walls: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            empty: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            checks: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            cases: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            findings: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            seeds: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            },
+                            forms: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 9007199254740991
+                            }
+                        },
+                        additionalProperties: false
+                    }
+                },
+                required: [
+                    'step',
+                    'startMs',
+                    'endMs'
+                ],
+                additionalProperties: false
+            },
+            minItems: 1,
+            maxItems: 1500
+        },
+        omitted: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 9007199254740991
+        }
+    },
+    required: [
+        'spans',
+        'omitted'
     ],
     additionalProperties: false
 } as const;
@@ -2317,6 +3039,769 @@ export const UpdateBadgeCampaignRequestSchema = {
         'startsAt',
         'endsAt'
     ]
+} as const;
+
+export const AdminCmoReviewQueueResponseSchema = {
+    type: 'object',
+    properties: {
+        items: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoReviewQueueItem'
+            }
+        },
+        totalPending: {
+            type: 'integer',
+            minimum: 0
+        },
+        projects: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoReviewProjectFacet'
+            }
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        }
+    },
+    required: [
+        'items',
+        'totalPending',
+        'projects',
+        'nextCursor'
+    ]
+} as const;
+
+export const AdminCmoReviewQueueItemSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        businessName: {
+            type: 'string'
+        },
+        provider: {
+            type: 'string'
+        },
+        format: {
+            type: 'string'
+        },
+        title: {
+            type: 'string'
+        },
+        pillar: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        text: {
+            type: 'string'
+        },
+        textLength: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Length of text as the network counts it: on X weighted characters with each link counted as 23, the count Core enforces on rewrite. Use this instead of counting yourself.'
+        },
+        textLimit: {
+            type: [
+                'integer',
+                'null'
+            ],
+            exclusiveMinimum: 0,
+            description: 'Most characters the post\'s account allows (X: 280, or 25,000 with Premium); null for an unknown network.'
+        },
+        firstComment: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        scheduledAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        status: {
+            $ref: '#/components/schemas/SocialPostStatus'
+        },
+        reviewFindings: {
+            type: [
+                'array',
+                'null'
+            ],
+            items: {
+                type: 'string'
+            },
+            description: 'What Studio\'s video reviewers still found when no cut passed. The post is held as a draft until it is approved or regenerated.'
+        },
+        media: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoReviewMediaItem'
+            }
+        }
+    },
+    required: [
+        'id',
+        'projectId',
+        'businessName',
+        'provider',
+        'format',
+        'title',
+        'pillar',
+        'text',
+        'textLength',
+        'textLimit',
+        'firstComment',
+        'scheduledAt',
+        'status',
+        'reviewFindings',
+        'media'
+    ]
+} as const;
+
+export const SocialPostStatusSchema = {
+    type: 'string',
+    enum: [
+        'DRAFT',
+        'NEEDS_APPROVAL',
+        'SCHEDULED',
+        'PUBLISHING',
+        'PUBLISHED',
+        'FAILED',
+        'MISSED',
+        'CANCELED'
+    ]
+} as const;
+
+export const AdminCmoReviewMediaItemSchema = {
+    type: 'object',
+    properties: {
+        url: {
+            type: 'string'
+        },
+        mimeType: {
+            type: 'string'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'image',
+                'gif',
+                'video'
+            ]
+        }
+    },
+    required: [
+        'url',
+        'mimeType',
+        'kind'
+    ]
+} as const;
+
+export const AdminCmoReviewProjectFacetSchema = {
+    type: 'object',
+    properties: {
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        businessName: {
+            type: 'string'
+        },
+        pendingCount: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'projectId',
+        'businessName',
+        'pendingCount'
+    ]
+} as const;
+
+export const AdminCmoReviewApproveResponseSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        humanReview: {
+            $ref: '#/components/schemas/AdminCmoReviewHumanReview'
+        }
+    },
+    required: [
+        'id',
+        'humanReview'
+    ]
+} as const;
+
+export const AdminCmoReviewHumanReviewSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'approved',
+                'regenerating',
+                'flagged'
+            ]
+        },
+        reviewerName: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 80
+        },
+        reviewedAt: {
+            type: 'string',
+            maxLength: 40
+        },
+        note: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 400
+        },
+        edited: {
+            type: 'boolean'
+        },
+        requestedRevision: {
+            type: 'integer',
+            minimum: 0
+        },
+        requestedTarget: {
+            type: 'string',
+            enum: [
+                'copy',
+                'visual',
+                'both'
+            ]
+        },
+        previousStatus: {
+            type: 'string',
+            enum: [
+                'DRAFT',
+                'SCHEDULED',
+                'NEEDS_APPROVAL'
+            ]
+        },
+        findings: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 400
+            },
+            maxItems: 8
+        }
+    },
+    required: [
+        'status',
+        'reviewerName',
+        'reviewedAt'
+    ]
+} as const;
+
+export const AdminCmoReviewRewriteResponseSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        text: {
+            type: 'string'
+        },
+        firstComment: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/SocialPostStatus'
+        },
+        revision: {
+            type: 'integer',
+            minimum: 0
+        },
+        humanReview: {
+            $ref: '#/components/schemas/AdminCmoReviewHumanReview'
+        }
+    },
+    required: [
+        'id',
+        'text',
+        'firstComment',
+        'status',
+        'revision',
+        'humanReview'
+    ]
+} as const;
+
+export const AdminCmoReviewRewriteRequestSchema = {
+    type: 'object',
+    properties: {
+        text: {
+            type: 'string',
+            example: 'Shipping the new Calendar today.'
+        },
+        firstComment: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: '#launch',
+            description: 'Posted after publishing succeeds. For X threads, replies to the last thread part.'
+        }
+    }
+} as const;
+
+export const AdminCmoReviewRegenerateResponseSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        humanReview: {
+            $ref: '#/components/schemas/AdminCmoReviewHumanReview'
+        }
+    },
+    required: [
+        'id',
+        'humanReview'
+    ]
+} as const;
+
+export const AdminCmoReviewRegenerateRequestSchema = {
+    type: 'object',
+    properties: {
+        note: {
+            type: 'string',
+            maxLength: 400
+        },
+        target: {
+            type: 'string',
+            enum: [
+                'copy',
+                'visual',
+                'both'
+            ],
+            default: 'both'
+        }
+    }
+} as const;
+
+export const AdminCmoReviewRespaceResponseSchema = {
+    type: 'object',
+    properties: {
+        checked: {
+            type: 'integer',
+            minimum: 0
+        },
+        moves: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    projectId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    projectName: {
+                        type: 'string'
+                    },
+                    provider: {
+                        type: 'string'
+                    },
+                    status: {
+                        $ref: '#/components/schemas/SocialPostStatus'
+                    },
+                    from: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    },
+                    to: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    },
+                    reason: {
+                        type: 'string'
+                    },
+                    applied: {
+                        type: 'boolean'
+                    },
+                    error: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'id',
+                    'projectId',
+                    'projectName',
+                    'provider',
+                    'status',
+                    'from',
+                    'to',
+                    'reason',
+                    'applied',
+                    'error'
+                ]
+            }
+        }
+    },
+    required: [
+        'checked',
+        'moves'
+    ]
+} as const;
+
+export const AdminCmoReviewRespaceRequestSchema = {
+    type: 'object',
+    properties: {
+        projectId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Only this CMO Project; every live Cuso\'s when left out.'
+        },
+        apply: {
+            type: 'boolean',
+            default: false,
+            description: 'Move the posts. Without it, only the plan comes back.'
+        }
+    }
+} as const;
+
+export const AdminCmoVideoFormatSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        createdById: {
+            type: 'string'
+        },
+        sourceUrl: {
+            type: 'string'
+        },
+        title: {
+            type: 'string'
+        },
+        kinds: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoVideoFormatKind'
+            }
+        },
+        needsPresenter: {
+            type: 'boolean'
+        },
+        aspectRatio: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        durationSec: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        cutTimes: {
+            type: [
+                'array',
+                'null'
+            ],
+            items: {
+                type: 'number'
+            }
+        },
+        card: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoVideoFormatCard'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        soundCard: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoVideoSoundCard'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/CmoVideoFormatStatus'
+        },
+        error: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        enabled: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'id',
+        'createdAt',
+        'updatedAt',
+        'createdById',
+        'sourceUrl',
+        'title',
+        'kinds',
+        'needsPresenter',
+        'aspectRatio',
+        'durationSec',
+        'cutTimes',
+        'card',
+        'soundCard',
+        'status',
+        'error',
+        'enabled'
+    ]
+} as const;
+
+export const CmoVideoFormatKindSchema = {
+    type: 'string',
+    enum: [
+        'brand_ident',
+        'product_demo',
+        'hook',
+        'list',
+        'story',
+        'meme'
+    ]
+} as const;
+
+export const CmoVideoFormatCardSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            description: 'A 2 to 5 word name for the format, without the brand, e.g. Logo-locked rapid montage'
+        },
+        summary: {
+            type: 'string'
+        },
+        durationSec: {
+            type: 'number'
+        },
+        constants: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        palette: {
+            type: 'string'
+        },
+        typography: {
+            type: 'string'
+        },
+        sound: {
+            type: 'string'
+        },
+        beats: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    startSec: {
+                        type: 'number'
+                    },
+                    durationSec: {
+                        type: 'number'
+                    },
+                    kind: {
+                        type: 'string'
+                    },
+                    picture: {
+                        type: 'string'
+                    },
+                    motion: {
+                        type: 'string'
+                    },
+                    text: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'startSec',
+                    'durationSec',
+                    'kind',
+                    'picture',
+                    'motion',
+                    'text'
+                ]
+            }
+        }
+    },
+    required: [
+        'name',
+        'summary',
+        'durationSec',
+        'constants',
+        'palette',
+        'typography',
+        'sound',
+        'beats'
+    ]
+} as const;
+
+export const CmoVideoSoundCardSchema = {
+    type: 'object',
+    properties: {
+        summary: {
+            type: 'string'
+        },
+        bpm: {
+            type: 'number'
+        },
+        genre: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        sections: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    startSec: {
+                        type: 'number'
+                    },
+                    endSec: {
+                        type: 'number'
+                    },
+                    text: {
+                        type: 'string'
+                    },
+                    styles: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        }
+                    }
+                },
+                required: [
+                    'startSec',
+                    'endSec',
+                    'text',
+                    'styles'
+                ]
+            }
+        }
+    },
+    required: [
+        'summary',
+        'bpm',
+        'genre',
+        'sections'
+    ]
+} as const;
+
+export const CmoVideoFormatStatusSchema = {
+    type: 'string',
+    enum: [
+        'ANALYZING',
+        'READY',
+        'FAILED'
+    ]
+} as const;
+
+export const CreateAdminCmoVideoFormatRequestSchema = {
+    type: 'object',
+    properties: {
+        url: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2048
+        },
+        kinds: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoVideoFormatKind'
+            },
+            maxItems: 6
+        },
+        needsPresenter: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'url'
+    ]
+} as const;
+
+export const UpdateAdminCmoVideoFormatRequestSchema = {
+    type: 'object',
+    properties: {
+        title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 120
+        },
+        kinds: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoVideoFormatKind'
+            },
+            maxItems: 6
+        },
+        needsPresenter: {
+            type: 'boolean'
+        },
+        enabled: {
+            type: 'boolean'
+        }
+    }
 } as const;
 
 export const AdminCmoWaitlistListSchema = {
@@ -4655,6 +6140,14 @@ export const ChatRoomSokoBotParticipantSchema = {
             description: 'The shared Soko Bot\'s own room. The bot stays in it and nobody can remove it there. Null for a personal Soko Bot, or before the room exists.',
             example: '01960001-0001-7001-8001-0000000000ab'
         },
+        cmoProjectId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The CMO Project this Cuso bot manages. Null for every non-CMO Soko Bot.',
+            example: 'proj_123'
+        },
         presence: {
             $ref: '#/components/schemas/ChatRoomPresence'
         }
@@ -5272,6 +6765,186 @@ export const ChatSignalTagSchema = {
         'review'
     ],
     description: 'What Jev read in a message: `question` (asks a named person), `needsDecision`, `commitment`, `blocker`, `decisionMade`, `announcement` (news for the whole room), `fyi`, `urgent`, `chitChat`, `workRequest`, `escalation` (an unhappy outside party; external channels only), `bug` (reports something broken), `review` (asks for feedback on something specific).'
+} as const;
+
+export const AdminSokoBotMessageSchema = {
+    type: 'object',
+    properties: {
+        message: {
+            $ref: '#/components/schemas/ChatRoomMessage'
+        },
+        replayed: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'message',
+        'replayed'
+    ]
+} as const;
+
+export const AdminSokoBotMessageRequestSchema = {
+    type: 'object',
+    properties: {
+        operationId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        content: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4000
+        },
+        fileId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2000
+        }
+    },
+    required: [
+        'operationId',
+        'content',
+        'reason'
+    ],
+    additionalProperties: false
+} as const;
+
+export const DriveFileUploadSessionSchema = {
+    type: 'object',
+    properties: {
+        uploadUrl: {
+            type: 'string',
+            format: 'uri',
+            example: 'https://store.public.blob.vercel-storage.com/drive/users/user_123/report.pdf?vercel-blob-delegation=…',
+            description: 'Presigned Blob PUT URL (time-scoped, path-scoped)'
+        },
+        pathname: {
+            type: 'string',
+            example: 'drive/users/user_123/report.pdf',
+            description: 'Server-generated upload pathname (no random suffix for Drive)'
+        },
+        access: {
+            type: 'string',
+            enum: [
+                'public',
+                'private'
+            ],
+            example: 'public',
+            description: 'Blob access level for the upload: private inside a data room.'
+        },
+        method: {
+            type: 'string',
+            enum: [
+                'PUT'
+            ],
+            example: 'PUT',
+            description: 'HTTP method for the client upload request'
+        },
+        headers: {
+            type: 'object',
+            properties: {
+                'Content-Type': {
+                    type: 'string',
+                    example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
+                }
+            },
+            required: [
+                'Content-Type',
+                'x-content-type'
+            ],
+            description: 'Headers the client must send on the PUT'
+        },
+        expiresAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2026-08-18T12:00:00.000Z',
+            description: 'When the presigned upload URL expires (ISO-8601)'
+        },
+        maxSizeBytes: {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            example: 104857600,
+            description: 'Maximum supported file size for this upload policy'
+        },
+        addRandomSuffix: {
+            type: 'boolean',
+            example: false,
+            description: 'Drive files use exact pathnames (no random suffix)'
+        }
+    },
+    required: [
+        'uploadUrl',
+        'pathname',
+        'access',
+        'method',
+        'headers',
+        'expiresAt',
+        'maxSizeBytes',
+        'addRandomSuffix'
+    ]
+} as const;
+
+export const AdminSokoBotUploadRequestSchema = {
+    type: 'object',
+    properties: {
+        filename: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        },
+        contentType: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        },
+        size: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        }
+    },
+    required: [
+        'filename',
+        'contentType',
+        'size'
+    ],
+    additionalProperties: false
+} as const;
+
+export const AdminSokoBotUploadFinalizeSchema = {
+    type: 'object',
+    properties: {
+        resourceId: {
+            type: 'string'
+        }
+    },
+    required: [
+        'resourceId'
+    ]
+} as const;
+
+export const AdminSokoBotUploadFinalizeRequestSchema = {
+    type: 'object',
+    properties: {
+        pathname: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 1000
+        }
+    },
+    required: [
+        'pathname'
+    ],
+    additionalProperties: false
 } as const;
 
 export const AdminSokoBotDetailSchema = {
@@ -7281,7 +8954,8 @@ export const AdminSokoBotActionRequestSchema = {
                 'RETRY_LAST_FAILED',
                 'RETRY_SCHEDULE_RUN',
                 'DISABLE_SCHEDULE',
-                'SET_VERSION'
+                'SET_VERSION',
+                'NOTIFY_OWNER'
             ]
         },
         targetId: {
@@ -7293,6 +8967,32 @@ export const AdminSokoBotActionRequestSchema = {
             minLength: 2,
             maxLength: 41,
             pattern: '^[a-z0-9][a-z0-9-]*$'
+        },
+        notice: {
+            type: 'object',
+            properties: {
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80
+                },
+                lines: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 240
+                    },
+                    minItems: 1,
+                    maxItems: 5
+                }
+            },
+            required: [
+                'title',
+                'lines'
+            ],
+            additionalProperties: false,
+            description: 'NOTIFY_OWNER only: what the one-time dialog in CMO says.'
         },
         reason: {
             type: 'string',
@@ -7491,6 +9191,313 @@ export const SetAdminPreprodAccessBodySchema = {
         'enabled',
         'reason'
     ]
+} as const;
+
+export const AdminMailboxInboxListSchema = {
+    type: 'array',
+    items: {
+        type: 'object',
+        properties: {
+            id: {
+                type: 'string'
+            },
+            address: {
+                type: 'string'
+            },
+            name: {
+                type: 'string'
+            }
+        },
+        required: [
+            'id',
+            'address',
+            'name'
+        ]
+    }
+} as const;
+
+export const AdminMailboxCheckSchema = {
+    type: 'object',
+    properties: {
+        address: {
+            type: 'string'
+        },
+        displayName: {
+            type: 'string'
+        },
+        organizationName: {
+            type: 'string'
+        },
+        organizationSlug: {
+            type: 'string'
+        },
+        memberName: {
+            type: 'string'
+        },
+        memberEmail: {
+            type: 'string'
+        },
+        hasHistory: {
+            type: 'boolean',
+            description: 'The inbox already holds mail, which the Mailbox will show.'
+        },
+        isReserved: {
+            type: 'boolean'
+        },
+        confirmation: {
+            type: 'string',
+            description: 'Connects exactly what this check found.'
+        }
+    },
+    required: [
+        'address',
+        'displayName',
+        'organizationName',
+        'organizationSlug',
+        'memberName',
+        'memberEmail',
+        'hasHistory',
+        'isReserved',
+        'confirmation'
+    ]
+} as const;
+
+export const AdminMailboxCheckBodySchema = {
+    type: 'object',
+    properties: {
+        inboxId: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,200}$'
+        },
+        organizationId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberUserId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberAccess: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the inbox is connected.'
+        },
+        allowReserved: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why a reserved address may be used, if it is one.'
+        },
+        historyAuthorized: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why this team may see the inbox\'s earlier mail, if any.'
+        }
+    },
+    required: [
+        'inboxId',
+        'organizationId',
+        'memberUserId',
+        'memberAccess',
+        'reason'
+    ]
+} as const;
+
+export const AdminMailboxConnectedSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        }
+    },
+    required: [
+        'id'
+    ]
+} as const;
+
+export const AdminMailboxConnectBodySchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/AdminMailboxCheckBody'
+        },
+        {
+            type: 'object',
+            properties: {
+                confirmation: {
+                    type: 'string',
+                    minLength: 1,
+                    description: 'From the check of the same fields, at most ten minutes ago.'
+                }
+            },
+            required: [
+                'confirmation'
+            ]
+        }
+    ]
+} as const;
+
+export const AdminMailboxCreatedSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        address: {
+            type: 'string'
+        }
+    },
+    required: [
+        'id',
+        'address'
+    ]
+} as const;
+
+export const AdminMailboxCreateBodySchema = {
+    type: 'object',
+    properties: {
+        localPart: {
+            type: 'string',
+            maxLength: 64,
+            pattern: '^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$',
+            description: 'The address before the @; Core adds MAILBOX_DOMAIN.'
+        },
+        displayName: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 64,
+            pattern: '^[^\\p{C}:<>@]+$/u',
+            description: 'The sender name of replies.'
+        },
+        organizationId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberUserId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberAccess: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is created.'
+        },
+        allowReserved: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why a reserved address may be used, if it is one.'
+        }
+    },
+    required: [
+        'localPart',
+        'displayName',
+        'organizationId',
+        'memberUserId',
+        'memberAccess',
+        'reason'
+    ],
+    additionalProperties: false
+} as const;
+
+export const AdminMailboxListSchema = {
+    type: 'array',
+    items: {
+        type: 'object',
+        properties: {
+            id: {
+                type: 'string',
+                format: 'uuid'
+            },
+            address: {
+                type: 'string'
+            },
+            displayName: {
+                type: 'string'
+            },
+            organizationName: {
+                type: [
+                    'string',
+                    'null'
+                ],
+                description: 'Null once the Organization is deleted.'
+            },
+            closing: {
+                type: 'boolean',
+                description: 'Its closing did not finish: nobody reads it, and it can only be closed again.'
+            }
+        },
+        required: [
+            'id',
+            'address',
+            'displayName',
+            'organizationName',
+            'closing'
+        ]
+    }
+} as const;
+
+export const AdminMailboxDisconnectBodySchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is disconnected.'
+        }
+    },
+    required: [
+        'reason'
+    ],
+    additionalProperties: false
+} as const;
+
+export const AdminMailboxClosedSchema = {
+    type: 'object',
+    properties: {
+        closed: {
+            type: 'boolean',
+            description: 'False: the deletion did not finish; close it again.'
+        }
+    },
+    required: [
+        'closed'
+    ]
+} as const;
+
+export const AdminMailboxCloseBodySchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is closed.'
+        }
+    },
+    required: [
+        'reason'
+    ],
+    additionalProperties: false
 } as const;
 
 export const AdminMatchedChannelOptionSchema = {
@@ -10347,6 +12354,36 @@ export const TaskSchema = {
                 'COMPLETED'
             ],
             description: 'Statuses the requesting actor may move this task to right now, in display order and excluding the current one. Computed per actor: a user never sees coworker-set statuses such as INPUT_REQUIRED or APPROVAL_REQUIRED. POST /tasks/{id}/events rejects a user status outside this list.'
+        },
+        maxCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            example: 10,
+            description: 'Optional per-Task credit budget cap.'
+        },
+        autoApproveSpendWithinCap: {
+            type: 'boolean',
+            example: false,
+            description: 'Whether third-party coworker charges within active caps are auto-approved on this Task.'
+        },
+        ownerLastViewedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        pendingSpendApproval: {
+            $ref: '#/components/schemas/TaskSpendApprovalSummary'
+        },
+        paymentClaims: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/TaskPaymentClaimSummary'
+            }
         }
     },
     required: [
@@ -10872,6 +12909,14 @@ export const TaskEventSchema = {
             type: 'string',
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z'
+        },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Self-reported display name of the agent used by the actor.',
+            example: 'Claude Code'
         },
         actor: {
             $ref: '#/components/schemas/TaskEventActor'
@@ -11997,6 +14042,239 @@ export const TaskSeoAuditSchema = {
     ]
 } as const;
 
+export const TaskSpendApprovalSummarySchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        taskId: {
+            type: 'string'
+        },
+        coworkerId: {
+            type: 'string'
+        },
+        coworkerName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        network: {
+            type: 'string'
+        },
+        rail: {
+            $ref: '#/components/schemas/TaskSpendApprovalRail'
+        },
+        agentId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        quotedCredits: {
+            type: 'number'
+        },
+        reason: {
+            $ref: '#/components/schemas/TaskSpendApprovalReason'
+        },
+        overageCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/TaskSpendApprovalStatus'
+        },
+        expiresAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        approvedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        consumedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        suggestedTaskMaxCredits: {
+            type: 'number'
+        },
+        currentDailyMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'createdAt',
+        'taskId',
+        'coworkerId',
+        'coworkerName',
+        'workspaceId',
+        'network',
+        'rail',
+        'agentId',
+        'agentName',
+        'quotedCredits',
+        'reason',
+        'overageCredits',
+        'status',
+        'expiresAt',
+        'approvedAt',
+        'consumedAt'
+    ]
+} as const;
+
+export const TaskSpendApprovalRailSchema = {
+    type: 'string',
+    enum: [
+        'JOB',
+        'X402_JOB',
+        'X402_PAYMENT',
+        'MASUMI_PAYMENT'
+    ]
+} as const;
+
+export const TaskSpendApprovalReasonSchema = {
+    type: 'string',
+    enum: [
+        'APPROVE_EACH',
+        'CAP_EXCEEDED'
+    ]
+} as const;
+
+export const TaskSpendApprovalStatusSchema = {
+    type: 'string',
+    enum: [
+        'PENDING',
+        'APPROVED',
+        'CONSUMED',
+        'DENIED',
+        'EXPIRED',
+        'CANCELED'
+    ]
+} as const;
+
+export const TaskPaymentClaimSummarySchema = {
+    type: 'object',
+    properties: {
+        claimId: {
+            type: 'string'
+        },
+        taskEventId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        agentId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        credits: {
+            type: 'number'
+        },
+        unlockTime: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        disputeStatus: {
+            $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+        },
+        canRequestDispute: {
+            type: 'boolean'
+        },
+        disputeRequestedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        disputeReason: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'claimId',
+        'taskEventId',
+        'agentId',
+        'agentName',
+        'credits',
+        'unlockTime',
+        'disputeStatus',
+        'canRequestDispute',
+        'disputeRequestedAt',
+        'disputeReason',
+        'createdAt'
+    ]
+} as const;
+
+export const TaskPaymentClaimDisputeStatusSchema = {
+    type: 'string',
+    enum: [
+        'OPEN_WINDOW',
+        'DISPUTE_REQUESTED',
+        'DISPUTED_REFUNDED',
+        'SETTLED',
+        'CLOSED'
+    ]
+} as const;
+
 export const AdminTaskPaymentClaimSchema = {
     type: 'object',
     properties: {
@@ -12673,6 +14951,16 @@ export const VendorLogosSchema = {
     ]
 } as const;
 
+export const VendorTrustTierSchema = {
+    type: 'string',
+    enum: [
+        'FIRST_PARTY',
+        'VERIFIED',
+        'THIRD_PARTY'
+    ],
+    default: 'THIRD_PARTY'
+} as const;
+
 export const VendorSchema = {
     type: 'object',
     properties: {
@@ -12698,6 +14986,9 @@ export const VendorSchema = {
         },
         logos: {
             $ref: '#/components/schemas/VendorLogos'
+        },
+        trustTier: {
+            $ref: '#/components/schemas/VendorTrustTier'
         }
     },
     required: [
@@ -12728,6 +15019,16 @@ export const CreateVendorRequestSchema = {
         },
         logos: {
             $ref: '#/components/schemas/VendorLogosInput'
+        },
+        trustTier: {
+            allOf: [
+                {
+                    $ref: '#/components/schemas/VendorTrustTier'
+                },
+                {
+                    description: 'Platform-managed vendor trust tier. Defaults to THIRD_PARTY.'
+                }
+            ]
         }
     },
     required: [
@@ -12778,6 +15079,16 @@ export const PatchVendorRequestSchema = {
         listed: {
             type: 'boolean',
             description: 'Whether this vendor appears in GET /v1/vendors. Platform admin only.'
+        },
+        trustTier: {
+            allOf: [
+                {
+                    $ref: '#/components/schemas/VendorTrustTier'
+                },
+                {
+                    description: 'Platform-managed vendor trust tier. Platform admin only.'
+                }
+            ]
         }
     }
 } as const;
@@ -16486,6 +18797,83 @@ export const ChatResultAvailableSchema = {
                 'createdAt',
                 'updatedAt'
             ]
+        },
+        cmoReport: {
+            type: 'object',
+            properties: {
+                projectId: {
+                    type: 'string',
+                    maxLength: 200
+                },
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'daily',
+                        'weekly',
+                        'monthly',
+                        'brand',
+                        'request',
+                        'production'
+                    ]
+                },
+                headline: {
+                    type: 'string',
+                    maxLength: 500
+                },
+                results: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 4000,
+                    default: null
+                },
+                done: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 500
+                    },
+                    maxItems: 12,
+                    default: []
+                },
+                upNext: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 500
+                    },
+                    maxItems: 12,
+                    default: []
+                },
+                changes: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 500
+                    },
+                    maxItems: 12,
+                    default: []
+                },
+                awaitsApproval: {
+                    type: 'boolean',
+                    default: false
+                },
+                revertedAt: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time',
+                    default: null,
+                    example: '2021-01-01T00:00:00.000Z'
+                }
+            },
+            required: [
+                'projectId',
+                'kind',
+                'headline'
+            ]
         }
     },
     required: [
@@ -16769,6 +19157,36 @@ export const CreateChatRoomMessageRequestSchema = {
             example: [
                 'vercel-labs/agent-skills/vercel-react-best-practices'
             ]
+        },
+        pageContext: {
+            type: 'object',
+            properties: {
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80,
+                    description: 'The page\'s name as the sender sees it.',
+                    example: 'Calendar'
+                },
+                path: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200,
+                    description: 'The page\'s address in the sending app.',
+                    example: '/calendar'
+                },
+                summary: {
+                    type: 'string',
+                    maxLength: 500,
+                    description: 'What the page shows, in a sentence.',
+                    example: 'The month\'s posts by day, each opening its draft.'
+                }
+            },
+            required: [
+                'title',
+                'path'
+            ],
+            description: 'The page the sender is on in the app they write from. User senders only. Stored in metadata and handed to the Soko Bots the message reaches, so a question about this page is read as one; never shown to readers.'
         }
     },
     required: [
@@ -21546,86 +23964,6 @@ export const SetDataRoomColleaguesRequestSchema = {
     required: [
         'scope',
         'userIds'
-    ]
-} as const;
-
-export const DriveFileUploadSessionSchema = {
-    type: 'object',
-    properties: {
-        uploadUrl: {
-            type: 'string',
-            format: 'uri',
-            example: 'https://store.public.blob.vercel-storage.com/drive/users/user_123/report.pdf?vercel-blob-delegation=…',
-            description: 'Presigned Blob PUT URL (time-scoped, path-scoped)'
-        },
-        pathname: {
-            type: 'string',
-            example: 'drive/users/user_123/report.pdf',
-            description: 'Server-generated upload pathname (no random suffix for Drive)'
-        },
-        access: {
-            type: 'string',
-            enum: [
-                'public',
-                'private'
-            ],
-            example: 'public',
-            description: 'Blob access level for the upload: private inside a data room.'
-        },
-        method: {
-            type: 'string',
-            enum: [
-                'PUT'
-            ],
-            example: 'PUT',
-            description: 'HTTP method for the client upload request'
-        },
-        headers: {
-            type: 'object',
-            properties: {
-                'Content-Type': {
-                    type: 'string',
-                    example: 'application/pdf'
-                },
-                'x-content-type': {
-                    type: 'string',
-                    example: 'application/pdf',
-                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
-                }
-            },
-            required: [
-                'Content-Type',
-                'x-content-type'
-            ],
-            description: 'Headers the client must send on the PUT'
-        },
-        expiresAt: {
-            type: 'string',
-            format: 'date-time',
-            example: '2026-08-18T12:00:00.000Z',
-            description: 'When the presigned upload URL expires (ISO-8601)'
-        },
-        maxSizeBytes: {
-            type: 'integer',
-            exclusiveMinimum: 0,
-            example: 104857600,
-            description: 'Maximum supported file size for this upload policy'
-        },
-        addRandomSuffix: {
-            type: 'boolean',
-            example: false,
-            description: 'Drive files use exact pathnames (no random suffix)'
-        }
-    },
-    required: [
-        'uploadUrl',
-        'pathname',
-        'access',
-        'method',
-        'headers',
-        'expiresAt',
-        'maxSizeBytes',
-        'addRandomSuffix'
     ]
 } as const;
 
@@ -28759,8 +31097,11 @@ export const ProjectImageJobSchema = {
                 'provider_unreachable',
                 'submission_uncertain',
                 'reference_not_sendable',
+                'site_blocked',
+                'no_product_pictures',
                 'product_cutout_unavailable',
                 'invalid_vector_image',
+                'creative_harness_failed',
                 'voice_unavailable',
                 'request_not_supported',
                 'cancelled',
@@ -28965,6 +31306,1613 @@ export const ImageStudioRecentProjectsSchema = {
     ]
 } as const;
 
+export const MailboxAvailabilitySchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean',
+            description: 'The caller reads or manages a Mailbox in the active Workspace.'
+        },
+        canManage: {
+            type: 'boolean',
+            description: 'The caller is an owner or admin there; managing never grants reading.'
+        }
+    },
+    required: [
+        'enabled',
+        'canManage'
+    ]
+} as const;
+
+export const MailboxListSchema = {
+    type: 'object',
+    properties: {
+        mailboxes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/Mailbox'
+            }
+        },
+        cap: {
+            type: 'integer',
+            description: 'Managers only: Mailboxes the Workspace may have.'
+        },
+        count: {
+            type: 'integer',
+            description: 'Managers only: Mailboxes the Workspace has, closing ones included.'
+        }
+    },
+    required: [
+        'mailboxes'
+    ]
+} as const;
+
+export const MailboxSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        address: {
+            type: 'string'
+        },
+        displayName: {
+            type: 'string'
+        },
+        access: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'read',
+                'reply',
+                null
+            ],
+            description: 'The caller\'s level; null for a manager not on the roster, who cannot read it.'
+        },
+        sharedWithEveryone: {
+            type: 'boolean',
+            description: 'Every organization member with a verified email reads and replies, on the roster or not.'
+        },
+        canCompose: {
+            type: 'boolean',
+            description: 'The caller may write new emails from it, once composePause is null.'
+        },
+        canAttach: {
+            type: 'boolean',
+            description: 'The caller may add files to a reply or a new email.'
+        },
+        composePause: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                reason: {
+                    type: 'string',
+                    enum: [
+                        'complained',
+                        'bounced'
+                    ]
+                },
+                until: {
+                    type: 'string',
+                    format: 'date-time',
+                    description: 'When it ends by itself.'
+                }
+            },
+            required: [
+                'reason',
+                'until'
+            ],
+            description: 'New emails are paused after 1 spam report (complained) or 3 different failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.'
+        },
+        unreadThreadCount: {
+            type: [
+                'integer',
+                'null'
+            ],
+            description: 'Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.'
+        },
+        newMailAlerts: {
+            type: 'boolean',
+            description: 'The caller is alerted about new mail in threads assigned to nobody. The assignee is alerted either way.'
+        }
+    },
+    required: [
+        'id',
+        'address',
+        'displayName',
+        'access',
+        'sharedWithEveryone',
+        'canCompose',
+        'canAttach',
+        'composePause',
+        'unreadThreadCount',
+        'newMailAlerts'
+    ]
+} as const;
+
+export const MailboxThreadPageSchema = {
+    type: 'object',
+    properties: {
+        threads: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxThreadSummary'
+            }
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        inboxDeleted: {
+            type: 'boolean',
+            enum: [
+                true
+            ],
+            description: 'Set when the Mailbox\'s inbox was deleted in Resend: there is no mail to list until an admin disconnects or closes the Mailbox'
+        }
+    },
+    required: [
+        'threads',
+        'nextCursor'
+    ]
+} as const;
+
+export const MailboxThreadSummarySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        subject: {
+            type: 'string'
+        },
+        from: {
+            type: 'string'
+        },
+        to: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'The recipients of the thread\'s newest email.'
+        },
+        receivedAt: {
+            type: 'string'
+        },
+        emailCount: {
+            type: 'integer'
+        },
+        caution: {
+            type: 'boolean',
+            description: 'Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.'
+        },
+        unread: {
+            type: 'boolean',
+            description: 'The thread has incoming mail the caller has not read.'
+        },
+        draft: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/MailboxSavedDraft'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The thread\'s newest saved reply draft; null for none.'
+        },
+        assignee: {
+            $ref: '#/components/schemas/MailboxAssignee'
+        },
+        done: {
+            type: 'boolean',
+            description: 'Marked done, and no mail was received since; else it is open.'
+        },
+        folder: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'archive',
+                'spam',
+                'trash',
+                null
+            ],
+            description: 'Where the thread was moved; null in the inbox and for one with sent mail only.'
+        }
+    },
+    required: [
+        'id',
+        'subject',
+        'from',
+        'to',
+        'receivedAt',
+        'emailCount',
+        'caution',
+        'unread',
+        'assignee',
+        'done',
+        'folder'
+    ]
+} as const;
+
+export const MailboxSavedDraftSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        emailId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The email it answers; null for a new one.'
+        },
+        editor: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                name: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'name'
+            ],
+            description: 'The only person who may save or send it, until someone takes it over; null for one written in Resend, and once that person\'s account is deleted.'
+        },
+        revision: {
+            type: 'integer',
+            description: 'Goes up with each save; send the last one seen back.'
+        },
+        savedAt: {
+            type: 'string',
+            format: 'date-time'
+        }
+    },
+    required: [
+        'id',
+        'emailId',
+        'editor',
+        'revision',
+        'savedAt'
+    ]
+} as const;
+
+export const MailboxAssigneeSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        id: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'image'
+    ],
+    description: 'Who the thread is assigned to; null for nobody, and once that person may no longer reply from the Mailbox.'
+} as const;
+
+export const MailboxThreadSchema = {
+    type: 'object',
+    properties: {
+        emails: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxThreadEmail'
+            }
+        },
+        unlisted: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string'
+                    },
+                    sentByName: {
+                        type: 'string'
+                    },
+                    sentAt: {
+                        type: 'string'
+                    },
+                    confirmed: {
+                        type: 'boolean',
+                        description: 'False: the reply may or may not be out.'
+                    },
+                    forward: {
+                        type: 'boolean',
+                        description: 'It is a forward, which answers no one in the thread.'
+                    }
+                },
+                required: [
+                    'id',
+                    'sentByName',
+                    'sentAt',
+                    'confirmed',
+                    'forward'
+                ]
+            },
+            description: 'Replies and forwards sent from the app that the thread does not list yet; on the last page only.'
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Reads the newer emails after this page; null on the last.'
+        },
+        unreadThrough: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            description: 'Up to where the caller has unread mail in this thread, no later than the newest email shown, or the newest email shown when only an alert about the thread is unread; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.'
+        },
+        doneThrough: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The id of the newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.'
+        },
+        canMarkUnread: {
+            type: 'boolean',
+            description: 'The unread route has an effect: the thread is neither done nor moved to another folder, and has received mail from after the caller\'s access began.'
+        },
+        notes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxThreadNote'
+            },
+            description: 'Internal notes, oldest first, never sent to anyone. Each is on one page: the one whose emails it falls between, the first when it is older than all, the last when it is newer.'
+        },
+        drafts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxSavedDraft'
+            },
+            description: 'Saved reply drafts to the thread\'s emails, newest first, without their content.'
+        },
+        assignee: {
+            $ref: '#/components/schemas/MailboxAssignee'
+        },
+        done: {
+            type: 'boolean',
+            description: 'Marked done, and no mail was received since; else it is open.'
+        },
+        folder: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'archive',
+                'spam',
+                'trash',
+                null
+            ],
+            description: 'Where the thread was moved; null in the inbox and for one with sent mail only.'
+        }
+    },
+    required: [
+        'emails',
+        'unlisted',
+        'nextCursor',
+        'unreadThrough',
+        'doneThrough',
+        'canMarkUnread',
+        'assignee',
+        'done',
+        'folder'
+    ]
+} as const;
+
+export const MailboxThreadEmailSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        direction: {
+            type: 'string',
+            enum: [
+                'inbound',
+                'outbound'
+            ]
+        },
+        from: {
+            type: 'string'
+        },
+        replyTo: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        to: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        bcc: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Only on emails sent from the Mailbox.'
+        },
+        subject: {
+            type: 'string'
+        },
+        text: {
+            type: 'string'
+        },
+        receivedAt: {
+            type: 'string'
+        },
+        guard: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sentByName: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Who sent this reply from the app; null for any other email, or once that person\'s account is deleted.'
+        },
+        deliveryProblem: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'failed',
+                'suppressed',
+                'bounced',
+                'complained',
+                null
+            ],
+            description: 'Why an email sent from the Mailbox failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.'
+        },
+        failedRecipients: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    address: {
+                        type: 'string'
+                    },
+                    problem: {
+                        type: 'string',
+                        enum: [
+                            'failed',
+                            'suppressed',
+                            'bounced',
+                            'complained'
+                        ]
+                    }
+                },
+                required: [
+                    'address',
+                    'problem'
+                ]
+            },
+            description: 'Which of its recipients it did not reach. Empty with a deliveryProblem: Core does not know which.'
+        },
+        delivered: {
+            type: 'boolean',
+            description: 'Every recipient\'s mail server accepted an email sent from the Mailbox, and no failure is known. Says nothing about it being read.'
+        },
+        sentByUserId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'That person\'s user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.'
+        },
+        unread: {
+            type: 'boolean',
+            description: 'Incoming mail the caller has not read.'
+        },
+        hasHtml: {
+            type: 'boolean',
+            description: 'The email has a formatted version, read on its own.'
+        },
+        attachments: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string'
+                    },
+                    filename: {
+                        type: 'string',
+                        description: 'The name it is saved under.'
+                    },
+                    size: {
+                        type: [
+                            'integer',
+                            'null'
+                        ]
+                    },
+                    contentType: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'id',
+                    'filename',
+                    'size',
+                    'contentType'
+                ]
+            },
+            description: 'Files that can be downloaded, inline images included.'
+        },
+        attachmentsLeftOut: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Names of the files that cannot be downloaded.'
+        },
+        forwardFiles: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    filename: {
+                        type: 'string'
+                    },
+                    allowed: {
+                        type: 'boolean'
+                    }
+                },
+                required: [
+                    'filename',
+                    'allowed'
+                ]
+            },
+            description: 'Every file a forward of this email sends, the ones that cannot be downloaded included. One that is not allowed stops the forward. Empty on an email the Mailbox sent, which cannot be forwarded.'
+        },
+        truncated: {
+            type: 'boolean',
+            description: 'Some field of the email was too long and is cut.'
+        }
+    },
+    required: [
+        'id',
+        'direction',
+        'from',
+        'replyTo',
+        'to',
+        'cc',
+        'bcc',
+        'subject',
+        'text',
+        'receivedAt',
+        'guard',
+        'sentByName',
+        'deliveryProblem',
+        'failedRecipients',
+        'delivered',
+        'sentByUserId',
+        'unread',
+        'hasHtml',
+        'attachments',
+        'attachmentsLeftOut',
+        'forwardFiles',
+        'truncated'
+    ]
+} as const;
+
+export const MailboxThreadNoteSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        author: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/MailboxAssignee'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Null once their account is deleted.'
+        },
+        text: {
+            type: 'string',
+            description: 'Plain text.'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        mine: {
+            type: 'boolean',
+            description: 'The caller wrote it.'
+        }
+    },
+    required: [
+        'id',
+        'author',
+        'text',
+        'createdAt',
+        'mine'
+    ]
+} as const;
+
+export const MailboxEmailHtmlSchema = {
+    type: 'object',
+    properties: {
+        html: {
+            type: 'string',
+            description: 'As the sender wrote it. Untrusted: clean it and render it only in a sandboxed frame.'
+        },
+        truncated: {
+            type: 'boolean',
+            description: 'The HTML was too long and is cut.'
+        }
+    },
+    required: [
+        'html',
+        'truncated'
+    ]
+} as const;
+
+export const MailboxReplyTargetSchema = {
+    type: 'object',
+    properties: {
+        recipients: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Every address a reply to this email reaches. Empty: it takes no reply.'
+        },
+        replyAll: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Everyone else in To and Cc, without the Mailbox: send them as cc to answer all.'
+        },
+        leftOff: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Who in To and Cc replyAll leaves off: an address that cannot be read, Cuso\'s, or one over the limit.'
+        },
+        from: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The From address, to warn when the reply goes to another one. It is not verified.'
+        },
+        draft: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/MailboxSavedDraft'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The email\'s saved reply draft; null for none.'
+        }
+    },
+    required: [
+        'recipients',
+        'replyAll',
+        'leftOff',
+        'from'
+    ]
+} as const;
+
+export const MailboxReplySentSchema = {
+    type: 'object',
+    properties: {
+        emailId: {
+            type: 'string'
+        }
+    },
+    required: [
+        'emailId'
+    ]
+} as const;
+
+export const MailboxReplyConflictSchema = {
+    type: 'object',
+    properties: {
+        error: {
+            type: 'string',
+            example: 'Unauthorized'
+        },
+        message: {
+            type: 'string',
+            example: 'Authentication required'
+        },
+        kind: {
+            type: 'string',
+            example: 'organization_not_found'
+        },
+        retryAfterSeconds: {
+            type: 'integer',
+            minimum: 0,
+            example: 7
+        },
+        recipients: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'With kind mailbox_recipients_changed: who the reply would reach now. With mailbox_compose_paused on a reply: the added people it cannot go to.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            description: 'With kind mailbox_reply_unresolved: the earlier reply that may be out.'
+        },
+        unresolvedKind: {
+            type: 'string',
+            enum: [
+                'forward'
+            ],
+            description: 'With kind mailbox_reply_unresolved: set when that earlier email is a forward.'
+        },
+        answersKey: {
+            type: 'string',
+            description: 'With kind mailbox_thread_answered: stands for the answers of others that shownIds did not name.'
+        },
+        draft: {
+            allOf: [
+                {
+                    $ref: '#/components/schemas/MailboxSavedDraft'
+                },
+                {
+                    description: 'With kind mailbox_saved_draft_changed: the saved draft as it is now.'
+                }
+            ]
+        },
+        meta: {
+            type: 'object',
+            properties: {
+                timestamp: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                requestId: {
+                    type: 'string',
+                    example: '5091b3ea-994f-4417-8e04-2efc05dd8673'
+                },
+                path: {
+                    type: 'string',
+                    example: '/v1/agents'
+                },
+                method: {
+                    type: 'string',
+                    example: 'GET'
+                }
+            },
+            required: [
+                'timestamp',
+                'requestId',
+                'path',
+                'method'
+            ]
+        }
+    },
+    required: [
+        'error',
+        'message',
+        'meta'
+    ]
+} as const;
+
+export const PostMailboxReplySchema = {
+    type: 'object',
+    properties: {
+        inReplyToEmailId: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,200}$'
+        },
+        expectedRecipients: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            minItems: 1,
+            maxItems: 10,
+            description: 'The recipients the sender saw, from the reply target.'
+        },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        bcc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 50000
+        },
+        draftId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One per draft: repeating the request sends it once.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.'
+        },
+        shownIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^[A-Za-z0-9_-]{1,200}$'
+            },
+            maxItems: 1000,
+            description: 'The ids of the emails and unlisted replies the sender was shown. Without it, nothing warns of another answer.'
+        },
+        answersKey: {
+            type: 'string',
+            maxLength: 64,
+            description: 'From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.'
+        },
+        savedDraft: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                revision: {
+                    type: 'number',
+                    minimum: 1,
+                    description: 'The last one the sender saw.'
+                },
+                replaceFiles: {
+                    type: 'boolean',
+                    description: 'true: the email has exactly the files of this request. Otherwise it has the draft\'s, and the request takes none.'
+                }
+            },
+            required: [
+                'id',
+                'revision'
+            ],
+            additionalProperties: false,
+            description: 'The saved draft this sends; it is gone once the email is out.'
+        }
+    },
+    required: [
+        'inReplyToEmailId',
+        'expectedRecipients',
+        'text',
+        'draftId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PostMailboxForwardSchema = {
+    type: 'object',
+    properties: {
+        to: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            minItems: 1,
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        bcc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        text: {
+            type: 'string',
+            maxLength: 50000,
+            description: 'A note above the quoted email.'
+        },
+        draftId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One per forward: repeating the request sends it once.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'From a mailbox_reply_unresolved conflict: the person checked the thread and forwards the email anyway.'
+        }
+    },
+    required: [
+        'to',
+        'draftId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PostMailboxEmailSchema = {
+    type: 'object',
+    properties: {
+        to: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            minItems: 1,
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        bcc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        subject: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2000,
+            pattern: '^[^\\p{Cc}\ \ ]+$/u'
+        },
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 50000
+        },
+        draftId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One per email: repeating the request sends it once.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.'
+        },
+        savedDraft: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                revision: {
+                    type: 'number',
+                    minimum: 1,
+                    description: 'The last one the sender saw.'
+                },
+                replaceFiles: {
+                    type: 'boolean',
+                    description: 'true: the email has exactly the files of this request. Otherwise it has the draft\'s, and the request takes none.'
+                }
+            },
+            required: [
+                'id',
+                'revision'
+            ],
+            additionalProperties: false,
+            description: 'The saved draft this sends; it is gone once the email is out.'
+        }
+    },
+    required: [
+        'to',
+        'subject',
+        'text',
+        'draftId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const MailboxDraftListSchema = {
+    type: 'object',
+    properties: {
+        drafts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxDraftSummary'
+            }
+        },
+        hasMore: {
+            type: 'boolean',
+            description: 'Resend has more drafts than are listed.'
+        },
+        inboxDeleted: {
+            type: 'boolean',
+            enum: [
+                true
+            ],
+            description: 'Set when the Mailbox\'s inbox was deleted in Resend.'
+        }
+    },
+    required: [
+        'drafts',
+        'hasMore'
+    ]
+} as const;
+
+export const MailboxDraftSummarySchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/MailboxSavedDraft'
+        },
+        {
+            type: 'object',
+            properties: {
+                threadId: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                to: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                subject: {
+                    type: 'string'
+                },
+                snippet: {
+                    type: 'string',
+                    description: 'The start of its text.'
+                }
+            },
+            required: [
+                'threadId',
+                'to',
+                'subject',
+                'snippet'
+            ]
+        }
+    ]
+} as const;
+
+export const MailboxDraftContentSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/MailboxSavedDraft'
+        },
+        {
+            type: 'object',
+            properties: {
+                threadId: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                to: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                cc: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                bcc: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                subject: {
+                    type: 'string'
+                },
+                text: {
+                    type: 'string'
+                },
+                truncated: {
+                    type: 'boolean',
+                    description: 'The text goes on; such a draft cannot be taken over.'
+                },
+                formatted: {
+                    type: 'boolean',
+                    description: 'It was formatted in Resend; saving it makes it plain text.'
+                },
+                files: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            name: {
+                                type: 'string'
+                            },
+                            size: {
+                                type: 'integer'
+                            }
+                        },
+                        required: [
+                            'name',
+                            'size'
+                        ]
+                    }
+                }
+            },
+            required: [
+                'threadId',
+                'to',
+                'cc',
+                'bcc',
+                'subject',
+                'text',
+                'truncated',
+                'formatted',
+                'files'
+            ]
+        }
+    ]
+} as const;
+
+export const PutMailboxDraftSchema = {
+    type: 'object',
+    properties: {
+        revision: {
+            type: 'number',
+            minimum: 0,
+            description: 'The last one the caller saw; 0 before the first save.'
+        },
+        reply: {
+            type: 'object',
+            properties: {
+                threadId: {
+                    type: 'string',
+                    pattern: '^[A-Za-z0-9_-]{1,200}$'
+                },
+                emailId: {
+                    type: 'string',
+                    pattern: '^[A-Za-z0-9_-]{1,200}$'
+                }
+            },
+            required: [
+                'threadId',
+                'emailId'
+            ],
+            additionalProperties: false,
+            description: 'The email it answers, on every save; unset for a new email. Core picks its recipient and subject.'
+        },
+        to: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        bcc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        subject: {
+            type: 'string',
+            maxLength: 2000,
+            pattern: '^[^\\p{Cc}\ \ ]*$/u'
+        },
+        text: {
+            type: 'string',
+            maxLength: 50000
+        },
+        replaceFiles: {
+            type: 'boolean',
+            description: 'true: the draft has exactly the files of this request afterwards. Otherwise it keeps its own, and the request takes none.'
+        }
+    },
+    required: [
+        'revision',
+        'text'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PostMailboxThreadReadSchema = {
+    type: 'object',
+    properties: {
+        through: {
+            type: 'string',
+            format: 'date-time',
+            description: 'The unreadThrough of the thread as it was shown.'
+        }
+    },
+    required: [
+        'through'
+    ],
+    additionalProperties: false
+} as const;
+
+export const MailboxThreadMovedSchema = {
+    type: 'object',
+    properties: {
+        from: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'inbox',
+                'archive',
+                'spam',
+                'trash',
+                null
+            ],
+            description: 'Where the thread was right before the move, to undo it; inbox for sent mail only, null when Resend did not say.'
+        }
+    },
+    required: [
+        'from'
+    ]
+} as const;
+
+export const MailboxAssigneeConflictSchema = {
+    type: 'object',
+    properties: {
+        error: {
+            type: 'string',
+            example: 'Unauthorized'
+        },
+        message: {
+            type: 'string',
+            example: 'Authentication required'
+        },
+        kind: {
+            type: 'string',
+            example: 'organization_not_found'
+        },
+        retryAfterSeconds: {
+            type: 'integer',
+            minimum: 0,
+            example: 7
+        },
+        assignee: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                name: {
+                    type: 'string'
+                },
+                image: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                }
+            },
+            required: [
+                'id',
+                'name',
+                'image'
+            ],
+            description: 'With kind mailbox_assignee_changed: who the thread is assigned to now.'
+        },
+        meta: {
+            type: 'object',
+            properties: {
+                timestamp: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                requestId: {
+                    type: 'string',
+                    example: '5091b3ea-994f-4417-8e04-2efc05dd8673'
+                },
+                path: {
+                    type: 'string',
+                    example: '/v1/agents'
+                },
+                method: {
+                    type: 'string',
+                    example: 'GET'
+                }
+            },
+            required: [
+                'timestamp',
+                'requestId',
+                'path',
+                'method'
+            ]
+        }
+    },
+    required: [
+        'error',
+        'message',
+        'meta'
+    ]
+} as const;
+
+export const PatchMailboxThreadSchema = {
+    anyOf: [
+        {
+            type: 'object',
+            properties: {
+                assigneeUserId: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    minLength: 1,
+                    maxLength: 200,
+                    description: 'Who to assign the thread to; null for nobody.'
+                },
+                expectedAssigneeUserId: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    minLength: 1,
+                    maxLength: 200,
+                    description: 'The assignee the caller was shown; null for nobody.'
+                }
+            },
+            required: [
+                'assigneeUserId',
+                'expectedAssigneeUserId'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                doneThrough: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    pattern: '^[A-Za-z0-9_-]{1,200}$',
+                    description: 'The doneThrough of the thread as it was shown, to mark it done; null opens it again.'
+                }
+            },
+            required: [
+                'doneThrough'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                folder: {
+                    type: 'string',
+                    enum: [
+                        'inbox',
+                        'archive',
+                        'spam',
+                        'trash'
+                    ],
+                    description: 'Where to move the thread; inbox brings it back, one with sent mail only to the sent folder.'
+                }
+            },
+            required: [
+                'folder'
+            ],
+            additionalProperties: false
+        }
+    ]
+} as const;
+
+export const PostMailboxThreadNoteSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One per draft: repeating the request saves it once.'
+        },
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2000
+        }
+    },
+    required: [
+        'id',
+        'text'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PatchMailboxSchema = {
+    type: 'object',
+    properties: {
+        sharedWithEveryone: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'sharedWithEveryone'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PutMailboxNotificationsSchema = {
+    type: 'object',
+    properties: {
+        newMailAlerts: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'newMailAlerts'
+    ],
+    additionalProperties: false
+} as const;
+
+export const MailboxMemberSchema = {
+    type: 'object',
+    properties: {
+        userId: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        email: {
+            type: 'string'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        access: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        }
+    },
+    required: [
+        'userId',
+        'name',
+        'email',
+        'image',
+        'access'
+    ]
+} as const;
+
+export const PutMailboxMemberSchema = {
+    type: 'object',
+    properties: {
+        access: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        }
+    },
+    required: [
+        'access'
+    ],
+    additionalProperties: false
+} as const;
+
 export const NewsletterAvailabilitySchema = {
     type: 'object',
     properties: {
@@ -28974,6 +32922,406 @@ export const NewsletterAvailabilitySchema = {
     },
     required: [
         'enabled'
+    ]
+} as const;
+
+export const OmiOverviewSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean',
+            enum: [
+                true
+            ]
+        },
+        webhookPath: {
+            type: 'string'
+        },
+        timezone: {
+            type: 'string'
+        },
+        apiSyncConfigured: {
+            type: 'boolean'
+        },
+        webhookConfigured: {
+            type: 'boolean'
+        },
+        selectedDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        days: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/OmiDayEntry'
+            }
+        },
+        dailySummary: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/OmiDailySummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        snippets: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/OmiSnippet'
+            }
+        },
+        stats: {
+            $ref: '#/components/schemas/OmiStats'
+        },
+        lastSyncedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'enabled',
+        'webhookPath',
+        'timezone',
+        'apiSyncConfigured',
+        'webhookConfigured',
+        'selectedDate',
+        'days',
+        'dailySummary',
+        'snippets',
+        'stats',
+        'lastSyncedAt'
+    ]
+} as const;
+
+export const OmiDayEntrySchema = {
+    type: 'object',
+    properties: {
+        date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        snippetCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        headline: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'date',
+        'snippetCount',
+        'headline'
+    ]
+} as const;
+
+export const OmiDailySummarySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        headline: {
+            type: 'string'
+        },
+        summary: {
+            type: 'string'
+        },
+        highlights: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        actionItems: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        snippetCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        lastSnippetAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        costUsd: {
+            type: 'number',
+            minimum: 0
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'date',
+        'headline',
+        'summary',
+        'highlights',
+        'actionItems',
+        'snippetCount',
+        'lastSnippetAt',
+        'costUsd',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const OmiSnippetSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        externalId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sessionId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        source: {
+            $ref: '#/components/schemas/OmiSnippetSource'
+        },
+        recordedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        durationSeconds: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        audioBlobUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        transcript: {
+            type: 'string'
+        },
+        title: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        summary: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        keyPoints: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        actionItems: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        category: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/OmiSnippetStatus'
+        },
+        error: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        costUsd: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'externalId',
+        'sessionId',
+        'source',
+        'recordedAt',
+        'durationSeconds',
+        'audioBlobUrl',
+        'transcript',
+        'title',
+        'summary',
+        'keyPoints',
+        'actionItems',
+        'category',
+        'status',
+        'error',
+        'costUsd',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const OmiSnippetSourceSchema = {
+    type: 'string',
+    enum: [
+        'audio_webhook',
+        'transcript_webhook',
+        'memory_webhook',
+        'api_sync'
+    ]
+} as const;
+
+export const OmiSnippetStatusSchema = {
+    type: 'string',
+    enum: [
+        'pending',
+        'transcribed',
+        'summarized',
+        'failed'
+    ]
+} as const;
+
+export const OmiStatsSchema = {
+    type: 'object',
+    properties: {
+        totalSnippets: {
+            type: 'integer',
+            minimum: 0
+        },
+        daySnippets: {
+            type: 'integer',
+            minimum: 0
+        },
+        dayDurationSeconds: {
+            type: 'integer',
+            minimum: 0
+        },
+        dayCostUsd: {
+            type: 'number',
+            minimum: 0
+        },
+        totalCostUsd: {
+            type: 'number',
+            minimum: 0
+        }
+    },
+    required: [
+        'totalSnippets',
+        'daySnippets',
+        'dayDurationSeconds',
+        'dayCostUsd',
+        'totalCostUsd'
+    ]
+} as const;
+
+export const OmiSyncResultSchema = {
+    type: 'object',
+    properties: {
+        fetched: {
+            type: 'integer',
+            minimum: 0
+        },
+        imported: {
+            type: 'integer',
+            minimum: 0
+        },
+        summarized: {
+            type: 'integer',
+            minimum: 0
+        },
+        refreshedDates: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+            }
+        },
+        lastSyncedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        warning: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'fetched',
+        'imported',
+        'summarized',
+        'refreshedDates',
+        'lastSyncedAt',
+        'warning'
+    ]
+} as const;
+
+export const OmiDailySummaryRequestSchema = {
+    type: 'object',
+    properties: {
+        date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        }
+    },
+    required: [
+        'date'
     ]
 } as const;
 
@@ -29428,7 +33776,9 @@ export const NotificationPreferenceSchema = {
                 'BILLING_ATTENTION',
                 'BILLING_UPDATE',
                 'SYSTEM',
-                'FOLLOW_UP'
+                'FOLLOW_UP',
+                'MAILBOX_ATTENTION',
+                'MAILBOX_NEW_MAIL'
             ],
             description: 'What the notification is about',
             example: 'CHAT_MENTION'
@@ -30186,6 +34536,7 @@ export const SignUpConversionResponseSchema = {
                 'google',
                 'microsoft',
                 'twitter',
+                'claude',
                 null
             ],
             description: 'The social provider the user just signed up with, answered to the first claim only. Null when there is no uncounted social sign-up.',
@@ -32469,7 +36820,8 @@ export const ProjectEventKindSchema = {
         'BATCH_FAILED',
         'RETRY_REQUESTED',
         'SERIES_RESOLVED',
-        'CLOSE_FINALIZED'
+        'CLOSE_FINALIZED',
+        'POST_RESCHEDULED'
     ]
 } as const;
 
@@ -32600,6 +36952,14 @@ export const BrandBrainSchema = {
                                     },
                                     maxItems: 12
                                 },
+                                neverSay: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    }
+                                },
                                 examples: {
                                     type: 'array',
                                     items: {
@@ -32633,7 +36993,7 @@ export const BrandBrainSchema = {
                                 minLength: 1,
                                 maxLength: 400
                             },
-                            maxItems: 12
+                            maxItems: 20
                         },
                         offers: {
                             type: 'array',
@@ -32672,7 +37032,7 @@ export const BrandBrainSchema = {
                                     'price'
                                 ]
                             },
-                            maxItems: 10,
+                            maxItems: 16,
                             default: []
                         },
                         competitors: {
@@ -32892,7 +37252,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -32992,7 +37352,207 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                useCases: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                technology: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33092,7 +37652,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33192,7 +37752,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33292,7 +37852,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33392,7 +37952,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33492,7 +38052,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33592,7 +38152,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33692,7 +38252,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33792,7 +38352,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33892,7 +38452,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33992,7 +38552,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34092,7 +38652,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34192,7 +38752,107 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                team: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34292,7 +38952,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34392,7 +39052,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34766,6 +39426,8 @@ export const BrandBrainSchema = {
                                         enum: [
                                             'company',
                                             'offer',
+                                            'useCases',
+                                            'technology',
                                             'problems',
                                             'customers',
                                             'buyers',
@@ -34778,6 +39440,7 @@ export const BrandBrainSchema = {
                                             'content',
                                             'proof',
                                             'reputation',
+                                            'team',
                                             'momentum',
                                             'opportunities'
                                         ]
@@ -34931,6 +39594,14 @@ export const BrandBrainRequestSchema = {
                             },
                             maxItems: 12
                         },
+                        neverSay: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            }
+                        },
                         examples: {
                             type: 'array',
                             items: {
@@ -34964,7 +39635,7 @@ export const BrandBrainRequestSchema = {
                         minLength: 1,
                         maxLength: 400
                     },
-                    maxItems: 12
+                    maxItems: 20
                 },
                 offers: {
                     type: 'array',
@@ -35003,7 +39674,7 @@ export const BrandBrainRequestSchema = {
                             'price'
                         ]
                     },
-                    maxItems: 10,
+                    maxItems: 16,
                     default: []
                 },
                 competitors: {
@@ -35223,7 +39894,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -35323,7 +39994,207 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
+                                    default: []
+                                },
+                                openQuestions: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    },
+                                    maxItems: 3,
+                                    default: []
+                                },
+                                fix: {
+                                    type: 'object',
+                                    properties: {
+                                        note: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 2000
+                                        },
+                                        at: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        fixed: {
+                                            type: 'boolean'
+                                        }
+                                    },
+                                    required: [
+                                        'note',
+                                        'at',
+                                        'fixed'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'answer'
+                            ]
+                        },
+                        useCases: {
+                            type: 'object',
+                            properties: {
+                                headline: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 80
+                                },
+                                answer: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 400
+                                },
+                                findings: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            point: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            evidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'fact',
+                                                    'claim',
+                                                    'inference'
+                                                ]
+                                            },
+                                            confidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'high',
+                                                    'medium',
+                                                    'low'
+                                                ]
+                                            },
+                                            sourceUrl: {
+                                                type: 'string',
+                                                maxLength: 500,
+                                                format: 'uri'
+                                            },
+                                            asOf: {
+                                                type: 'string',
+                                                pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                            },
+                                            implication: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            }
+                                        },
+                                        required: [
+                                            'point',
+                                            'evidence',
+                                            'confidence'
+                                        ]
+                                    },
+                                    maxItems: 10,
+                                    default: []
+                                },
+                                openQuestions: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    },
+                                    maxItems: 3,
+                                    default: []
+                                },
+                                fix: {
+                                    type: 'object',
+                                    properties: {
+                                        note: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 2000
+                                        },
+                                        at: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        fixed: {
+                                            type: 'boolean'
+                                        }
+                                    },
+                                    required: [
+                                        'note',
+                                        'at',
+                                        'fixed'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'answer'
+                            ]
+                        },
+                        technology: {
+                            type: 'object',
+                            properties: {
+                                headline: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 80
+                                },
+                                answer: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 400
+                                },
+                                findings: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            point: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            evidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'fact',
+                                                    'claim',
+                                                    'inference'
+                                                ]
+                                            },
+                                            confidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'high',
+                                                    'medium',
+                                                    'low'
+                                                ]
+                                            },
+                                            sourceUrl: {
+                                                type: 'string',
+                                                maxLength: 500,
+                                                format: 'uri'
+                                            },
+                                            asOf: {
+                                                type: 'string',
+                                                pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                            },
+                                            implication: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            }
+                                        },
+                                        required: [
+                                            'point',
+                                            'evidence',
+                                            'confidence'
+                                        ]
+                                    },
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -35423,7 +40294,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -35523,7 +40394,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -35623,7 +40494,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -35723,7 +40594,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -35823,7 +40694,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -35923,7 +40794,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36023,7 +40894,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36123,7 +40994,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36223,7 +41094,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36323,7 +41194,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36423,7 +41294,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36523,7 +41394,107 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
+                                    default: []
+                                },
+                                openQuestions: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    },
+                                    maxItems: 3,
+                                    default: []
+                                },
+                                fix: {
+                                    type: 'object',
+                                    properties: {
+                                        note: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 2000
+                                        },
+                                        at: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        fixed: {
+                                            type: 'boolean'
+                                        }
+                                    },
+                                    required: [
+                                        'note',
+                                        'at',
+                                        'fixed'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'answer'
+                            ]
+                        },
+                        team: {
+                            type: 'object',
+                            properties: {
+                                headline: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 80
+                                },
+                                answer: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 400
+                                },
+                                findings: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            point: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            evidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'fact',
+                                                    'claim',
+                                                    'inference'
+                                                ]
+                                            },
+                                            confidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'high',
+                                                    'medium',
+                                                    'low'
+                                                ]
+                                            },
+                                            sourceUrl: {
+                                                type: 'string',
+                                                maxLength: 500,
+                                                format: 'uri'
+                                            },
+                                            asOf: {
+                                                type: 'string',
+                                                pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                            },
+                                            implication: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            }
+                                        },
+                                        required: [
+                                            'point',
+                                            'evidence',
+                                            'confidence'
+                                        ]
+                                    },
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36623,7 +41594,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36723,7 +41694,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -37097,6 +42068,8 @@ export const BrandBrainRequestSchema = {
                                 enum: [
                                     'company',
                                     'offer',
+                                    'useCases',
+                                    'technology',
                                     'problems',
                                     'customers',
                                     'buyers',
@@ -37109,6 +42082,7 @@ export const BrandBrainRequestSchema = {
                                     'content',
                                     'proof',
                                     'reputation',
+                                    'team',
                                     'momentum',
                                     'opportunities'
                                 ]
@@ -38864,7 +43838,7 @@ export const QuestionAnswerRequestSchema = {
         note: {
             type: 'string',
             maxLength: 400,
-            description: 'The member\'s own words. After a no: what is true instead. A Brand Brain question keeps them with any answer; a strategy question only with a no.'
+            description: 'The member\'s own words. After a no: what is true instead. Kept with any answer, and Cuso works every one into the Brand Brain and the strategy.'
         }
     },
     required: [
@@ -39017,6 +43991,15 @@ export const MarketingStrategySchema = {
                                         type: 'string',
                                         minLength: 1,
                                         maxLength: 400
+                                    },
+                                    sourceIds: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 24
+                                        },
+                                        maxItems: 12
                                     }
                                 },
                                 required: [
@@ -39238,6 +44221,25 @@ export const MarketingStrategySchema = {
                                     type: 'string',
                                     minLength: 3,
                                     maxLength: 3
+                                },
+                                meta: {
+                                    type: 'object',
+                                    properties: {
+                                        monthly: {
+                                            type: 'number',
+                                            minimum: 0,
+                                            maximum: 10000000
+                                        },
+                                        currency: {
+                                            type: 'string',
+                                            minLength: 3,
+                                            maxLength: 3
+                                        }
+                                    },
+                                    required: [
+                                        'monthly',
+                                        'currency'
+                                    ]
                                 },
                                 expect: {
                                     type: 'string',
@@ -40250,6 +45252,12 @@ export const MarketingStrategySchema = {
                                         minLength: 1,
                                         maxLength: 300
                                     },
+                                    postedBy: {
+                                        type: 'string',
+                                        enum: [
+                                            'owner'
+                                        ]
+                                    },
                                     visual: {
                                         type: 'string',
                                         minLength: 1,
@@ -40274,6 +45282,67 @@ export const MarketingStrategySchema = {
                                             'bold graphic',
                                             'photographic scene',
                                             'isometric illustration'
+                                        ]
+                                    },
+                                    imageTreatment: {
+                                        type: 'string',
+                                        enum: [
+                                            'card',
+                                            'photo',
+                                            'template'
+                                        ]
+                                    },
+                                    feedCopy: {
+                                        type: 'object',
+                                        properties: {
+                                            kind: {
+                                                type: 'string',
+                                                enum: [
+                                                    'insight',
+                                                    'stat',
+                                                    'comparison',
+                                                    'steps'
+                                                ]
+                                            },
+                                            kicker: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 32
+                                            },
+                                            takeaway: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 104
+                                            },
+                                            items: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        label: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 24
+                                                        },
+                                                        text: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 76
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'label',
+                                                        'text'
+                                                    ]
+                                                },
+                                                maxItems: 3
+                                            }
+                                        },
+                                        required: [
+                                            'kind',
+                                            'kicker',
+                                            'takeaway',
+                                            'items'
                                         ]
                                     },
                                     headline: {
@@ -40515,7 +45584,9 @@ export const MarketingStrategySchema = {
                                             'relatable_hook',
                                             'walkthrough',
                                             'industry_humor',
-                                            'trend_adapted'
+                                            'trend_adapted',
+                                            'news_share',
+                                            'breaking_news'
                                         ]
                                     },
                                     trendFormat: {
@@ -40537,6 +45608,11 @@ export const MarketingStrategySchema = {
                                         minLength: 1,
                                         maxLength: 400
                                     },
+                                    topic: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 60
+                                    },
                                     stage: {
                                         type: 'string',
                                         enum: [
@@ -40555,6 +45631,31 @@ export const MarketingStrategySchema = {
                                         type: 'string',
                                         minLength: 1,
                                         maxLength: 400
+                                    },
+                                    coAuthored: {
+                                        type: 'object',
+                                        properties: {
+                                            archetypeUsed: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 40
+                                            },
+                                            sourceVisualKey: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 16
+                                            },
+                                            visualKey: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 16
+                                            }
+                                        },
+                                        required: [
+                                            'archetypeUsed',
+                                            'sourceVisualKey',
+                                            'visualKey'
+                                        ]
                                     }
                                 },
                                 required: [
@@ -40656,6 +45757,11 @@ export const MarketingStrategySchema = {
                                     maximum: 1000,
                                     default: 0
                                 },
+                                stalled: {
+                                    type: 'integer',
+                                    minimum: 0,
+                                    maximum: 1000
+                                },
                                 startedAt: {
                                     type: 'string',
                                     maxLength: 40
@@ -40673,6 +45779,10 @@ export const MarketingStrategySchema = {
                                     minimum: 0
                                 },
                                 floorAlertAt: {
+                                    type: 'string',
+                                    maxLength: 40
+                                },
+                                readyEmailSentAt: {
                                     type: 'string',
                                     maxLength: 40
                                 }
@@ -41444,6 +46554,12 @@ export const MarketingStrategySchema = {
                                                 minLength: 1,
                                                 maxLength: 300
                                             },
+                                            postedBy: {
+                                                type: 'string',
+                                                enum: [
+                                                    'owner'
+                                                ]
+                                            },
                                             visual: {
                                                 type: 'string',
                                                 minLength: 1,
@@ -41468,6 +46584,67 @@ export const MarketingStrategySchema = {
                                                     'bold graphic',
                                                     'photographic scene',
                                                     'isometric illustration'
+                                                ]
+                                            },
+                                            imageTreatment: {
+                                                type: 'string',
+                                                enum: [
+                                                    'card',
+                                                    'photo',
+                                                    'template'
+                                                ]
+                                            },
+                                            feedCopy: {
+                                                type: 'object',
+                                                properties: {
+                                                    kind: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'insight',
+                                                            'stat',
+                                                            'comparison',
+                                                            'steps'
+                                                        ]
+                                                    },
+                                                    kicker: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 32
+                                                    },
+                                                    takeaway: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 104
+                                                    },
+                                                    items: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                label: {
+                                                                    type: 'string',
+                                                                    minLength: 1,
+                                                                    maxLength: 24
+                                                                },
+                                                                text: {
+                                                                    type: 'string',
+                                                                    minLength: 1,
+                                                                    maxLength: 76
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'label',
+                                                                'text'
+                                                            ]
+                                                        },
+                                                        maxItems: 3
+                                                    }
+                                                },
+                                                required: [
+                                                    'kind',
+                                                    'kicker',
+                                                    'takeaway',
+                                                    'items'
                                                 ]
                                             },
                                             headline: {
@@ -41709,7 +46886,9 @@ export const MarketingStrategySchema = {
                                                     'relatable_hook',
                                                     'walkthrough',
                                                     'industry_humor',
-                                                    'trend_adapted'
+                                                    'trend_adapted',
+                                                    'news_share',
+                                                    'breaking_news'
                                                 ]
                                             },
                                             trendFormat: {
@@ -41731,6 +46910,11 @@ export const MarketingStrategySchema = {
                                                 minLength: 1,
                                                 maxLength: 400
                                             },
+                                            topic: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 60
+                                            },
                                             stage: {
                                                 type: 'string',
                                                 enum: [
@@ -41749,6 +46933,31 @@ export const MarketingStrategySchema = {
                                                 type: 'string',
                                                 minLength: 1,
                                                 maxLength: 400
+                                            },
+                                            coAuthored: {
+                                                type: 'object',
+                                                properties: {
+                                                    archetypeUsed: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 40
+                                                    },
+                                                    sourceVisualKey: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 16
+                                                    },
+                                                    visualKey: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 16
+                                                    }
+                                                },
+                                                required: [
+                                                    'archetypeUsed',
+                                                    'sourceVisualKey',
+                                                    'visualKey'
+                                                ]
                                             }
                                         },
                                         required: [
@@ -41851,6 +47060,15 @@ export const MarketingStrategyRequestSchema = {
                                 type: 'string',
                                 minLength: 1,
                                 maxLength: 400
+                            },
+                            sourceIds: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 24
+                                },
+                                maxItems: 12
                             }
                         },
                         required: [
@@ -42072,6 +47290,25 @@ export const MarketingStrategyRequestSchema = {
                             type: 'string',
                             minLength: 3,
                             maxLength: 3
+                        },
+                        meta: {
+                            type: 'object',
+                            properties: {
+                                monthly: {
+                                    type: 'number',
+                                    minimum: 0,
+                                    maximum: 10000000
+                                },
+                                currency: {
+                                    type: 'string',
+                                    minLength: 3,
+                                    maxLength: 3
+                                }
+                            },
+                            required: [
+                                'monthly',
+                                'currency'
+                            ]
                         },
                         expect: {
                             type: 'string',
@@ -43084,6 +48321,12 @@ export const MarketingStrategyRequestSchema = {
                                 minLength: 1,
                                 maxLength: 300
                             },
+                            postedBy: {
+                                type: 'string',
+                                enum: [
+                                    'owner'
+                                ]
+                            },
                             visual: {
                                 type: 'string',
                                 minLength: 1,
@@ -43108,6 +48351,67 @@ export const MarketingStrategyRequestSchema = {
                                     'bold graphic',
                                     'photographic scene',
                                     'isometric illustration'
+                                ]
+                            },
+                            imageTreatment: {
+                                type: 'string',
+                                enum: [
+                                    'card',
+                                    'photo',
+                                    'template'
+                                ]
+                            },
+                            feedCopy: {
+                                type: 'object',
+                                properties: {
+                                    kind: {
+                                        type: 'string',
+                                        enum: [
+                                            'insight',
+                                            'stat',
+                                            'comparison',
+                                            'steps'
+                                        ]
+                                    },
+                                    kicker: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 32
+                                    },
+                                    takeaway: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 104
+                                    },
+                                    items: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                label: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 24
+                                                },
+                                                text: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 76
+                                                }
+                                            },
+                                            required: [
+                                                'label',
+                                                'text'
+                                            ]
+                                        },
+                                        maxItems: 3
+                                    }
+                                },
+                                required: [
+                                    'kind',
+                                    'kicker',
+                                    'takeaway',
+                                    'items'
                                 ]
                             },
                             headline: {
@@ -43349,7 +48653,9 @@ export const MarketingStrategyRequestSchema = {
                                     'relatable_hook',
                                     'walkthrough',
                                     'industry_humor',
-                                    'trend_adapted'
+                                    'trend_adapted',
+                                    'news_share',
+                                    'breaking_news'
                                 ]
                             },
                             trendFormat: {
@@ -43371,6 +48677,11 @@ export const MarketingStrategyRequestSchema = {
                                 minLength: 1,
                                 maxLength: 400
                             },
+                            topic: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 60
+                            },
                             stage: {
                                 type: 'string',
                                 enum: [
@@ -43389,6 +48700,31 @@ export const MarketingStrategyRequestSchema = {
                                 type: 'string',
                                 minLength: 1,
                                 maxLength: 400
+                            },
+                            coAuthored: {
+                                type: 'object',
+                                properties: {
+                                    archetypeUsed: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 40
+                                    },
+                                    sourceVisualKey: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 16
+                                    },
+                                    visualKey: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 16
+                                    }
+                                },
+                                required: [
+                                    'archetypeUsed',
+                                    'sourceVisualKey',
+                                    'visualKey'
+                                ]
                             }
                         },
                         required: [
@@ -43490,6 +48826,11 @@ export const MarketingStrategyRequestSchema = {
                             maximum: 1000,
                             default: 0
                         },
+                        stalled: {
+                            type: 'integer',
+                            minimum: 0,
+                            maximum: 1000
+                        },
                         startedAt: {
                             type: 'string',
                             maxLength: 40
@@ -43507,6 +48848,10 @@ export const MarketingStrategyRequestSchema = {
                             minimum: 0
                         },
                         floorAlertAt: {
+                            type: 'string',
+                            maxLength: 40
+                        },
+                        readyEmailSentAt: {
                             type: 'string',
                             maxLength: 40
                         }
@@ -44278,6 +49623,12 @@ export const MarketingStrategyRequestSchema = {
                                         minLength: 1,
                                         maxLength: 300
                                     },
+                                    postedBy: {
+                                        type: 'string',
+                                        enum: [
+                                            'owner'
+                                        ]
+                                    },
                                     visual: {
                                         type: 'string',
                                         minLength: 1,
@@ -44302,6 +49653,67 @@ export const MarketingStrategyRequestSchema = {
                                             'bold graphic',
                                             'photographic scene',
                                             'isometric illustration'
+                                        ]
+                                    },
+                                    imageTreatment: {
+                                        type: 'string',
+                                        enum: [
+                                            'card',
+                                            'photo',
+                                            'template'
+                                        ]
+                                    },
+                                    feedCopy: {
+                                        type: 'object',
+                                        properties: {
+                                            kind: {
+                                                type: 'string',
+                                                enum: [
+                                                    'insight',
+                                                    'stat',
+                                                    'comparison',
+                                                    'steps'
+                                                ]
+                                            },
+                                            kicker: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 32
+                                            },
+                                            takeaway: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 104
+                                            },
+                                            items: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        label: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 24
+                                                        },
+                                                        text: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 76
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'label',
+                                                        'text'
+                                                    ]
+                                                },
+                                                maxItems: 3
+                                            }
+                                        },
+                                        required: [
+                                            'kind',
+                                            'kicker',
+                                            'takeaway',
+                                            'items'
                                         ]
                                     },
                                     headline: {
@@ -44543,7 +49955,9 @@ export const MarketingStrategyRequestSchema = {
                                             'relatable_hook',
                                             'walkthrough',
                                             'industry_humor',
-                                            'trend_adapted'
+                                            'trend_adapted',
+                                            'news_share',
+                                            'breaking_news'
                                         ]
                                     },
                                     trendFormat: {
@@ -44565,6 +49979,11 @@ export const MarketingStrategyRequestSchema = {
                                         minLength: 1,
                                         maxLength: 400
                                     },
+                                    topic: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 60
+                                    },
                                     stage: {
                                         type: 'string',
                                         enum: [
@@ -44583,6 +50002,31 @@ export const MarketingStrategyRequestSchema = {
                                         type: 'string',
                                         minLength: 1,
                                         maxLength: 400
+                                    },
+                                    coAuthored: {
+                                        type: 'object',
+                                        properties: {
+                                            archetypeUsed: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 40
+                                            },
+                                            sourceVisualKey: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 16
+                                            },
+                                            visualKey: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 16
+                                            }
+                                        },
+                                        required: [
+                                            'archetypeUsed',
+                                            'sourceVisualKey',
+                                            'visualKey'
+                                        ]
                                     }
                                 },
                                 required: [
@@ -48483,6 +53927,14 @@ export const SocialPostMetricsSchema = {
             ],
             minimum: 0,
             maximum: 9007199254740991
+        },
+        clicks: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 9007199254740991
         }
     },
     required: [
@@ -48924,17 +54376,11 @@ export const FinalizeProjectSocialConnectionRequestSchema = {
             minLength: 1,
             example: 'ca_123'
         },
-        pendingDataToken: {
+        zernioConnectionId: {
             type: 'string',
             minLength: 1,
-            maxLength: 512,
-            description: 'Returned with a LinkedIn sign-in that waits for its account: names the Pages it reaches.'
-        },
-        connectToken: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 4096,
-            description: 'Returned with a LinkedIn sign-in that waits for its account: lets Core finish it.'
+            maxLength: 64,
+            description: 'Zernio connection ID returned by the provider. When omitted, Core uses the ID saved at sign-in.'
         },
         accountChoiceId: {
             type: 'string',
@@ -51194,10 +56640,45 @@ export const SocialPostSchema = {
                         'promotional'
                     ]
                 },
+                angle: {
+                    type: 'string',
+                    enum: [
+                        'contrarian',
+                        'teardown',
+                        'myth_buster',
+                        'receipt',
+                        'founder_pov',
+                        'relatable_hook',
+                        'walkthrough',
+                        'industry_humor',
+                        'trend_adapted',
+                        'news_share',
+                        'breaking_news'
+                    ]
+                },
+                trendFormat: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 160
+                },
+                sourceIds: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 24
+                    },
+                    maxItems: 6
+                },
                 pillar: {
                     type: 'string',
                     minLength: 1,
                     maxLength: 400
+                },
+                topic: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 60
                 },
                 stage: {
                     type: 'string',
@@ -51237,6 +56718,67 @@ export const SocialPostSchema = {
                         'bold graphic',
                         'photographic scene',
                         'isometric illustration'
+                    ]
+                },
+                imageTreatment: {
+                    type: 'string',
+                    enum: [
+                        'card',
+                        'photo',
+                        'template'
+                    ]
+                },
+                feedCopy: {
+                    type: 'object',
+                    properties: {
+                        kind: {
+                            type: 'string',
+                            enum: [
+                                'insight',
+                                'stat',
+                                'comparison',
+                                'steps'
+                            ]
+                        },
+                        kicker: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 32
+                        },
+                        takeaway: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 104
+                        },
+                        items: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    label: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 24
+                                    },
+                                    text: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 76
+                                    }
+                                },
+                                required: [
+                                    'label',
+                                    'text'
+                                ]
+                            },
+                            maxItems: 3
+                        }
+                    },
+                    required: [
+                        'kind',
+                        'kicker',
+                        'takeaway',
+                        'items'
                     ]
                 },
                 headline: {
@@ -51332,6 +56874,35 @@ export const SocialPostSchema = {
                     minLength: 1,
                     maxLength: 400
                 },
+                coAuthored: {
+                    type: 'object',
+                    properties: {
+                        archetypeUsed: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 40
+                        },
+                        sourceVisualKey: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 16
+                        },
+                        visualKey: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 16
+                        }
+                    },
+                    required: [
+                        'archetypeUsed',
+                        'sourceVisualKey',
+                        'visualKey'
+                    ]
+                },
+                commercialJobId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
                 applyOpId: {
                     type: 'string'
                 },
@@ -51340,6 +56911,80 @@ export const SocialPostSchema = {
                 },
                 textAuthored: {
                     type: 'boolean'
+                },
+                humanReview: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
+                    properties: {
+                        status: {
+                            type: 'string',
+                            enum: [
+                                'approved',
+                                'regenerating',
+                                'flagged'
+                            ]
+                        },
+                        reviewerName: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 80
+                        },
+                        reviewedAt: {
+                            type: 'string',
+                            maxLength: 40
+                        },
+                        note: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 400
+                        },
+                        edited: {
+                            type: 'boolean'
+                        },
+                        requestedRevision: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        requestedTarget: {
+                            type: 'string',
+                            enum: [
+                                'copy',
+                                'visual',
+                                'both'
+                            ]
+                        },
+                        previousStatus: {
+                            type: 'string',
+                            enum: [
+                                'DRAFT',
+                                'SCHEDULED',
+                                'NEEDS_APPROVAL'
+                            ]
+                        },
+                        findings: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                maxLength: 400
+                            },
+                            maxItems: 8
+                        }
+                    },
+                    required: [
+                        'status',
+                        'reviewerName',
+                        'reviewedAt'
+                    ]
+                },
+                postedBy: {
+                    type: 'string',
+                    enum: [
+                        'owner'
+                    ]
                 }
             },
             required: [
@@ -51649,20 +57294,6 @@ export const SocialPostQuotedPostSchema = {
         'account',
         'text',
         'media'
-    ]
-} as const;
-
-export const SocialPostStatusSchema = {
-    type: 'string',
-    enum: [
-        'DRAFT',
-        'NEEDS_APPROVAL',
-        'SCHEDULED',
-        'PUBLISHING',
-        'PUBLISHED',
-        'FAILED',
-        'MISSED',
-        'CANCELED'
     ]
 } as const;
 
@@ -53429,6 +59060,78 @@ export const CreateProjectTalkingVideoJobRequestSchema = {
     ]
 } as const;
 
+export const CreateProjectCommercialVideoJobRequestSchema = {
+    type: 'object',
+    properties: {
+        prompt: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 1200
+        },
+        product: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 100
+        },
+        angle: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        cta: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 48
+        },
+        durationSeconds: {
+            anyOf: [
+                {
+                    type: 'number',
+                    enum: [
+                        15
+                    ]
+                },
+                {
+                    type: 'number',
+                    enum: [
+                        30
+                    ]
+                }
+            ]
+        },
+        aspectRatio: {
+            type: 'string',
+            enum: [
+                '9:16',
+                '16:9'
+            ]
+        },
+        assetIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 4
+        },
+        maxCredits: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            maximum: 10000
+        },
+        idempotencyKey: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 180
+        }
+    },
+    required: [
+        'prompt',
+        'idempotencyKey'
+    ],
+    additionalProperties: false
+} as const;
+
 export const CreateProjectShortVideoJobRequestSchema = {
     type: 'object',
     properties: {
@@ -54345,6 +60048,16 @@ export const ProjectSeoWorkspaceSchema = {
                 }
             ]
         },
+        siteSearchConsole: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ProjectSeoSiteSearchConsole'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         landingEngagementChange: {
             type: 'object',
             properties: {
@@ -54559,7 +60272,7 @@ export const ProjectSeoWorkspaceSchema = {
                             ]
                         },
                         minItems: 2,
-                        maxItems: 10
+                        maxItems: 20
                     },
                     earlierArticle: {
                         type: 'object',
@@ -54739,12 +60452,12 @@ export const ProjectSeoWorkspaceSchema = {
                             readerTask: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 500
                             },
                             passage: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 400
                             },
                             experiment: {
                                 type: [
@@ -54755,7 +60468,7 @@ export const ProjectSeoWorkspaceSchema = {
                                     hypothesis: {
                                         type: 'string',
                                         minLength: 8,
-                                        maxLength: 180
+                                        maxLength: 500
                                     },
                                     targetQueries: {
                                         type: 'array',
@@ -54770,7 +60483,7 @@ export const ProjectSeoWorkspaceSchema = {
                                     successCheck: {
                                         type: 'string',
                                         minLength: 8,
-                                        maxLength: 180
+                                        maxLength: 500
                                     }
                                 },
                                 required: [
@@ -54782,7 +60495,7 @@ export const ProjectSeoWorkspaceSchema = {
                             nextStep: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 500
                             }
                         },
                         required: [
@@ -55049,6 +60762,76 @@ export const ProjectSeoWorkspaceSchema = {
                                         'historicalVolume',
                                         'baselineMedian'
                                     ]
+                                },
+                                prepareFrom: {
+                                    type: 'string',
+                                    pattern: '^\\d{4}-(?:0[1-9]|1[0-2])$'
+                                },
+                                startsAt: {
+                                    type: 'string',
+                                    format: 'date-time'
+                                },
+                                endsAt: {
+                                    type: 'string',
+                                    format: 'date-time'
+                                },
+                                planningSignal: {
+                                    type: 'object',
+                                    properties: {
+                                        key: {
+                                            type: 'string',
+                                            enum: [
+                                                'singleSignal',
+                                                'repeatSignal',
+                                                'zeroSignal'
+                                            ]
+                                        },
+                                        rise: {
+                                            type: [
+                                                'number',
+                                                'null'
+                                            ]
+                                        },
+                                        count: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        months: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                pattern: '^\\d{4}-(?:0[1-9]|1[0-2])$'
+                                            },
+                                            maxItems: 4
+                                        },
+                                        trends: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    historicalPeriod: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-(?:0[1-9]|1[0-2])$'
+                                                    },
+                                                    peak: {
+                                                        type: 'boolean'
+                                                    }
+                                                },
+                                                required: [
+                                                    'historicalPeriod',
+                                                    'peak'
+                                                ]
+                                            },
+                                            maxItems: 4
+                                        }
+                                    },
+                                    required: [
+                                        'key',
+                                        'rise',
+                                        'count',
+                                        'months',
+                                        'trends'
+                                    ]
                                 }
                             },
                             required: [
@@ -55059,6 +60842,76 @@ export const ProjectSeoWorkspaceSchema = {
                             ]
                         },
                         maxItems: 4
+                    },
+                    passedAt: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        format: 'date-time'
+                    },
+                    draftableUntil: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        format: 'date-time'
+                    },
+                    seasonalAction: {
+                        type: [
+                            'object',
+                            'null'
+                        ],
+                        properties: {
+                            id: {
+                                type: 'string',
+                                pattern: '^seasonal:[a-f0-9]{64}$'
+                            },
+                            title: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 500
+                            },
+                            why: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 2000
+                            },
+                            expectedEffect: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 500
+                            },
+                            effort: {
+                                type: 'string',
+                                enum: [
+                                    'unknown'
+                                ]
+                            },
+                            kind: {
+                                type: 'string',
+                                enum: [
+                                    'opportunity'
+                                ]
+                            },
+                            evidence: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    maxLength: 500
+                                },
+                                maxItems: 12
+                            }
+                        },
+                        required: [
+                            'id',
+                            'title',
+                            'why',
+                            'expectedEffect',
+                            'effort',
+                            'kind',
+                            'evidence'
+                        ]
                     },
                     observedMonths: {
                         type: 'array',
@@ -56322,6 +62175,10 @@ export const ProjectSeoObservationSchema = {
                                 type: 'string',
                                 format: 'date'
                             },
+                            passedAt: {
+                                type: 'string',
+                                format: 'date-time'
+                            },
                             windows: {
                                 type: 'array',
                                 items: {
@@ -56361,6 +62218,12 @@ export const ProjectSeoObservationSchema = {
                     'evidence'
                 ]
             }
+        },
+        planOrder: {
+            type: 'string',
+            enum: [
+                'worker'
+            ]
         },
         planSignals: {
             type: 'array',
@@ -56439,9 +62302,6 @@ export const ProjectSeoObservationSchema = {
                     items: {
                         type: 'object',
                         properties: {
-                            rowId: {
-                                type: 'string'
-                            },
                             pageUrl: {
                                 type: 'string',
                                 maxLength: 4096,
@@ -56454,16 +62314,16 @@ export const ProjectSeoObservationSchema = {
                                     'desktop'
                                 ]
                             },
-                            reason: {
-                                type: 'string',
-                                maxLength: 1200
+                            fieldDataSkipped: {
+                                type: 'boolean',
+                                enum: [
+                                    true
+                                ]
                             }
                         },
                         required: [
-                            'rowId',
                             'pageUrl',
-                            'device',
-                            'reason'
+                            'device'
                         ]
                     }
                 },
@@ -56523,6 +62383,102 @@ export const ProjectSeoObservationSchema = {
                                     'record',
                                     'reason'
                                 ]
+                            },
+                            crawlerViews: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        device: {
+                                            type: 'string',
+                                            enum: [
+                                                'mobile',
+                                                'desktop'
+                                            ]
+                                        },
+                                        html: {
+                                            type: [
+                                                'object',
+                                                'null'
+                                            ],
+                                            properties: {
+                                                title: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                description: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                h1: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                words: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                },
+                                                links: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'title',
+                                                'description',
+                                                'h1',
+                                                'words',
+                                                'links'
+                                            ]
+                                        },
+                                        rendered: {
+                                            type: [
+                                                'object',
+                                                'null'
+                                            ],
+                                            properties: {
+                                                title: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                description: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                h1: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                words: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                },
+                                                links: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'title',
+                                                'description',
+                                                'h1',
+                                                'words',
+                                                'links'
+                                            ]
+                                        },
+                                        settled: {
+                                            type: 'boolean'
+                                        }
+                                    },
+                                    required: [
+                                        'device',
+                                        'html',
+                                        'rendered',
+                                        'settled'
+                                    ]
+                                },
+                                minItems: 1,
+                                maxItems: 2
                             },
                             trends: {
                                 type: 'object',
@@ -56673,6 +62629,13 @@ export const ProjectSeoObservationSchema = {
                 'research'
             ]
         },
+        intentMismatches: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SeoIntentMismatch'
+            },
+            maxItems: 40
+        },
         pageSpeed: {
             type: 'array',
             items: {
@@ -56791,6 +62754,64 @@ export const ProjectSeoObservationSchema = {
                                     pageSpeed: {
                                         type: 'object',
                                         properties: {
+                                            waterfall: {
+                                                type: 'object',
+                                                properties: {
+                                                    requests: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                startMs: {
+                                                                    type: 'number',
+                                                                    minimum: 0,
+                                                                    maximum: 3600000
+                                                                },
+                                                                endMs: {
+                                                                    type: 'number',
+                                                                    minimum: 0,
+                                                                    maximum: 3600000
+                                                                },
+                                                                resourceType: {
+                                                                    type: 'string',
+                                                                    enum: [
+                                                                        'Document',
+                                                                        'Stylesheet',
+                                                                        'Image',
+                                                                        'Media',
+                                                                        'Font',
+                                                                        'Script',
+                                                                        'XHR',
+                                                                        'Fetch',
+                                                                        'Other'
+                                                                    ]
+                                                                },
+                                                                transferBytes: {
+                                                                    type: 'integer',
+                                                                    minimum: 0
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'startMs',
+                                                                'endMs',
+                                                                'resourceType'
+                                                            ],
+                                                            additionalProperties: false
+                                                        },
+                                                        minItems: 1,
+                                                        maxItems: 100
+                                                    },
+                                                    omitted: {
+                                                        type: 'integer',
+                                                        minimum: 0
+                                                    }
+                                                },
+                                                required: [
+                                                    'requests',
+                                                    'omitted'
+                                                ],
+                                                additionalProperties: false
+                                            },
                                             scores: {
                                                 type: 'object',
                                                 properties: {
@@ -57055,6 +63076,286 @@ export const ProjectSeoObservationSchema = {
                                 ]
                             }
                         ]
+                    },
+                    verdict: {
+                        type: 'object',
+                        properties: {
+                            verdict: {
+                                type: 'string',
+                                enum: [
+                                    'pass',
+                                    'over',
+                                    'unknown'
+                                ]
+                            },
+                            source: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                enum: [
+                                    'field',
+                                    'fieldOrigin',
+                                    'fieldGroup',
+                                    'lab',
+                                    null
+                                ]
+                            },
+                            vitals: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        metric: {
+                                            type: 'string',
+                                            enum: [
+                                                'lcp',
+                                                'inp',
+                                                'cls'
+                                            ]
+                                        },
+                                        value: {
+                                            type: [
+                                                'number',
+                                                'null'
+                                            ],
+                                            minimum: 0
+                                        },
+                                        status: {
+                                            type: 'string',
+                                            enum: [
+                                                'good',
+                                                'needs_improvement',
+                                                'poor',
+                                                'too_little_data'
+                                            ]
+                                        },
+                                        good: {
+                                            type: 'number'
+                                        },
+                                        poor: {
+                                            type: 'number'
+                                        }
+                                    },
+                                    required: [
+                                        'metric',
+                                        'value',
+                                        'status',
+                                        'good',
+                                        'poor'
+                                    ]
+                                },
+                                maxItems: 3
+                            },
+                            over: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    enum: [
+                                        'lcp',
+                                        'inp',
+                                        'cls'
+                                    ]
+                                },
+                                maxItems: 3
+                            },
+                            worst: {
+                                type: 'string',
+                                enum: [
+                                    'good',
+                                    'needs_improvement',
+                                    'poor',
+                                    'too_little_data'
+                                ]
+                            },
+                            trend: {
+                                type: 'object',
+                                properties: {
+                                    lcp: {
+                                        type: 'string',
+                                        enum: [
+                                            'better',
+                                            'worse',
+                                            'steady'
+                                        ]
+                                    },
+                                    inp: {
+                                        type: 'string',
+                                        enum: [
+                                            'better',
+                                            'worse',
+                                            'steady'
+                                        ]
+                                    },
+                                    cls: {
+                                        type: 'string',
+                                        enum: [
+                                            'better',
+                                            'worse',
+                                            'steady'
+                                        ]
+                                    }
+                                }
+                            }
+                        },
+                        required: [
+                            'verdict',
+                            'source',
+                            'vitals',
+                            'over',
+                            'worst',
+                            'trend'
+                        ]
+                    },
+                    pageVerdict: {
+                        type: 'object',
+                        properties: {
+                            verdict: {
+                                type: 'string',
+                                enum: [
+                                    'pass',
+                                    'over',
+                                    'unknown'
+                                ]
+                            },
+                            over: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    enum: [
+                                        'lcp',
+                                        'inp',
+                                        'cls'
+                                    ]
+                                },
+                                maxItems: 3
+                            },
+                            worst: {
+                                type: 'string',
+                                enum: [
+                                    'good',
+                                    'needs_improvement',
+                                    'poor',
+                                    'too_little_data'
+                                ]
+                            },
+                            worstLcp: {
+                                type: [
+                                    'number',
+                                    'null'
+                                ],
+                                minimum: 0
+                            },
+                            source: {
+                                anyOf: [
+                                    {
+                                        type: 'string',
+                                        enum: [
+                                            'field',
+                                            'fieldOrigin',
+                                            'fieldGroup',
+                                            'lab'
+                                        ]
+                                    },
+                                    {
+                                        type: 'string',
+                                        enum: [
+                                            'mixed'
+                                        ]
+                                    },
+                                    {
+                                        type: 'null'
+                                    }
+                                ]
+                            },
+                            passOn: {
+                                type: [
+                                    'array',
+                                    'null'
+                                ],
+                                items: {
+                                    type: 'string',
+                                    enum: [
+                                        'mobile',
+                                        'desktop'
+                                    ]
+                                },
+                                maxItems: 2
+                            },
+                            trend: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                enum: [
+                                    'better',
+                                    'worse',
+                                    'steady',
+                                    null
+                                ]
+                            }
+                        },
+                        required: [
+                            'verdict',
+                            'over',
+                            'worst',
+                            'worstLcp',
+                            'source',
+                            'passOn',
+                            'trend'
+                        ]
+                    },
+                    recommendation: {
+                        type: 'object',
+                        properties: {
+                            action: {
+                                type: 'string',
+                                enum: [
+                                    'fixLcp',
+                                    'retest'
+                                ]
+                            },
+                            priority: {
+                                type: 'string',
+                                enum: [
+                                    'high',
+                                    'low',
+                                    'suggestion'
+                                ]
+                            },
+                            labLcpMs: {
+                                type: 'number',
+                                minimum: 0
+                            },
+                            insight: {
+                                type: [
+                                    'object',
+                                    'null'
+                                ],
+                                properties: {
+                                    detail: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 600
+                                    },
+                                    action: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 600
+                                    }
+                                },
+                                required: [
+                                    'detail',
+                                    'action'
+                                ]
+                            }
+                        },
+                        required: [
+                            'action',
+                            'priority',
+                            'labLcpMs',
+                            'insight'
+                        ]
                     }
                 },
                 required: [
@@ -57065,7 +63366,7 @@ export const ProjectSeoObservationSchema = {
                     'field'
                 ]
             },
-            maxItems: 20
+            maxItems: 40
         },
         pageSpeedRecoveryFileId: {
             type: 'string',
@@ -57288,6 +63589,16 @@ export const SeoAuditPlanSchema = {
                             'measure'
                         ]
                     },
+                    lever: {
+                        type: 'string',
+                        enum: [
+                            'foundations',
+                            'content',
+                            'internal_links',
+                            'authority',
+                            'measurement'
+                        ]
+                    },
                     priority: {
                         type: 'string',
                         enum: [
@@ -57428,6 +63739,78 @@ export const SeoAuditPlanSchema = {
     required: [
         'steps'
     ]
+} as const;
+
+export const SeoIntentMismatchSchema = {
+    type: 'object',
+    properties: {
+        pageUrl: {
+            type: 'string',
+            maxLength: 4096,
+            format: 'uri'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'product',
+                'repository',
+                'intent',
+                'search',
+                'style'
+            ]
+        },
+        severity: {
+            type: 'string',
+            enum: [
+                'high',
+                'medium',
+                'low'
+            ]
+        },
+        confidence: {
+            type: 'string',
+            enum: [
+                'high',
+                'medium',
+                'low'
+            ]
+        },
+        expected: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            pattern: '^[^<>\\p{Cc}]+$/u'
+        },
+        observed: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            pattern: '^[^<>\\p{Cc}]+$/u'
+        },
+        impact: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            pattern: '^[^<>\\p{Cc}]+$/u'
+        },
+        recommendation: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            pattern: '^[^<>\\p{Cc}]+$/u'
+        }
+    },
+    required: [
+        'pageUrl',
+        'kind',
+        'severity',
+        'confidence',
+        'expected',
+        'observed',
+        'impact',
+        'recommendation'
+    ],
+    additionalProperties: false
 } as const;
 
 export const ProjectSeoSiteCrawlSchema = {
@@ -58078,6 +64461,85 @@ export const ProjectSeoSiteCrawlSchema = {
                         'skipped'
                     ]
                 },
+                checkSeverity: {
+                    type: 'object',
+                    properties: {
+                        brokenLinks: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        noindexInSitemap: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        badCanonicals: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        missingTitle: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        redirectChains: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        missingH1: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        duplicateTitles: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        orphans: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        javascript: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        }
+                    },
+                    required: [
+                        'brokenLinks',
+                        'noindexInSitemap',
+                        'badCanonicals',
+                        'missingTitle',
+                        'redirectChains',
+                        'missingH1',
+                        'duplicateTitles',
+                        'orphans',
+                        'javascript'
+                    ]
+                },
                 gaps: {
                     type: 'array',
                     items: {
@@ -58231,6 +64693,53 @@ export const ProjectSeoKeywordSchema = {
             ],
             minimum: 1,
             maximum: 50
+        },
+        recommendation: {
+            type: 'object',
+            properties: {
+                recommended: {
+                    type: 'boolean'
+                },
+                reason: {
+                    type: 'string',
+                    enum: [
+                        'recommended',
+                        'needsAssessment',
+                        'medium',
+                        'low',
+                        'difficultyUnknown',
+                        'competition',
+                        'gainUnknown',
+                        'rankUnknown',
+                        'noGain',
+                        'smallGain'
+                    ]
+                }
+            },
+            required: [
+                'recommended',
+                'reason'
+            ]
+        },
+        contentPlan: {
+            type: 'object',
+            properties: {
+                gap: {
+                    type: 'boolean'
+                },
+                related: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 20000
+                    },
+                    maxItems: 2
+                }
+            },
+            required: [
+                'gap',
+                'related'
+            ]
         },
         difficulty: {
             type: [
@@ -58495,6 +65004,13 @@ export const ProjectSeoCompetitorSchema = {
         },
         source: {
             type: 'string'
+        },
+        relevance: {
+            type: 'string',
+            enum: [
+                'weak_match',
+                'same_site'
+            ]
         },
         rank: {
             type: [
@@ -58860,6 +65376,29 @@ export const ProjectSeoActionSchema = {
         },
         bodyDraft: {
             $ref: '#/components/schemas/ProjectSeoBodyDraft'
+        },
+        siteRank: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 5
+        },
+        priority: {
+            type: 'string',
+            enum: [
+                'high',
+                'low',
+                'suggestions'
+            ]
+        },
+        lever: {
+            type: 'string',
+            enum: [
+                'foundations',
+                'content',
+                'internal_links',
+                'authority',
+                'measurement'
+            ]
         },
         decision: {
             type: 'object',
@@ -59373,6 +65912,9 @@ export const ProjectSeoMetricSchema = {
                 'discover',
                 'googleNews'
             ]
+        },
+        derivedInsight: {
+            $ref: '#/components/schemas/SeoDerivedInsight'
         }
     },
     required: [
@@ -59418,6 +65960,88 @@ export const ProjectSeoPreviousPeriodSchema = {
         'value'
     ],
     additionalProperties: false
+} as const;
+
+export const SeoDerivedInsightSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'clicks_fell_position_held'
+            ]
+        },
+        previous: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'from',
+                'to'
+            ]
+        },
+        current: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'from',
+                'to'
+            ]
+        },
+        beforeClicks: {
+            type: 'number',
+            minimum: 0
+        },
+        afterClicks: {
+            type: 'number',
+            minimum: 0
+        },
+        beforeImpressions: {
+            type: 'number',
+            minimum: 0
+        },
+        afterImpressions: {
+            type: 'number',
+            minimum: 0
+        },
+        beforePosition: {
+            type: 'number'
+        },
+        afterPosition: {
+            type: 'number'
+        }
+    },
+    required: [
+        'kind',
+        'previous',
+        'current',
+        'beforeClicks',
+        'afterClicks',
+        'beforeImpressions',
+        'afterImpressions',
+        'beforePosition',
+        'afterPosition'
+    ]
 } as const;
 
 export const ProjectSeoSearchQueriesSchema = {
@@ -59864,6 +66488,9 @@ export const ProjectSeoIndexStatusSchema = {
                                 type: 'string',
                                 format: 'date-time',
                                 example: '2021-01-01T00:00:00.000Z'
+                            },
+                            derived: {
+                                $ref: '#/components/schemas/SeoDerivedIndexPage'
                             }
                         },
                         required: [
@@ -59878,6 +66505,114 @@ export const ProjectSeoIndexStatusSchema = {
     },
     required: [
         'pages'
+    ]
+} as const;
+
+export const SeoDerivedIndexPageSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'indexed',
+                'issue',
+                'review',
+                'expected_exclusion',
+                'unavailable'
+            ]
+        },
+        report: {
+            type: 'boolean'
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2000
+        },
+        suggestedFix: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 2000
+        },
+        evidence: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 2000
+            },
+            maxItems: 20
+        },
+        issue: {
+            type: 'object',
+            properties: {
+                code: {
+                    type: 'string',
+                    pattern: '^[a-z][A-Za-z]{1,39}$'
+                },
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                severity: {
+                    type: 'string',
+                    enum: [
+                        'critical',
+                        'major',
+                        'minor'
+                    ]
+                },
+                effort: {
+                    type: 'string',
+                    enum: [
+                        'low',
+                        'medium',
+                        'high'
+                    ]
+                },
+                expectedEffect: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 600
+                }
+            },
+            required: [
+                'code',
+                'title',
+                'action',
+                'severity',
+                'effort',
+                'expectedEffect'
+            ]
+        },
+        fine: {
+            type: 'boolean'
+        },
+        details: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 2000
+            },
+            maxItems: 20
+        }
+    },
+    required: [
+        'status',
+        'report',
+        'reason',
+        'suggestedFix',
+        'evidence',
+        'fine',
+        'details'
     ]
 } as const;
 
@@ -60060,6 +66795,92 @@ export const ProjectSeoIndexAssessedPageSchema = {
                 'expectedEffect'
             ],
             additionalProperties: false
+        },
+        inspection: {
+            type: 'object',
+            properties: {
+                verdict: {
+                    type: 'string',
+                    enum: [
+                        'PASS',
+                        'PARTIAL',
+                        'FAIL',
+                        'NEUTRAL',
+                        'VERDICT_UNSPECIFIED'
+                    ]
+                },
+                coverageState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 500
+                },
+                robotsTxtState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                },
+                lastCrawlTime: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time'
+                },
+                googleCanonical: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 2048
+                },
+                userCanonical: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 2048
+                },
+                indexingState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                },
+                pageFetchState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                }
+            },
+            required: [
+                'verdict',
+                'coverageState',
+                'robotsTxtState',
+                'lastCrawlTime',
+                'googleCanonical',
+                'userCanonical',
+                'indexingState',
+                'pageFetchState'
+            ],
+            additionalProperties: false
+        },
+        fine: {
+            type: 'boolean'
+        },
+        details: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 2000
+            },
+            maxItems: 20
         },
         taskId: {
             type: 'string'
@@ -60370,6 +67191,169 @@ export const ProjectSeoSiteEvidenceSchema = {
 export const ProjectSeoStrategySchema = {
     type: 'object',
     properties: {
+        rankingMarkets: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    countryCode: {
+                        type: 'string',
+                        pattern: '^[A-Z]{2}$'
+                    },
+                    languageCode: {
+                        type: 'string',
+                        pattern: '^[a-z]{2,3}$'
+                    },
+                    targeting: {
+                        type: 'string',
+                        enum: [
+                            'regional',
+                            'language',
+                            'unconfirmed'
+                        ]
+                    },
+                    visibility: {
+                        type: 'object',
+                        properties: {
+                            top10: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            next10: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            visits: {
+                                type: 'number',
+                                minimum: 0
+                            }
+                        }
+                    },
+                    rows: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                keyword: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 2048
+                                },
+                                intent: {
+                                    type: 'string',
+                                    enum: [
+                                        'informational',
+                                        'commercial',
+                                        'transactional',
+                                        'navigational'
+                                    ]
+                                },
+                                otherLanguage: {
+                                    type: 'boolean'
+                                },
+                                difficulty: {
+                                    type: 'number',
+                                    minimum: 0,
+                                    maximum: 100
+                                },
+                                formats: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        enum: [
+                                            'local_pack',
+                                            'shopping',
+                                            'video',
+                                            'featured_snippet',
+                                            'people_also_ask',
+                                            'ai_overview',
+                                            'images'
+                                        ]
+                                    },
+                                    maxItems: 7
+                                },
+                                demand: {
+                                    type: 'object',
+                                    properties: {
+                                        through: {
+                                            type: 'string',
+                                            pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+                                        },
+                                        previous: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        recent: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'through',
+                                        'previous',
+                                        'recent'
+                                    ]
+                                },
+                                primary: {
+                                    type: 'object',
+                                    properties: {
+                                        countryCode: {
+                                            type: 'string',
+                                            pattern: '^[A-Z]{2}$'
+                                        },
+                                        position: {
+                                            type: 'integer',
+                                            exclusiveMinimum: 0
+                                        },
+                                        volume: {
+                                            type: [
+                                                'number',
+                                                'null'
+                                            ],
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'countryCode',
+                                        'position',
+                                        'volume'
+                                    ]
+                                },
+                                position: {
+                                    type: 'number',
+                                    exclusiveMinimum: 0
+                                },
+                                volume: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ],
+                                    minimum: 0
+                                },
+                                url: {
+                                    type: 'string',
+                                    maxLength: 8192
+                                }
+                            },
+                            required: [
+                                'keyword',
+                                'position',
+                                'volume',
+                                'url'
+                            ]
+                        },
+                        maxItems: 100
+                    }
+                },
+                required: [
+                    'countryCode',
+                    'languageCode',
+                    'rows'
+                ]
+            },
+            minItems: 1,
+            maxItems: 2
+        },
         markets: {
             type: 'object',
             properties: {
@@ -60731,6 +67715,47 @@ export const ProjectSeoStrategySchema = {
             items: {
                 type: 'object',
                 properties: {
+                    otherRankings: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                pageUrl: {
+                                    type: 'string',
+                                    maxLength: 4096
+                                },
+                                keyword: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 20000
+                                },
+                                device: {
+                                    type: 'string',
+                                    enum: [
+                                        'mobile',
+                                        'desktop'
+                                    ]
+                                },
+                                rank: {
+                                    type: 'integer',
+                                    exclusiveMinimum: 0
+                                }
+                            },
+                            required: [
+                                'pageUrl',
+                                'keyword',
+                                'device',
+                                'rank'
+                            ]
+                        },
+                        maxItems: 2000
+                    },
+                    disputedIntent: {
+                        type: 'boolean',
+                        enum: [
+                            true
+                        ]
+                    },
                     lead: {
                         type: 'string',
                         maxLength: 20000
@@ -60860,6 +67885,58 @@ export const ProjectSeoStrategySchema = {
                         ],
                         maxLength: 20000
                     },
+                    priority: {
+                        type: 'string',
+                        enum: [
+                            'suggestions'
+                        ]
+                    },
+                    lever: {
+                        type: 'string',
+                        enum: [
+                            'foundations',
+                            'content',
+                            'internal_links',
+                            'authority',
+                            'measurement'
+                        ]
+                    },
+                    ease: {
+                        type: 'string',
+                        enum: [
+                            'easy',
+                            'medium',
+                            'hard'
+                        ]
+                    },
+                    easeReason: {
+                        type: 'string',
+                        enum: [
+                            'text',
+                            'self',
+                            'answer',
+                            'review',
+                            'mention',
+                            'author'
+                        ]
+                    },
+                    reads: {
+                        type: 'object',
+                        properties: {
+                            seen: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            total: {
+                                type: 'integer',
+                                minimum: 0
+                            }
+                        },
+                        required: [
+                            'seen',
+                            'total'
+                        ]
+                    },
                     place: {
                         type: 'object',
                         properties: {
@@ -60920,6 +67997,42 @@ export const ProjectSeoStrategySchema = {
                                         'null'
                                     ],
                                     maxLength: 100
+                                },
+                                ease: {
+                                    type: 'string',
+                                    enum: [
+                                        'easy',
+                                        'medium',
+                                        'hard'
+                                    ]
+                                },
+                                easeReason: {
+                                    type: 'string',
+                                    enum: [
+                                        'text',
+                                        'self',
+                                        'answer',
+                                        'review',
+                                        'mention',
+                                        'author'
+                                    ]
+                                },
+                                reads: {
+                                    type: 'object',
+                                    properties: {
+                                        seen: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'seen',
+                                        'total'
+                                    ]
                                 }
                             },
                             required: [
@@ -61472,6 +68585,64 @@ export const ProjectSeoSiteSpeedSchema = {
                                                 pageSpeed: {
                                                     type: 'object',
                                                     properties: {
+                                                        waterfall: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                requests: {
+                                                                    type: 'array',
+                                                                    items: {
+                                                                        type: 'object',
+                                                                        properties: {
+                                                                            startMs: {
+                                                                                type: 'number',
+                                                                                minimum: 0,
+                                                                                maximum: 3600000
+                                                                            },
+                                                                            endMs: {
+                                                                                type: 'number',
+                                                                                minimum: 0,
+                                                                                maximum: 3600000
+                                                                            },
+                                                                            resourceType: {
+                                                                                type: 'string',
+                                                                                enum: [
+                                                                                    'Document',
+                                                                                    'Stylesheet',
+                                                                                    'Image',
+                                                                                    'Media',
+                                                                                    'Font',
+                                                                                    'Script',
+                                                                                    'XHR',
+                                                                                    'Fetch',
+                                                                                    'Other'
+                                                                                ]
+                                                                            },
+                                                                            transferBytes: {
+                                                                                type: 'integer',
+                                                                                minimum: 0
+                                                                            }
+                                                                        },
+                                                                        required: [
+                                                                            'startMs',
+                                                                            'endMs',
+                                                                            'resourceType'
+                                                                        ],
+                                                                        additionalProperties: false
+                                                                    },
+                                                                    minItems: 1,
+                                                                    maxItems: 100
+                                                                },
+                                                                omitted: {
+                                                                    type: 'integer',
+                                                                    minimum: 0
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'requests',
+                                                                'omitted'
+                                                            ],
+                                                            additionalProperties: false
+                                                        },
                                                         scores: {
                                                             type: 'object',
                                                             properties: {
@@ -61736,6 +68907,286 @@ export const ProjectSeoSiteSpeedSchema = {
                                             ]
                                         }
                                     ]
+                                },
+                                verdict: {
+                                    type: 'object',
+                                    properties: {
+                                        verdict: {
+                                            type: 'string',
+                                            enum: [
+                                                'pass',
+                                                'over',
+                                                'unknown'
+                                            ]
+                                        },
+                                        source: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            enum: [
+                                                'field',
+                                                'fieldOrigin',
+                                                'fieldGroup',
+                                                'lab',
+                                                null
+                                            ]
+                                        },
+                                        vitals: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    metric: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'lcp',
+                                                            'inp',
+                                                            'cls'
+                                                        ]
+                                                    },
+                                                    value: {
+                                                        type: [
+                                                            'number',
+                                                            'null'
+                                                        ],
+                                                        minimum: 0
+                                                    },
+                                                    status: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'good',
+                                                            'needs_improvement',
+                                                            'poor',
+                                                            'too_little_data'
+                                                        ]
+                                                    },
+                                                    good: {
+                                                        type: 'number'
+                                                    },
+                                                    poor: {
+                                                        type: 'number'
+                                                    }
+                                                },
+                                                required: [
+                                                    'metric',
+                                                    'value',
+                                                    'status',
+                                                    'good',
+                                                    'poor'
+                                                ]
+                                            },
+                                            maxItems: 3
+                                        },
+                                        over: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                enum: [
+                                                    'lcp',
+                                                    'inp',
+                                                    'cls'
+                                                ]
+                                            },
+                                            maxItems: 3
+                                        },
+                                        worst: {
+                                            type: 'string',
+                                            enum: [
+                                                'good',
+                                                'needs_improvement',
+                                                'poor',
+                                                'too_little_data'
+                                            ]
+                                        },
+                                        trend: {
+                                            type: 'object',
+                                            properties: {
+                                                lcp: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'better',
+                                                        'worse',
+                                                        'steady'
+                                                    ]
+                                                },
+                                                inp: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'better',
+                                                        'worse',
+                                                        'steady'
+                                                    ]
+                                                },
+                                                cls: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'better',
+                                                        'worse',
+                                                        'steady'
+                                                    ]
+                                                }
+                                            }
+                                        }
+                                    },
+                                    required: [
+                                        'verdict',
+                                        'source',
+                                        'vitals',
+                                        'over',
+                                        'worst',
+                                        'trend'
+                                    ]
+                                },
+                                pageVerdict: {
+                                    type: 'object',
+                                    properties: {
+                                        verdict: {
+                                            type: 'string',
+                                            enum: [
+                                                'pass',
+                                                'over',
+                                                'unknown'
+                                            ]
+                                        },
+                                        over: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                enum: [
+                                                    'lcp',
+                                                    'inp',
+                                                    'cls'
+                                                ]
+                                            },
+                                            maxItems: 3
+                                        },
+                                        worst: {
+                                            type: 'string',
+                                            enum: [
+                                                'good',
+                                                'needs_improvement',
+                                                'poor',
+                                                'too_little_data'
+                                            ]
+                                        },
+                                        worstLcp: {
+                                            type: [
+                                                'number',
+                                                'null'
+                                            ],
+                                            minimum: 0
+                                        },
+                                        source: {
+                                            anyOf: [
+                                                {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'field',
+                                                        'fieldOrigin',
+                                                        'fieldGroup',
+                                                        'lab'
+                                                    ]
+                                                },
+                                                {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'mixed'
+                                                    ]
+                                                },
+                                                {
+                                                    type: 'null'
+                                                }
+                                            ]
+                                        },
+                                        passOn: {
+                                            type: [
+                                                'array',
+                                                'null'
+                                            ],
+                                            items: {
+                                                type: 'string',
+                                                enum: [
+                                                    'mobile',
+                                                    'desktop'
+                                                ]
+                                            },
+                                            maxItems: 2
+                                        },
+                                        trend: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            enum: [
+                                                'better',
+                                                'worse',
+                                                'steady',
+                                                null
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'verdict',
+                                        'over',
+                                        'worst',
+                                        'worstLcp',
+                                        'source',
+                                        'passOn',
+                                        'trend'
+                                    ]
+                                },
+                                recommendation: {
+                                    type: 'object',
+                                    properties: {
+                                        action: {
+                                            type: 'string',
+                                            enum: [
+                                                'fixLcp',
+                                                'retest'
+                                            ]
+                                        },
+                                        priority: {
+                                            type: 'string',
+                                            enum: [
+                                                'high',
+                                                'low',
+                                                'suggestion'
+                                            ]
+                                        },
+                                        labLcpMs: {
+                                            type: 'number',
+                                            minimum: 0
+                                        },
+                                        insight: {
+                                            type: [
+                                                'object',
+                                                'null'
+                                            ],
+                                            properties: {
+                                                detail: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 600
+                                                },
+                                                action: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 600
+                                                }
+                                            },
+                                            required: [
+                                                'detail',
+                                                'action'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'action',
+                                        'priority',
+                                        'labLcpMs',
+                                        'insight'
+                                    ]
                                 }
                             },
                             required: [
@@ -61747,6 +69198,104 @@ export const ProjectSeoSiteSpeedSchema = {
                             ]
                         },
                         maxItems: 2
+                    },
+                    verdict: {
+                        type: 'object',
+                        properties: {
+                            verdict: {
+                                type: 'string',
+                                enum: [
+                                    'pass',
+                                    'over',
+                                    'unknown'
+                                ]
+                            },
+                            over: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    enum: [
+                                        'lcp',
+                                        'inp',
+                                        'cls'
+                                    ]
+                                },
+                                maxItems: 3
+                            },
+                            worst: {
+                                type: 'string',
+                                enum: [
+                                    'good',
+                                    'needs_improvement',
+                                    'poor',
+                                    'too_little_data'
+                                ]
+                            },
+                            worstLcp: {
+                                type: [
+                                    'number',
+                                    'null'
+                                ],
+                                minimum: 0
+                            },
+                            source: {
+                                anyOf: [
+                                    {
+                                        type: 'string',
+                                        enum: [
+                                            'field',
+                                            'fieldOrigin',
+                                            'fieldGroup',
+                                            'lab'
+                                        ]
+                                    },
+                                    {
+                                        type: 'string',
+                                        enum: [
+                                            'mixed'
+                                        ]
+                                    },
+                                    {
+                                        type: 'null'
+                                    }
+                                ]
+                            },
+                            passOn: {
+                                type: [
+                                    'array',
+                                    'null'
+                                ],
+                                items: {
+                                    type: 'string',
+                                    enum: [
+                                        'mobile',
+                                        'desktop'
+                                    ]
+                                },
+                                maxItems: 2
+                            },
+                            trend: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                enum: [
+                                    'better',
+                                    'worse',
+                                    'steady',
+                                    null
+                                ]
+                            }
+                        },
+                        required: [
+                            'verdict',
+                            'over',
+                            'worst',
+                            'worstLcp',
+                            'source',
+                            'passOn',
+                            'trend'
+                        ]
                     }
                 },
                 required: [
@@ -61776,6 +69325,15 @@ export const ProjectSeoSiteSpeedSchema = {
                         'quota',
                         'other'
                     ]
+                },
+                pages: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    maxItems: 50
                 }
             },
             required: [
@@ -61796,6 +69354,568 @@ export const ProjectSeoSiteSpeedSchema = {
     required: [
         'rows',
         'dropped',
+        'observationId',
+        'observedAt'
+    ]
+} as const;
+
+export const ProjectSeoSiteSearchConsoleSchema = {
+    type: 'object',
+    properties: {
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        indexCoverage: {
+            type: 'object',
+            properties: {
+                property: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 500
+                },
+                batch: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                batches: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                total: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                counts: {
+                    type: 'object',
+                    additionalProperties: {
+                        type: 'integer',
+                        minimum: 0
+                    }
+                },
+                rows: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            url: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            },
+                            verdict: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            coverageState: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            lastCrawlTime: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                format: 'date-time'
+                            },
+                            googleCanonical: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2048
+                            },
+                            userCanonical: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2048
+                            },
+                            indexingState: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            robotsTxtState: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            pageFetchState: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            status: {
+                                type: 'string',
+                                enum: [
+                                    'indexed',
+                                    'issue',
+                                    'review',
+                                    'expected_exclusion',
+                                    'unavailable'
+                                ]
+                            }
+                        },
+                        required: [
+                            'url',
+                            'verdict',
+                            'coverageState',
+                            'lastCrawlTime',
+                            'googleCanonical',
+                            'userCanonical'
+                        ]
+                    },
+                    maxItems: 2000
+                },
+                coverage: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 2000
+                    },
+                    maxItems: 50
+                },
+                action: {
+                    type: 'object',
+                    properties: {
+                        id: {
+                            type: 'string',
+                            pattern: '^index-coverage:[A-Za-z]{1,100}$'
+                        },
+                        scope: {
+                            type: 'string',
+                            enum: [
+                                'site'
+                            ]
+                        },
+                        code: {
+                            type: 'string',
+                            maxLength: 100
+                        },
+                        title: {
+                            type: 'string',
+                            maxLength: 2000
+                        },
+                        action: {
+                            type: 'string',
+                            maxLength: 2000
+                        },
+                        severity: {
+                            type: 'string',
+                            enum: [
+                                'critical',
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        effort: {
+                            type: 'string',
+                            enum: [
+                                'low',
+                                'medium',
+                                'high'
+                            ]
+                        },
+                        expectedEffect: {
+                            type: 'string',
+                            maxLength: 2000
+                        },
+                        why: {
+                            type: 'string',
+                            maxLength: 2000
+                        },
+                        steps: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                maxLength: 2000
+                            },
+                            maxItems: 20
+                        },
+                        urls: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    url: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    coverageState: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 500
+                                    },
+                                    lastCrawlTime: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        format: 'date-time'
+                                    }
+                                },
+                                required: [
+                                    'url',
+                                    'coverageState',
+                                    'lastCrawlTime'
+                                ]
+                            },
+                            minItems: 1,
+                            maxItems: 2000
+                        },
+                        taskId: {
+                            type: [
+                                'string',
+                                'null'
+                            ]
+                        },
+                        status: {
+                            type: 'string',
+                            enum: [
+                                'recommended',
+                                'task_created',
+                                'implemented'
+                            ]
+                        }
+                    },
+                    required: [
+                        'id',
+                        'scope',
+                        'code',
+                        'title',
+                        'action',
+                        'severity',
+                        'effort',
+                        'expectedEffect',
+                        'why',
+                        'steps',
+                        'urls',
+                        'taskId',
+                        'status'
+                    ]
+                }
+            },
+            required: [
+                'property',
+                'batch',
+                'batches',
+                'total',
+                'counts',
+                'rows',
+                'coverage'
+            ]
+        },
+        refreshQueue: {
+            type: 'object',
+            properties: {
+                before: {
+                    type: 'object',
+                    properties: {
+                        first: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        last: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'first',
+                        'last'
+                    ]
+                },
+                after: {
+                    type: 'object',
+                    properties: {
+                        first: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        last: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'first',
+                        'last'
+                    ]
+                },
+                yearBefore: {
+                    type: 'object',
+                    properties: {
+                        first: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        last: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'first',
+                        'last'
+                    ]
+                },
+                yearAfter: {
+                    type: 'object',
+                    properties: {
+                        first: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        last: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'first',
+                        'last'
+                    ]
+                },
+                rows: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            url: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            },
+                            clicks: {
+                                type: 'object',
+                                properties: {
+                                    before: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    after: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    yearBefore: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    yearAfter: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'before',
+                                    'after',
+                                    'yearBefore',
+                                    'yearAfter'
+                                ]
+                            },
+                            impressions: {
+                                type: 'object',
+                                properties: {
+                                    before: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    after: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'before',
+                                    'after'
+                                ]
+                            },
+                            position: {
+                                type: 'object',
+                                properties: {
+                                    before: {
+                                        type: [
+                                            'number',
+                                            'null'
+                                        ]
+                                    },
+                                    after: {
+                                        type: [
+                                            'number',
+                                            'null'
+                                        ]
+                                    }
+                                },
+                                required: [
+                                    'before',
+                                    'after'
+                                ]
+                            },
+                            cause: {
+                                type: 'string',
+                                enum: [
+                                    'fewer impressions',
+                                    'lower position',
+                                    'fewer clicks per impression'
+                                ]
+                            },
+                            explanations: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    maxLength: 2000
+                                },
+                                maxItems: 20
+                            },
+                            step: {
+                                type: 'string',
+                                maxLength: 2000
+                            }
+                        },
+                        required: [
+                            'url',
+                            'clicks',
+                            'impressions',
+                            'position',
+                            'cause',
+                            'explanations',
+                            'step'
+                        ]
+                    },
+                    maxItems: 50
+                },
+                coverage: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 2000
+                    },
+                    maxItems: 50
+                }
+            },
+            required: [
+                'before',
+                'after',
+                'yearBefore',
+                'yearAfter',
+                'rows',
+                'coverage'
+            ]
+        },
+        cannibalization: {
+            type: 'object',
+            properties: {
+                period: {
+                    type: 'object',
+                    properties: {
+                        first: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        last: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'first',
+                        'last'
+                    ]
+                },
+                queries: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            query: {
+                                type: 'string',
+                                maxLength: 500
+                            },
+                            impressions: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            pages: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        url: {
+                                            type: 'string',
+                                            maxLength: 4096,
+                                            format: 'uri'
+                                        },
+                                        clicks: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        impressions: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        share: {
+                                            type: 'number',
+                                            minimum: 0,
+                                            maximum: 1
+                                        }
+                                    },
+                                    required: [
+                                        'url',
+                                        'clicks',
+                                        'impressions',
+                                        'share'
+                                    ]
+                                },
+                                maxItems: 50
+                            }
+                        },
+                        required: [
+                            'query',
+                            'impressions',
+                            'pages'
+                        ]
+                    },
+                    maxItems: 50
+                },
+                coverage: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 2000
+                    },
+                    maxItems: 50
+                }
+            },
+            required: [
+                'period',
+                'queries',
+                'coverage'
+            ]
+        }
+    },
+    required: [
         'observationId',
         'observedAt'
     ]
@@ -62147,6 +70267,75 @@ export const ProjectSeoRunSchema = {
         },
         runDiff: {
             $ref: '#/components/schemas/ProjectSeoRunDiff'
+        },
+        recheck: {
+            type: 'object',
+            properties: {
+                baselineId: {
+                    type: 'string',
+                    minLength: 1
+                },
+                baselineAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                actions: {
+                    type: 'object',
+                    properties: {
+                        passed: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        stillOpen: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        unverified: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        partial: {
+                            type: 'integer',
+                            minimum: 0
+                        }
+                    },
+                    required: [
+                        'passed',
+                        'stillOpen',
+                        'unverified',
+                        'partial'
+                    ]
+                },
+                findings: {
+                    type: 'object',
+                    properties: {
+                        passed: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        stillOpen: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        unverified: {
+                            type: 'integer',
+                            minimum: 0
+                        }
+                    },
+                    required: [
+                        'passed',
+                        'stillOpen',
+                        'unverified'
+                    ]
+                }
+            },
+            required: [
+                'baselineId',
+                'baselineAt',
+                'actions',
+                'findings'
+            ]
         },
         batchPageCheck: {
             type: 'boolean',
@@ -62816,6 +71005,43 @@ export const ProjectSeoActiveCheckSchema = {
         },
         needsAttention: {
             type: 'boolean'
+        },
+        progress: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                stage: {
+                    type: 'string',
+                    enum: [
+                        'reading',
+                        'search',
+                        'review',
+                        'site',
+                        'competition',
+                        'opportunities',
+                        'plan',
+                        'report',
+                        'delivery'
+                    ]
+                },
+                percent: {
+                    type: 'integer',
+                    minimum: 1,
+                    maximum: 99
+                },
+                estimatedFinishAt: {
+                    type: 'string',
+                    format: 'date-time'
+                }
+            },
+            required: [
+                'stage',
+                'percent',
+                'estimatedFinishAt'
+            ],
+            additionalProperties: false
         }
     },
     required: [
@@ -62902,6 +71128,10 @@ export const ProjectSeoMonitorSchema = {
         },
         maxProviderCalls: {
             type: 'integer'
+        },
+        minimumCredits: {
+            type: 'integer',
+            exclusiveMinimum: 0
         },
         isOwner: {
             type: 'boolean'
@@ -63518,47 +71748,124 @@ export const RequestProjectSeoAnalysisRequestSchema = {
             ]
         },
         fullAuditPrice: {
-            type: 'object',
-            properties: {
-                kind: {
-                    type: 'string',
-                    enum: [
-                        'cost_plus'
-                    ]
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        kind: {
+                            type: 'string',
+                            enum: [
+                                'cost_plus'
+                            ]
+                        },
+                        version: {
+                            type: 'number',
+                            enum: [
+                                1
+                            ]
+                        },
+                        minimumCredits: {
+                            type: 'number',
+                            enum: [
+                                750
+                            ]
+                        },
+                        markupPercent: {
+                            type: 'number',
+                            enum: [
+                                50
+                            ]
+                        },
+                        maxCredits: {
+                            type: 'number',
+                            enum: [
+                                750
+                            ]
+                        }
+                    },
+                    required: [
+                        'kind',
+                        'version',
+                        'minimumCredits',
+                        'markupPercent'
+                    ],
+                    additionalProperties: false
                 },
-                version: {
-                    type: 'number',
-                    enum: [
-                        1
-                    ]
-                },
-                minimumCredits: {
-                    type: 'number',
-                    enum: [
-                        750
-                    ]
-                },
-                markupPercent: {
-                    type: 'number',
-                    enum: [
-                        50
-                    ]
-                },
-                maxCredits: {
-                    type: 'number',
-                    enum: [
-                        750
-                    ]
+                {
+                    type: 'object',
+                    properties: {
+                        kind: {
+                            type: 'string',
+                            enum: [
+                                'cost_plus'
+                            ]
+                        },
+                        version: {
+                            type: 'number',
+                            enum: [
+                                2
+                            ]
+                        },
+                        minimumCredits: {
+                            type: 'number',
+                            enum: [
+                                750
+                            ]
+                        },
+                        markupPercent: {
+                            type: 'number',
+                            enum: [
+                                50
+                            ]
+                        },
+                        maxCredits: {
+                            type: 'number',
+                            enum: [
+                                750
+                            ]
+                        },
+                        marketMinimumCredits: {
+                            type: 'number',
+                            enum: [
+                                500
+                            ]
+                        },
+                        markets: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    countryCode: {
+                                        type: 'string',
+                                        pattern: '^[A-Z]{2}$'
+                                    },
+                                    languageCode: {
+                                        type: 'string',
+                                        pattern: '^[a-z]{2}$'
+                                    }
+                                },
+                                required: [
+                                    'countryCode',
+                                    'languageCode'
+                                ],
+                                additionalProperties: false
+                            },
+                            minItems: 1,
+                            maxItems: 2
+                        }
+                    },
+                    required: [
+                        'kind',
+                        'version',
+                        'minimumCredits',
+                        'markupPercent',
+                        'marketMinimumCredits',
+                        'markets'
+                    ],
+                    additionalProperties: false
                 }
-            },
-            required: [
-                'kind',
-                'version',
-                'minimumCredits',
-                'markupPercent'
             ],
-            additionalProperties: false,
-            description: 'Required for `kind: "audit_full"`: `{kind: "cost_plus", version: 1, minimumCredits: 750, markupPercent: 50}`. The audit costs its provider cost plus 50%, at least 750 credits. It has no credit cap: `fullAuditLimits.usd` bounds the provider cost. Leave out `maxCredits`. Confirm the price with the person first.'
+            description: 'Required for `kind: "audit_full"`: `{kind: "cost_plus", version: 1, minimumCredits: 750, markupPercent: 50}`. The audit costs its provider cost plus 50%, at least 750 credits. It has no credit cap: `fullAuditLimits.usd` bounds the provider cost. Leave out `maxCredits`. For a single focus audit only, version 2 additionally requires marketMinimumCredits 500 and markets (up to two distinct additional countryCode and languageCode pairs). Each delivered market costs at least 500 credits or its verified cost plus 50%, whichever is higher. Confirm the price with the person first.'
         },
         searchConsolePropertyId: {
             type: 'string',
@@ -63589,10 +71896,17 @@ export const RequestProjectSeoAnalysisRequestSchema = {
                 true
             ]
         },
+        requireAnalytics: {
+            type: 'boolean',
+            enum: [
+                true
+            ],
+            description: 'Require a verified analyticsPropertyId before creating this full audit or monitor. Existing scheduled runs keep their approved scope.'
+        },
         analyticsPropertyId: {
             type: 'string',
             pattern: '^properties\\/[1-9]\\d{0,19}$',
-            description: 'The GA4 property a full audit may also read. Optional: without a GA4 connection, with a property the owner cannot read, or when one test read fails, the audit runs without Google Analytics.'
+            description: 'The GA4 property a full audit may also read. Unless requireAnalytics is set, the audit can run without Analytics if verification fails.'
         },
         publicSitemapUrl: {
             type: 'string',
@@ -63672,6 +71986,30 @@ export const RequestProjectSeoAnalysisRequestSchema = {
                         'read',
                         'none',
                         null
+                    ]
+                },
+                secondaryAction: {
+                    anyOf: [
+                        {
+                            type: 'string',
+                            enum: [
+                                'sign up',
+                                'buy',
+                                'contact sales',
+                                'book',
+                                'subscribe',
+                                'download',
+                                'call',
+                                'visit',
+                                'read'
+                            ]
+                        },
+                        {
+                            type: 'string',
+                            enum: [
+                                'newsletter'
+                            ]
+                        }
                     ]
                 }
             },
@@ -64648,6 +72986,30 @@ export const SeoAuditBriefSchema = {
                             null
                         ]
                     },
+                    secondaryAction: {
+                        anyOf: [
+                            {
+                                type: 'string',
+                                enum: [
+                                    'sign up',
+                                    'buy',
+                                    'contact sales',
+                                    'book',
+                                    'subscribe',
+                                    'download',
+                                    'call',
+                                    'visit',
+                                    'read'
+                                ]
+                            },
+                            {
+                                type: 'string',
+                                enum: [
+                                    'newsletter'
+                                ]
+                            }
+                        ]
+                    },
                     completionEvent: {
                         type: 'string',
                         pattern: '^[A-Za-z][A-Za-z0-9_]{0,39}$'
@@ -65159,6 +73521,30 @@ export const SaveSeoAuditBriefRequestSchema = {
                             null
                         ]
                     },
+                    secondaryAction: {
+                        anyOf: [
+                            {
+                                type: 'string',
+                                enum: [
+                                    'sign up',
+                                    'buy',
+                                    'contact sales',
+                                    'book',
+                                    'subscribe',
+                                    'download',
+                                    'call',
+                                    'visit',
+                                    'read'
+                                ]
+                            },
+                            {
+                                type: 'string',
+                                enum: [
+                                    'newsletter'
+                                ]
+                            }
+                        ]
+                    },
                     completionEvent: {
                         type: 'string',
                         pattern: '^[A-Za-z][A-Za-z0-9_]{0,39}$'
@@ -65220,6 +73606,164 @@ export const SeoBriefSuggestionSchema = {
                 'none',
                 null
             ]
+        },
+        role: {
+            type: 'string',
+            enum: [
+                'guide',
+                'product',
+                'pricing',
+                'support',
+                'comparison',
+                'other'
+            ]
+        },
+        objective: {
+            type: 'string',
+            enum: [
+                'sales',
+                'traffic',
+                'support'
+            ]
+        },
+        audience: {
+            type: 'string',
+            maxLength: 120
+        },
+        sitemapUrl: {
+            type: 'string',
+            maxLength: 2048,
+            format: 'uri'
+        },
+        primaryLocale: {
+            type: 'string'
+        },
+        marketOutcomes: {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'sign up',
+                        'buy',
+                        'contact sales',
+                        'book',
+                        'subscribe',
+                        'download',
+                        'call',
+                        'visit',
+                        'read',
+                        'none'
+                    ]
+                },
+                propertyId: {
+                    type: 'string'
+                },
+                from: {
+                    type: 'string'
+                },
+                to: {
+                    type: 'string'
+                },
+                countries: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            countryCode: {
+                                type: 'string',
+                                pattern: '^[A-Z]{2}$'
+                            },
+                            count: {
+                                type: 'integer',
+                                minimum: 3
+                            }
+                        },
+                        required: [
+                            'countryCode',
+                            'count'
+                        ],
+                        additionalProperties: false
+                    },
+                    maxItems: 32
+                }
+            },
+            required: [
+                'action',
+                'propertyId',
+                'from',
+                'to',
+                'countries'
+            ],
+            additionalProperties: false
+        },
+        marketAdvice: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    countryCode: {
+                        type: 'string'
+                    },
+                    languageCode: {
+                        type: 'string'
+                    },
+                    reason: {
+                        type: 'string',
+                        enum: [
+                            'shipping',
+                            'regional',
+                            'traffic'
+                        ]
+                    }
+                },
+                required: [
+                    'countryCode',
+                    'languageCode',
+                    'reason'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 12
+        },
+        shippingCountries: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^[A-Z]{2}$'
+            },
+            maxItems: 32
+        },
+        alternatePages: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    locale: {
+                        type: 'string',
+                        pattern: '^[a-z]{2}(-[A-Z]{2})?$'
+                    },
+                    url: {
+                        type: 'string',
+                        maxLength: 2048,
+                        format: 'uri'
+                    }
+                },
+                required: [
+                    'locale',
+                    'url'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 12
+        },
+        locales: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^[a-z]{2}(-[A-Z]{2})?$'
+            },
+            maxItems: 12
         }
     },
     required: [
@@ -66001,6 +74545,1919 @@ export const DisconnectSeoConnectionResponseSchema = {
     ]
 } as const;
 
+export const SeoDerivedClaimSchema = {
+    type: 'object',
+    properties: {
+        claimId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        claimedUntil: {
+            type: 'string',
+            format: 'date-time'
+        },
+        input: {
+            oneOf: [
+                {
+                    $ref: '#/components/schemas/SeoDerivedSearchConsoleInput'
+                },
+                {
+                    $ref: '#/components/schemas/SeoDerivedAuditDiscoveryInput'
+                },
+                {
+                    $ref: '#/components/schemas/SeoDerivedSiteEvidenceInput'
+                },
+                {
+                    $ref: '#/components/schemas/SeoDerivedIndexInput'
+                },
+                {
+                    $ref: '#/components/schemas/SeoDerivedGa4FollowupInput'
+                }
+            ],
+            discriminator: {
+                propertyName: 'feed',
+                mapping: {
+                    search_console: '#/components/schemas/SeoDerivedSearchConsoleInput',
+                    audit_discovery: '#/components/schemas/SeoDerivedAuditDiscoveryInput',
+                    site_evidence: '#/components/schemas/SeoDerivedSiteEvidenceInput',
+                    index_inspection: '#/components/schemas/SeoDerivedIndexInput',
+                    ga4_followup: '#/components/schemas/SeoDerivedGa4FollowupInput'
+                }
+            }
+        }
+    },
+    required: [
+        'claimId',
+        'claimedUntil',
+        'input'
+    ]
+} as const;
+
+export const SeoDerivedSearchConsoleInputSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived-input/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'search_console'
+            ]
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        property: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500
+        },
+        from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        timeZone: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 100
+        },
+        searchType: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 40
+        },
+        observedAt: {
+            type: 'string',
+            maxLength: 64
+        },
+        coverage: {
+            type: 'string',
+            enum: [
+                'complete',
+                'partial',
+                'unavailable'
+            ]
+        },
+        lostData: {
+            type: 'boolean'
+        },
+        rows: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    query: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2048
+                    },
+                    pageUrl: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    clicks: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    impressions: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    averagePosition: {
+                        type: 'number',
+                        minimum: 1
+                    }
+                },
+                required: [
+                    'query',
+                    'pageUrl',
+                    'clicks',
+                    'impressions',
+                    'averagePosition'
+                ],
+                additionalProperties: {}
+            },
+            maxItems: 250
+        },
+        daily: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    date: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    },
+                    clicks: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    impressions: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    position: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'date',
+                    'clicks',
+                    'impressions',
+                    'position'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 400
+        },
+        brandNames: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 200
+            },
+            maxItems: 20
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'derivationId',
+        'property',
+        'from',
+        'to',
+        'timeZone',
+        'observedAt',
+        'coverage',
+        'lostData',
+        'rows'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoDerivedAuditDiscoveryInputSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived-input/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'audit_discovery'
+            ]
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        property: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500
+        },
+        observedAt: {
+            type: 'string',
+            maxLength: 64
+        },
+        period: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'from',
+                'to'
+            ],
+            additionalProperties: false
+        },
+        recent: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'from',
+                'to'
+            ],
+            additionalProperties: false
+        },
+        previous: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'from',
+                'to'
+            ],
+            additionalProperties: false
+        },
+        pages: {
+            type: 'object',
+            properties: {
+                period: {
+                    type: 'object',
+                    properties: {
+                        rows: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    pageUrl: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    }
+                                },
+                                required: [
+                                    'pageUrl',
+                                    'clicks',
+                                    'impressions'
+                                ],
+                                additionalProperties: false
+                            },
+                            maxItems: 5000
+                        },
+                        truncated: {
+                            type: 'boolean'
+                        }
+                    },
+                    required: [
+                        'rows',
+                        'truncated'
+                    ],
+                    additionalProperties: false
+                },
+                recent: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
+                    properties: {
+                        rows: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    pageUrl: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    }
+                                },
+                                required: [
+                                    'pageUrl',
+                                    'clicks',
+                                    'impressions'
+                                ],
+                                additionalProperties: false
+                            },
+                            maxItems: 5000
+                        },
+                        truncated: {
+                            type: 'boolean'
+                        }
+                    },
+                    required: [
+                        'rows',
+                        'truncated'
+                    ],
+                    additionalProperties: false
+                },
+                previous: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
+                    properties: {
+                        rows: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    pageUrl: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    }
+                                },
+                                required: [
+                                    'pageUrl',
+                                    'clicks',
+                                    'impressions'
+                                ],
+                                additionalProperties: false
+                            },
+                            maxItems: 5000
+                        },
+                        truncated: {
+                            type: 'boolean'
+                        }
+                    },
+                    required: [
+                        'rows',
+                        'truncated'
+                    ],
+                    additionalProperties: false
+                }
+            },
+            required: [
+                'period',
+                'recent',
+                'previous'
+            ],
+            additionalProperties: false
+        },
+        queries: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                rows: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            query: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 2048
+                            },
+                            pageUrl: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            },
+                            clicks: {
+                                type: 'number',
+                                minimum: 0
+                            },
+                            impressions: {
+                                type: 'number',
+                                minimum: 0
+                            },
+                            averagePosition: {
+                                type: 'number',
+                                minimum: 1
+                            }
+                        },
+                        required: [
+                            'query',
+                            'pageUrl',
+                            'clicks',
+                            'impressions',
+                            'averagePosition'
+                        ],
+                        additionalProperties: {}
+                    },
+                    maxItems: 5000
+                },
+                truncated: {
+                    type: 'boolean'
+                }
+            },
+            required: [
+                'rows',
+                'truncated'
+            ],
+            additionalProperties: false
+        },
+        brandNames: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 200
+            },
+            maxItems: 20
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'derivationId',
+        'property',
+        'observedAt',
+        'period',
+        'recent',
+        'previous',
+        'pages',
+        'queries'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoDerivedSiteEvidenceInputSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived-input/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'site_evidence'
+            ]
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'
+        },
+        complete: {
+            type: 'boolean'
+        },
+        sampledPages: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 4096,
+                format: 'uri'
+            },
+            maxItems: 10
+        },
+        targets: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    targetUrl: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    donorUrls: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            maxLength: 4096,
+                            format: 'uri'
+                        },
+                        maxItems: 10
+                    },
+                    contentDonorUrls: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            maxLength: 4096,
+                            format: 'uri'
+                        },
+                        maxItems: 10
+                    },
+                    sitemapUrls: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            maxLength: 4096,
+                            format: 'uri'
+                        },
+                        maxItems: 100
+                    },
+                    response: {
+                        type: 'object',
+                        properties: {
+                            status: {
+                                type: 'integer',
+                                minimum: 100,
+                                maximum: 599
+                            },
+                            finalUrl: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            },
+                            declaredCanonical: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            }
+                        },
+                        required: [
+                            'status'
+                        ],
+                        additionalProperties: false
+                    },
+                    google: {
+                        type: 'object',
+                        properties: {
+                            verdict: {
+                                type: 'string',
+                                enum: [
+                                    'PASS',
+                                    'PARTIAL',
+                                    'FAIL',
+                                    'NEUTRAL',
+                                    'VERDICT_UNSPECIFIED'
+                                ]
+                            },
+                            coverageState: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            googleCanonical: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2048
+                            }
+                        },
+                        required: [
+                            'verdict',
+                            'coverageState',
+                            'googleCanonical'
+                        ],
+                        additionalProperties: false
+                    },
+                    earlier: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                at: {
+                                    type: 'string',
+                                    pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'
+                                },
+                                donorUrls: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    maxItems: 10
+                                }
+                            },
+                            required: [
+                                'at',
+                                'donorUrls'
+                            ],
+                            additionalProperties: false
+                        },
+                        maxItems: 20
+                    }
+                },
+                required: [
+                    'targetUrl',
+                    'donorUrls',
+                    'contentDonorUrls',
+                    'sitemapUrls'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 10
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'derivationId',
+        'observedAt',
+        'complete',
+        'sampledPages',
+        'targets'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoDerivedIndexInputSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived-input/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'index_inspection'
+            ]
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string',
+            maxLength: 64
+        },
+        pages: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    pageUrl: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    verdict: {
+                        type: 'string',
+                        enum: [
+                            'PASS',
+                            'PARTIAL',
+                            'FAIL',
+                            'NEUTRAL',
+                            'VERDICT_UNSPECIFIED'
+                        ]
+                    },
+                    coverageState: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 500
+                    },
+                    indexingState: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 500
+                    },
+                    robotsTxtState: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 500
+                    },
+                    lastCrawlTime: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        format: 'date-time'
+                    },
+                    googleCanonical: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 2048
+                    },
+                    userCanonical: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 2048
+                    }
+                },
+                required: [
+                    'pageUrl',
+                    'verdict',
+                    'coverageState',
+                    'lastCrawlTime',
+                    'googleCanonical',
+                    'userCanonical'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 10
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'derivationId',
+        'observedAt',
+        'pages'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoDerivedGa4FollowupInputSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived-input/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'ga4_followup'
+            ]
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string',
+            maxLength: 64
+        },
+        pageUrl: {
+            type: 'string',
+            maxLength: 4096,
+            format: 'uri'
+        },
+        samples: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    observationId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    observedAt: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'
+                    },
+                    from: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    },
+                    to: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    },
+                    timeZone: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 64
+                    },
+                    dataset: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 1000
+                    },
+                    sessions: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    engagementSeconds: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    purchases: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    signups: {
+                        type: 'integer',
+                        minimum: 0
+                    }
+                },
+                required: [
+                    'observationId',
+                    'observedAt',
+                    'from',
+                    'to',
+                    'timeZone',
+                    'dataset',
+                    'sessions',
+                    'engagementSeconds'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 100
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'derivationId',
+        'observedAt',
+        'pageUrl',
+        'samples'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoDerivedClaimRequestSchema = {
+    type: 'object',
+    properties: {
+        feeds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 64
+            },
+            minItems: 1,
+            maxItems: 20
+        }
+    },
+    required: [
+        'feeds'
+    ]
+} as const;
+
+export const SeoDerivedReceiptSchema = {
+    type: 'object',
+    properties: {
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'search_console',
+                'audit_discovery',
+                'site_evidence',
+                'index_inspection',
+                'ga4_followup'
+            ]
+        },
+        state: {
+            type: 'string',
+            enum: [
+                'derived'
+            ]
+        }
+    },
+    required: [
+        'derivationId',
+        'feed',
+        'state'
+    ]
+} as const;
+
+export const SeoDerivedSearchConsoleResultSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'search_console'
+            ]
+        },
+        rulesVersion: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string'
+        },
+        minImpressions: {
+            type: 'number',
+            minimum: 0
+        },
+        opportunities: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        pattern: '^gsc:query:[0-9a-f]{16}$'
+                    },
+                    aliasIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            pattern: '^gsc:query:[0-9a-f]{16}$'
+                        },
+                        maxItems: 250
+                    },
+                    kind: {
+                        type: 'string',
+                        enum: [
+                            'opportunity'
+                        ]
+                    },
+                    rule: {
+                        type: 'string',
+                        enum: [
+                            'snippet_review',
+                            'striking_distance'
+                        ]
+                    },
+                    pageUrl: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    query: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2048
+                    },
+                    position: {
+                        type: 'number'
+                    },
+                    impressions: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    clicks: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    findingIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        },
+                        maxItems: 0
+                    },
+                    title: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 4000
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 8000
+                    },
+                    effort: {
+                        type: 'string',
+                        enum: [
+                            'low',
+                            'medium'
+                        ]
+                    },
+                    expectedEffect: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 4000
+                    },
+                    edit: {
+                        type: 'null'
+                    },
+                    evidence: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            maxLength: 8000
+                        },
+                        maxItems: 20
+                    }
+                },
+                required: [
+                    'id',
+                    'aliasIds',
+                    'kind',
+                    'rule',
+                    'pageUrl',
+                    'query',
+                    'position',
+                    'impressions',
+                    'clicks',
+                    'findingIds',
+                    'title',
+                    'why',
+                    'effort',
+                    'expectedEffect',
+                    'edit',
+                    'evidence'
+                ]
+            },
+            maxItems: 10
+        },
+        insight: {
+            $ref: '#/components/schemas/SeoDerivedInsight'
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'rulesVersion',
+        'derivationId',
+        'observedAt',
+        'minImpressions',
+        'opportunities',
+        'insight'
+    ],
+    additionalProperties: {}
+} as const;
+
+export const SeoDerivedAuditDiscoveryResultSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'audit_discovery'
+            ]
+        },
+        rulesVersion: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string'
+        },
+        minImpressions: {
+            type: 'number',
+            minimum: 0
+        },
+        discovery: {
+            type: 'object',
+            properties: {
+                recent: {
+                    type: 'object',
+                    properties: {
+                        from: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        to: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'from',
+                        'to'
+                    ]
+                },
+                previous: {
+                    type: 'object',
+                    properties: {
+                        from: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        to: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'from',
+                        'to'
+                    ]
+                },
+                limited: {
+                    type: 'boolean'
+                },
+                comparisonIncomplete: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                },
+                topClickedPages: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            clicks: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            impressions: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            pageUrl: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            }
+                        },
+                        required: [
+                            'clicks',
+                            'impressions',
+                            'pageUrl'
+                        ]
+                    },
+                    maxItems: 5
+                },
+                pages: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            pageUrl: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            },
+                            reason: {
+                                type: 'string',
+                                enum: [
+                                    'lostClicks',
+                                    'gainingImpressions',
+                                    'lowCtr'
+                                ]
+                            },
+                            totals: {
+                                type: 'object',
+                                properties: {
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'clicks',
+                                    'impressions'
+                                ]
+                            },
+                            recent: {
+                                type: 'object',
+                                properties: {
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'clicks',
+                                    'impressions'
+                                ]
+                            },
+                            previous: {
+                                type: 'object',
+                                properties: {
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'clicks',
+                                    'impressions'
+                                ]
+                            },
+                            query: {
+                                type: [
+                                    'object',
+                                    'null'
+                                ],
+                                properties: {
+                                    query: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 2048
+                                    },
+                                    pageUrl: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    clicks: {
+                                        type: 'number',
+                                        minimum: 0
+                                    },
+                                    impressions: {
+                                        type: 'number',
+                                        minimum: 0
+                                    },
+                                    ctr: {
+                                        type: 'number',
+                                        minimum: 0,
+                                        maximum: 1
+                                    },
+                                    averagePosition: {
+                                        type: 'number',
+                                        minimum: 1
+                                    }
+                                },
+                                required: [
+                                    'query',
+                                    'pageUrl',
+                                    'clicks',
+                                    'impressions',
+                                    'ctr',
+                                    'averagePosition'
+                                ]
+                            },
+                            queryUnavailable: {
+                                type: 'boolean',
+                                enum: [
+                                    true
+                                ]
+                            },
+                            expectedEffect: {
+                                type: 'string',
+                                maxLength: 2500
+                            },
+                            suggestion: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2500
+                            }
+                        },
+                        required: [
+                            'pageUrl',
+                            'reason',
+                            'totals',
+                            'recent',
+                            'previous',
+                            'query',
+                            'suggestion'
+                        ]
+                    },
+                    maxItems: 5
+                }
+            },
+            required: [
+                'recent',
+                'previous',
+                'limited',
+                'pages'
+            ]
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'rulesVersion',
+        'derivationId',
+        'observedAt',
+        'minImpressions',
+        'discovery'
+    ],
+    additionalProperties: {}
+} as const;
+
+export const SeoDerivedSiteEvidenceResultSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'site_evidence'
+            ]
+        },
+        rulesVersion: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string'
+        },
+        targets: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    targetUrl: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    status: {
+                        type: 'string',
+                        enum: [
+                            'fix_link',
+                            'review_redirect',
+                            'strengthen_links',
+                            'review',
+                            'observed'
+                        ]
+                    },
+                    action: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 9192
+                    },
+                    trend: {
+                        type: 'object',
+                        properties: {
+                            previousAt: {
+                                type: 'string',
+                                pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'
+                            },
+                            previousCount: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            currentCount: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            decline: {
+                                type: 'object',
+                                properties: {
+                                    points: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                at: {
+                                                    type: 'string',
+                                                    pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'
+                                                },
+                                                count: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'at',
+                                                'count'
+                                            ],
+                                            additionalProperties: false
+                                        }
+                                    },
+                                    missingDonorUrls: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            maxLength: 4096,
+                                            format: 'uri'
+                                        },
+                                        minItems: 1,
+                                        maxItems: 3
+                                    }
+                                },
+                                required: [
+                                    'points',
+                                    'missingDonorUrls'
+                                ],
+                                additionalProperties: false
+                            }
+                        },
+                        required: [
+                            'previousAt',
+                            'previousCount',
+                            'currentCount'
+                        ],
+                        additionalProperties: false
+                    }
+                },
+                required: [
+                    'targetUrl',
+                    'status',
+                    'action'
+                ],
+                additionalProperties: {}
+            },
+            maxItems: 10
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'rulesVersion',
+        'derivationId',
+        'observedAt',
+        'targets'
+    ],
+    additionalProperties: {}
+} as const;
+
+export const SeoDerivedIndexResultSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'index_inspection'
+            ]
+        },
+        rulesVersion: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string'
+        },
+        pages: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    pageUrl: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    status: {
+                        type: 'string',
+                        enum: [
+                            'indexed',
+                            'issue',
+                            'review',
+                            'expected_exclusion',
+                            'unavailable'
+                        ]
+                    },
+                    report: {
+                        type: 'boolean'
+                    },
+                    reason: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2000
+                    },
+                    suggestedFix: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        minLength: 1,
+                        maxLength: 2000
+                    },
+                    evidence: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            maxLength: 2000
+                        },
+                        maxItems: 20
+                    },
+                    issue: {
+                        type: 'object',
+                        properties: {
+                            code: {
+                                type: 'string',
+                                pattern: '^[a-z][A-Za-z]{1,39}$'
+                            },
+                            title: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 200
+                            },
+                            action: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 200
+                            },
+                            severity: {
+                                type: 'string',
+                                enum: [
+                                    'critical',
+                                    'major',
+                                    'minor'
+                                ]
+                            },
+                            effort: {
+                                type: 'string',
+                                enum: [
+                                    'low',
+                                    'medium',
+                                    'high'
+                                ]
+                            },
+                            expectedEffect: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 600
+                            }
+                        },
+                        required: [
+                            'code',
+                            'title',
+                            'action',
+                            'severity',
+                            'effort',
+                            'expectedEffect'
+                        ]
+                    },
+                    fine: {
+                        type: 'boolean'
+                    },
+                    details: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            maxLength: 2000
+                        },
+                        maxItems: 20
+                    }
+                },
+                required: [
+                    'pageUrl',
+                    'status',
+                    'report',
+                    'reason',
+                    'suggestedFix',
+                    'evidence',
+                    'fine',
+                    'details'
+                ],
+                additionalProperties: {}
+            },
+            maxItems: 10
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'rulesVersion',
+        'derivationId',
+        'observedAt',
+        'pages'
+    ],
+    additionalProperties: {}
+} as const;
+
+export const SeoDerivedGa4FollowupResultSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'ga4_followup'
+            ]
+        },
+        rulesVersion: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string'
+        },
+        pageUrl: {
+            type: 'string',
+            maxLength: 4096,
+            format: 'uri'
+        },
+        timeZone: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 64
+        },
+        measures: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    decisionKind: {
+                        type: 'string',
+                        enum: [
+                            'content_opportunity',
+                            'offer_availability'
+                        ]
+                    },
+                    goal: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 100
+                    },
+                    metric: {
+                        type: 'string',
+                        enum: [
+                            'engagement_changed',
+                            'purchase_rate_changed',
+                            'signup_rate_changed'
+                        ]
+                    }
+                },
+                required: [
+                    'decisionKind',
+                    'goal',
+                    'metric'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 20
+        },
+        metrics: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    metric: {
+                        type: 'string',
+                        enum: [
+                            'engagement_changed',
+                            'purchase_rate_changed',
+                            'signup_rate_changed'
+                        ]
+                    },
+                    ranges: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                fromDay: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ],
+                                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                },
+                                toDay: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ],
+                                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                },
+                                review: {
+                                    type: 'object',
+                                    properties: {
+                                        kind: {
+                                            type: 'string',
+                                            enum: [
+                                                'engagement_changed',
+                                                'purchase_rate_changed',
+                                                'signup_rate_changed'
+                                            ]
+                                        },
+                                        before: {
+                                            type: 'number'
+                                        },
+                                        after: {
+                                            type: 'number'
+                                        },
+                                        baselineObservationId: {
+                                            type: 'string',
+                                            format: 'uuid'
+                                        },
+                                        baselineObservedAt: {
+                                            type: 'string',
+                                            pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'
+                                        },
+                                        observationId: {
+                                            type: 'string',
+                                            format: 'uuid'
+                                        },
+                                        observedAt: {
+                                            type: 'string',
+                                            pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'
+                                        },
+                                        beforePeriod: {
+                                            type: 'object',
+                                            properties: {
+                                                from: {
+                                                    type: 'string',
+                                                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                                },
+                                                to: {
+                                                    type: 'string',
+                                                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                                },
+                                                sessions: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'from',
+                                                'to',
+                                                'sessions'
+                                            ],
+                                            additionalProperties: false
+                                        },
+                                        afterPeriod: {
+                                            type: 'object',
+                                            properties: {
+                                                from: {
+                                                    type: 'string',
+                                                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                                },
+                                                to: {
+                                                    type: 'string',
+                                                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                                },
+                                                sessions: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'from',
+                                                'to',
+                                                'sessions'
+                                            ],
+                                            additionalProperties: false
+                                        }
+                                    },
+                                    required: [
+                                        'kind',
+                                        'before',
+                                        'after',
+                                        'baselineObservationId',
+                                        'baselineObservedAt',
+                                        'observationId',
+                                        'observedAt',
+                                        'beforePeriod',
+                                        'afterPeriod'
+                                    ],
+                                    additionalProperties: false
+                                }
+                            },
+                            required: [
+                                'fromDay',
+                                'toDay',
+                                'review'
+                            ],
+                            additionalProperties: false
+                        },
+                        maxItems: 301
+                    }
+                },
+                required: [
+                    'metric',
+                    'ranges'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 3
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'rulesVersion',
+        'derivationId',
+        'observedAt',
+        'pageUrl',
+        'timeZone',
+        'measures',
+        'metrics'
+    ],
+    additionalProperties: {}
+} as const;
+
 export const SeoImpactClaimSchema = {
     type: 'object',
     properties: {
@@ -66396,6 +76853,18 @@ export const SeoImpactResultSchema = {
         'retryAfter'
     ],
     additionalProperties: {}
+} as const;
+
+export const CmoRecoveryEmailsChoiceSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'enabled'
+    ]
 } as const;
 
 export const PublicNewsletterSchema = {
@@ -67426,7 +77895,8 @@ export const NotificationKindSchema = {
         'BILLING',
         'SYSTEM',
         'CHAT',
-        'PROJECT'
+        'PROJECT',
+        'MAILBOX'
     ],
     description: 'Notification source domain',
     example: 'TASK'
@@ -68311,6 +78781,15 @@ export const CmoPlanSchema = {
                         type: 'string',
                         minLength: 1,
                         maxLength: 400
+                    },
+                    sourceIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 24
+                        },
+                        maxItems: 12
                     }
                 },
                 required: [
@@ -68532,6 +79011,25 @@ export const CmoPlanSchema = {
                     type: 'string',
                     minLength: 3,
                     maxLength: 3
+                },
+                meta: {
+                    type: 'object',
+                    properties: {
+                        monthly: {
+                            type: 'number',
+                            minimum: 0,
+                            maximum: 10000000
+                        },
+                        currency: {
+                            type: 'string',
+                            minLength: 3,
+                            maxLength: 3
+                        }
+                    },
+                    required: [
+                        'monthly',
+                        'currency'
+                    ]
                 },
                 expect: {
                     type: 'string',
@@ -69544,6 +80042,12 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 300
                     },
+                    postedBy: {
+                        type: 'string',
+                        enum: [
+                            'owner'
+                        ]
+                    },
                     visual: {
                         type: 'string',
                         minLength: 1,
@@ -69568,6 +80072,67 @@ export const CmoPlanSchema = {
                             'bold graphic',
                             'photographic scene',
                             'isometric illustration'
+                        ]
+                    },
+                    imageTreatment: {
+                        type: 'string',
+                        enum: [
+                            'card',
+                            'photo',
+                            'template'
+                        ]
+                    },
+                    feedCopy: {
+                        type: 'object',
+                        properties: {
+                            kind: {
+                                type: 'string',
+                                enum: [
+                                    'insight',
+                                    'stat',
+                                    'comparison',
+                                    'steps'
+                                ]
+                            },
+                            kicker: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 32
+                            },
+                            takeaway: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 104
+                            },
+                            items: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        label: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 24
+                                        },
+                                        text: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 76
+                                        }
+                                    },
+                                    required: [
+                                        'label',
+                                        'text'
+                                    ]
+                                },
+                                maxItems: 3
+                            }
+                        },
+                        required: [
+                            'kind',
+                            'kicker',
+                            'takeaway',
+                            'items'
                         ]
                     },
                     headline: {
@@ -69809,7 +80374,9 @@ export const CmoPlanSchema = {
                             'relatable_hook',
                             'walkthrough',
                             'industry_humor',
-                            'trend_adapted'
+                            'trend_adapted',
+                            'news_share',
+                            'breaking_news'
                         ]
                     },
                     trendFormat: {
@@ -69831,6 +80398,11 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 400
                     },
+                    topic: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 60
+                    },
                     stage: {
                         type: 'string',
                         enum: [
@@ -69849,6 +80421,94 @@ export const CmoPlanSchema = {
                         type: 'string',
                         minLength: 1,
                         maxLength: 400
+                    },
+                    coAuthored: {
+                        type: 'object',
+                        properties: {
+                            archetypeUsed: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            sourceVisualKey: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 16
+                            },
+                            visualKey: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 16
+                            }
+                        },
+                        required: [
+                            'archetypeUsed',
+                            'sourceVisualKey',
+                            'visualKey'
+                        ]
+                    },
+                    trackedLinks: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                url: {
+                                    type: 'string'
+                                },
+                                utmContent: {
+                                    type: 'string'
+                                },
+                                placement: {
+                                    type: 'string'
+                                }
+                            },
+                            required: [
+                                'url',
+                                'utmContent',
+                                'placement'
+                            ]
+                        }
+                    },
+                    delivery: {
+                        type: 'object',
+                        properties: {
+                            status: {
+                                type: 'string',
+                                enum: [
+                                    'SCHEDULED',
+                                    'NEEDS_APPROVAL'
+                                ]
+                            },
+                            scheduledAt: {
+                                type: 'string',
+                                format: 'date-time'
+                            },
+                            connectionId: {
+                                type: 'string'
+                            }
+                        },
+                        required: [
+                            'status',
+                            'scheduledAt',
+                            'connectionId'
+                        ]
+                    },
+                    firstCommentStatus: {
+                        type: 'string',
+                        enum: [
+                            'sent',
+                            'failed',
+                            'unknown',
+                            'manual'
+                        ],
+                        description: 'Delivery of the first comment on a live post. Only a confirmed failure can be retried.'
+                    },
+                    publishedUrl: {
+                        type: 'string'
+                    },
+                    firstComment: {
+                        type: 'string',
+                        description: 'The first comment saved with the social post, including any offer or source link.'
                     }
                 },
                 required: [
@@ -69950,6 +80610,11 @@ export const CmoPlanSchema = {
                     maximum: 1000,
                     default: 0
                 },
+                stalled: {
+                    type: 'integer',
+                    minimum: 0,
+                    maximum: 1000
+                },
                 startedAt: {
                     type: 'string',
                     maxLength: 40
@@ -69967,6 +80632,10 @@ export const CmoPlanSchema = {
                     minimum: 0
                 },
                 floorAlertAt: {
+                    type: 'string',
+                    maxLength: 40
+                },
+                readyEmailSentAt: {
                     type: 'string',
                     maxLength: 40
                 }
@@ -70738,6 +81407,12 @@ export const CmoPlanSchema = {
                                 minLength: 1,
                                 maxLength: 300
                             },
+                            postedBy: {
+                                type: 'string',
+                                enum: [
+                                    'owner'
+                                ]
+                            },
                             visual: {
                                 type: 'string',
                                 minLength: 1,
@@ -70762,6 +81437,67 @@ export const CmoPlanSchema = {
                                     'bold graphic',
                                     'photographic scene',
                                     'isometric illustration'
+                                ]
+                            },
+                            imageTreatment: {
+                                type: 'string',
+                                enum: [
+                                    'card',
+                                    'photo',
+                                    'template'
+                                ]
+                            },
+                            feedCopy: {
+                                type: 'object',
+                                properties: {
+                                    kind: {
+                                        type: 'string',
+                                        enum: [
+                                            'insight',
+                                            'stat',
+                                            'comparison',
+                                            'steps'
+                                        ]
+                                    },
+                                    kicker: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 32
+                                    },
+                                    takeaway: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 104
+                                    },
+                                    items: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                label: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 24
+                                                },
+                                                text: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 76
+                                                }
+                                            },
+                                            required: [
+                                                'label',
+                                                'text'
+                                            ]
+                                        },
+                                        maxItems: 3
+                                    }
+                                },
+                                required: [
+                                    'kind',
+                                    'kicker',
+                                    'takeaway',
+                                    'items'
                                 ]
                             },
                             headline: {
@@ -71003,7 +81739,9 @@ export const CmoPlanSchema = {
                                     'relatable_hook',
                                     'walkthrough',
                                     'industry_humor',
-                                    'trend_adapted'
+                                    'trend_adapted',
+                                    'news_share',
+                                    'breaking_news'
                                 ]
                             },
                             trendFormat: {
@@ -71025,6 +81763,11 @@ export const CmoPlanSchema = {
                                 minLength: 1,
                                 maxLength: 400
                             },
+                            topic: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 60
+                            },
                             stage: {
                                 type: 'string',
                                 enum: [
@@ -71043,6 +81786,31 @@ export const CmoPlanSchema = {
                                 type: 'string',
                                 minLength: 1,
                                 maxLength: 400
+                            },
+                            coAuthored: {
+                                type: 'object',
+                                properties: {
+                                    archetypeUsed: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 40
+                                    },
+                                    sourceVisualKey: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 16
+                                    },
+                                    visualKey: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 16
+                                    }
+                                },
+                                required: [
+                                    'archetypeUsed',
+                                    'sourceVisualKey',
+                                    'visualKey'
+                                ]
                             }
                         },
                         required: [
@@ -71070,6 +81838,87 @@ export const CmoPlanSchema = {
         'pillars',
         'channels',
         'calendar'
+    ]
+} as const;
+
+export const SharedCmoSeoChangesSchema = {
+    type: 'object',
+    properties: {
+        businessName: {
+            type: 'string'
+        },
+        websiteUrl: {
+            type: 'string'
+        },
+        total: {
+            type: 'integer'
+        },
+        changes: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    title: {
+                        type: 'string'
+                    },
+                    pageUrl: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    element: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        enum: [
+                            'title',
+                            'description',
+                            'heading',
+                            'text',
+                            null
+                        ]
+                    },
+                    currentText: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    newText: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    note: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'id',
+                    'title',
+                    'pageUrl',
+                    'element',
+                    'currentText',
+                    'newText',
+                    'note'
+                ]
+            }
+        }
+    },
+    required: [
+        'businessName',
+        'websiteUrl',
+        'changes'
     ]
 } as const;
 
@@ -71402,6 +82251,12 @@ export const PublicSharedTaskMilestoneSchema = {
             ],
             example: 'txn_123'
         },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         actorName: {
             type: [
                 'string',
@@ -71677,6 +82532,22 @@ export const CmoOverviewSchema = {
         roomId: {
             type: 'string'
         },
+        chatRoomRevision: {
+            type: 'string',
+            description: 'Opaque room revision for a conditional read acknowledgement.'
+        },
+        chatUnreadAt: {
+            type: 'array',
+            items: {
+                type: 'number'
+            },
+            description: 'When unread messages became readable, newest first (Unix milliseconds, latest 100).'
+        },
+        chatUnreadCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Unread top-level messages in this Cuso\'s room for the current member.'
+        },
         botStatus: {
             type: 'string'
         },
@@ -71696,6 +82567,10 @@ export const CmoOverviewSchema = {
         viewerCanApprove: {
             type: 'boolean',
             description: 'Whether this member may approve the strategy: the organization\'s owners and admins only. Every other member works with Cuso but cannot.'
+        },
+        canAdminRestart: {
+            type: 'boolean',
+            description: 'Whether the caller is a Sokosumi platform admin who may restart this Cuso\'s onboarding from scratch in place.'
         },
         work: {
             anyOf: [
@@ -71741,6 +82616,9 @@ export const CmoOverviewSchema = {
         presenterSet: {
             type: 'boolean'
         },
+        chatPictures: {
+            type: 'boolean'
+        },
         videoSettings: {
             type: 'object',
             properties: {
@@ -71772,12 +82650,33 @@ export const CmoOverviewSchema = {
                 }
             }
         },
+        channelReviews: {
+            type: 'object',
+            additionalProperties: {
+                anyOf: [
+                    {
+                        type: 'string',
+                        enum: [
+                            'always'
+                        ]
+                    },
+                    {
+                        type: 'string',
+                        format: 'date-time'
+                    }
+                ]
+            },
+            description: 'Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.'
+        },
         upgrade: {
             anyOf: [
                 {
                     type: 'object',
                     properties: {
                         versionId: {
+                            type: 'string'
+                        },
+                        title: {
                             type: 'string'
                         },
                         lines: {
@@ -71796,7 +82695,7 @@ export const CmoOverviewSchema = {
                     type: 'null'
                 }
             ],
-            description: 'Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.'
+            description: 'The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.'
         },
         onboardingStep: {
             type: 'string',
@@ -71808,6 +82707,21 @@ export const CmoOverviewSchema = {
                 'done'
             ],
             description: 'Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.'
+        },
+        seoReview: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                title: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'title'
+            ]
         },
         routines: {
             type: 'array',
@@ -71855,6 +82769,14 @@ export const CmoOverviewSchema = {
                                     },
                                     maxItems: 12
                                 },
+                                neverSay: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    }
+                                },
                                 examples: {
                                     type: 'array',
                                     items: {
@@ -71888,7 +82810,7 @@ export const CmoOverviewSchema = {
                                 minLength: 1,
                                 maxLength: 400
                             },
-                            maxItems: 12
+                            maxItems: 20
                         },
                         offers: {
                             type: 'array',
@@ -71927,7 +82849,7 @@ export const CmoOverviewSchema = {
                                     'price'
                                 ]
                             },
-                            maxItems: 10,
+                            maxItems: 16,
                             default: []
                         },
                         competitors: {
@@ -72147,7 +83069,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -72247,7 +83169,207 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                useCases: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                technology: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -72347,7 +83469,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -72447,7 +83569,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -72547,7 +83669,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -72647,7 +83769,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -72747,7 +83869,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -72847,7 +83969,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -72947,7 +84069,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -73047,7 +84169,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -73147,7 +84269,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -73247,7 +84369,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -73347,7 +84469,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -73447,7 +84569,107 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                team: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -73547,7 +84769,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -73647,7 +84869,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -74021,6 +85243,8 @@ export const CmoOverviewSchema = {
                                         enum: [
                                             'company',
                                             'offer',
+                                            'useCases',
+                                            'technology',
                                             'problems',
                                             'customers',
                                             'buyers',
@@ -74033,6 +85257,7 @@ export const CmoOverviewSchema = {
                                             'content',
                                             'proof',
                                             'reputation',
+                                            'team',
                                             'momentum',
                                             'opportunities'
                                         ]
@@ -74208,12 +85433,79 @@ export const CmoOverviewSchema = {
             },
             description: 'The image or video Cuso attached to each calendar piece, by entry id.'
         },
+        commercials: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoCommercial'
+            },
+            description: 'Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.'
+        },
         postRevisions: {
             type: 'object',
             additionalProperties: {
                 type: 'integer'
             },
             description: 'The revision of each Social post of the month, by post id: what an owner\'s edit of its words names (PATCH drafts/{postId}).'
+        },
+        postMetrics: {
+            type: 'object',
+            additionalProperties: {
+                $ref: '#/components/schemas/CmoPostMetrics'
+            },
+            description: 'Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.'
+        },
+        humanApprovals: {
+            type: 'object',
+            additionalProperties: {
+                type: 'object',
+                properties: {
+                    reviewerName: {
+                        type: 'string'
+                    },
+                    approvedAt: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    },
+                    edited: {
+                        type: 'boolean',
+                        enum: [
+                            true
+                        ],
+                        description: 'The reviewer changed the post\'s words before approving.'
+                    }
+                },
+                required: [
+                    'reviewerName',
+                    'approvedAt'
+                ]
+            },
+            description: 'Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.'
+        },
+        humanReviewRequests: {
+            type: 'object',
+            additionalProperties: {
+                type: 'object',
+                properties: {
+                    reviewerName: {
+                        type: 'string'
+                    },
+                    target: {
+                        type: 'string',
+                        enum: [
+                            'copy',
+                            'visual',
+                            'both'
+                        ],
+                        description: 'What the reviewer asked to be made again: the words, the picture or video, or both.'
+                    }
+                },
+                required: [
+                    'reviewerName',
+                    'target'
+                ]
+            },
+            description: 'Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.'
         },
         strategyVersion: {
             anyOf: [
@@ -74274,9 +85566,44 @@ export const CmoOverviewSchema = {
         connectChannelUrl: {
             type: 'string'
         },
+        emailAsks: {
+            type: 'object',
+            properties: {
+                available: {
+                    type: 'boolean',
+                    description: 'Cuso can send asks by email on this deployment.'
+                },
+                enabled: {
+                    type: 'boolean',
+                    description: 'This member gets Cuso\'s asks by email too.'
+                },
+                recoveryEmails: {
+                    type: 'boolean',
+                    description: 'This person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
+                }
+            },
+            required: [
+                'available',
+                'enabled',
+                'recoveryEmails'
+            ],
+            description: 'Cuso\'s asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.'
+        },
         tiktokEnabled: {
             type: 'boolean',
             description: 'TikTok may be connected to this Cuso\'s Project. Cuso plans no TikTok posts yet.'
+        },
+        postingMode: {
+            type: 'string',
+            enum: [
+                'cuso',
+                'self'
+            ],
+            description: 'self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.'
+        },
+        postsByHandPaused: {
+            type: 'boolean',
+            description: 'True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).'
         },
         adProviders: {
             type: 'array',
@@ -74300,81 +85627,14 @@ export const CmoOverviewSchema = {
         comments: {
             type: 'array',
             items: {
-                type: 'object',
-                properties: {
-                    id: {
-                        type: 'string'
-                    },
-                    network: {
-                        type: 'string'
-                    },
-                    status: {
-                        type: 'string',
-                        enum: [
-                            'replied',
-                            'owner'
-                        ]
-                    },
-                    author: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    text: {
-                        type: 'string'
-                    },
-                    reply: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    note: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    handledAt: {
-                        type: 'string'
-                    },
-                    postUrl: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    }
-                },
-                required: [
-                    'id',
-                    'network',
-                    'status',
-                    'author',
-                    'text',
-                    'reply',
-                    'note',
-                    'handledAt',
-                    'postUrl'
-                ]
+                $ref: '#/components/schemas/CmoComment'
             },
             description: 'Comments on the brand\'s posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.'
+        },
+        commentsTotal: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Total handled comments (replied or left for the owner) across all time on this Cuso\'s Project.'
         },
         billing: {
             type: 'object',
@@ -74554,7 +85814,10 @@ export const CmoOverviewSchema = {
         'channels',
         'upNext',
         'connectChannelUrl',
+        'emailAsks',
         'tiktokEnabled',
+        'postingMode',
+        'postsByHandPaused',
         'adProviders',
         'measurement',
         'production',
@@ -74620,6 +85883,8 @@ export const CmoWorkSchema = {
                         enum: [
                             'company',
                             'offer',
+                            'useCases',
+                            'technology',
                             'problems',
                             'customers',
                             'buyers',
@@ -74632,6 +85897,7 @@ export const CmoWorkSchema = {
                             'content',
                             'proof',
                             'reputation',
+                            'team',
                             'momentum',
                             'opportunities'
                         ]
@@ -75043,6 +86309,86 @@ export const CmoBrandMediaSchema = {
             },
             description: 'The large pictures on the brand\'s pages: products, screens, people.'
         },
+        videos: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    url: {
+                        type: 'string'
+                    },
+                    fileId: {
+                        anyOf: [
+                            {
+                                type: 'string'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    title: {
+                        type: 'string'
+                    },
+                    pageUrl: {
+                        type: 'string'
+                    },
+                    contentType: {
+                        type: 'string'
+                    },
+                    durationSec: {
+                        anyOf: [
+                            {
+                                type: 'number'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    poster: {
+                        anyOf: [
+                            {
+                                type: 'object',
+                                properties: {
+                                    url: {
+                                        type: 'string'
+                                    },
+                                    fileId: {
+                                        anyOf: [
+                                            {
+                                                type: 'string'
+                                            },
+                                            {
+                                                type: 'null'
+                                            }
+                                        ]
+                                    }
+                                },
+                                required: [
+                                    'url',
+                                    'fileId'
+                                ]
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ],
+                        description: 'A still of the video, a JPEG.'
+                    }
+                },
+                required: [
+                    'url',
+                    'fileId',
+                    'title',
+                    'pageUrl',
+                    'contentType',
+                    'durationSec',
+                    'poster'
+                ]
+            },
+            description: 'The video files the brand\'s pages play (product demos, hero loops), each with a still. Absent when the site has none or the capture predates them.'
+        },
         logos: {
             type: 'object',
             properties: {
@@ -75254,6 +86600,299 @@ export const CmoBrandMediaSchema = {
     ]
 } as const;
 
+export const CmoCommercialSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        week: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            description: 'Monday UTC of the commercial\'s week (YYYY-MM-DD).'
+        },
+        slotIndex: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 2,
+            description: 'Weekly slot index: 0=Monday, 1=Wednesday, 2=Friday UTC.'
+        },
+        scheduledDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            description: 'Calendar day (YYYY-MM-DD UTC) for this weekly commercial.'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'QUEUED',
+                'RUNNING',
+                'CHECKING',
+                'COMPLETED',
+                'UNAVAILABLE',
+                'FAILED',
+                'CANCELLED'
+            ]
+        },
+        canRetry: {
+            type: 'boolean'
+        },
+        title: {
+            type: 'string'
+        },
+        angle: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        pillar: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        caption: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The caption Cuso posts this commercial with, from its own script: the problem sentence and the call to action. Null before the script exists.'
+        },
+        videoUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        posterUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        durationSeconds: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    exclusiveMinimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        aspectRatio: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        error: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        linkedPosts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoCommercialLinkedPost'
+            },
+            description: 'Social posts already created from this commercial.'
+        }
+    },
+    required: [
+        'id',
+        'week',
+        'slotIndex',
+        'scheduledDate',
+        'status',
+        'canRetry',
+        'title',
+        'angle',
+        'pillar',
+        'caption',
+        'videoUrl',
+        'posterUrl',
+        'durationSeconds',
+        'aspectRatio',
+        'error',
+        'createdAt',
+        'linkedPosts'
+    ]
+} as const;
+
+export const CmoCommercialLinkedPostSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        provider: {
+            type: 'string'
+        },
+        status: {
+            type: 'string'
+        },
+        scheduledAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        publishedUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        needsConfirmation: {
+            type: 'boolean',
+            description: 'True when the linked post is on TikTok and waits for owner confirmation before posting.'
+        }
+    },
+    required: [
+        'id',
+        'provider',
+        'status',
+        'scheduledAt',
+        'publishedUrl',
+        'needsConfirmation'
+    ]
+} as const;
+
+export const CmoPostMetricsSchema = {
+    type: 'object',
+    properties: {
+        views: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        likes: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        comments: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        shares: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        saves: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        clicks: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        reactions: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        fetchedAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        publishedUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'views',
+        'likes',
+        'comments',
+        'shares',
+        'saves',
+        'clicks',
+        'reactions',
+        'fetchedAt',
+        'publishedUrl'
+    ]
+} as const;
+
 export const CmoUpdateSchema = {
     type: 'object',
     properties: {
@@ -75461,6 +87100,14 @@ export const CmoDraftSchema = {
             items: {
                 $ref: '#/components/schemas/CmoMediaItem'
             }
+        },
+        heldForReview: {
+            type: 'boolean',
+            description: 'The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.'
+        },
+        askedIfPosted: {
+            type: 'boolean',
+            description: 'The owner posted by hand and connected an account before marking this post of today: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.'
         }
     },
     required: [
@@ -75471,7 +87118,8 @@ export const CmoDraftSchema = {
         'revision',
         'scheduledAt',
         'publishedUrl',
-        'media'
+        'media',
+        'heldForReview'
     ]
 } as const;
 
@@ -75598,6 +87246,10 @@ export const CmoMeasurementSchema = {
                 'pending',
                 'none'
             ]
+        },
+        readOnly: {
+            type: 'boolean',
+            description: 'A test copy uses the original Cuso’s accounts and cannot connect its own.'
         }
     },
     required: [
@@ -75620,9 +87272,13 @@ export const CmoProductionSchema = {
                 'running',
                 'ready',
                 'stuck',
-                'blocked'
+                'blocked',
+                'paused'
             ],
-            description: 'planning: paid, and Core is writing the month\'s calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.'
+            description: 'planning: paid, and Core is writing the month\'s calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying. paused: the owner paused the month in chat; nothing new is made until he resumes it, and scheduled posts still go out.'
+        },
+        publishing: {
+            $ref: '#/components/schemas/CmoPublishing'
         },
         ready: {
             type: 'integer'
@@ -75753,6 +87409,18 @@ export const CmoProductionSchema = {
             },
             description: 'Written entries whose picture failed the brand check on every visual Cuso wrote. They stay drafts without a picture and no longer hold the month back.'
         },
+        unreadyFrom: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Local date (YYYY-MM-DD) of the soonest entry in the window that is not ready yet; null when every entry is.'
+        },
         retryAt: {
             anyOf: [
                 {
@@ -75762,7 +87430,7 @@ export const CmoProductionSchema = {
                     type: 'null'
                 }
             ],
-            description: 'When a stuck month\'s next production run starts. Null unless state is stuck.'
+            description: 'When a stuck month\'s next production run starts, or when Core next tries to write a month it is still planning after tries that added no post. Null otherwise.'
         },
         writerFailed: {
             type: 'boolean',
@@ -75809,6 +87477,165 @@ export const CmoProductionSchema = {
         'floor'
     ],
     description: 'After approval Cuso makes the whole month at once: how many of its pieces are made.'
+} as const;
+
+export const CmoPublishingSchema = {
+    type: 'object',
+    properties: {
+        scheduled: {
+            type: 'integer'
+        },
+        scheduledChannels: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        written: {
+            type: 'integer'
+        },
+        waitingChannels: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        needsApproval: {
+            type: 'integer'
+        },
+        draftId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        paused: {
+            type: 'integer'
+        },
+        pausedChannels: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'scheduled',
+        'scheduledChannels',
+        'written',
+        'waitingChannels',
+        'needsApproval',
+        'draftId',
+        'paused',
+        'pausedChannels'
+    ],
+    description: 'Upcoming social posts on the approved plan. Scheduled requires an active connection. Written drafts can be copied. Paused posts have not been written.'
+} as const;
+
+export const CmoCommentSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        network: {
+            type: 'string'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'replied',
+                'owner'
+            ]
+        },
+        author: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        text: {
+            type: 'string'
+        },
+        reply: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        note: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        handledAt: {
+            type: 'string'
+        },
+        postUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        commentUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        replyUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        postText: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'id',
+        'network',
+        'status',
+        'author',
+        'text',
+        'reply',
+        'note',
+        'handledAt',
+        'postUrl'
+    ]
 } as const;
 
 export const CmoCreditUsageSchema = {
@@ -76014,6 +87841,11 @@ export const CmoOnboardingRequestSchema = {
 export const CmoSubscriptionPlanSchema = {
     type: 'object',
     properties: {
+        maxAdBudgetCents: {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            description: 'Maximum optional monthly Google Ads budget in USD cents. Choose $0 or whole dollars starting at $5.'
+        },
         tier: {
             type: 'string',
             minLength: 1,
@@ -76178,6 +88010,10 @@ export const CmoAdCampaignsSchema = {
                             },
                             currency: {
                                 type: 'string'
+                            },
+                            monthlyBudget: {
+                                type: 'number',
+                                description: 'Meta only: what the owner lets CMO spend a month in this account, in its currency.'
                             }
                         },
                         required: [
@@ -76190,7 +88026,28 @@ export const CmoAdCampaignsSchema = {
                     campaigns: {
                         type: 'array',
                         items: {
-                            $ref: '#/components/schemas/AdCampaign'
+                            allOf: [
+                                {
+                                    $ref: '#/components/schemas/AdCampaign'
+                                },
+                                {
+                                    type: 'object',
+                                    properties: {
+                                        reviewStatus: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ]
+                                        },
+                                        endDate: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ]
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     failed: {
@@ -76236,6 +88093,956 @@ export const CmoAdsFinalizedSchema = {
     ]
 } as const;
 
+export const CmoManagedGoogleStateSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'new',
+                'email',
+                'pending',
+                'info',
+                'rejected',
+                'approved',
+                'capacity',
+                'provisioning',
+                'documents',
+                'google',
+                'ready',
+                'paused',
+                'closed',
+                'failed',
+                'upload'
+            ]
+        },
+        message: {
+            type: 'string'
+        },
+        budgetPaused: {
+            type: 'boolean'
+        },
+        question: {
+            type: 'string'
+        },
+        email: {
+            type: 'string'
+        },
+        deadline: {
+            type: 'string'
+        },
+        link: {
+            type: 'string',
+            format: 'uri'
+        },
+        needs: {
+            type: 'array',
+            items: {
+                type: 'string',
+                enum: [
+                    'representative_id',
+                    'registration_document'
+                ]
+            }
+        },
+        upload: {
+            type: 'object',
+            properties: {
+                url: {
+                    type: 'string',
+                    format: 'uri'
+                },
+                token: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024
+                },
+                maxBytes: {
+                    type: 'integer',
+                    exclusiveMinimum: 0
+                }
+            },
+            required: [
+                'url',
+                'token',
+                'maxBytes'
+            ]
+        },
+        renewal: {
+            type: 'object',
+            properties: {
+                currentCents: {
+                    type: 'integer'
+                },
+                nextCents: {
+                    type: 'integer'
+                },
+                planCents: {
+                    type: 'integer'
+                },
+                renewsAt: {
+                    type: 'string'
+                },
+                maxAdBudgetCents: {
+                    type: 'integer'
+                },
+                roundsUpToDollar: {
+                    type: 'boolean'
+                }
+            },
+            required: [
+                'currentCents',
+                'nextCents',
+                'planCents',
+                'renewsAt',
+                'maxAdBudgetCents',
+                'roundsUpToDollar'
+            ]
+        },
+        extrasEnabled: {
+            type: 'boolean'
+        },
+        tracking: {
+            type: 'boolean'
+        },
+        monthlyCapCents: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        checkoutUrl: {
+            type: 'string',
+            format: 'uri'
+        },
+        funding: {
+            type: 'object',
+            properties: {
+                balanceCents: {
+                    type: 'integer'
+                },
+                reservedCents: {
+                    type: 'integer'
+                },
+                availableCents: {
+                    type: 'integer'
+                },
+                spendCents: {
+                    type: 'integer'
+                },
+                holdReason: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                updatedAt: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'balanceCents',
+                'reservedCents',
+                'availableCents',
+                'spendCents',
+                'holdReason',
+                'updatedAt'
+            ]
+        }
+    },
+    required: [
+        'status',
+        'tracking',
+        'monthlyCapCents'
+    ]
+} as const;
+
+export const CmoManagedGoogleActionSchema = {
+    oneOf: [
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'refresh'
+                    ]
+                }
+            },
+            required: [
+                'action'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'open'
+                    ]
+                }
+            },
+            required: [
+                'action'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'resend'
+                    ]
+                }
+            },
+            required: [
+                'action'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'email'
+                    ]
+                },
+                contactEmail: {
+                    type: 'string',
+                    maxLength: 254,
+                    format: 'email'
+                }
+            },
+            required: [
+                'action',
+                'contactEmail'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'verify'
+                    ]
+                },
+                code: {
+                    type: 'string',
+                    pattern: '^\\d{6}$'
+                }
+            },
+            required: [
+                'action',
+                'code'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'upload'
+                    ]
+                },
+                contentType: {
+                    type: 'string',
+                    enum: [
+                        'application/pdf',
+                        'image/jpeg',
+                        'image/png'
+                    ]
+                }
+            },
+            required: [
+                'action',
+                'contentType'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'apply'
+                    ]
+                },
+                entityType: {
+                    type: 'string',
+                    enum: [
+                        'business',
+                        'individual'
+                    ]
+                },
+                legalName: {
+                    type: 'string',
+                    minLength: 2,
+                    maxLength: 200
+                },
+                country: {
+                    type: 'string',
+                    pattern: '^[A-Z]{2}$'
+                },
+                industry: {
+                    type: 'string',
+                    enum: [
+                        'ecommerce',
+                        'software',
+                        'agency',
+                        'professional_services',
+                        'education',
+                        'hospitality',
+                        'local_services',
+                        'media',
+                        'real_estate',
+                        'nonprofit',
+                        'other'
+                    ]
+                },
+                vatId: {
+                    type: 'string',
+                    minLength: 4,
+                    maxLength: 40
+                },
+                contactName: {
+                    type: 'string',
+                    minLength: 2,
+                    maxLength: 120
+                },
+                contactEmail: {
+                    type: 'string',
+                    maxLength: 254,
+                    format: 'email'
+                },
+                registeredAddress: {
+                    type: 'string',
+                    minLength: 10,
+                    maxLength: 500
+                },
+                registrationDocument: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024
+                },
+                taxCertificate: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024
+                },
+                acceptFee: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                }
+            },
+            required: [
+                'action',
+                'entityType',
+                'legalName',
+                'country',
+                'industry',
+                'contactName',
+                'contactEmail',
+                'acceptFee'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'answer'
+                    ]
+                },
+                question: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 128
+                },
+                note: {
+                    type: 'string',
+                    minLength: 2,
+                    maxLength: 2000
+                },
+                documents: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 1024
+                    },
+                    maxItems: 3
+                }
+            },
+            required: [
+                'action',
+                'question',
+                'note'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'documents'
+                    ]
+                },
+                registeredAddress: {
+                    type: 'string',
+                    minLength: 10,
+                    maxLength: 500
+                },
+                registrationDocument: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024
+                },
+                representativeId: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024
+                }
+            },
+            required: [
+                'action'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'renewal'
+                    ]
+                },
+                amountCents: {
+                    anyOf: [
+                        {
+                            type: 'number',
+                            enum: [
+                                0
+                            ]
+                        },
+                        {
+                            type: 'integer',
+                            minimum: 500,
+                            maximum: 250000
+                        }
+                    ]
+                }
+            },
+            required: [
+                'action',
+                'amountCents'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'tracking'
+                    ]
+                },
+                enabled: {
+                    type: 'boolean'
+                }
+            },
+            required: [
+                'action',
+                'enabled'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'limit'
+                    ]
+                },
+                monthlyCapCents: {
+                    type: 'integer',
+                    minimum: 100,
+                    maximum: 100000000
+                }
+            },
+            required: [
+                'action',
+                'monthlyCapCents'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'checkout'
+                    ]
+                },
+                requestId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                amountCents: {
+                    type: 'integer',
+                    minimum: 100,
+                    maximum: 99999999
+                },
+                returnUrl: {
+                    type: 'string',
+                    format: 'uri'
+                }
+            },
+            required: [
+                'action',
+                'requestId',
+                'amountCents',
+                'returnUrl'
+            ],
+            additionalProperties: false
+        }
+    ]
+} as const;
+
+export const CmoMetaPreviewSchema = {
+    type: 'object',
+    properties: {
+        preview: {
+            type: 'object',
+            properties: {
+                entryId: {
+                    type: 'string'
+                },
+                name: {
+                    type: 'string'
+                },
+                currency: {
+                    type: 'string'
+                },
+                maxDaily: {
+                    type: 'number'
+                },
+                country: {
+                    type: 'string'
+                },
+                language: {
+                    type: 'string'
+                },
+                locales: {
+                    type: 'array',
+                    items: {
+                        type: 'number'
+                    }
+                },
+                pages: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            id: {
+                                type: 'string',
+                                pattern: '^\\d+$'
+                            },
+                            name: {
+                                type: 'string'
+                            }
+                        },
+                        required: [
+                            'id',
+                            'name'
+                        ]
+                    }
+                },
+                headline: {
+                    type: 'string'
+                },
+                primary: {
+                    type: 'string'
+                },
+                description: {
+                    type: 'string'
+                },
+                button: {
+                    type: 'string'
+                },
+                url: {
+                    type: 'string'
+                },
+                media: {
+                    type: 'object',
+                    properties: {
+                        url: {
+                            type: 'string'
+                        },
+                        kind: {
+                            type: 'string',
+                            enum: [
+                                'image',
+                                'video'
+                            ]
+                        }
+                    },
+                    required: [
+                        'url',
+                        'kind'
+                    ]
+                },
+                account: {
+                    type: 'string'
+                },
+                revision: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'entryId',
+                'name',
+                'currency',
+                'maxDaily',
+                'country',
+                'language',
+                'locales',
+                'pages',
+                'headline',
+                'primary',
+                'description',
+                'button',
+                'url',
+                'media',
+                'account',
+                'revision'
+            ]
+        },
+        campaign: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                accountId: {
+                    type: 'string'
+                },
+                campaignId: {
+                    type: 'string'
+                },
+                pageId: {
+                    type: 'string'
+                },
+                dailyBudget: {
+                    type: 'number'
+                },
+                status: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'accountId',
+                'campaignId',
+                'pageId',
+                'dailyBudget',
+                'status'
+            ]
+        }
+    },
+    required: [
+        'preview',
+        'campaign'
+    ]
+} as const;
+
+export const CmoAdReviewsSchema = {
+    type: 'object',
+    properties: {
+        reviews: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    clicks: {
+                        type: 'number'
+                    },
+                    impressions: {
+                        type: 'number'
+                    },
+                    spend: {
+                        type: 'number'
+                    },
+                    conversions: {
+                        type: 'number'
+                    },
+                    costPerConversion: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    campaignId: {
+                        type: 'string'
+                    },
+                    name: {
+                        type: 'string'
+                    },
+                    currency: {
+                        type: 'string'
+                    },
+                    dailyBudget: {
+                        type: 'number',
+                        exclusiveMinimum: 0
+                    },
+                    qualifiedLeads: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    costPerQualifiedLead: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    terms: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                clicks: {
+                                    type: 'number'
+                                },
+                                impressions: {
+                                    type: 'number'
+                                },
+                                spend: {
+                                    type: 'number'
+                                },
+                                conversions: {
+                                    type: 'number'
+                                },
+                                costPerConversion: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                text: {
+                                    type: 'string'
+                                },
+                                criterion: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'clicks',
+                                'impressions',
+                                'spend',
+                                'conversions',
+                                'costPerConversion',
+                                'text',
+                                'criterion'
+                            ]
+                        }
+                    },
+                    keywords: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                clicks: {
+                                    type: 'number'
+                                },
+                                impressions: {
+                                    type: 'number'
+                                },
+                                spend: {
+                                    type: 'number'
+                                },
+                                conversions: {
+                                    type: 'number'
+                                },
+                                costPerConversion: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                text: {
+                                    type: 'string'
+                                },
+                                criterion: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'clicks',
+                                'impressions',
+                                'spend',
+                                'conversions',
+                                'costPerConversion',
+                                'text',
+                                'criterion'
+                            ]
+                        }
+                    },
+                    proposals: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                clicks: {
+                                    type: 'number'
+                                },
+                                impressions: {
+                                    type: 'number'
+                                },
+                                spend: {
+                                    type: 'number'
+                                },
+                                conversions: {
+                                    type: 'number'
+                                },
+                                costPerConversion: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                text: {
+                                    type: 'string'
+                                },
+                                criterion: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                },
+                                action: {
+                                    type: 'string',
+                                    enum: [
+                                        'exclude',
+                                        'pause',
+                                        'lower'
+                                    ]
+                                },
+                                fromMicros: {
+                                    type: [
+                                        'integer',
+                                        'null'
+                                    ]
+                                },
+                                toMicros: {
+                                    type: [
+                                        'integer',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'clicks',
+                                'impressions',
+                                'spend',
+                                'conversions',
+                                'costPerConversion',
+                                'text',
+                                'criterion',
+                                'action',
+                                'fromMicros',
+                                'toMicros'
+                            ]
+                        }
+                    },
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    accountId: {
+                        type: 'string'
+                    },
+                    reviewedAt: {
+                        type: 'string'
+                    },
+                    decisions: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                index: {
+                                    type: 'number'
+                                },
+                                decision: {
+                                    type: 'string',
+                                    enum: [
+                                        'apply',
+                                        'dismiss'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'index',
+                                'decision'
+                            ]
+                        }
+                    }
+                },
+                required: [
+                    'clicks',
+                    'impressions',
+                    'spend',
+                    'conversions',
+                    'costPerConversion',
+                    'campaignId',
+                    'name',
+                    'currency',
+                    'dailyBudget',
+                    'qualifiedLeads',
+                    'costPerQualifiedLead',
+                    'terms',
+                    'keywords',
+                    'proposals',
+                    'id',
+                    'accountId',
+                    'reviewedAt',
+                    'decisions'
+                ]
+            }
+        }
+    },
+    required: [
+        'reviews'
+    ]
+} as const;
+
 export const CmoGenerateCalendarEntryResponseSchema = {
     type: 'object',
     properties: {
@@ -76275,9 +89082,12 @@ export const CmoChannelModeRequestSchema = {
             enum: [
                 'manual',
                 'dismissed',
-                'parked'
+                'parked',
+                'review',
+                'review-week',
+                'auto'
             ],
-            description: 'manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.'
+            description: 'manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders. Owners and admins can require review always (review), for posts due within seven days (review-week), or auto-publish new posts (auto).'
         }
     },
     required: [
@@ -76319,6 +89129,22 @@ export const CmoOverviewShellSchema = {
         roomId: {
             type: 'string'
         },
+        chatRoomRevision: {
+            type: 'string',
+            description: 'Opaque room revision for a conditional read acknowledgement.'
+        },
+        chatUnreadAt: {
+            type: 'array',
+            items: {
+                type: 'number'
+            },
+            description: 'When unread messages became readable, newest first (Unix milliseconds, latest 100).'
+        },
+        chatUnreadCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Unread top-level messages in this Cuso\'s room for the current member.'
+        },
         botStatus: {
             type: 'string'
         },
@@ -76338,6 +89164,10 @@ export const CmoOverviewShellSchema = {
         viewerCanApprove: {
             type: 'boolean',
             description: 'Whether this member may approve the strategy: the organization\'s owners and admins only. Every other member works with Cuso but cannot.'
+        },
+        canAdminRestart: {
+            type: 'boolean',
+            description: 'Whether the caller is a Sokosumi platform admin who may restart this Cuso\'s onboarding from scratch in place.'
         },
         work: {
             anyOf: [
@@ -76383,6 +89213,9 @@ export const CmoOverviewShellSchema = {
         presenterSet: {
             type: 'boolean'
         },
+        chatPictures: {
+            type: 'boolean'
+        },
         videoSettings: {
             type: 'object',
             properties: {
@@ -76414,12 +89247,33 @@ export const CmoOverviewShellSchema = {
                 }
             }
         },
+        channelReviews: {
+            type: 'object',
+            additionalProperties: {
+                anyOf: [
+                    {
+                        type: 'string',
+                        enum: [
+                            'always'
+                        ]
+                    },
+                    {
+                        type: 'string',
+                        format: 'date-time'
+                    }
+                ]
+            },
+            description: 'Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.'
+        },
         upgrade: {
             anyOf: [
                 {
                     type: 'object',
                     properties: {
                         versionId: {
+                            type: 'string'
+                        },
+                        title: {
                             type: 'string'
                         },
                         lines: {
@@ -76438,7 +89292,7 @@ export const CmoOverviewShellSchema = {
                     type: 'null'
                 }
             ],
-            description: 'Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.'
+            description: 'The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.'
         },
         onboardingStep: {
             type: 'string',
@@ -76450,6 +89304,21 @@ export const CmoOverviewShellSchema = {
                 'done'
             ],
             description: 'Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.'
+        },
+        seoReview: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                title: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'title'
+            ]
         },
         routines: {
             type: 'array',
@@ -76525,9 +89394,44 @@ export const CmoOverviewShellSchema = {
         connectChannelUrl: {
             type: 'string'
         },
+        emailAsks: {
+            type: 'object',
+            properties: {
+                available: {
+                    type: 'boolean',
+                    description: 'Cuso can send asks by email on this deployment.'
+                },
+                enabled: {
+                    type: 'boolean',
+                    description: 'This member gets Cuso\'s asks by email too.'
+                },
+                recoveryEmails: {
+                    type: 'boolean',
+                    description: 'This person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
+                }
+            },
+            required: [
+                'available',
+                'enabled',
+                'recoveryEmails'
+            ],
+            description: 'Cuso\'s asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.'
+        },
         tiktokEnabled: {
             type: 'boolean',
             description: 'TikTok may be connected to this Cuso\'s Project. Cuso plans no TikTok posts yet.'
+        },
+        postingMode: {
+            type: 'string',
+            enum: [
+                'cuso',
+                'self'
+            ],
+            description: 'self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.'
+        },
+        postsByHandPaused: {
+            type: 'boolean',
+            description: 'True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).'
         },
         adProviders: {
             type: 'array',
@@ -76548,81 +89452,14 @@ export const CmoOverviewShellSchema = {
         comments: {
             type: 'array',
             items: {
-                type: 'object',
-                properties: {
-                    id: {
-                        type: 'string'
-                    },
-                    network: {
-                        type: 'string'
-                    },
-                    status: {
-                        type: 'string',
-                        enum: [
-                            'replied',
-                            'owner'
-                        ]
-                    },
-                    author: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    text: {
-                        type: 'string'
-                    },
-                    reply: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    note: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    handledAt: {
-                        type: 'string'
-                    },
-                    postUrl: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    }
-                },
-                required: [
-                    'id',
-                    'network',
-                    'status',
-                    'author',
-                    'text',
-                    'reply',
-                    'note',
-                    'handledAt',
-                    'postUrl'
-                ]
+                $ref: '#/components/schemas/CmoComment'
             },
             description: 'Comments on the brand\'s posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.'
+        },
+        commentsTotal: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Total handled comments (replied or left for the owner) across all time on this Cuso\'s Project.'
         },
         billing: {
             type: 'object',
@@ -76792,7 +89629,10 @@ export const CmoOverviewShellSchema = {
         'drafts',
         'channels',
         'connectChannelUrl',
+        'emailAsks',
         'tiktokEnabled',
+        'postingMode',
+        'postsByHandPaused',
         'adProviders',
         'measurement',
         'mailingListSize',
@@ -76909,12 +89749,79 @@ export const CmoCalendarSchema = {
             },
             description: 'The image or video Cuso attached to each calendar piece, by entry id.'
         },
+        commercials: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoCommercial'
+            },
+            description: 'Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.'
+        },
         postRevisions: {
             type: 'object',
             additionalProperties: {
                 type: 'integer'
             },
             description: 'The revision of each Social post of the month, by post id: what an owner\'s edit of its words names (PATCH drafts/{postId}).'
+        },
+        postMetrics: {
+            type: 'object',
+            additionalProperties: {
+                $ref: '#/components/schemas/CmoPostMetrics'
+            },
+            description: 'Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.'
+        },
+        humanApprovals: {
+            type: 'object',
+            additionalProperties: {
+                type: 'object',
+                properties: {
+                    reviewerName: {
+                        type: 'string'
+                    },
+                    approvedAt: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    },
+                    edited: {
+                        type: 'boolean',
+                        enum: [
+                            true
+                        ],
+                        description: 'The reviewer changed the post\'s words before approving.'
+                    }
+                },
+                required: [
+                    'reviewerName',
+                    'approvedAt'
+                ]
+            },
+            description: 'Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.'
+        },
+        humanReviewRequests: {
+            type: 'object',
+            additionalProperties: {
+                type: 'object',
+                properties: {
+                    reviewerName: {
+                        type: 'string'
+                    },
+                    target: {
+                        type: 'string',
+                        enum: [
+                            'copy',
+                            'visual',
+                            'both'
+                        ],
+                        description: 'What the reviewer asked to be made again: the words, the picture or video, or both.'
+                    }
+                },
+                required: [
+                    'reviewerName',
+                    'target'
+                ]
+            },
+            description: 'Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.'
         },
         production: {
             $ref: '#/components/schemas/CmoProduction'
@@ -76940,6 +89847,86 @@ export const CmoCalendarSchema = {
         'production',
         'upNext',
         'calendarRevision'
+    ]
+} as const;
+
+export const CmoScheduleCommercialRequestSchema = {
+    type: 'object',
+    properties: {
+        channels: {
+            type: 'array',
+            items: {
+                type: 'string',
+                enum: [
+                    'instagram',
+                    'tiktok',
+                    'youtube',
+                    'x'
+                ]
+            },
+            minItems: 1,
+            maxItems: 4,
+            description: 'Connected video-capable channels to schedule this commercial onto. TikTok posts always stay NEEDS_APPROVAL for owner confirmation.'
+        },
+        scheduledAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When to publish on auto-schedulable channels (Instagram, YouTube, X). Required when scheduling non-TikTok channels; ignored for TikTok.'
+        },
+        caption: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2200,
+            description: 'Caption for the created social posts. Defaults to a concise brand caption when omitted.'
+        }
+    },
+    required: [
+        'channels'
+    ]
+} as const;
+
+export const CmoCommentsSchema = {
+    type: 'object',
+    properties: {
+        comments: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoComment'
+            }
+        },
+        total: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Total handled comments matching the active filters.'
+        },
+        hasMore: {
+            type: 'boolean'
+        },
+        nextCursor: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        networks: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Distinct networks with handled comments on this Project, independent of the network filter.'
+        }
+    },
+    required: [
+        'comments',
+        'total',
+        'hasMore',
+        'nextCursor',
+        'networks'
     ]
 } as const;
 
@@ -77206,12 +90193,27 @@ export const CmoChatWorkItemSchema = {
             ],
             description: 'A background run\'s own turn: its report in the room is this card.'
         },
+        sourceTurnId: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The turn that created this work item, when tied to a turn in Cuso\'s room.'
+        },
         suggestions: {
             type: 'array',
             items: {
                 $ref: '#/components/schemas/CmoChatSeoSuggestion'
             },
             description: 'seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.'
+        },
+        commercialId: {
+            type: 'string',
+            description: 'Weekly commercial job id when this work item is a weekly commercial shown on the Calendar.'
         }
     },
     required: [
@@ -77275,7 +90277,8 @@ export const CmoChatSeoSuggestionSchema = {
             enum: [
                 'article',
                 'page_change',
-                'landing_page'
+                'landing_page',
+                'idea'
             ]
         },
         source: {
@@ -77369,6 +90372,7 @@ export const CmoChatSeoSuggestionSchema = {
             type: 'string',
             enum: [
                 'open',
+                'approved',
                 'done',
                 'verified',
                 'dismissed'
@@ -77391,6 +90395,9 @@ export const CmoChatSeoSuggestionSchema = {
                 'null'
             ],
             format: 'date-time'
+        },
+        impact: {
+            $ref: '#/components/schemas/CmoSeoImpact'
         },
         hasDraft: {
             type: 'boolean',
@@ -77461,6 +90468,54 @@ export const CmoSeoEvidenceSchema = {
         'value',
         'source',
         'observedAt'
+    ]
+} as const;
+
+export const CmoSeoImpactSchema = {
+    type: 'object',
+    properties: {
+        state: {
+            type: 'string',
+            enum: [
+                'waiting',
+                'up',
+                'down',
+                'no_effect',
+                'not_measurable'
+            ]
+        },
+        changedAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        windowStart: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-27'
+        },
+        windowEnd: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-27'
+        },
+        clicksBefore: {
+            type: 'integer'
+        },
+        clicksAfter: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'state',
+        'changedAt',
+        'windowStart',
+        'windowEnd'
     ]
 } as const;
 
@@ -78359,6 +91414,32 @@ export const CmoCustomerPortalSchema = {
     ]
 } as const;
 
+export const CmoAdminRestartResponseSchema = {
+    type: 'object',
+    properties: {
+        restarted: {
+            type: 'boolean',
+            enum: [
+                true
+            ]
+        },
+        turnId: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'restarted',
+        'turnId'
+    ]
+} as const;
+
 export const CmoTestCopyCheckSchema = {
     type: 'object',
     properties: {
@@ -78461,6 +91542,36 @@ export const CmoTestCopyTeardownSchema = {
     ]
 } as const;
 
+export const CmoEmailAsksSavedSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean'
+        },
+        recoveryEmails: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'enabled',
+        'recoveryEmails'
+    ]
+} as const;
+
+export const CmoEmailAsksSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean',
+            description: 'Whether Cuso also emails this member his asks that need them.'
+        },
+        recoveryEmails: {
+            type: 'boolean',
+            description: 'Whether this person gets Cuso\'s reminders about an unfinished hiring step, for every Cuso they hired. On by default.'
+        }
+    }
+} as const;
+
 export const CmoTimeZoneSchema = {
     type: 'object',
     properties: {
@@ -78492,6 +91603,12 @@ export const CmoUpgradeSeenSchema = {
 export const CmoResultsSchema = {
     type: 'object',
     properties: {
+        seoOutcomes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoSeoOutcome'
+            }
+        },
         windowDays: {
             type: 'integer',
             exclusiveMinimum: 0
@@ -78508,11 +91625,17 @@ export const CmoResultsSchema = {
                     minimum: 0
                 },
                 totalViews: {
-                    type: 'integer',
+                    type: [
+                        'integer',
+                        'null'
+                    ],
                     minimum: 0
                 },
                 totalReactions: {
-                    type: 'integer',
+                    type: [
+                        'integer',
+                        'null'
+                    ],
                     minimum: 0
                 },
                 totalClicks: {
@@ -78533,6 +91656,12 @@ export const CmoResultsSchema = {
                     }
                 },
                 topPosts: {
+                    type: 'array',
+                    items: {
+                        $ref: '#/components/schemas/CmoResultsTopPost'
+                    }
+                },
+                posts: {
                     type: 'array',
                     items: {
                         $ref: '#/components/schemas/CmoResultsTopPost'
@@ -78610,12 +91739,186 @@ export const CmoResultsSchema = {
                     type: 'null'
                 }
             ]
+        },
+        cmoStartedAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        series: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoResultsSeriesPoint'
+            }
+        },
+        followers: {
+            $ref: '#/components/schemas/CmoResultsFollowers'
+        },
+        beforeAfter: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoResultsBeforeAfter'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         }
     },
     required: [
         'windowDays',
         'social',
         'search'
+    ]
+} as const;
+
+export const CmoSeoOutcomeSchema = {
+    type: 'object',
+    properties: {
+        suggestionId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        title: {
+            type: 'string'
+        },
+        pageUrl: {
+            type: 'string'
+        },
+        doneAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        verifiedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time'
+        },
+        readyOn: {
+            type: 'string',
+            format: 'date'
+        },
+        article: {
+            type: 'boolean'
+        },
+        search: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string'
+                },
+                to: {
+                    type: 'string'
+                },
+                clicks: {
+                    type: 'number'
+                },
+                impressions: {
+                    type: 'number'
+                }
+            },
+            required: [
+                'from',
+                'to',
+                'clicks',
+                'impressions'
+            ]
+        },
+        organic: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string'
+                },
+                to: {
+                    type: 'string'
+                },
+                sessions: {
+                    type: 'number'
+                },
+                keyEvents: {
+                    type: 'number'
+                },
+                signups: {
+                    type: 'number'
+                },
+                purchases: {
+                    type: 'number'
+                }
+            },
+            required: [
+                'from',
+                'to',
+                'sessions',
+                'keyEvents'
+            ]
+        },
+        verdict: {
+            type: 'object',
+            properties: {
+                outcome: {
+                    type: 'string',
+                    enum: [
+                        'effect detected',
+                        'no effect detected',
+                        'not measurable',
+                        'change not confirmed',
+                        'not crawled after change'
+                    ]
+                },
+                direction: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    enum: [
+                        'up',
+                        'down',
+                        null
+                    ]
+                },
+                controlled: {
+                    type: 'boolean'
+                },
+                windowStart: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date'
+                },
+                windowEnd: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date'
+                }
+            },
+            required: [
+                'outcome',
+                'direction',
+                'controlled',
+                'windowStart',
+                'windowEnd'
+            ]
+        }
+    },
+    required: [
+        'suggestionId',
+        'title',
+        'pageUrl',
+        'doneAt',
+        'verifiedAt'
     ]
 } as const;
 
@@ -78634,11 +91937,17 @@ export const CmoResultsNetworkSchema = {
             minimum: 0
         },
         views: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         reactions: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         clicks: {
@@ -78681,11 +91990,17 @@ export const CmoResultsTopPostSchema = {
             example: '2021-01-01T00:00:00.000Z'
         },
         views: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         reactions: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         clicks: {
@@ -78698,6 +92013,90 @@ export const CmoResultsTopPostSchema = {
                     type: 'null'
                 }
             ]
+        },
+        trackedLinks: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    url: {
+                        type: 'string'
+                    },
+                    utmContent: {
+                        type: 'string'
+                    },
+                    placement: {
+                        type: 'string'
+                    },
+                    sessions: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    keyEvents: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    signups: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    leads: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    qualifiedLeads: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    orders: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    revenue: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    currency: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'url',
+                    'utmContent',
+                    'placement'
+                ]
+            }
+        },
+        sessions: {
+            type: 'number',
+            minimum: 0
+        },
+        keyEvents: {
+            type: 'number',
+            minimum: 0
+        },
+        signups: {
+            type: 'integer',
+            minimum: 0
+        },
+        leads: {
+            type: 'integer',
+            minimum: 0
+        },
+        qualifiedLeads: {
+            type: 'integer',
+            minimum: 0
+        },
+        orders: {
+            type: 'integer',
+            minimum: 0
+        },
+        revenue: {
+            type: 'number',
+            minimum: 0
+        },
+        currency: {
+            type: 'string'
         }
     },
     required: [
@@ -78708,6 +92107,201 @@ export const CmoResultsTopPostSchema = {
         'views',
         'reactions',
         'clicks'
+    ]
+} as const;
+
+export const CmoResultsSeriesPointSchema = {
+    type: 'object',
+    properties: {
+        date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        posts: {
+            type: 'integer',
+            minimum: 0
+        },
+        views: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        reactions: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        clicks: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        followers: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        }
+    },
+    required: [
+        'date',
+        'posts',
+        'views',
+        'reactions',
+        'clicks',
+        'followers'
+    ]
+} as const;
+
+export const CmoResultsFollowersSchema = {
+    type: 'object',
+    properties: {
+        current: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        delta: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        baseline: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                total: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                observedAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                basis: {
+                    type: 'string',
+                    enum: [
+                        'measured',
+                        'estimated'
+                    ]
+                }
+            },
+            required: [
+                'total',
+                'observedAt',
+                'basis'
+            ]
+        },
+        byNetwork: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoResultsFollowersNetwork'
+            }
+        }
+    },
+    required: [
+        'current',
+        'delta',
+        'baseline',
+        'byNetwork'
+    ]
+} as const;
+
+export const CmoResultsFollowersNetworkSchema = {
+    type: 'object',
+    properties: {
+        provider: {
+            type: 'string'
+        },
+        current: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        delta: {
+            type: [
+                'integer',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'provider',
+        'current',
+        'delta'
+    ]
+} as const;
+
+export const CmoResultsBeforeAfterSchema = {
+    type: 'object',
+    properties: {
+        before: {
+            $ref: '#/components/schemas/CmoResultsPeriodSummary'
+        },
+        after: {
+            $ref: '#/components/schemas/CmoResultsPeriodSummary'
+        }
+    },
+    required: [
+        'before',
+        'after'
+    ]
+} as const;
+
+export const CmoResultsPeriodSummarySchema = {
+    type: 'object',
+    properties: {
+        days: {
+            type: 'integer',
+            minimum: 0
+        },
+        postsPerWeek: {
+            type: 'number',
+            minimum: 0
+        },
+        avgViewsPerPost: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        avgReactionsPerPost: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        clicksPerWeek: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        }
+    },
+    required: [
+        'days',
+        'postsPerWeek',
+        'avgViewsPerPost',
+        'avgReactionsPerPost',
+        'clicksPerWeek'
     ]
 } as const;
 
@@ -78726,8 +92320,58 @@ export const CmoSeoSchema = {
         audit: {
             $ref: '#/components/schemas/CmoSeoAudit'
         },
+        brief: {
+            $ref: '#/components/schemas/CmoSeoBrief'
+        },
+        outcomes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoSeoOutcome'
+            }
+        },
+        googleAuditAccess: {
+            $ref: '#/components/schemas/CmoAuditAccess'
+        },
         searchConsole: {
             $ref: '#/components/schemas/CmoSearchConsole'
+        },
+        brandClicks: {
+            type: 'object',
+            properties: {
+                brand: {
+                    type: 'integer'
+                },
+                other: {
+                    type: 'integer'
+                }
+            },
+            required: [
+                'brand',
+                'other'
+            ]
+        },
+        plan: {
+            $ref: '#/components/schemas/SeoAuditPlan'
+        },
+        siteBuilder: {
+            $ref: '#/components/schemas/CmoSiteBuilder'
+        },
+        next: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 3
+        },
+        approvedCount: {
+            type: 'integer'
+        },
+        ideas: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoSeoSuggestion'
+            }
         },
         articles: {
             type: 'array',
@@ -78953,6 +92597,107 @@ export const CmoSeoAuditSchema = {
     ]
 } as const;
 
+export const CmoSeoBriefSchema = {
+    type: 'object',
+    properties: {
+        observedAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        observationId: {
+            type: 'string'
+        },
+        thesis: {
+            type: 'string'
+        },
+        alternative: {
+            type: 'string'
+        },
+        revisit: {
+            type: 'string'
+        },
+        decisions: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    key: {
+                        type: 'string'
+                    },
+                    suggestionId: {
+                        type: 'string'
+                    },
+                    actionIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        }
+                    },
+                    title: {
+                        type: 'string'
+                    },
+                    why: {
+                        type: 'string'
+                    },
+                    pageUrl: {
+                        type: 'string'
+                    },
+                    query: {
+                        type: 'string'
+                    },
+                    evidence: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        }
+                    },
+                    nextCheck: {
+                        type: 'string'
+                    },
+                    alternative: {
+                        type: 'string'
+                    },
+                    kind: {
+                        type: 'string',
+                        enum: [
+                            'blocker',
+                            'edit',
+                            'content',
+                            'links',
+                            'experiment',
+                            'measure'
+                        ]
+                    }
+                },
+                required: [
+                    'key',
+                    'actionIds',
+                    'title',
+                    'why',
+                    'evidence',
+                    'kind'
+                ]
+            },
+            maxItems: 3
+        }
+    },
+    required: [
+        'observedAt',
+        'observationId',
+        'decisions'
+    ]
+} as const;
+
+export const CmoAuditAccessSchema = {
+    type: 'string',
+    enum: [
+        'public',
+        'search_console',
+        'both'
+    ],
+    description: 'This member’s active Google authorization for this Project’s CMO audits.'
+} as const;
+
 export const CmoSearchConsoleSchema = {
     type: 'object',
     properties: {
@@ -79148,6 +92893,41 @@ export const CmoSearchConsoleSchema = {
     ]
 } as const;
 
+export const CmoSiteBuilderSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        email: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sentAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time'
+        },
+        shareUrl: {
+            type: 'string',
+            format: 'uri'
+        }
+    },
+    required: [
+        'name',
+        'email',
+        'sentAt',
+        'shareUrl'
+    ]
+} as const;
+
 export const CmoSeoSuggestionSchema = {
     type: 'object',
     properties: {
@@ -79160,7 +92940,8 @@ export const CmoSeoSuggestionSchema = {
             enum: [
                 'article',
                 'page_change',
-                'landing_page'
+                'landing_page',
+                'idea'
             ]
         },
         source: {
@@ -79254,6 +93035,7 @@ export const CmoSeoSuggestionSchema = {
             type: 'string',
             enum: [
                 'open',
+                'approved',
                 'done',
                 'verified',
                 'dismissed'
@@ -79276,6 +93058,9 @@ export const CmoSeoSuggestionSchema = {
                 'null'
             ],
             format: 'date-time'
+        },
+        impact: {
+            $ref: '#/components/schemas/CmoSeoImpact'
         }
     },
     required: [
@@ -79415,6 +93200,367 @@ export const CmoKeywordIdeaSchema = {
     ]
 } as const;
 
+export const CmoSpotCheckResultSchema = {
+    type: 'object',
+    properties: {
+        page: {
+            type: 'string'
+        },
+        phrase: {
+            type: 'string'
+        },
+        repository: {
+            type: 'string',
+            enum: [
+                'not_requested',
+                'unverified',
+                'unavailable',
+                'present',
+                'absent'
+            ]
+        },
+        html: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                title: {
+                    type: 'string'
+                },
+                description: {
+                    type: 'string'
+                },
+                inDescription: {
+                    type: 'boolean'
+                },
+                heading: {
+                    type: 'string'
+                },
+                inTitle: {
+                    type: 'boolean'
+                },
+                inHeading: {
+                    type: 'boolean'
+                },
+                inBody: {
+                    type: 'boolean'
+                },
+                intent: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    enum: [
+                        'learn',
+                        'compare',
+                        'buy',
+                        'support',
+                        null
+                    ]
+                }
+            },
+            required: [
+                'title',
+                'description',
+                'inDescription',
+                'heading',
+                'inTitle',
+                'inHeading',
+                'inBody',
+                'intent'
+            ]
+        },
+        search: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                from: {
+                    type: 'string'
+                },
+                to: {
+                    type: 'string'
+                },
+                totals: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
+                    properties: {
+                        clicks: {
+                            type: 'number'
+                        },
+                        impressions: {
+                            type: 'number'
+                        },
+                        position: {
+                            type: [
+                                'number',
+                                'null'
+                            ]
+                        }
+                    },
+                    required: [
+                        'clicks',
+                        'impressions',
+                        'position'
+                    ]
+                },
+                queries: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            clicks: {
+                                type: 'number'
+                            },
+                            impressions: {
+                                type: 'number'
+                            },
+                            position: {
+                                type: [
+                                    'number',
+                                    'null'
+                                ]
+                            },
+                            query: {
+                                type: 'string'
+                            },
+                            matches: {
+                                type: 'boolean'
+                            },
+                            intent: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                enum: [
+                                    'learn',
+                                    'compare',
+                                    'buy',
+                                    'support',
+                                    null
+                                ]
+                            }
+                        },
+                        required: [
+                            'clicks',
+                            'impressions',
+                            'position',
+                            'query',
+                            'matches',
+                            'intent'
+                        ]
+                    }
+                }
+            },
+            required: [
+                'from',
+                'to',
+                'totals',
+                'queries'
+            ]
+        },
+        observations: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        sharedWithNextAudit: {
+            type: 'boolean'
+        },
+        auditShareWithdrawn: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'page',
+        'phrase',
+        'repository',
+        'html',
+        'search',
+        'observations'
+    ]
+} as const;
+
+export const CmoSpotCheckInputSchema = {
+    oneOf: [
+        {
+            type: 'object',
+            properties: {
+                shareWithNextAudit: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                },
+                withdrawAuditShare: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                },
+                purpose: {
+                    type: 'string',
+                    enum: [
+                        'brand'
+                    ]
+                },
+                phrase: {
+                    type: 'string',
+                    minLength: 2,
+                    maxLength: 140
+                },
+                source: {
+                    type: 'object',
+                    properties: {
+                        repository: {
+                            type: 'string',
+                            maxLength: 140,
+                            pattern: '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\\/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$'
+                        },
+                        file: {
+                            type: 'string',
+                            maxLength: 240,
+                            pattern: '^(?:[\\w-]+\\/){0,12}[\\w-]+(?:\\.[\\w-]+)*\\.(?:md|mdx|html|tsx|jsx|astro|vue|svelte)$/i'
+                        },
+                        access: {
+                            type: 'string',
+                            enum: [
+                                'public',
+                                'authorize_once'
+                            ]
+                        }
+                    },
+                    required: [
+                        'repository',
+                        'file',
+                        'access'
+                    ],
+                    additionalProperties: false
+                }
+            },
+            required: [
+                'purpose',
+                'phrase'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                shareWithNextAudit: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                },
+                withdrawAuditShare: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                },
+                purpose: {
+                    type: 'string',
+                    enum: [
+                        'seo'
+                    ]
+                },
+                phrase: {
+                    type: 'string',
+                    minLength: 2,
+                    maxLength: 140
+                },
+                intent: {
+                    type: 'string',
+                    enum: [
+                        'learn',
+                        'compare',
+                        'buy',
+                        'support'
+                    ]
+                },
+                page: {
+                    type: 'string',
+                    maxLength: 2048,
+                    format: 'uri'
+                },
+                source: {
+                    type: 'object',
+                    properties: {
+                        repository: {
+                            type: 'string',
+                            maxLength: 140,
+                            pattern: '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\\/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$'
+                        },
+                        file: {
+                            type: 'string',
+                            maxLength: 240,
+                            pattern: '^(?:[\\w-]+\\/){0,12}[\\w-]+(?:\\.[\\w-]+)*\\.(?:md|mdx|html|tsx|jsx|astro|vue|svelte)$/i'
+                        },
+                        access: {
+                            type: 'string',
+                            enum: [
+                                'public',
+                                'authorize_once'
+                            ]
+                        }
+                    },
+                    required: [
+                        'repository',
+                        'file',
+                        'access'
+                    ],
+                    additionalProperties: false
+                },
+                searchConsole: {
+                    type: 'boolean'
+                }
+            },
+            required: [
+                'purpose',
+                'phrase',
+                'page',
+                'searchConsole'
+            ],
+            additionalProperties: false
+        }
+    ]
+} as const;
+
+export const CmoSiteBuilderUpdateSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 120
+        },
+        email: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 254,
+            format: 'email'
+        },
+        newLink: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'name',
+        'email'
+    ],
+    additionalProperties: false
+} as const;
+
 export const CmoKeywordSearchRequestSchema = {
     type: 'object',
     properties: {
@@ -79437,13 +93583,41 @@ export const CmoSeoSuggestionStatusRequestSchema = {
             type: 'string',
             enum: [
                 'open',
+                'approved',
                 'done',
                 'dismissed'
             ]
+        },
+        newText: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'With approved: the new text the owner read. Core refuses the approval when the suggestion says something else by now.'
         }
     },
     required: [
         'status'
+    ],
+    additionalProperties: false
+} as const;
+
+export const CmoSeoSuggestionTextRequestSchema = {
+    type: 'object',
+    properties: {
+        newText: {
+            type: 'string',
+            minLength: 10,
+            maxLength: 2000
+        },
+        seenNewText: {
+            type: 'string',
+            description: 'The new text the owner read. Core refuses the edit when the suggestion says something else by now.'
+        }
+    },
+    required: [
+        'newText',
+        'seenNewText'
     ],
     additionalProperties: false
 } as const;
@@ -79481,6 +93655,26 @@ export const CmoLandingPageLiveRequestSchema = {
         'url'
     ],
     additionalProperties: false
+} as const;
+
+export const CmoChatPictureUploadSchema = {
+    type: 'object',
+    properties: {
+        filename: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        },
+        picture: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4200000
+        }
+    },
+    required: [
+        'filename',
+        'picture'
+    ]
 } as const;
 
 export const CmoPresenterPhotoSchema = {
@@ -79643,12 +93837,11 @@ export const CmoAdBudgetRequestSchema = {
         currency: {
             type: 'string',
             pattern: '^[A-Za-z]{3}$',
-            description: 'ISO 4217, such as EUR.'
+            description: 'Optional, and only USD: the managed ad budget is always US dollars. A Meta ad account has its own budget.'
         }
     },
     required: [
-        'monthly',
-        'currency'
+        'monthly'
     ]
 } as const;
 
@@ -79724,6 +93917,44 @@ export const CmoDraftRevisionSchema = {
     },
     required: [
         'revision'
+    ]
+} as const;
+
+export const CmoPostPostedSchema = {
+    type: 'object',
+    properties: {
+        posted: {
+            type: 'boolean',
+            description: 'true: the owner put the post on its network himself. false: undo a mark the owner made.'
+        },
+        url: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 2000,
+            description: 'The post\'s own link on its network, so Results can find it. Refused when it points at another site.'
+        }
+    },
+    required: [
+        'posted'
+    ]
+} as const;
+
+export const CmoPostingModeChoiceSchema = {
+    type: 'object',
+    properties: {
+        mode: {
+            type: 'string',
+            enum: [
+                'cuso',
+                'self'
+            ],
+            description: 'cuso: Cuso posts on connected accounts. self: the owner posts by hand; Core makes every post of the plan\'s networks for the next seven days and never sends them.'
+        }
+    },
+    required: [
+        'mode'
     ]
 } as const;
 
@@ -79816,6 +94047,8 @@ export const CmoBrandFixRequestSchema = {
             enum: [
                 'company',
                 'offer',
+                'useCases',
+                'technology',
                 'problems',
                 'customers',
                 'buyers',
@@ -79828,6 +94061,7 @@ export const CmoBrandFixRequestSchema = {
                 'content',
                 'proof',
                 'reputation',
+                'team',
                 'momentum',
                 'opportunities'
             ]
@@ -80810,6 +95044,78 @@ export const ResolveSokoBotDecisionRequestSchema = {
     },
     required: [
         'resolution'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SokoBotUncertainActionSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        turnId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        server: {
+            type: 'string'
+        },
+        tool: {
+            type: 'string'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'turnId',
+        'server',
+        'tool',
+        'createdAt'
+    ]
+} as const;
+
+export const ResolvedSokoBotUncertainActionSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/SokoBotUncertainAction'
+        },
+        {
+            type: 'object',
+            properties: {
+                outcome: {
+                    $ref: '#/components/schemas/SokoBotUncertainActionOutcome'
+                }
+            },
+            required: [
+                'outcome'
+            ]
+        }
+    ]
+} as const;
+
+export const SokoBotUncertainActionOutcomeSchema = {
+    type: 'string',
+    enum: [
+        'RAN',
+        'DID_NOT_RUN'
+    ]
+} as const;
+
+export const ResolveSokoBotUncertainActionRequestSchema = {
+    type: 'object',
+    properties: {
+        outcome: {
+            $ref: '#/components/schemas/SokoBotUncertainActionOutcome'
+        }
+    },
+    required: [
+        'outcome'
     ],
     additionalProperties: false
 } as const;
@@ -82447,6 +96753,12 @@ export const CoworkerSchema = {
             type: 'boolean',
             example: true
         },
+        legacyUnrestricted: {
+            type: 'boolean',
+            default: false,
+            example: false,
+            description: 'One-way revocable Mainnet grandfathering flag for pre-existing whitelisted coworkers.'
+        },
         priority: {
             type: 'integer',
             example: 10,
@@ -82516,6 +96828,20 @@ export const CoworkerSchema = {
         },
         metadata: {
             $ref: '#/components/schemas/CoworkerMetadata'
+        },
+        workspaceGrant: {
+            $ref: '#/components/schemas/CoworkerWorkspaceGrantSummary'
+        },
+        suggestedTaskMaxCredits: {
+            type: 'number'
+        },
+        chatRuntimeOwnerUserId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The user whose own `sokosumi runtime serve` answers this Coworker, or null for a provider Coworker. Returned only to callers who manage the Coworker: on create, update and `GET /coworkers/{id}?scope=owned`.',
+            example: null
         }
     },
     required: [
@@ -82675,6 +97001,71 @@ export const CoworkerOfferSchema = {
     ]
 } as const;
 
+export const CoworkerWorkspaceGrantSummarySchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'PENDING',
+                'GRANTED',
+                'DENIED',
+                'REVOKED'
+            ]
+        },
+        pausedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        spendPolicy: {
+            type: 'string',
+            enum: [
+                'NONE',
+                'APPROVE_EACH',
+                'CAPPED',
+                'UNLIMITED'
+            ]
+        },
+        defaultTaskMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        maxDailyCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        maxMonthlyCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        spent24hCredits: {
+            type: 'number'
+        }
+    },
+    required: [
+        'status',
+        'pausedAt',
+        'spendPolicy',
+        'defaultTaskMaxCredits',
+        'maxDailyCredits',
+        'maxMonthlyCredits',
+        'spent24hCredits'
+    ]
+} as const;
+
 export const CoworkerUsageSchema = {
     type: 'object',
     properties: {
@@ -82738,6 +97129,189 @@ export const CoworkerUsageSchema = {
         'organizationId',
         'credits',
         'transactionId'
+    ]
+} as const;
+
+export const ChatRuntimeScopeSchema = {
+    type: 'object',
+    properties: {
+        coworker: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                name: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'name'
+            ]
+        },
+        room: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                name: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'name'
+            ]
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        }
+    },
+    required: [
+        'coworker',
+        'room',
+        'network'
+    ]
+} as const;
+
+export const ChatRuntimeClaimSchema = {
+    type: 'object',
+    properties: {
+        turn: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                mentionId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                fence: {
+                    type: 'integer',
+                    exclusiveMinimum: 0
+                },
+                leaseMs: {
+                    type: 'integer',
+                    exclusiveMinimum: 0
+                }
+            },
+            required: [
+                'mentionId',
+                'fence',
+                'leaseMs'
+            ],
+            description: 'The claimed turn, or null when none waits.'
+        }
+    },
+    required: [
+        'turn'
+    ]
+} as const;
+
+export const ChatRuntimeLeaseSchema = {
+    type: 'object',
+    properties: {
+        leaseMs: {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            description: 'How long the claim lives from Core\'s answer. The runtime renews well before it ends and stops the turn when it cannot.',
+            example: 30000
+        }
+    },
+    required: [
+        'leaseMs'
+    ]
+} as const;
+
+export const ChatRuntimeTurnClaimSchema = {
+    type: 'object',
+    properties: {
+        fence: {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            example: 1
+        },
+        runnerId: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 64,
+            pattern: '^[A-Za-z0-9_-]+$',
+            description: 'Identifies one running `sokosumi runtime serve` process.',
+            example: 'run_01J9Z8Q6W3'
+        }
+    },
+    required: [
+        'fence',
+        'runnerId'
+    ]
+} as const;
+
+export const ChatRuntimeStartSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ChatRuntimeLease'
+        },
+        {
+            type: 'object',
+            properties: {
+                prompt: {
+                    type: 'string',
+                    description: 'The addressed message with its sender and bounded Channel or Thread context, as plain text.'
+                }
+            },
+            required: [
+                'prompt'
+            ]
+        }
+    ]
+} as const;
+
+export const ChatRuntimeFinishedSchema = {
+    type: 'object',
+    properties: {
+        replyId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        }
+    },
+    required: [
+        'replyId'
+    ]
+} as const;
+
+export const ChatRuntimeFinishSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ChatRuntimeTurnClaim'
+        },
+        {
+            type: 'object',
+            properties: {
+                text: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 32000,
+                    description: 'The final answer. Send exactly one of text and error.'
+                },
+                error: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 500,
+                    description: 'Why the runtime gives up on this turn.'
+                }
+            }
+        }
     ]
 } as const;
 
@@ -82837,13 +97411,23 @@ export const CreateCoworkerApiKeyResponseSchema = {
             ],
             format: 'date-time',
             example: '2026-12-31T23:59:59.000Z'
+        },
+        chatRoomId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid',
+            description: 'The Room of a chat runtime key; null for other keys.',
+            example: null
         }
     },
     required: [
         'id',
         'token',
         'name',
-        'expiresAt'
+        'expiresAt',
+        'chatRoomId'
     ]
 } as const;
 
@@ -84900,6 +99484,7 @@ export const SeoTaskPlanHistorySchema = {
                             type: 'string',
                             enum: [
                                 'search_console',
+                                'ga4',
                                 'public'
                             ]
                         },
@@ -85410,6 +99995,92 @@ export const ProjectSeoIndexAssessmentSchema = {
                 'expectedEffect'
             ],
             additionalProperties: false
+        },
+        inspection: {
+            type: 'object',
+            properties: {
+                verdict: {
+                    type: 'string',
+                    enum: [
+                        'PASS',
+                        'PARTIAL',
+                        'FAIL',
+                        'NEUTRAL',
+                        'VERDICT_UNSPECIFIED'
+                    ]
+                },
+                coverageState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 500
+                },
+                robotsTxtState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                },
+                lastCrawlTime: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time'
+                },
+                googleCanonical: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 2048
+                },
+                userCanonical: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 2048
+                },
+                indexingState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                },
+                pageFetchState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                }
+            },
+            required: [
+                'verdict',
+                'coverageState',
+                'robotsTxtState',
+                'lastCrawlTime',
+                'googleCanonical',
+                'userCanonical',
+                'indexingState',
+                'pageFetchState'
+            ],
+            additionalProperties: false
+        },
+        fine: {
+            type: 'boolean'
+        },
+        details: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 2000
+            },
+            maxItems: 20
         },
         publicEvidenceAvailable: {
             type: 'boolean'
@@ -86990,6 +101661,59 @@ export const TaskX402PaymentSignedSchema = {
     ]
 } as const;
 
+export const ApproveTaskSpendRequestSchema = {
+    type: 'object',
+    properties: {
+        mode: {
+            type: 'string',
+            enum: [
+                'once',
+                'auto_approve_task',
+                'raise_grant_cap'
+            ],
+            default: 'once'
+        },
+        newTaskMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        newDailyMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        }
+    }
+} as const;
+
+export const DenyTaskSpendRequestSchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            maxLength: 500
+        }
+    }
+} as const;
+
+export const RequestTaskPaymentDisputeRequestSchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            maxLength: 500
+        },
+        pauseCoworker: {
+            type: 'boolean',
+            default: false
+        }
+    }
+} as const;
+
 export const SiteIconResultSchema = {
     type: 'object',
     properties: {
@@ -87112,6 +101836,44 @@ export const TransactionHistoryJobItemSchema = {
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
             example: null
         },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
         kind: {
             type: 'string',
             enum: [
@@ -87206,6 +101968,35 @@ export const TransactionHistoryOwnerSchema = {
     ]
 } as const;
 
+export const TransactionHistoryCoworkerSchema = {
+    type: 'object',
+    properties: {
+        coworkerId: {
+            type: 'string',
+            description: 'Coworker that initiated or is attributed to this ledger row',
+            example: 'cow_123'
+        },
+        name: {
+            type: 'string',
+            description: 'Display name of the Coworker',
+            example: 'Growth Partner'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Avatar URL of the Coworker',
+            example: null
+        }
+    },
+    required: [
+        'coworkerId',
+        'name',
+        'image'
+    ]
+} as const;
+
 export const TransactionHistoryImageItemSchema = {
     type: 'object',
     properties: {
@@ -87257,6 +102048,44 @@ export const TransactionHistoryImageItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -87355,6 +102184,44 @@ export const TransactionHistoryTaskItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -87460,6 +102327,44 @@ export const TransactionHistoryCoworkerItemSchema = {
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
             example: null
         },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
         kind: {
             type: 'string',
             enum: [
@@ -87549,6 +102454,44 @@ export const TransactionHistorySokoBotItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -87643,6 +102586,44 @@ export const TransactionHistorySeoChatItemSchema = {
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
             example: null
         },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
         kind: {
             type: 'string',
             enum: [
@@ -87726,6 +102707,44 @@ export const TransactionHistoryContactsItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -87821,6 +102840,44 @@ export const TransactionHistoryTopUpItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -87942,6 +102999,44 @@ export const TransactionHistoryUnattributedItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -89025,6 +104120,35 @@ export const CreateVendorLogoUploadRequestSchema = {
     ]
 } as const;
 
+export const OmiWebhookResponseSchema = {
+    type: 'object',
+    properties: {
+        received: {
+            type: 'boolean'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'audio',
+                'transcript',
+                'memory',
+                'ignored'
+            ]
+        },
+        snippetId: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'received',
+        'kind',
+        'snippetId'
+    ]
+} as const;
+
 export const WorkspaceAdDataConsentSchema = {
     type: 'object',
     properties: {
@@ -89072,6 +104196,331 @@ export const WorkspaceAdDataConsentWriteSchema = {
     required: [
         'shareForImprovement',
         'allowTraining'
+    ]
+} as const;
+
+export const WorkspaceCoworkerGrantsResponseSchema = {
+    type: 'object',
+    properties: {
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        thirdPartyCoworkerTaskPolicy: {
+            $ref: '#/components/schemas/ThirdPartyCoworkerTaskPolicy'
+        },
+        grants: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CoworkerGrant'
+            }
+        }
+    },
+    required: [
+        'workspaceId',
+        'thirdPartyCoworkerTaskPolicy',
+        'grants'
+    ]
+} as const;
+
+export const ThirdPartyCoworkerTaskPolicySchema = {
+    type: 'string',
+    enum: [
+        'APPROVE_EACH_TASK',
+        'GRANTED_COWORKERS',
+        'BLOCK_THIRD_PARTY'
+    ]
+} as const;
+
+export const CoworkerGrantSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        coworkerId: {
+            type: 'string'
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        status: {
+            $ref: '#/components/schemas/CoworkerGrantStatus'
+        },
+        pausedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        scopes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CoworkerGrantScope'
+            }
+        },
+        spendPolicy: {
+            $ref: '#/components/schemas/CoworkerSpendPolicy'
+        },
+        maxPerChargeCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        maxDailyCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        maxMonthlyCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        defaultTaskMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        expiresAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        resolvedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        spent24hCredits: {
+            type: 'number'
+        },
+        spent30dCredits: {
+            type: 'number'
+        },
+        suggestedTaskMaxCredits: {
+            type: 'number'
+        },
+        coworker: {
+            $ref: '#/components/schemas/CoworkerGrantCoworkerSummary'
+        }
+    },
+    required: [
+        'id',
+        'createdAt',
+        'updatedAt',
+        'coworkerId',
+        'workspaceId',
+        'status',
+        'pausedAt',
+        'scopes',
+        'spendPolicy',
+        'maxPerChargeCredits',
+        'maxDailyCredits',
+        'maxMonthlyCredits',
+        'defaultTaskMaxCredits',
+        'expiresAt',
+        'resolvedAt',
+        'spent24hCredits',
+        'spent30dCredits',
+        'suggestedTaskMaxCredits',
+        'coworker'
+    ]
+} as const;
+
+export const CoworkerGrantStatusSchema = {
+    type: 'string',
+    enum: [
+        'PENDING',
+        'GRANTED',
+        'DENIED',
+        'REVOKED'
+    ]
+} as const;
+
+export const CoworkerGrantScopeSchema = {
+    type: 'string',
+    enum: [
+        'tasks.collaborate',
+        'credits.spend_agents',
+        'credits.charge_usage',
+        'tasks.create_and_schedule',
+        'workspace.data.read',
+        'workspace.data.write'
+    ]
+} as const;
+
+export const CoworkerSpendPolicySchema = {
+    type: 'string',
+    enum: [
+        'NONE',
+        'APPROVE_EACH',
+        'CAPPED',
+        'UNLIMITED'
+    ]
+} as const;
+
+export const CoworkerGrantCoworkerSummarySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        slug: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        vendorId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        vendorName: {
+            type: 'string'
+        },
+        vendorTrustTier: {
+            type: 'string',
+            enum: [
+                'FIRST_PARTY',
+                'VERIFIED',
+                'THIRD_PARTY'
+            ]
+        },
+        legacyUnrestricted: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'id',
+        'slug',
+        'name',
+        'image',
+        'vendorId',
+        'vendorName',
+        'vendorTrustTier',
+        'legacyUnrestricted'
+    ]
+} as const;
+
+export const UpsertCoworkerGrantRequestSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'GRANTED',
+                'DENIED'
+            ],
+            default: 'GRANTED'
+        },
+        scopes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CoworkerGrantScope'
+            },
+            default: [
+                'tasks.collaborate'
+            ]
+        },
+        spendPolicy: {
+            $ref: '#/components/schemas/CoworkerSpendPolicy'
+        },
+        maxPerChargeCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        maxDailyCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        maxMonthlyCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        defaultTaskMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        expiresAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    }
+} as const;
+
+export const WorkspaceThirdPartyPolicySchema = {
+    type: 'object',
+    properties: {
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        thirdPartyCoworkerTaskPolicy: {
+            $ref: '#/components/schemas/ThirdPartyCoworkerTaskPolicy'
+        }
+    },
+    required: [
+        'workspaceId',
+        'thirdPartyCoworkerTaskPolicy'
+    ]
+} as const;
+
+export const PatchWorkspaceThirdPartyPolicyRequestSchema = {
+    type: 'object',
+    properties: {
+        thirdPartyCoworkerTaskPolicy: {
+            $ref: '#/components/schemas/ThirdPartyCoworkerTaskPolicy'
+        }
+    },
+    required: [
+        'thirdPartyCoworkerTaskPolicy'
     ]
 } as const;
 
@@ -89208,6 +104657,67 @@ export const DesignMdOwnerInfoSchema = {
                 'type'
             ]
         }
+    ]
+} as const;
+
+export const WorkspaceCalendarPaginationSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/PaginationMetadata'
+        },
+        {
+            type: 'object',
+            properties: {
+                connectedCalendars: {
+                    type: 'object',
+                    properties: {
+                        loading: {
+                            type: 'array',
+                            items: {
+                                $ref: '#/components/schemas/ConnectedCalendarRef'
+                            },
+                            description: 'Calendars still being read: their meetings are not in this answer. Ask again in a few seconds; an open Calendar is told on its realtime channel when they arrive.'
+                        },
+                        unreadable: {
+                            type: 'array',
+                            items: {
+                                $ref: '#/components/schemas/ConnectedCalendarRef'
+                            },
+                            description: 'Calendars the provider would not read, with nothing saved to show. Their time is unknown, never free.'
+                        }
+                    },
+                    required: [
+                        'loading',
+                        'unreadable'
+                    ],
+                    description: 'Present when the answer includes the Meetings layer. The read never waits on Google or Outlook: it serves what was read in the last day and reads again in the background.'
+                }
+            }
+        }
+    ]
+} as const;
+
+export const ConnectedCalendarRefSchema = {
+    type: 'object',
+    properties: {
+        connectionId: {
+            type: 'string'
+        },
+        provider: {
+            type: 'string',
+            enum: [
+                'googlecalendar',
+                'outlook'
+            ]
+        },
+        person: {
+            $ref: '#/components/schemas/CalendarPerson'
+        }
+    },
+    required: [
+        'connectionId',
+        'provider',
+        'person'
     ]
 } as const;
 
@@ -89400,6 +104910,17 @@ export const CalendarConnectionSchema = {
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z',
             description: 'When the account was last connected'
+        },
+        sync: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarSync'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The stored copy\'s sync, for the owner\'s connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting'
         }
     },
     required: [
@@ -89409,7 +104930,46 @@ export const CalendarConnectionSchema = {
         'calendarVisibility',
         'hiddenEventCount',
         'status',
-        'connectedAt'
+        'connectedAt',
+        'sync'
+    ]
+} as const;
+
+export const CalendarSyncSchema = {
+    type: 'object',
+    properties: {
+        state: {
+            type: 'string',
+            enum: [
+                'read',
+                'loading',
+                'unreadable'
+            ],
+            description: 'read: the stored copy is current; loading: never synced yet; unreadable: the provider failed and there is no copy under a day old'
+        },
+        syncedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'The last complete sync ("Last synced"); null when never'
+        },
+        refreshAvailableAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Refresh is refused before this; null when it can be pressed now'
+        }
+    },
+    required: [
+        'state',
+        'syncedAt',
+        'refreshAvailableAt'
     ]
 } as const;
 

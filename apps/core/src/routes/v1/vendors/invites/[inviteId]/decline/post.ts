@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { normalizeInvitationEmail } from "@/helpers/chat-room-invitation";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
@@ -6,14 +6,7 @@ import { empty } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
-
-const params = z.object({
-  inviteId: z.string().openapi({
-    param: { name: "inviteId", in: "path" },
-    description: "Vendor member invitation ID",
-    example: "01960001-0001-7001-8001-000000000009",
-  }),
-});
+import { vendorInviteParamsSchema } from "../../../params";
 
 const route = createRoute({
   method: "post",
@@ -22,7 +15,7 @@ const route = createRoute({
   description:
     "Decline a pending vendor member invitation addressed to the authenticated user's verified account email.",
   tags: ["Vendors"],
-  request: { params },
+  request: { params: vendorInviteParamsSchema },
   responses: {
     204: { description: "Invitation declined" },
     401: jsonErrorResponse("Unauthorized"),

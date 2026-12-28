@@ -1,18 +1,20 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useRef } from "react";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { useSeoFixesQueue } from "./seo-action-counts";
 import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import { SeoActionsUnified } from "./seo-actions-unified";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoActionsExport } from "./seo-export-model";
+import { SeoPlanFocusAreas } from "./seo-plan-focus-areas";
 import {
+  SEO_PLAN_LEVERS,
   seoActionLever,
   seoEvidenceLever,
   seoStepLeverMap,
@@ -21,7 +23,6 @@ import {
   partitionPromotionPlaces,
   SeoPromotionPlaces,
 } from "./seo-promotion-places";
-import { seoReviewDismissals } from "./seo-review-dismissals";
 import type { SeoActionSection } from "./seo-shared";
 import { seoDismissedEvidence } from "./seo-worklist-evidence";
 import { useSelectedSeoPlan } from "./use-selected-seo-plan";
@@ -29,31 +30,32 @@ import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
 export function SeoActions({
   model,
-  openPage: _openPage,
   onOpenSiteHealth,
 }: {
   model: SeoWorkspaceModel;
-  /** @deprecated Advanced is its own top-level tab; kept optional for standalone callers/tests. */
-  openPage?: (pageId: string) => void;
   /** Switches to the top-level Advanced tab, opens the sub tab of the target and scrolls to it. */
   onOpenSiteHealth?: (target: SeoSiteHealthJumpTarget) => void;
 }) {
+  const fixesButton = useRef<HTMLButtonElement>(null);
+  const promotionButton = useRef<HTMLButtonElement>(null);
   const t = useTranslations("App.Seo");
   const selectedPlan = useSelectedSeoPlan(model);
-  const activeFocus = model.filters.focus;
-  const queue = useSeoFixesQueue(model, selectedPlan.report, activeFocus);
+  const activeFocus =
+    model.filters.focus ??
+    SEO_PLAN_LEVERS.find((lever) => lever === model.filters.category) ??
+    null;
+  const queue = useSeoFixesQueue(model, selectedPlan.report);
   const { overview, planMessage, hasFirstWave, evidence, searchResult } = queue;
   const stepLeverByActionKey = seoStepLeverMap(planMessage);
-  const result = useSeoResultTranslations("App.Seo");
   const searchLoaded = model.data.searchQueries !== null;
   // The recheck rule matters only once a Task exists for an action.
   const tracked = overview.actions.some((action) => Boolean(action.taskId));
-  const dismissals = model.reviewDismissals ?? seoReviewDismissals(model.data);
+  const dismissals = model.reviewDismissals;
   const allDismissedEvidence = seoDismissedEvidence(
     model.data,
     searchResult,
     overview.actions,
-    result,
+    t,
     dismissals,
     { includePlaces: false },
   );
@@ -85,7 +87,11 @@ export function SeoActions({
   const csv = (
     <SeoExportMenu
       name="actions"
-      showTitle={evidence.length > 0}
+      label={
+        evidence.length > 0
+          ? t("planning.exportActions", { count: overview.actions.length })
+          : undefined
+      }
       titleKey={evidence.length ? "planning.savedActions" : "actions.title"}
       workspace={model.data}
       table={(report) => seoActionsExport(overview.actions, report)}
@@ -96,22 +102,18 @@ export function SeoActions({
     model.data.strategy,
     dismissals,
   );
-  const hasPromotionTarget =
-    promotionPlaces.active.length > 0 ||
-    Boolean(model.data.strategy?.placesNotes?.length);
 
-  // Explicit sub-tab selection wins; otherwise focus/action deep links open Fixes & actions,
-  // and strategy deep links without an explicit section open Promotion when places exist.
-  const activeSection: SeoActionSection = activeFocus
+  // A stale Promotion URL must not hide a requested action.
+  const activeSection: SeoActionSection = model.filters.focus
     ? "fixes"
     : model.shownAction || model.highlightedAction
       ? "fixes"
       : model.filters.actions
         ? model.filters.actions
-        : model.shownStrategy === "strategy"
-          ? hasPromotionTarget
-            ? "promotion"
-            : "fixes"
+        : model.shownStrategy === "strategy" &&
+            (promotionPlaces.active.length ||
+              model.data.strategy?.placesNotes?.length)
+          ? "promotion"
           : "fixes";
 
   const sections: {
@@ -139,7 +141,7 @@ export function SeoActions({
     void model.setFilters?.({
       tab: "actions",
       actions: id,
-      ...(id !== "fixes" && activeFocus ? { focus: null } : {}),
+      ...(id !== "fixes" && model.filters.focus ? { focus: null } : {}),
     });
   }
 
@@ -164,16 +166,31 @@ export function SeoActions({
           {sections.map(({ id, label, count }) => (
             <button
               key={id}
+              ref={
+                id === "promotion"
+                  ? (button) => {
+                      promotionButton.current = button;
+                      if (
+                        button &&
+                        activeSection === "promotion" &&
+                        model.requestedSection?.current === "promotion"
+                      ) {
+                        model.requestedSection.current = null;
+                        button.focus();
+                      }
+                    }
+                  : fixesButton
+              }
               type="button"
               aria-pressed={activeSection === id}
               data-state={activeSection === id ? "on" : "off"}
               className={cn(
                 SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                "flex-none max-sm:h-10 max-sm:gap-1 max-sm:px-2.5 sm:px-4",
+                "max-sm:h-auto max-sm:min-h-10 max-sm:gap-1 max-sm:px-2 max-sm:whitespace-normal sm:flex-none sm:px-4",
               )}
               onClick={() => selectSection(id)}
             >
-              <span>{label}</span>
+              <span className="min-w-0 wrap-anywhere">{label}</span>
               {count > 0 ? (
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {count}
@@ -190,6 +207,21 @@ export function SeoActions({
           queue={queue}
           reportId={selectedPlan.report?.id}
           activeFocus={activeFocus}
+          // The plan's reasoning, folded under the filters: it follows the focus area they pick.
+          planContext={
+            planMessage
+              ? (embedded) => (
+                  <SeoPlanFocusAreas
+                    key={activeFocus ?? "all"}
+                    model={model}
+                    message={planMessage}
+                    report={selectedPlan.report}
+                    focus={activeFocus}
+                    embedded={embedded}
+                  />
+                )
+              : undefined
+          }
           dismissedActions={dismissedActions}
           dismissedEvidence={dismissedEvidence}
           tracked={tracked}
@@ -197,15 +229,22 @@ export function SeoActions({
           csv={csv}
           category={model.filters.category}
           pageId={model.filters.actionsPage}
-          onCategoryChange={(category) =>
-            void model.setFilters?.({ category }, { history: "replace" })
-          }
+          onShowAll={() => fixesButton.current?.focus()}
+          onCategoryChange={(category) => {
+            void model.setFilters?.(
+              { category, focus: null, actions: "fixes" },
+              { history: "replace" },
+            );
+          }}
           onPageChange={(actionsPage) =>
             void model.setFilters?.({ actionsPage }, { history: "replace" })
           }
           onOpenSiteHealth={handleOpenSiteHealth}
           promotionCount={promotionPlaces.active.length}
-          onOpenPromotion={() => selectSection("promotion")}
+          onOpenPromotion={() => {
+            promotionButton.current?.focus();
+            selectSection("promotion");
+          }}
         />
       ) : null}
 

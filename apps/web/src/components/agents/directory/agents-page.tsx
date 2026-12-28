@@ -2,7 +2,8 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { HOLDER_CLASS } from "@/components/ui/holder-surface";
+import { PageHeader } from "@/components/page-header";
+import { HOLDER_CLASS, LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 
 export function AgentsTag({ children }: { children: ReactNode }) {
@@ -13,7 +14,21 @@ export function AgentsTag({ children }: { children: ReactNode }) {
   );
 }
 
-/** Title and subtitle on the left, the page's actions on the right. */
+/** What a section says when it has no cards, in the box they would stand in. */
+export function AgentsNote({ children }: { children: ReactNode }) {
+  return (
+    <p
+      className={cn(
+        LIST_BOX_CLASS,
+        "text-muted-foreground px-4 py-9 text-center text-sm text-pretty",
+      )}
+    >
+      {children}
+    </p>
+  );
+}
+
+/** The page header of one agent: its face, its name and a line about it below. */
 export function AgentsPageHeader({
   title,
   subtitle,
@@ -28,29 +43,22 @@ export function AgentsPageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 px-1">
-      <div className="flex min-w-0 items-center gap-4">
-        {leading ? <span className="shrink-0">{leading}</span> : null}
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="text-foreground text-2xl font-semibold tracking-tight text-balance md:text-3xl">
-              {title}
-            </h1>
-            {tag ? <AgentsTag>{tag}</AgentsTag> : null}
-          </div>
-          <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-sm md:text-base">
-            {subtitle}
-          </div>
-        </div>
+    <div className="flex min-w-0 flex-col gap-1">
+      <PageHeader
+        title={title}
+        lead={leading ? <span className="shrink-0">{leading}</span> : null}
+        meta={tag ? <AgentsTag>{tag}</AgentsTag> : null}
+        actions={actions}
+        className="pb-0"
+      />
+      <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        {subtitle}
       </div>
-      {actions ? (
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
-      ) : null}
-    </header>
+    </div>
   );
 }
 
-/** A heading, an optional note and link, and the light-gray panel below. */
+/** A heading, an optional note and link, and the cards below. */
 export function AgentsSection({
   id,
   title,
@@ -67,14 +75,11 @@ export function AgentsSection({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-1">
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex items-center gap-2">
-            <h2
-              id={id}
-              className="text-foreground text-lg font-semibold tracking-tight"
-            >
+            <h2 id={id} className="text-foreground text-base font-semibold">
               {title}
             </h2>
             {tag ? <AgentsTag>{tag}</AgentsTag> : null}

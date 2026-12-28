@@ -10,7 +10,6 @@ import type {
   GetProjectsData,
   InitiateProjectSocialConnectionRequest,
   InitiateProjectSocialConnectionResponse,
-  JobSummary,
   PatchProjectRequest,
   Project,
   ProjectActivityItem,
@@ -36,7 +35,6 @@ import type {
   SocialPostStatus,
   SocialQueueSlots,
   StarredProject,
-  TaskListItem,
   UpdateSocialPostRequest,
 } from "@sokosumi/core-client";
 import type { CoreApiPagination } from "@/lib/clients/core.client";
@@ -56,11 +54,6 @@ interface ListProjectsParams {
   state?: NonNullable<GetProjectsData["query"]>["state"];
   /** Lead with the reader's Pins, by `starredAt` ascending. */
   pinnedFirst?: boolean;
-}
-
-interface ListProjectResourcesParams {
-  cursor?: string | null;
-  limit?: number;
 }
 
 interface CreateProjectInput {
@@ -439,31 +432,6 @@ export const projectService = (() => {
     return result.data;
   }
 
-  async function listSocialPostStatistics(
-    projectId: string,
-    params: {
-      provider?: SocialPost["provider"];
-      publishedFrom?: string;
-      publishedUntil?: string;
-      cursor?: string;
-    } = {},
-  ) {
-    const result = await coreClient.getProjectsByIdSocialPostsStatistics(
-      projectId,
-      {
-        ...params,
-        publishedFrom: params.publishedFrom
-          ? new Date(params.publishedFrom)
-          : undefined,
-        publishedUntil: params.publishedUntil
-          ? new Date(params.publishedUntil)
-          : undefined,
-        limit: 20,
-      },
-    );
-    return result.data;
-  }
-
   async function refreshSocialPostStatistics(
     projectId: string,
     postId: string,
@@ -664,71 +632,6 @@ export const projectService = (() => {
     return result.data;
   }
 
-  async function listProjectJobs(
-    projectId: string,
-    params: ListProjectResourcesParams = {},
-  ): Promise<{
-    jobs: JobSummary[];
-    pagination: CoreApiPagination | null;
-  }> {
-    const result = await coreClient.getJobs({
-      scope: "workspace",
-      projectId,
-      cursor: params.cursor ?? undefined,
-      limit: params.limit,
-    });
-
-    return {
-      jobs: result.data,
-      pagination: result.meta?.pagination ?? null,
-    };
-  }
-
-  async function listProjectTasks(
-    projectId: string,
-    params: ListProjectResourcesParams = {},
-  ): Promise<{
-    tasks: TaskListItem[];
-    pagination: CoreApiPagination | null;
-  }> {
-    const result = await coreClient.getTasks({
-      scope: "workspace",
-      projectId,
-      cursor: params.cursor ?? undefined,
-      limit: params.limit,
-    });
-
-    return {
-      tasks: result.data,
-      pagination: result.meta?.pagination ?? null,
-    };
-  }
-
-  async function addJob(projectId: string, jobId: string): Promise<Project> {
-    const result = await coreClient.postProjectsByIdJobs(projectId, {
-      jobId,
-    });
-
-    if (!result.data) {
-      throw new Error("Failed to add job to project");
-    }
-
-    return result.data;
-  }
-
-  async function removeJob(projectId: string, jobId: string): Promise<Project> {
-    const result = await coreClient.deleteProjectsByIdJobsByJobId({
-      id: projectId,
-      jobId,
-    });
-
-    if (!result.data) {
-      throw new Error("Failed to remove job from project");
-    }
-
-    return result.data;
-  }
-
   async function addTask(projectId: string, taskId: string): Promise<Project> {
     const result = await coreClient.postProjectsByIdTasks(projectId, {
       taskId,
@@ -736,22 +639,6 @@ export const projectService = (() => {
 
     if (!result.data) {
       throw new Error("Failed to add task to project");
-    }
-
-    return result.data;
-  }
-
-  async function removeTask(
-    projectId: string,
-    taskId: string,
-  ): Promise<Project> {
-    const result = await coreClient.deleteProjectsByIdTasksByTaskId({
-      id: projectId,
-      taskId,
-    });
-
-    if (!result.data) {
-      throw new Error("Failed to remove task from project");
     }
 
     return result.data;
@@ -787,7 +674,6 @@ export const projectService = (() => {
     cancelProjectCloseOwedWork,
     listSocialPosts,
     listWorkspaceSocialPosts,
-    listSocialPostStatistics,
     listSocialAccountStatistics,
     refreshSocialAccountStatistics,
     refreshSocialPostStatistics,
@@ -805,11 +691,6 @@ export const projectService = (() => {
     approveSocialPost,
     rejectSocialPost,
     resumeSocialPostThread,
-    listProjectJobs,
-    listProjectTasks,
-    addJob,
-    removeJob,
     addTask,
-    removeTask,
   };
 })();

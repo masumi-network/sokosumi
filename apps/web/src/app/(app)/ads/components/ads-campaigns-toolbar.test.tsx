@@ -23,7 +23,10 @@ vi.mock("./ads-new-campaign-dialog", () => ({
   ),
 }));
 
-import { AdsCampaignsToolbar } from "./ads-campaigns-toolbar";
+import {
+  AdsCampaignsToolbar,
+  AdsNewCampaignButton,
+} from "./ads-campaigns-toolbar";
 
 const ACCOUNTS = [
   { id: "a1", name: "Main", currency: "USD", provider: "google_ads" },
@@ -41,7 +44,6 @@ function renderToolbar(
         <AdsCampaignsToolbar
           account={accounts[0]}
           accounts={accounts}
-          projectId="project-1"
           range={range}
         />
       </NuqsTestingAdapter>
@@ -83,10 +85,16 @@ describe("AdsCampaignsToolbar", () => {
 
     expect(onUrlUpdate).not.toHaveBeenCalled();
   });
+});
 
+describe("AdsNewCampaignButton", () => {
   it("opens the new-campaign dialog for the selected account, and closes it", async () => {
     const user = userEvent.setup();
-    renderToolbar(ACCOUNTS);
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <AdsNewCampaignButton account={ACCOUNTS[0]} projectId="project-1" />
+      </NextIntlClientProvider>,
+    );
 
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.click(screen.getByRole("button", { name: "New campaign" }));

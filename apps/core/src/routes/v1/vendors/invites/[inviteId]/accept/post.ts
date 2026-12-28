@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { normalizeInvitationEmail } from "@/helpers/chat-room-invitation";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -8,14 +8,7 @@ import { serializableTransaction } from "@/lib/db/transaction";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { vendorMembershipSchema } from "@/schemas/vendor.schema";
-
-const params = z.object({
-  inviteId: z.string().openapi({
-    param: { name: "inviteId", in: "path" },
-    description: "Vendor member invitation ID",
-    example: "01960001-0001-7001-8001-000000000009",
-  }),
-});
+import { vendorInviteParamsSchema } from "../../../params";
 
 const route = createRoute({
   method: "post",
@@ -24,7 +17,7 @@ const route = createRoute({
   description:
     "Accept a pending vendor member invitation addressed to the authenticated user's verified account email. Creates the vendor membership.",
   tags: ["Vendors"],
-  request: { params },
+  request: { params: vendorInviteParamsSchema },
   responses: {
     201: jsonSuccessResponse(
       vendorMembershipSchema,

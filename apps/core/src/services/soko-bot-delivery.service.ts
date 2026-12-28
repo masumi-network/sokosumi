@@ -29,15 +29,26 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { emitCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import { backgroundFailureText } from "@/lib/soko-bot/background-failure";
+import { isPreCutoverGuestTurn } from "@/lib/soko-bot/context-packet";
 import { sanitizePersistedValue } from "@/lib/soko-bot/persisted-value";
 import { TASK_SUMMARY_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/system-routes";
 import { parseBrandBrain } from "@/services/brand-brain.service";
 import { collectTurnResultSnapshots } from "@/services/chat-result-preview.service";
 import { ONBOARDING_TURN_PREFIX } from "@/services/cmo-cuso.service";
 import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
-import { persistSokoBotChatTurn } from "./soko-bot-chat.service";
+import { withdrawSokoBotReply } from "./chat-room-mention-state";
+import {
+  cusoEmailThreadForTurn,
+  sendCusoEmailReply,
+} from "./cuso-email-reply.service";
+import {
+  failUndeliveredSokoBotChatReply,
+  persistSokoBotChatTurn,
+} from "./soko-bot-chat.service";
 import { deliverSokoBotEffect } from "./soko-bot-effect-outbox.service";
 
 const audienceSchema = z.object({
@@ -372,7 +383,14 @@ export async function readDeliveryOnSplitTx(
 ) {
   const delivery = await tx.sokoBotDelivery.findUniqueOrThrow({
     where: { id },
-    include: { turn: { include: { sokoBot: { select: { userId: true } } } } },
+    include: {
+      turn: {
+        include: {
+          sokoBot: { select: { userId: true } },
+          contextSnapshot: { select: { packet: true } },
+        },
+      },
+    },
   });
   const [schedule] = await tx.$queryRaw<
     { name: string; systemKey: string | null }[]
@@ -386,6 +404,66 @@ export async function readDeliveryOnSplitTx(
     ...delivery,
     turn: { ...delivery.turn, scheduleRun: schedule ? { schedule } : null },
   };
+}
+
+/**
+ * An `EMAIL` row (ADR 0093): Cuso's answer, already published in the room,
+ * sent back in the member's Email thread. Its outcome ends the row; a throw
+ * leaves it to the caller's retry.
+ */
+async function deliverEmailReply(
+  id: string,
+  leaseToken: string,
+): Promise<boolean> {
+  const delivery = await prisma.sokoBotDelivery.findUniqueOrThrow({
+    where: { id },
+    include: {
+      turn: {
+        select: {
+          workspaceId: true,
+          sokoBotId: true,
+          chatMentionId: true,
+        },
+      },
+    },
+  });
+  const answerMessageId = delivery.messageId;
+  const outcome = answerMessageId
+    ? await sendCusoEmailReply({
+        deliveryId: id,
+        threadId: delivery.destinationId,
+        answerMessageId,
+        turn: delivery.turn,
+      }).catch((error: unknown) => {
+        emitCoreWarning(
+          { operation: "cuso_email_reply", deliveryId: id },
+          {
+            message: "Could not send Cuso's email reply",
+            why: "Resend refused the reply or recording it failed",
+            fix: "The delivery sync retries it for a day with the same idempotency key.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        );
+        throw error;
+      })
+    : ({ status: "suppressed", reason: "ANSWER_WITHDRAWN" } as const);
+  // A lapsed lease leaves the row to the next claim, whose send carries the
+  // same idempotency key: Resend answers it without sending again.
+  const ended = await prisma.sokoBotDelivery.updateMany({
+    where: { id, leaseToken, leaseUntil: { gt: new Date() } },
+    data: {
+      ...(outcome.status === "sent"
+        ? {
+            status: "PUBLISHED",
+            publishedAt: new Date(),
+            lastErrorCategory: null,
+          }
+        : { status: "SUPPRESSED", reason: outcome.reason }),
+      leaseToken: null,
+      leaseUntil: null,
+    },
+  });
+  return outcome.status === "sent" && ended.count === 1;
 }
 
 /** Retries only persistence/transport. Never invokes inference or capabilities. */
@@ -407,6 +485,12 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
   });
   if (claimed.count !== 1) return false;
   try {
+    const kind = await prisma.sokoBotDelivery.findUnique({
+      where: { id },
+      select: { destinationKind: true },
+    });
+    if (kind?.destinationKind === "EMAIL")
+      return await deliverEmailReply(id, leaseToken);
     const { emitChatMessageNotifications, persistChatHumanMentions } =
       // biome-ignore lint/plugin/no-dynamic-import-in-try: The delivery failure path owns retry or expiry after the lease is claimed.
       await import("@/helpers/chat-human-mentions");
@@ -433,6 +517,7 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
               turn: {
                 include: {
                   sokoBot: { select: { userId: true } },
+                  contextSnapshot: { select: { packet: true } },
                   scheduleRun: {
                     select: {
                       schedule: { select: { name: true, systemKey: true } },
@@ -443,9 +528,11 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
             },
           });
       const turn = delivery.turn;
-      const destination = delivery.roomId
-        ? await destinationStillAuthorized(tx, turn, delivery.roomId)
-        : null;
+      // A pre-cutover guest turn's output may hold the owner's: never posted.
+      const destination =
+        delivery.roomId && !isPreCutoverGuestTurn(turn)
+          ? await destinationStillAuthorized(tx, turn, delivery.roomId)
+          : null;
       if (!delivery.roomId || !destination) {
         await tx.sokoBotDelivery.update({
           where: { id },
@@ -469,25 +556,14 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
           turn.chatResponseMessageId &&
           turn.chatMentionId
         ) {
-          await tx.chatRoomMention.updateMany({
-            where: {
-              id: turn.chatMentionId,
-              status: { in: ["pending", "sent"] },
-            },
-            data: {
-              status: "failed",
-              error: "The room changed before the reply was ready",
-            },
-          });
-          const closed = await tx.chatRoomMessage.updateMany({
-            where: {
-              id: turn.chatResponseMessageId,
-              senderSokoBotId: turn.sokoBotId,
-              deletedAt: null,
-            },
-            data: { deletedAt: new Date() },
-          });
-          if (closed.count === 1)
+          if (
+            await withdrawSokoBotReply(
+              tx,
+              turn.id,
+              turn.chatMentionId,
+              turn.chatResponseMessageId,
+            )
+          )
             withdrawn.current = {
               placeholderId: turn.chatResponseMessageId,
               mentionId: turn.chatMentionId,
@@ -661,7 +737,10 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         throwOnError: true,
       });
     }
+    // A ref, as `withdrawn` above: set inside the transaction callback.
+    const emailReply: { current: string | null } = { current: null };
     const published = await serializableTransaction(async (tx) => {
+      emailReply.current = null;
       const changed = await tx.sokoBotDelivery.updateMany({
         where: {
           id,
@@ -694,14 +773,67 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
               nextCheckAt: null,
             },
           });
+        // An answer to an emailed message also goes back by email, as its
+        // own row with its own retries (ADR 0093).
+        const threadId =
+          persisted.reason === "SILENT"
+            ? null
+            : await cusoEmailThreadForTurn(tx, persisted.turn);
+        if (threadId) {
+          const row = await tx.sokoBotDelivery.upsert({
+            where: {
+              turnId_destinationKind_destinationId_purpose: {
+                turnId: persisted.turn.id,
+                destinationKind: "EMAIL",
+                destinationId: threadId,
+                purpose: "FINAL",
+              },
+            },
+            create: {
+              turnId: persisted.turn.id,
+              destinationKind: "EMAIL",
+              destinationId: threadId,
+              roomId: persisted.roomId,
+              messageId: persisted.messageId,
+            },
+            update: {},
+            select: { id: true },
+          });
+          emailReply.current = row.id;
+        }
       }
       return changed;
     }, "Delivery publication collided with reminder staging");
+    // Sent now rather than on the next sync. Its own failures stay on its
+    // row, which the sync retries, so they never fail this delivery.
+    if (published.count === 1 && emailReply.current) {
+      const emailDeliveryId = emailReply.current;
+      await deliverSokoBotDelivery(emailDeliveryId).catch((error: unknown) =>
+        emitCoreWarning(
+          { operation: "cuso_email_reply", deliveryId: emailDeliveryId },
+          {
+            message: "Could not start Cuso's email reply",
+            why: "Recording the email delivery's attempt failed",
+            fix: "The delivery sync picks the row up on its next run.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        ),
+      );
+    }
     return published.count === 1;
   } catch (error) {
     const delivery = await prisma.sokoBotDelivery.findFirst({
       where: { id, leaseToken },
-      include: { turn: { select: { destinationRoomId: true } } },
+      include: {
+        turn: {
+          select: {
+            destinationRoomId: true,
+            source: true,
+            parentTurnId: true,
+            chatMentionId: true,
+          },
+        },
+      },
     });
     if (!delivery) return false;
     const invalidDestination =
@@ -711,7 +843,9 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
       RETRY_DELAYS_MS[
         Math.min(delivery.attempts - 1, RETRY_DELAYS_MS.length - 1)
       ] ?? 60_000;
+    const abandoned: { replyId: string | null } = { replyId: null };
     await serializableTransaction(async (tx) => {
+      abandoned.replyId = null;
       const changed = await tx.sokoBotDelivery.updateMany({
         where: { id, leaseToken },
         data: {
@@ -721,7 +855,8 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
               ? { status: "DEAD_LETTER", reason: "RETRY_EXHAUSTED" }
               : {}),
           lastErrorCategory:
-            delivery.status === "PERSISTED"
+            delivery.status === "PERSISTED" ||
+            delivery.destinationKind === "EMAIL"
               ? "TRANSPORT_FAILED"
               : "PERSISTENCE_FAILED",
           nextAttemptAt: new Date(
@@ -736,9 +871,58 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         (invalidDestination || expired) &&
         delivery.purpose === "FINAL" &&
         delivery.destinationId === delivery.turn.destinationRoomId
-      )
+      ) {
         await releasePendingNudges(tx, delivery.turnId);
+        // Given up for good: the "Thinking…" reply becomes the failed card
+        // rather than an empty bubble nothing will ever fill.
+        if (fillsChatPlaceholder(delivery.turn))
+          abandoned.replyId = await failUndeliveredSokoBotChatReply(
+            delivery.turnId,
+            tx,
+          );
+      }
     }, "Delivery failure collided with reminder staging");
+    if (abandoned.replyId) {
+      const replyId = abandoned.replyId;
+      const { publishChatRoomMessageRealtimeById } = await import(
+        "@/helpers/chat-room-message-realtime"
+      );
+      // As a persisted reply is announced: the card, its mention's status on
+      // the asker's message, and the room's cached readers.
+      const announce = async () => {
+        await publishChatRoomMessageRealtimeById(replyId, "update", {
+          throwOnError: true,
+        });
+        const mention = delivery.turn.chatMentionId
+          ? await prisma.chatRoomMention.findUnique({
+              where: { id: delivery.turn.chatMentionId },
+              select: { messageId: true },
+            })
+          : null;
+        if (mention)
+          await publishChatRoomMessageRealtimeById(
+            mention.messageId,
+            "mention_status",
+            { throwOnError: true },
+          );
+        if (delivery.roomId)
+          await invalidateChatRoomMessageReaders({
+            roomId: delivery.roomId,
+            throwOnError: true,
+          });
+      };
+      await announce().catch((publishError: unknown) =>
+        emitCoreWarning(
+          { operation: "soko_bot_delivery", deliveryId: id },
+          {
+            message: "Could not announce a failed Soko Bot reply",
+            why: "Publishing the failed card or its mention status, or invalidating the room's readers, threw",
+            fix: "The card is saved; readers see it when they next load the room.",
+          },
+          { failure: messageSafeErrorFields(publishError) },
+        ),
+      );
+    }
     return false;
   }
 }

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { Ref } from "react";
 import { TableHead } from "@/components/ui/table";
 
@@ -27,13 +27,17 @@ export function SeoSortHead({
       <button
         ref={ref}
         type="button"
-        className="hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1 rounded-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
+        className="hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-sm py-1 font-medium focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
         onClick={onSort}
       >
         {label}
         {/* The slot stays when no arrow shows, so a sort click does not widen the heading. */}
         <span aria-hidden className="size-3 shrink-0">
-          {active ? <Arrow className="size-3" /> : null}
+          {active ? (
+            <Arrow className="size-3" />
+          ) : (
+            <ArrowUpDown className="text-muted-foreground size-3" />
+          )}
         </span>
       </button>
     </TableHead>

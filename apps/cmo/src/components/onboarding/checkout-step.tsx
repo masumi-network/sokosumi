@@ -5,10 +5,12 @@ import {
   cmoMonthAtLevel,
   cmoMonthFloor,
   cmoVolumeLevelForTier,
+  META_ADS_OFFERED,
 } from "@sokosumi/utils";
-import { ArrowRight, Check, Loader2 } from "lucide-react";
+import { ArrowRight, Check, Gift, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { usePlansViewed } from "../../hooks/effects/use-analytics";
+import { useTimeout } from "../../hooks/effects/use-timeout";
 import { beginCheckout, planItem, track } from "../../lib/analytics";
 import { channelLabel } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
@@ -18,7 +20,7 @@ import { CusoVideo } from "../cuso-video";
 import { ShortLegalNotice } from "../legal-notice";
 import { money } from "../strategy-core";
 import { type SkipSubscription, SkipSubscriptionButton } from "../top-up";
-import { CusoScene } from "./cuso-scene";
+import { CusoScene, ONBOARDING_CUSO_SIZE } from "./cuso-scene";
 import type { CheckoutPhase } from "./step";
 
 type Interval = CmoSubscriptionPlan["interval"];
@@ -53,37 +55,59 @@ const PLAN_FRAMES: Record<string, string> = {
   scale: "Everything included",
 };
 
-/** Short tier summaries and feature lists aligned with www.cmo.xyz/pricing. */
+/**
+ * Tier summaries and feature lists, word for word from www.cmo.xyz/pricing
+ * (apps/cmo-website/public/pricing/index.html): change both together.
+ */
 const PLAN_DESCRIPTIONS: Record<string, string> = {
-  starter: "Consistent daily marketing across social, search ads, and SEO.",
-  growth: "Higher cadence with 2.5x AI credits for short videos and ad tests.",
+  starter: "Full CMO stack included, sized for steady weekly volume.",
+  growth:
+    "Higher posting cadence with 2.5x monthly AI credits and more videos.",
   scale:
     "Maximum monthly output for teams pushing video, social, and search daily.",
 };
 
 const PLAN_FEATURES: Record<string, readonly string[]> = {
   starter: [
-    "X, LinkedIn, Instagram, Facebook, TikTok & YouTube Shorts",
-    "Google Search Ads setup and weekly tuning",
-    "Meta Ad competitor tracking",
-    "Weekly SEO, GEO & AEO audits and Monday check-ins",
-    "Connect your own agent via MCP",
+    "1 commercial video / week",
+    "10 short videos / week",
+    `All 6 social networks, ${META_ADS_OFFERED ? "Google & Meta" : "Google"} Ads, weekly SEO/GEO/AEO audits`,
+    "Brand Brain, Competitor & Trend Radar, weekly reviews, comment replies",
+    "Edit, pause, or undo any post, any time + MCP agent access",
   ],
   growth: [
     "Everything in Starter",
-    "25,000 AI credits for images, carousels, and short videos",
-    "More weekly ad creative variants across Google and Meta",
-    "Faster creative iteration from weekly performance",
-    "Full approval control: edit, pause, or undo any post",
+    "2.5x monthly AI credits (25,000 / mo)",
+    "2 commercial videos / week",
+    "16 short videos / week",
+    "More credit headroom for daily reactions, videos & on-demand creative studio",
   ],
   scale: [
     "Everything in Growth",
-    "Full 840 posts/mo volume across all 6 networks",
-    "50,000 AI credits for talking videos, reels, and campaigns",
-    "Continuous competitor creative & search benchmarking",
+    "5x monthly AI credits (50,000 / mo)",
+    "3 commercial videos / week",
+    "28 short videos / week",
     "Direct onboarding call with the founding team",
   ],
 };
+
+/** The pricing page's bonus on every plan: Alexa reviews each post. */
+function AlexaBonus() {
+  return (
+    <span className="ob-plan-bonus">
+      <img src="/images/alexa.jpg" alt="" width={36} height={36} />
+      <span>
+        <span className="ob-plan-bonus-name">
+          <strong>Alexa-In-The-Loop</strong>
+          <span className="ob-plan-bonus-tag">Bonus</span>
+        </span>
+        <span className="ob-plan-bonus-text">
+          Our CMO reviews every post before it goes live. Free for now.
+        </span>
+      </span>
+    </span>
+  );
+}
 
 /** A plan's monthly credits, in plain words. */
 function creditsLine(credits: number): string {
@@ -217,6 +241,7 @@ interface CheckoutStepProps {
     interval: Interval,
     tier: string,
   ) => Promise<{ url: string | null; error: string | null }>;
+  onCheckPayment?: () => Promise<boolean>;
   /** Back from the confirming state to the plans. */
   onShowPlans: () => void;
   /** Continues without a subscription, for a tester Core allows it. */
@@ -237,6 +262,7 @@ export function CheckoutStep({
   strategy = null,
   onCheckout,
   onShowPlans,
+  onCheckPayment,
   skip = null,
   vipFreeMonth = false,
 }: CheckoutStepProps) {
@@ -247,22 +273,63 @@ export function CheckoutStep({
   const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, startOpening] = useTransition();
+  const [delayed, setDelayed] = useState(false);
+  const [checking, startChecking] = useTransition();
+  const [checked, setChecked] = useState<boolean | null>(null);
+  useTimeout(() => setDelayed(true), phase === "confirming" ? 30_000 : null);
   usePlansViewed(phase === "choosing", plans, interval);
 
   if (phase === "confirming") {
     return (
       <section className="ob-checkout ob-checkout-confirming">
         <div className="ob-lead">
-          <CusoScene scene="subscribe" now="Confirming your payment" />
-          <h1 className="ob-h1">Almost there.</h1>
+          <CusoScene
+            scene="subscribe"
+            now={delayed ? null : "Confirming your payment"}
+          />
+          <h1 className="ob-h1">
+            {delayed ? "Still waiting for confirmation." : "Almost there."}
+          </h1>
           <p className="ob-confirming muted" role="status">
-            <Loader2 size={16} className="spin" aria-hidden="true" />
-            Confirming your payment. Then you connect your accounts and I start.
+            {delayed ? (
+              checked === false ? (
+                "I couldn't check your payment. I'll keep trying."
+              ) : checked ? (
+                "Your payment is still pending. I'll keep checking."
+              ) : (
+                "This is taking longer than usual. I'll keep checking."
+              )
+            ) : (
+              <>
+                <Loader2 size={16} className="spin" aria-hidden="true" />
+                Confirming your payment. Then you connect your accounts and I
+                start.
+              </>
+            )}
           </p>
         </div>
+        {delayed && onCheckPayment ? (
+          <>
+            <p className="ob-small">
+              If you paid, don't pay again. Have your receipt ready when you
+              contact billing support.
+            </p>
+            <button
+              type="button"
+              className="button"
+              disabled={checking}
+              onClick={() =>
+                startChecking(async () => setChecked(await onCheckPayment()))
+              }
+            >
+              {checking ? "Checking…" : "Check payment"}
+            </button>
+          </>
+        ) : null}
         <button
           type="button"
           className="button button-ghost button-small"
+          disabled={checking}
           onClick={onShowPlans}
         >
           I haven't paid, show the plans
@@ -327,11 +394,14 @@ export function CheckoutStep({
         <CusoVideo
           clip="correct"
           fallback="correct"
-          size={176}
+          size={ONBOARDING_CUSO_SIZE}
           className="ob-subscribe-cuso"
         />
         <h1 className="ob-h1">Your strategy is ready.</h1>
-        <p className="muted">Pick a plan and I start right away.</p>
+        <p className="muted">
+          You can make manual drafts on any network or review posts before they
+          go live. Nothing posts until you connect an account.
+        </p>
         <ul
           className="ob-networks-row"
           aria-label={`Posts on ${networks.map(channelLabel).join(", ")}`}
@@ -366,6 +436,9 @@ export function CheckoutStep({
           <div className="ob-tabs ob-billing" role="group" aria-label="Billing">
             <button
               type="button"
+              disabled={
+                opening || !plans.some((plan) => plan.interval === "month")
+              }
               aria-pressed={interval === "month"}
               onClick={() => {
                 setInterval("month");
@@ -373,12 +446,12 @@ export function CheckoutStep({
               }}
             >
               Monthly
-              {vipFreeMonth ? (
-                <span className="ob-save ob-save-vip">1st month $0</span>
-              ) : null}
             </button>
             <button
               type="button"
+              disabled={
+                opening || !plans.some((plan) => plan.interval === "year")
+              }
               aria-pressed={interval === "year"}
               onClick={() => {
                 setInterval("year");
@@ -386,14 +459,13 @@ export function CheckoutStep({
               }}
             >
               Yearly
-              {yearly ? (
-                <span
-                  className={vipFreeMonth ? "ob-save ob-save-vip" : "ob-save"}
-                >
-                  {yearly}
-                </span>
-              ) : null}
             </button>
+            {yearly && !(vipFreeMonth && interval === "year") ? (
+              <span className="ob-yearly-note">
+                <Gift size={14} aria-hidden="true" />
+                <span className="ob-save">{yearly}</span> with yearly billing
+              </span>
+            ) : null}
           </div>
 
           <div className="ob-plan-options" role="group" aria-label="Plan">
@@ -414,10 +486,17 @@ export function CheckoutStep({
                 <button
                   key={plan.tier}
                   type="button"
+                  disabled={opening}
                   aria-pressed={plan.tier === tier}
                   className="card ob-plan-option"
-                  onClick={() => {
+                  onClick={(event) => {
+                    const option = event.currentTarget;
                     setPicked(plan.tier);
+                    if (window.matchMedia("(max-width: 768px)").matches) {
+                      requestAnimationFrame(() =>
+                        option.scrollIntoView?.({ block: "nearest" }),
+                      );
+                    }
                     track("select_item", {
                       item_list_id: `plans_${interval}`,
                       items: [planItem(plan)],
@@ -550,19 +629,31 @@ export function CheckoutStep({
                       </span>
                     ) : null}
                   </span>
+                  <AlexaBonus />
                 </button>
               );
             })}
           </div>
 
-          {error ? (
-            <p className="alert" role="alert">
-              {error}
-            </p>
-          ) : null}
-
           {/* On a phone this bar stays on screen while the plans scroll. */}
           <div className="ob-start">
+            {chosen ? (
+              <p className="ob-selection ob-small" role="status">
+                <span>
+                  Selected <b>{tierName(chosen.tier)}</b>
+                </span>
+                <span>
+                  {vipFreeMonth ? "Renews at " : ""}
+                  {price(chosen)} {interval === "year" ? "a year" : "a month"}
+                </span>
+              </p>
+            ) : null}
+            {/* Beside the button that was pressed; on a phone it stays in the bar. */}
+            {error ? (
+              <p className="alert" role="alert">
+                {error}
+              </p>
+            ) : null}
             <button
               type="button"
               className="button ob-wide"

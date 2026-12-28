@@ -1,11 +1,8 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { z } from "zod";
-
-import {
-  isPrismaRecordNotFoundError,
-  isPrismaUniqueViolation,
-} from "@/helpers/prisma";
+import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
@@ -212,7 +209,7 @@ export const cusoRegisterInputSchema = z.object({
     .max(64)
     .optional()
     .describe(
-      "Optional CMO.xyz plan tier from cuso_plans (defaults to the starter tier for the chosen billingInterval).",
+      "Optional CMO.xyz plan tier (defaults to the starter tier for the chosen billingInterval).",
     ),
   billingInterval: z
     .enum(["month", "year"])

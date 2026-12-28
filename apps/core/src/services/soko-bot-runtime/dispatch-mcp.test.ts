@@ -35,7 +35,8 @@ vi.mock("@/lib/soko-bot/turn-loop", () => ({
   },
 }));
 
-vi.mock("@/clients/mcp.client", () => ({
+vi.mock("@/clients/mcp.client", async (load) => ({
+  ...(await load<typeof import("@/clients/mcp.client")>()),
   callMcpServerTool: callToolMock,
 }));
 

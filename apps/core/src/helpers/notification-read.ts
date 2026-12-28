@@ -150,6 +150,7 @@ export async function markSettledAttentionRead(
  * not cost the reader the write it sits next to, and must not undo the change
  * it is tidying up after. Returns the rows cleared, or zero when the write
  * failed. `notificationType` is what tells the two apart in Sentry.
+ * A null `userId` clears the record for everyone who has a row about it.
  *
  * Written here rather than through `markNotificationsRead`, because the feed
  * rule that one applies does not belong to this question. A record settles
@@ -160,7 +161,7 @@ export async function markSettledAttentionRead(
  * match, so nothing here has a banner to take down.
  */
 export async function markAttentionRead(
-  userId: string,
+  userId: string | null,
   kind: NotificationKind,
   referenceId: string,
   messageKeys: readonly string[],
@@ -169,7 +170,7 @@ export async function markAttentionRead(
   try {
     const cleared = await prisma.notification.updateManyAndReturn({
       where: {
-        userId,
+        ...(userId !== null && { userId }),
         kind,
         referenceId,
         messageKey: { in: [...messageKeys] },

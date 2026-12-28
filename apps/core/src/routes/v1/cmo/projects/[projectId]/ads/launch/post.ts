@@ -1,7 +1,10 @@
 import { createRoute } from "@hono/zod-openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireUserAuthContext } from "@/middleware/auth";
+import {
+  hasAdminRole,
+  requireFirstPartyUserAuthContext,
+} from "@/middleware/auth";
 import {
   adsActions,
   launchConfig,
@@ -17,9 +20,14 @@ const launchProjectRoute = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(launchProjectRoute, async (c) => {
-    const { userId } = requireUserAuthContext(c.var.authContext);
+    const auth = requireFirstPartyUserAuthContext(c.var.authContext);
     const { projectId } = c.req.valid("param");
     const { entryId } = c.req.valid("json");
-    return ok(c, await adsActions.launch({ userId, projectId }, entryId));
+    return ok(
+      c,
+      await adsActions.launch({ userId: auth.userId, projectId }, entryId, {
+        canAdminRestart: hasAdminRole(auth.role),
+      }),
+    );
   });
 }

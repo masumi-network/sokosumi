@@ -17,7 +17,7 @@
       _ = try await render(search, query: "matching", jumpingId: loading ? "first" : nil, dark: dark)
     }
 
-    /// Row 23a: while a refined query is out the panel is the settled panel, pixel for pixel — the hits stay
+    /// While a refined query is out the panel is the settled panel, pixel for pixel — the hits stay
     /// and no "Searching…" row pushes them down.
     @Test(arguments: [false, true])
     func refiningKeepsTheHitsOnScreen(dark: Bool) async throws {
@@ -40,7 +40,7 @@
       #expect(differingBytes(replaced, settled) > 1000)
     }
 
-    /// Row 23a: with nothing to keep, the first search reads "Searching…".
+    /// With nothing to keep, the first search reads "Searching…".
     @Test(arguments: [false, true])
     func firstSearchShowsTheLoadingRow(dark: Bool) async throws {
       let transport = SearchFixtureTransport(bodies: [])

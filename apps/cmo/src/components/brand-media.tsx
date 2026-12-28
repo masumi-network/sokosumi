@@ -53,7 +53,8 @@ export function siteFinds(media: CmoBrandMedia): number {
     Object.values(media.logos).filter(Boolean).length +
     (media.site?.pages.length ?? groupedCapturedPages(media.pages).length) +
     media.sections.length +
-    media.pictures.length
+    media.pictures.length +
+    (media.videos?.length ?? 0)
   );
 }
 
@@ -206,6 +207,30 @@ export function SiteGallery({ media }: { media: CmoBrandMedia }) {
                     loading="lazy"
                   />
                 </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {media.videos?.length ? (
+        <section>
+          <h3>Videos</h3>
+          <ul className="bm-pictures bm-videos">
+            {media.videos.map((video) => (
+              <li key={video.url}>
+                {/* Loads nothing until played; without a still, its first frame. */}
+                <video
+                  controls
+                  playsInline
+                  preload={video.poster ? "none" : "metadata"}
+                  poster={video.poster?.url}
+                  aria-label={video.title || "A video from the site"}
+                >
+                  <source src={video.url} type={video.contentType} />
+                </video>
+                {video.title ? (
+                  <span className="bm-about">{video.title}</span>
+                ) : null}
               </li>
             ))}
           </ul>

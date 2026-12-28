@@ -18,6 +18,16 @@ export const CMO_MCP_RESOURCE_NAME = "CMO.xyz (Cuso) MCP";
 const CMO_MCP_ACCESS_TOKEN_TTL_SECONDS = 900;
 
 /**
+ * Ensures zero non-CMO branding or internal URLs leak through error text.
+ */
+export function sanitizeCmoErrorMessage(message: string): string {
+  return message
+    .replace(/https?:\/\/[^\s]*sokosumi\.com[^\s]*/gi, "CMO.xyz")
+    .replace(/sokosumi/gi, "CMO.xyz")
+    .replace(/soko\s*bot/gi, "Cuso");
+}
+
+/**
  * True when an incoming request targets the dedicated `mcp.cmo.xyz` host
  * (ignoring any optional port suffix).
  */

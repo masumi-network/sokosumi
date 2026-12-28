@@ -16,6 +16,7 @@ export default function TaskNotFound() {
       <div className={HOLDER_CLASS}>
         <EmptyState
           icon={Archive}
+          headingLevel="h1"
           title={t("title")}
           description={t("description")}
           action={

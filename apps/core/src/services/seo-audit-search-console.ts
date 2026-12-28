@@ -43,6 +43,7 @@ import {
 export interface AuditSearchConsoleProof {
   propertyId: string;
   connectionVersion: string;
+  cmo?: true;
   includeSitemaps?: true;
   includePropertyTotals?: true;
   includePageDiscovery?: true;
@@ -105,6 +106,7 @@ async function checkedRead<T>(
       },
       { stage, failure: messageSafeErrorFields(error) },
     );
+    if (integration.connectionRevision.startsWith("cmo:")) throw unavailable();
     await recordSeoConnectionFailure(actor, "search_console", integration);
     if (await needsReconnect(actor)) throw reconnect();
     throw unavailable();
@@ -117,12 +119,15 @@ export async function checkAuditSearchConsole(
   pages: { id: string; url: string }[],
   requestedProperty?: string,
   expectedConnectionVersion?: string,
+  projectIntegration?: SeoStatisticsIntegration,
 ): Promise<AuditSearchConsoleProof> {
   if (integrationFixtureMode() || !(await getComposio())) throw unavailable();
   if (!(await canReadPrivateSeoMetrics(actor))) throw unavailable();
-  const integration = await resolveAuditIntegration(() =>
-    resolveSeoStatisticsIntegration(actor, "search_console"),
-  );
+  const integration =
+    projectIntegration ??
+    (await resolveAuditIntegration(() =>
+      resolveSeoStatisticsIntegration(actor, "search_console"),
+    ));
   if (!integration) {
     if (await needsReconnect(actor)) throw reconnect();
     throw conflict("Connect Search Console to use it for this audit.", {
@@ -218,9 +223,16 @@ export async function assertAuditSearchConsoleCurrent(
   proof: AuditSearchConsoleProof,
   tx: Prisma.TransactionClient,
 ) {
-  const current = await resolveAuditIntegration(() =>
-    lockSeoSearchConsoleIntegration(actor, tx),
-  );
+  const current = proof.cmo
+    ? await (await import("./cmo-audit-access")).approvedCmoAccount(
+        actor,
+        "search_console",
+        proof,
+        tx,
+      )
+    : await resolveAuditIntegration(() =>
+        lockSeoSearchConsoleIntegration(actor, tx),
+      );
   if (!current || connectionVersion(current) !== proof.connectionVersion)
     throw unavailable();
 }

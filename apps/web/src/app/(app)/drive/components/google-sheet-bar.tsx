@@ -99,7 +99,10 @@ export function GoogleSheetBar({
         >
           <RefreshCw
             aria-hidden
-            className={cn("size-4", refresh.isPending && "animate-spin")}
+            className={cn(
+              "size-4",
+              refresh.isPending && "animate-spin motion-reduce:animate-none",
+            )}
           />
           {refresh.isPending ? t("refreshing") : t("refresh")}
         </Button>

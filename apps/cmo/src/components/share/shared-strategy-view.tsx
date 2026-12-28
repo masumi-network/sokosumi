@@ -141,8 +141,8 @@ export function SharedStrategyView({ data }: SharedStrategyViewProps) {
 
   return (
     <div className="share-page">
-      <header className="share-head">
-        <div className="share-head-inner">
+      <header className="shared-head">
+        <div className="shared-head-inner">
           <div className="share-brand">
             <a href="https://www.cmo.xyz" aria-label="CMO.XYZ">
               <Logo lockup="stacked" />

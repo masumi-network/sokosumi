@@ -9,7 +9,7 @@ import { Check, ScrollText } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { useDebounce } from "use-debounce";
-
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -104,33 +104,38 @@ export function SkillPickerPanel({
 
   useFocusWhen(inputRef, true, { deferToFrame: true });
 
-  const { data, isPending, isError, isPlaceholderData } = useQuery({
-    queryKey: chatQueryKeys.skills(debouncedQuery),
-    queryFn: async () => {
-      const skills = await fetchChatSkills(debouncedQuery);
-      if (!skills) throw new Error("Skills unavailable");
-      return skills;
-    },
-    staleTime: 5 * 60_000,
-    placeholderData: (previous) => previous,
-  });
+  const { data, isPending, isFetching, isError, isPlaceholderData, refetch } =
+    useQuery({
+      queryKey: chatQueryKeys.skills(debouncedQuery),
+      queryFn: async () => {
+        const skills = await fetchChatSkills(debouncedQuery);
+        if (!skills) throw new Error("Skills unavailable");
+        return skills;
+      },
+      staleTime: 5 * 60_000,
+      placeholderData: (previous) => previous,
+    });
   const items = data ?? [];
   // Enter picks only from results for what is typed, not the previous query's.
   const resultsMatchQuery =
     !isPlaceholderData && debouncedQuery === query.trim();
+  const searching = !resultsMatchQuery || (isPending && debouncedQuery !== "");
   const firstPickable = resultsMatchQuery
     ? items.find((item) => !selectedIds.has(item.id))
     : undefined;
 
   return (
     <div className="flex max-h-96 flex-col overflow-hidden">
-      <div className="border-border border-b p-2">
+      <div className="border-border border-b p-2 relative">
         <Input
           ref={inputRef}
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) {
+              return;
+            }
             if (event.key === "Enter" && firstPickable) {
               event.preventDefault();
               onPick(skillChipFromCatalog(firstPickable));
@@ -138,8 +143,15 @@ export function SkillPickerPanel({
           }}
           placeholder={t("searchPlaceholder")}
           aria-label={t("searchPlaceholder")}
+          aria-busy={searching}
           className="h-8"
         />
+        {searching ? (
+          <SearchFieldIcon
+            loading
+            className="text-muted-foreground pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2"
+          />
+        ) : null}
       </div>
       <div className="app-scrollbar min-h-24 flex-1 overflow-y-auto overscroll-contain p-1">
         {isPending && items.length === 0 ? (
@@ -147,9 +159,18 @@ export function SkillPickerPanel({
             {t("loading")}
           </p>
         ) : isError && items.length === 0 ? (
-          <p className="text-muted-foreground px-2 py-6 text-center text-sm">
-            {t("unavailable")}
-          </p>
+          <div className="flex flex-col items-center gap-2 px-2 py-6 text-center">
+            <p className="text-muted-foreground text-sm">{t("unavailable")}</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              loading={isFetching}
+              onClick={() => void refetch()}
+            >
+              {t("retry")}
+            </Button>
+          </div>
         ) : items.length === 0 ? (
           <p className="text-muted-foreground px-2 py-6 text-center text-sm">
             {t("noResults")}

@@ -6,14 +6,7 @@ import { requireVendorAdminOrPlatformAdmin } from "@/helpers/vendor-membership";
 import { deleteVendorLogoIfOwned } from "@/lib/blob";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { vendorLogoCleanupRequestSchema } from "@/schemas/vendor-logo-upload.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Vendor ID",
-    example: "01960001-0001-7001-8001-000000000001",
-  }),
-});
+import { vendorParamsSchema } from "../../../params";
 
 const cleanupResultSchema = z
   .object({
@@ -31,7 +24,7 @@ const route = createRoute({
   ].join(" "),
   tags: ["Vendors"],
   request: {
-    params,
+    params: vendorParamsSchema,
     body: {
       required: true,
       content: {

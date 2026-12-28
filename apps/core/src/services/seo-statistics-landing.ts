@@ -6,6 +6,8 @@ import {
   ga4LandingOutcomeArguments,
   ga4LandingPageArguments,
   ga4LandingPlan,
+  ga4OutcomeCountries,
+  ga4OutcomeCountryArguments,
   normalizeGa4LandingOutcomes,
   normalizeGa4LandingPages,
 } from "@/lib/seo/native-ga4-landing";
@@ -133,6 +135,24 @@ export async function collectLandingPages(
   // Retain observed named counts if their calendar cannot support the optional comparison.
   const sameCalendar =
     !named?.rows.length || named.timeZone === landingPages.timeZone;
+  // One optional aggregate query only when repeated completions exist. A failed
+  // or withheld breakdown cannot invalidate the original page totals.
+  const repeated = [
+    ...new Set(named?.rows.filter((r) => r.count >= 3).map((r) => r.event)),
+  ];
+  const outcomes =
+    named && named.timeZone && sameCalendar && repeated.length
+      ? await read(ga4OutcomeCountryArguments(landingPlan.query, repeated))
+          .then((raw) =>
+            ga4OutcomeCountries(
+              landingPlan.query,
+              unwrapNativeStatistics(raw, ["metricHeaders"]),
+              repeated,
+              named,
+            ),
+          )
+          .catch(() => named.rows)
+      : named?.rows;
   // A default custom event name is only a discovery hint until this exact page reports it.
   const measurable = new Map(configured);
   for (const page of pages) {
@@ -175,7 +195,7 @@ export async function collectLandingPages(
         ? goalInvestigation.timeZone
         : named!.timeZone,
       rows:
-        named?.rows.filter(
+        outcomes?.filter(
           (row) =>
             defaults.includes(row.event) ||
             configured.get(row.pageUrl) === row.event,

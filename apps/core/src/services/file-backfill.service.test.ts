@@ -32,8 +32,14 @@ vi.mock("@/lib/drive-blob", () => ({ driveList: driveListMock }));
 vi.mock("@/lib/files/evidence-scope", () => ({
   ensureEvidenceScope: ensureEvidenceScopeMock,
 }));
-vi.mock("@/services/file-catalog.service", () => ({
-  adoptDriveUploadResource: vi.fn(),
+// The lease itself is covered in `drive-catalog-check.postgres.test.ts`.
+vi.mock("@/services/drive-catalog-check.service", () => ({
+  withDriveStoreLease: async (
+    _key: unknown,
+    work: (lease: { renew: () => Promise<boolean> }) => Promise<unknown>,
+  ) => ({ held: true, result: await work({ renew: async () => true }) }),
+  adoptUnderDriveStoreLease: vi.fn(),
+  DriveStoreLeaseLostError: class DriveStoreLeaseLostError extends Error {},
 }));
 
 import {
@@ -77,7 +83,7 @@ describe("adoptDriveStoreIfPending", () => {
   it("logs a failed adoption without the file names or secrets its error quotes", async () => {
     const warnings = expectCoreLogWhys(
       "warn",
-      "Could not adopt the Drive store; the search served the catalog",
+      "Could not adopt the Drive store; the read served what it had",
       ["Listing or recording the Drive store failed"],
     );
     // A Blob or database error can quote the pathname it was working on.

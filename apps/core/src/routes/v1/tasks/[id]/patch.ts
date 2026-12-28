@@ -1,6 +1,10 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import * as Sentry from "@sentry/node";
-import { Channel, TaskStatus } from "@sokosumi/database";
+import {
+  Channel,
+  TaskSpendApprovalStatus,
+  TaskStatus,
+} from "@sokosumi/database";
 import {
   calendarDateSchema,
   isTaskEditableStatus,
@@ -9,15 +13,23 @@ import {
   splitSeoTaskRequest,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
-
 import { LIMITS } from "@/config/constants";
 import {
   requireMutableTaskWriteAccess,
   requireTaskAssignableCoworker,
   requireTaskAssignableUser,
 } from "@/helpers/access-control";
+import { afterResponse } from "@/helpers/after-response";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
+import {
+  assertWorkspaceThirdPartyTaskAddAllowed,
+  boundTaskCapForActor,
+  isWorkspaceAdminForWorkspace,
+  lockTaskSpendPolicy,
+  optionalCreditsToCents,
+  resolveBillingWorkspaceId,
+} from "@/helpers/coworker-grants";
 import { dateTimeSchema } from "@/helpers/datetime";
 import {
   conflict,
@@ -28,6 +40,7 @@ import {
 import { requestJobScope } from "@/helpers/job-projection";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
+import { requireWrittenRow } from "@/helpers/prisma";
 import { ok } from "@/helpers/response";
 import {
   requireSeoTaskExecutionUnchanged,
@@ -88,15 +101,10 @@ import {
   taskSchema,
   taskWorkspaceTagIdsSchema,
 } from "@/schemas/task.schema";
+import { taskAgentHeaders } from "@/schemas/task-agent-name";
 import { requireNoHumanAssigneeOnPrivateTask } from "@/services/task-domain.service";
 import { buildTaskIncludeForViewer, taskEventApiInclude } from "@/types/task";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../params";
 
 export const patchTaskRequestSchema = z
   .object({
@@ -145,6 +153,16 @@ export const patchTaskRequestSchema = z
         "The day the Task should be done by (YYYY-MM-DD); null clears it. A request that changes only dueOn also works outside draft, queued and ready, except on a Task parked in GRANT_PENDING.",
       example: "2026-11-20",
     }),
+    maxCredits: z.number().finite().min(0).nullable().optional().openapi({
+      description:
+        "Optional per-Task credit cap. Null clears the per-Task cap.",
+      example: 10,
+    }),
+    autoApproveSpendWithinCap: z.boolean().optional().openapi({
+      description:
+        "Opt-in: allow assigned third-party Coworker charges within active caps on this Task without per-charge approval.",
+      example: false,
+    }),
   })
   .superRefine((data, ctx) => {
     refineAssigneeXorConflict(data, ctx);
@@ -171,6 +189,8 @@ export const patchTaskRequestSchema = z
       data.priority === undefined &&
       data.runAt === undefined &&
       data.dueOn === undefined &&
+      data.maxCredits === undefined &&
+      data.autoApproveSpendWithinCap === undefined &&
       data.workspaceTagIds === undefined &&
       data.dismissedWorkspaceTagIds === undefined &&
       data.dismissedTopicIds === undefined
@@ -202,7 +222,8 @@ const route = createRoute({
   description: "Update task metadata",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    headers: taskAgentHeaders,
+    params: taskParamsSchema,
     body: {
       content: {
         "application/json": {
@@ -225,6 +246,7 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { authContext } = c.var;
+    const agentName = c.req.valid("header")["x-sokosumi-agent-name"];
     const userContext = requireOwnerUserContext(authContext);
     const { id } = c.req.valid("param");
     const {
@@ -238,6 +260,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       priority,
       runAt,
       dueOn,
+      maxCredits,
+      autoApproveSpendWithinCap,
       workspaceTagIds,
       expectedWorkspaceTagIds,
       dismissedWorkspaceTagIds,
@@ -246,10 +270,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const editsWorkspaceTags =
       workspaceTagIds !== undefined || dismissedWorkspaceTagIds !== undefined;
     const editsTags = editsWorkspaceTags || dismissedTopicIds !== undefined;
-    // A due date belongs to the work, not the brief, so it may change while
-    // the Task runs or after it ends. The same applies to workspace tags.
+    const editsBudget =
+      maxCredits !== undefined || autoApproveSpendWithinCap !== undefined;
+    // A due date, tags, or credit budget cap may change while the Task runs.
     const onlyDueOnOrTags =
-      (dueOn !== undefined || editsTags) &&
+      (dueOn !== undefined || editsTags || editsBudget) &&
       name === undefined &&
       requestedDescription === undefined &&
       projectId === undefined &&
@@ -289,6 +314,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         if (!project) {
           throw notFound("Project not found");
         }
+      }
+
+      // Acquire task spend-policy advisory lock BEFORE task row locks to keep
+      // one global lock order with Spend Guard and task-event charges (no AB-BA).
+      const editsAssignee =
+        assigneeId !== undefined ||
+        assigneeSokoBotId !== undefined ||
+        assigneeUserId !== undefined;
+      if (editsBudget || editsAssignee) {
+        await lockTaskSpendPolicy(id, tx);
       }
 
       if (
@@ -346,6 +381,51 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       const nextAssigneeId = assigneeWrite
         ? assigneeWrite.assigneeId
         : task.assigneeId;
+
+      let boundedMaxCents: bigint | null | undefined;
+      if (editsBudget) {
+        const billingWorkspaceId = await resolveBillingWorkspaceId(
+          {
+            ownerId: task.ownerId,
+            organizationId: task.organizationId,
+            fallbackWorkspaceId: task.workspaceId,
+          },
+          tx,
+        );
+        const isBillingAdmin = await isWorkspaceAdminForWorkspace(
+          { workspaceId: billingWorkspaceId, userId: userContext.userId },
+          tx,
+        );
+        if (task.ownerId !== userContext.userId && !isBillingAdmin) {
+          throw forbidden(
+            "Only the Task owner or a workspace owner/admin may change Task spend limits or auto-approval",
+          );
+        }
+        const effectiveAutoApprove =
+          autoApproveSpendWithinCap !== undefined
+            ? autoApproveSpendWithinCap
+            : assigneeWrite && nextAssigneeId !== task.assigneeId
+              ? false
+              : task.autoApproveSpendWithinCap;
+        const requestedMaxCents =
+          maxCredits !== undefined
+            ? (optionalCreditsToCents(maxCredits) ?? null)
+            : assigneeWrite && nextAssigneeId !== task.assigneeId
+              ? null
+              : task.maxCents;
+        if (maxCredits !== undefined || autoApproveSpendWithinCap === true) {
+          boundedMaxCents = await boundTaskCapForActor(
+            {
+              coworkerId: nextAssigneeId,
+              billingWorkspaceId,
+              isWorkspaceAdmin: isBillingAdmin,
+              maxCents: requestedMaxCents,
+              autoApproveSpendWithinCap: effectiveAutoApprove,
+            },
+            tx,
+          );
+        }
+      }
       const nextAssigneeSokoBotId = assigneeWrite
         ? assigneeWrite.assigneeSokoBotId
         : task.assigneeSokoBotId;
@@ -369,6 +449,21 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             kind: "user",
             userId: userContext.userId,
           },
+        );
+        let requestNetwork: "mainnet" | "preprod" | undefined;
+        try {
+          requestNetwork = c.var.networkScope?.network;
+        } catch {
+          requestNetwork = "preprod";
+        }
+        await assertWorkspaceThirdPartyTaskAddAllowed(
+          {
+            workspaceId: task.workspaceId,
+            coworkerId: assigneeWrite.assigneeId,
+            actorKind: "user",
+            network: requestNetwork,
+          },
+          tx,
         );
       }
       if (assigneeWrite?.assigneeSokoBotId) {
@@ -495,45 +590,86 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           dismissedWorkspaceTagIds,
         );
       }
+      if (
+        assigneeWrite &&
+        nextAssigneeId !== task.assigneeId &&
+        "taskSpendApproval" in tx &&
+        tx.taskSpendApproval
+      ) {
+        await tx.taskSpendApproval.updateMany({
+          where: {
+            taskId: id,
+            status: {
+              in: [
+                TaskSpendApprovalStatus.PENDING,
+                TaskSpendApprovalStatus.APPROVED,
+              ],
+            },
+          },
+          data: { status: TaskSpendApprovalStatus.EXPIRED },
+        });
+      }
       const jobScope = requestJobScope(c.var.networkScope);
       let updatedTask = await withTaskResponseJobs(
-        await tx.task.update({
-          where: {
-            id,
-            archivedAt: null,
-            ...(onlyDueOnOrTags
-              ? {}
-              : {
-                  status: {
-                    in: [TaskStatus.DRAFT, TaskStatus.QUEUED, TaskStatus.READY],
-                  },
-                }),
-          },
-          data: {
-            ...(name !== undefined && { name }),
-            ...(editsTags ? { updatedAt: new Date() } : {}),
-            ...(dismissedTopicIds?.length
-              ? dismissTaskTopics(task, dismissedTopicIds)
-              : {}),
-            ...(nextDescription !== undefined && {
-              description: nextDescription,
-            }),
-            ...(projectId !== undefined && { projectId }),
-            ...(priority !== undefined && { priority }),
-            ...(assigneeWrite ?? {}),
-            ...(runAtWrite !== undefined && { runAt: runAtWrite }),
-            ...(dueOnWrite !== undefined && { dueOn: dueOnWrite }),
-            ...(nextStatus !== task.status ? { status: nextStatus } : {}),
-          },
-          include: taskJobProjectionInclude(
-            buildTaskIncludeForViewer(
-              authContext,
-              task.workspaceId,
-              c.var.workspaceContext?.workspaceId,
+        requireWrittenRow(
+          await tx.task.update({
+            where: {
+              id,
+              archivedAt: null,
+              ...(onlyDueOnOrTags
+                ? {}
+                : {
+                    status: {
+                      in: [
+                        TaskStatus.DRAFT,
+                        TaskStatus.QUEUED,
+                        TaskStatus.READY,
+                      ],
+                    },
+                  }),
+            },
+            data: {
+              ...(name !== undefined && { name }),
+              ...(editsTags ? { updatedAt: new Date() } : {}),
+              ...(dismissedTopicIds?.length
+                ? dismissTaskTopics(task, dismissedTopicIds)
+                : {}),
+              ...(nextDescription !== undefined && {
+                description: nextDescription,
+              }),
+              ...(projectId !== undefined && { projectId }),
+              ...(priority !== undefined && { priority }),
+              ...(assigneeWrite ?? {}),
+              ...(runAtWrite !== undefined && { runAt: runAtWrite }),
+              ...(dueOnWrite !== undefined && { dueOn: dueOnWrite }),
+              ...(assigneeWrite &&
+              nextAssigneeId !== task.assigneeId &&
+              maxCredits === undefined
+                ? { maxCents: null }
+                : boundedMaxCents !== undefined
+                  ? { maxCents: boundedMaxCents }
+                  : maxCredits !== undefined
+                    ? { maxCents: optionalCreditsToCents(maxCredits) ?? null }
+                    : {}),
+              ...(assigneeWrite &&
+              nextAssigneeId !== task.assigneeId &&
+              autoApproveSpendWithinCap === undefined
+                ? { autoApproveSpendWithinCap: false }
+                : autoApproveSpendWithinCap !== undefined
+                  ? { autoApproveSpendWithinCap }
+                  : {}),
+              ...(nextStatus !== task.status ? { status: nextStatus } : {}),
+            },
+            include: taskJobProjectionInclude(
+              buildTaskIncludeForViewer(
+                authContext,
+                task.workspaceId,
+                c.var.workspaceContext?.workspaceId,
+              ),
+              jobScope,
             ),
-            jobScope,
-          ),
-        }),
+          }),
+        ),
         jobScope,
         tx,
       );
@@ -562,7 +698,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
                       "the assignee",
                   ),
                 }
-              : resolveTaskEventActorFields(authContext)),
+              : {
+                  ...resolveTaskEventActorFields(authContext),
+                  ...(agentName !== undefined && { agentName }),
+                }),
           },
           include: taskEventReadInclude(taskEventApiInclude),
         });
@@ -591,21 +730,23 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // A Run at time move stays Queued, so it does not publish.
     const ownerId = result.task.ownerId;
     if ((result.statusChanged || editsTags) && ownerId) {
-      try {
-        await publishTaskEventData({
-          userId: ownerId,
-          taskId: result.task.id,
-          eventType: "task_event",
-        });
-      } catch (error) {
-        Sentry.captureException(error, {
-          tags: { error_type: "publish_task_event" },
-          extra: {
-            taskId: result.task.id,
+      afterResponse(async () => {
+        try {
+          await publishTaskEventData({
             userId: ownerId,
-          },
-        });
-      }
+            taskId: result.task.id,
+            eventType: "task_event",
+          });
+        } catch (error) {
+          Sentry.captureException(error, {
+            tags: { error_type: "publish_task_event" },
+            extra: {
+              taskId: result.task.id,
+              userId: ownerId,
+            },
+          });
+        }
+      });
     }
 
     const parkedEventId = result.parkedEventId;

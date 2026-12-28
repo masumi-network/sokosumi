@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Run a command with Cloud agent DATABASE_URL overrides applied.
+ * Run a command with Cloud agent DATABASE_URL overrides and the split schema
+ * names applied.
  *
  * Usage:
  *   node scripts/agent-db/with-db.mjs -- pnpm core:dev
- *   node scripts/agent-db/with-db.mjs -- pnpm prisma:migrate:deploy
+ *   node scripts/agent-db/with-db.mjs -- pnpm agent-db:seed-auth
  */
 
 import { spawn } from "node:child_process";

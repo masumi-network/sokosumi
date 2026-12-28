@@ -1,7 +1,11 @@
+import { Prisma } from "@sokosumi/database";
+import { requestId } from "hono/request-id";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
+import { coreEvlogMiddleware } from "@/lib/evlog";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { coreLogEvents } from "@/test/core-log";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
@@ -18,6 +22,16 @@ vi.mock("@vercel/functions", () => ({
 const PROJECT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000010";
 const WORKSPACE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-000000000010";
 const BOT_ID = "cccccccc-cccc-4ccc-8ccc-000000000010";
+const draftWrites = vi.hoisted(() => ({
+  getSocialPost: vi.fn(),
+  approveSocialPost: vi.fn(),
+  scheduleSocialPost: vi.fn(),
+}));
+vi.mock("@/services/social-posts.service", async (original) => ({
+  ...(await original<typeof import("@/services/social-posts.service")>()),
+  ...draftWrites,
+}));
+
 const STRATEGY_ID = "dddddddd-dddd-4ddd-8ddd-000000000010";
 const POST_ID = "eeeeeeee-eeee-4eee-8eee-000000000010";
 const ROOM_ID = "ffffffff-ffff-4fff-8fff-000000000010";
@@ -46,6 +60,8 @@ const basePlan = {
 };
 
 const state = vi.hoisted(() => ({
+  memberRole: "owner",
+  channelReviews: {} as Record<string, string>,
   queryDelayMs: 0,
   inFlight: 0,
   maxInFlight: 0,
@@ -126,8 +142,18 @@ function sqlText(first: unknown): string {
 }
 
 const mockPrisma = vi.hoisted(() => ({
+  $transaction: vi.fn(),
   $queryRaw: vi.fn(async (first: unknown) => {
     const sql = sqlText(first);
+    if (sql.includes("unread_channel_messages")) {
+      return trackDb(async () => [
+        {
+          count: 2,
+          arrivals: [2000, 1000],
+          updatedAt: new Date("2026-01-05T09:00:00Z"),
+        },
+      ]);
+    }
     // `findCusoOverviewForMember` runs before the bounded fan-out phase.
     if (sql.includes("botId") && sql.includes("organizationSlug")) {
       return [
@@ -153,7 +179,8 @@ const mockPrisma = vi.hoisted(() => ({
           testCopyOfProjectId: null,
           organizationId: "org-1",
           organizationSlug: "acme",
-          memberRole: "owner",
+          memberRole: state.memberRole,
+          cmoChannelReviews: state.channelReviews,
           brandBrainBody: null,
           brandBrainUpdatedAt: null,
           brandBrainConfirmedAt: new Date("2026-01-02T09:00:00.000Z"),
@@ -241,7 +268,11 @@ const mockPrisma = vi.hoisted(() => ({
   member: {
     findFirst: vi.fn(async () => null),
   },
+  cmoManagedAds: { findFirst: vi.fn(async () => trackDb(async () => null)) },
   projectAdAccount: {
+    findMany: vi.fn(async () => trackDb(async () => [])),
+  },
+  socialPostThreadPart: {
     findMany: vi.fn(async () => trackDb(async () => [])),
   },
   socialPost: {
@@ -265,9 +296,12 @@ const mockPrisma = vi.hoisted(() => ({
         return [
           {
             id: POST_ID,
+            projectId: PROJECT_ID,
             provider: "linkedin",
             text: "Launch note body",
-            firstComment: null,
+            firstComment: "  Get started: https://example.com/start  " as
+              | string
+              | null,
             media: [],
             status: "DRAFT",
             lastError: null,
@@ -283,6 +317,17 @@ const mockPrisma = vi.hoisted(() => ({
           },
         ];
       }),
+    ),
+  },
+  cusoEmailAskOptIn: {
+    findUnique: vi.fn(async () => trackDb(async () => null)),
+  },
+  projectSeoSuggestion: {
+    findFirst: vi.fn(async () =>
+      trackDb(async () => ({
+        id: "seo-1",
+        title: "Clarify the pricing title",
+      })),
     ),
   },
   sokoBotSchedule: {
@@ -407,7 +452,8 @@ vi.mock("@/services/cmo-media.service", async (importOriginal) => {
   };
 });
 
-vi.mock("@/services/cmo-drafts.service", () => ({
+vi.mock("@/services/cmo-drafts.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-drafts.service")>()),
   listCmoDrafts: vi.fn(async () => trackDb(async () => [])),
   cmoReportAttachments: vi.fn(async () => trackDb(async () => new Map())),
 }));
@@ -445,15 +491,19 @@ import {
 
 import cmoRouter from "../index";
 
-function createApp() {
+function createApp(role = "user", { wideEvent = false } = {}) {
   const app = new OpenAPIHonoWithAuth();
+  if (wideEvent) {
+    app.use(requestId());
+    app.use(coreEvlogMiddleware());
+  }
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
     c.set("authContext", {
       actor: "user",
       userId: "user-1",
       organizationId: null,
-      role: "user",
+      role,
       authenticationMethod: "oauth",
       oauthClientId: "cmo-oauth-client",
     });
@@ -467,6 +517,8 @@ function createApp() {
 describe("GET /v1/cmo/projects/:projectId overview route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.memberRole = "owner";
+    state.channelReviews = {};
     state.queryDelayMs = 0;
     state.inFlight = 0;
     state.maxInFlight = 0;
@@ -499,6 +551,124 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     state.onStrategiesResolve = null;
   });
 
+  it("ignores malformed channel review settings without losing the overview", async () => {
+    state.channelReviews = { linkedin: "invalid-date" };
+    const response = await createApp().request(`/projects/${PROJECT_ID}`);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.channelReviews).toEqual({});
+  });
+
+  it.each([
+    ["member", 403],
+    ["owner", 200],
+    ["admin", 200],
+  ] as const)(
+    "checks the %s role before approving a held strategy post (HTTP %i)",
+    async (role, status) => {
+      state.memberRole = role;
+      state.channelReviews = { linkedin: "always" };
+      draftWrites.getSocialPost.mockResolvedValue({
+        status: "NEEDS_APPROVAL",
+        provider: "linkedin",
+        revision: 7,
+        marketingStrategyId: STRATEGY_ID,
+        scheduledAt: new Date(Date.now() + 86_400_000),
+      });
+      const response = await createApp().request(
+        `/projects/${PROJECT_ID}/drafts/${POST_ID}/approve`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ revision: 7 }),
+        },
+      );
+      expect(response.status).toBe(status);
+      expect(draftWrites.approveSocialPost).toHaveBeenCalledTimes(
+        status === 200 ? 1 : 0,
+      );
+      expect(draftWrites.scheduleSocialPost).not.toHaveBeenCalled();
+    },
+  );
+
+  const posting = (mode: string, network = "LinkedIn") =>
+    createApp().request(`/projects/${PROJECT_ID}/channels/${network}/mode`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode }),
+    });
+
+  it("checks membership and mandatory confirmation before changing publishing permissions", async () => {
+    state.memberRole = "member";
+    expect((await posting("auto")).status).toBe(403);
+    state.memberRole = "owner";
+    expect((await posting("auto", "tiktok")).status).toBe(400);
+    expect((await posting("review", "unknown")).status).toBe(400);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each(["manual", "dismissed", "parked"])(
+    "refuses %s for a channel production never parks",
+    async (mode) => {
+      state.memberRole = "owner";
+      for (const channel of ["newsletter", "meta_ads", "seo"]) {
+        expect((await posting(mode, channel)).status).toBe(400);
+      }
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["admin", "owner"])(
+    "lets an %s hold only matching scheduled posts and never bulk approves",
+    async (role) => {
+      state.memberRole = role;
+      state.channelReviews = { x: "always" };
+      const updateMany = vi.fn();
+      const tx = {
+        $queryRaw: async () => [{ id: PROJECT_ID }],
+        project: {
+          findFirst: async () => ({ id: PROJECT_ID }),
+          findUniqueOrThrow: async () => ({
+            cmoChannelReviews: state.channelReviews,
+          }),
+          update: async ({
+            data,
+          }: {
+            data: { cmoChannelReviews: Record<string, string> };
+          }) => {
+            state.channelReviews = data.cmoChannelReviews;
+          },
+        },
+        socialPost: { updateMany },
+      };
+      mockPrisma.$transaction.mockImplementation(async (run) => run(tx));
+      const now = Date.now();
+      const response = await posting("review-week");
+      expect(response.status).toBe(200);
+      const { data } = await response.json();
+      const until = new Date(data.channelReviews.linkedin);
+      expect(until.getTime()).toBeGreaterThanOrEqual(now + 7 * 86_400_000);
+      expect(until.getTime()).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
+      expect(updateMany).toHaveBeenCalledWith({
+        where: {
+          projectId: PROJECT_ID,
+          OR: [
+            { marketingStrategyId: { not: null } },
+            { planning: { path: ["commercialJobId"], not: Prisma.AnyNull } },
+          ],
+          provider: { equals: "linkedin", mode: "insensitive" },
+          status: "SCHEDULED",
+          scheduledAt: { lt: until },
+        },
+        data: { status: "NEEDS_APPROVAL", revision: { increment: 1 } },
+      });
+      expect((await posting("review")).status).toBe(200);
+      expect(state.channelReviews).toEqual({ x: "always", linkedin: "always" });
+      expect((await posting("auto")).status).toBe(200);
+      expect(state.channelReviews).toEqual({ x: "always" });
+      expect(updateMany).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it("returns populated overview including joined comments, post revisions, and billing", async () => {
     state.postRevision = 2;
     const response = await createApp().request(`/projects/${PROJECT_ID}`);
@@ -507,8 +677,20 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
 
     expect(data.projectId).toBe(PROJECT_ID);
     expect(data.workspaceId).toBe(WORKSPACE_ID);
+    expect(data.seoReview).toEqual({
+      id: "seo-1",
+      title: "Clarify the pricing title",
+    });
     expect(data.sokoBotId).toBe(BOT_ID);
     expect(data.roomId).toBe(ROOM_ID);
+    expect(data.chatUnreadCount).toBe(2);
+    expect(data.chatUnreadAt).toEqual([2000, 1000]);
+    expect(data.chatRoomRevision).toBe("2026-01-05T09:00:00.000Z");
+    expect(mockPrisma.$queryRaw).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: expect.arrayContaining([ROOM_ID, "user-1"]),
+      }),
+    );
     expect(data.strategyVersion?.id).toBe(STRATEGY_ID);
     expect(data.mailingListSize).toBe(42);
     expect(data.postRevisions).toEqual({ [POST_ID]: 2 });
@@ -535,6 +717,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(data.approvedStrategy).toBeNull();
     expect(data.strategy?.calendar[0]).toMatchObject({
       id: POST_ID,
+      firstComment: "Get started: https://example.com/start",
       date: "2026-01-07",
       time: "17:00",
     });
@@ -594,6 +777,18 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(data.postRevisions).toEqual({ [POST_ID]: 1 });
   });
 
+  it("uses the hiring zone for both the preview and Calendar before any rhythm exists", async () => {
+    state.botSchedules = [];
+    state.projectSchedules = [];
+    const response = await createApp().request(`/projects/${PROJECT_ID}`);
+    const { data } = await response.json();
+    expect(data.timeZone).toBe("America/Los_Angeles");
+    expect(data.strategy.calendar[0]).toMatchObject({
+      date: "2026-01-07",
+      time: "17:00",
+    });
+  });
+
   it("keeps project-wide timezone resolution when only a prior bot has a project rhythm", async () => {
     state.botSchedules = [];
     state.projectSchedules = [
@@ -621,7 +816,14 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     const { data } = await response.json();
 
     expect(data.projectId).toBe(PROJECT_ID);
+    expect(data.chatUnreadCount).toBe(2);
+    expect(data.chatUnreadAt).toEqual([2000, 1000]);
+    expect(data.chatRoomRevision).toBe("2026-01-05T09:00:00.000Z");
     expect(data.calendarRevision).toContain("|3|");
+    expect(data.seoReview).toEqual({
+      id: "seo-1",
+      title: "Clarify the pricing title",
+    });
     expect(data.updatesRevision).toBe("0::::");
     expect(data).not.toHaveProperty("strategy");
     expect(data).not.toHaveProperty("approvedStrategy");
@@ -632,6 +834,54 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(cmoBrandMedia).not.toHaveBeenCalled();
   });
 
+  it("keeps a live post published while exposing a failed reply and the current retry revision", async () => {
+    const [row] = await mockPrisma.socialPost.findMany();
+    if (!row) throw new Error("Expected the calendar post");
+    const live = {
+      ...row,
+      status: "PUBLISHED",
+      firstCommentStatus: "failed",
+      publishedUrl: "https://www.linkedin.com/posts/live",
+    };
+    mockPrisma.socialPost.findMany.mockResolvedValueOnce([live]);
+    const response = await createApp().request(
+      `/projects/${PROJECT_ID}/calendar`,
+    );
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data.strategy.calendar[0]).toMatchObject({
+      status: "published",
+      firstComment: "Get started: https://example.com/start",
+      firstCommentStatus: "failed",
+      publishedUrl: live.publishedUrl,
+    });
+    expect(data.postRevisions[POST_ID]).toBe(live.revision);
+  });
+  it("puts the /calendar read's phase times on the request event", async () => {
+    const response = await createApp("user", { wideEvent: true }).request(
+      `/projects/${PROJECT_ID}/calendar`,
+    );
+    expect(response.status).toBe(200);
+    const ms = expect.any(Number);
+    expect(coreLogEvents().at(-1)?.cmoCalendarRead).toEqual({
+      contextMs: ms,
+      strategiesMs: ms,
+      revisionMs: ms,
+      postsStartMs: ms,
+      postsMs: ms,
+      channelsMs: ms,
+      calendarMs: ms,
+      commercialsMs: ms,
+      productionMs: ms,
+      readMs: ms,
+      buildMs: ms,
+      validateMs: ms,
+      stringifyMs: ms,
+      entries: 1,
+      posts: 1,
+    });
+  });
+
   it("windows /calendar entries and postRevisions when from/to query params are given", async () => {
     state.postRevision = 4;
     const inRange = await createApp().request(
@@ -639,6 +889,9 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     );
     expect(inRange.status).toBe(200);
     const inBody = await inRange.json();
+    expect(inBody.data.strategy?.calendar[0].firstComment).toBe(
+      "Get started: https://example.com/start",
+    );
     expect(inBody.data.strategy?.calendar).toHaveLength(1);
     expect(inBody.data.approvedStrategy).toBeNull();
     expect(inBody.data.postRevisions).toEqual({ [POST_ID]: 4 });
@@ -738,6 +991,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(
       (await createApp().request(`/projects/${PROJECT_ID}/brand-media`)).status,
     ).toBe(404);
+    expect(mockPrisma.projectSeoSuggestion.findFirst).not.toHaveBeenCalled();
     expect(mockPrisma.socialPost.findMany).not.toHaveBeenCalled();
     expect(listCmoReports).not.toHaveBeenCalled();
     expect(cmoBrandMedia).not.toHaveBeenCalled();
@@ -764,6 +1018,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
       return [
         {
           id: POST_ID,
+          projectId: PROJECT_ID,
           provider: "linkedin",
           text: "Launch note",
           firstComment: null,
@@ -789,6 +1044,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(response.status).toBe(200);
     const { data } = await response.json();
     expect(order).toEqual(["revision", "posts"]);
+    expect(data.strategy.calendar[0]).not.toHaveProperty("firstComment");
     // Token reflects pre-write revision 1 (never newer than payload).
     expect(data.calendarRevision).toContain("|1|");
   });
@@ -840,5 +1096,31 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(state.maxInFlight).toBeLessThanOrEqual(
       CMO_OVERVIEW_READ_CONCURRENCY + 4,
     );
+  });
+
+  it("exposes canAdminRestart strictly from platform admin role on overview and shell", async () => {
+    const userOverview = await createApp("user").request(
+      `/projects/${PROJECT_ID}`,
+    );
+    expect(userOverview.status).toBe(200);
+    expect((await userOverview.json()).data.canAdminRestart).toBe(false);
+
+    const adminOverview = await createApp("admin").request(
+      `/projects/${PROJECT_ID}`,
+    );
+    expect(adminOverview.status).toBe(200);
+    expect((await adminOverview.json()).data.canAdminRestart).toBe(true);
+
+    const userShell = await createApp("user").request(
+      `/projects/${PROJECT_ID}/shell`,
+    );
+    expect(userShell.status).toBe(200);
+    expect((await userShell.json()).data.canAdminRestart).toBe(false);
+
+    const adminShell = await createApp("user,admin").request(
+      `/projects/${PROJECT_ID}/shell`,
+    );
+    expect(adminShell.status).toBe(200);
+    expect((await adminShell.json()).data.canAdminRestart).toBe(true);
   });
 });

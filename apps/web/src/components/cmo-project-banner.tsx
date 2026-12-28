@@ -10,9 +10,30 @@ import { useCoreNetwork } from "@/contexts/core-network-context";
 import { PREPROD } from "@/lib/network/network-choice";
 import { cn } from "@/lib/utils";
 
+export const CMO_PROJECT_VIEW_PATHS = {
+  today: "/",
+  chat: "/chat",
+  strategy: "/strategy",
+  calendar: "/calendar",
+  seo: "/seo",
+  results: "/results",
+  competitors: "/competitors",
+  brain: "/brand-brain",
+  channels: "/channels",
+  settings: "/settings",
+} as const;
+
+export type CmoProjectView = keyof typeof CMO_PROJECT_VIEW_PATHS;
+
 /** Where Open in CMO lands: CMO opens that Project's Cuso (ADR 0065). */
-export function cmoProjectUrl(projectId: string): string {
+export function cmoProjectUrl(
+  projectId: string,
+  view?: CmoProjectView,
+): string {
   const url = new URL(getEnvPublicConfig().NEXT_PUBLIC_CMO_APP_URL);
+  if (view && view !== "today") {
+    url.pathname = CMO_PROJECT_VIEW_PATHS[view];
+  }
   url.searchParams.set("project", projectId);
   return url.toString();
 }

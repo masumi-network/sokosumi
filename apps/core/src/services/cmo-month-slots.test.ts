@@ -21,6 +21,7 @@ import {
   type CmoMonthSlot,
   classifyCmoVoiceProfile,
   cmoMonthChunks,
+  cmoMonthPositions,
   cmoPlanMonthSlots,
   cmoQuietDates,
   cmoQuietDayShortfall,
@@ -29,6 +30,8 @@ import {
   cmoSpread,
   cmoTalkingVideoCount,
   createCmoIndustrySeedDistributor,
+  jitterPublishTime,
+  spreadByFormat,
 } from "./cmo-month-slots";
 import { mixProblems, pillarProblems } from "./cmo-plan-review.service";
 
@@ -115,7 +118,7 @@ describe("cmoPlanMonthSlots", () => {
       const talking = slots.filter((slot) =>
         isCmoTalkingFormat(slot.channel, slot.format),
       );
-      const shortsPerMonth = { steady: 68, active: 112, all_in: 196 }[level];
+      const shortsPerMonth = { steady: 40, active: 64, all_in: 112 }[level];
       expect(talking).toHaveLength(
         Math.floor(shortsPerMonth / CMO_TALKING_EVERY_SHORT),
       );
@@ -224,7 +227,7 @@ describe("cmoPlanMonthSlots", () => {
     const talking = slotsAt("steady").filter((slot) =>
       isCmoTalkingFormat(slot.channel, slot.format),
     );
-    expect(shorts.length + talking.length).toBe(17 * 4);
+    expect(shorts.length + talking.length).toBe(10 * 4);
     for (const short of shorts) {
       expect(short.alsoOn).toHaveLength(2);
       expect(short.alsoOn).not.toContain(short.channel);
@@ -445,6 +448,85 @@ describe("cmoPlanMonthSlots", () => {
     expect(slots.filter((slot) => slot.channel === "x")).toHaveLength(56);
   });
 
+  it("spreads scarce customer proof across weeks and fills the remaining slots with demos", () => {
+    const sparse = plan({
+      mix: [{ approach: "social-proof", share: 100, why: "Customer outcomes" }],
+    });
+    const slots = cmoPlanMonthSlots({
+      plan: sparse,
+      level: "steady",
+      start: START,
+      proof: ["One bakery doubled capacity."],
+    });
+    const stories = slots.filter((slot) => slot.approach === "social-proof");
+    expect(stories).toHaveLength(2);
+    expect(new Set(stories.map((slot) => slot.date)).size).toBe(2);
+    expect(
+      slots.filter((slot) => slot.approach === "product-led"),
+    ).toHaveLength(slots.length - 2);
+    expect(slots).toHaveLength(slotsAt("steady", sparse).length);
+  });
+
+  it("deduplicates overlapping customer proof bullets and enforces 7-day cross-channel cooldown", () => {
+    const proofHeavy = plan({
+      channels: [
+        { channel: "x", cadence: "2 a day" },
+        { channel: "instagram", cadence: "1 a day" },
+      ],
+      mix: [{ approach: "social-proof", share: 100, why: "Customer outcomes" }],
+    });
+    const slots = cmoPlanMonthSlots({
+      plan: proofHeavy,
+      level: "steady",
+      start: START,
+      proof: [
+        "Martin Lawrence sold 30 VIP NFTs for his Hollywood red carpet event, bringing in 30,000 ADA.",
+        "Martin Lawrence sold 30 VIP NFTs for his Hollywood red carpet event, minted with NMKR.",
+      ],
+    });
+    const stories = slots.filter((slot) => slot.approach === "social-proof");
+    // Two overlapping Martin Lawrence bullets collapse to one proof family (max 2 posts total).
+    expect(stories).toHaveLength(2);
+    const dayDiff = Math.abs(
+      Math.round(
+        (Date.parse(`${stories[1]!.date}T00:00:00Z`) -
+          Date.parse(`${stories[0]!.date}T00:00:00Z`)) /
+          86_400_000,
+      ),
+    );
+    expect(dayDiff).toBeGreaterThanOrEqual(7);
+    // Overflow slots convert to varied product-led angles, not 100% walkthrough.
+    const convertedAngles = new Set(
+      slots
+        .filter((slot) => slot.approach === "product-led")
+        .map((slot) => slot.angle),
+    );
+    expect(convertedAngles.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it("keeps distinct customer case studies separate even when sharing platform wording", () => {
+    const proofHeavy = plan({
+      channels: [{ channel: "x", cadence: "1 a day" }],
+      mix: [{ approach: "social-proof", share: 100, why: "Customer outcomes" }],
+    });
+    const slots = cmoPlanMonthSlots({
+      plan: proofHeavy,
+      level: "steady",
+      start: START,
+      proof: [
+        "Clay Nation launched a Cardano NFT collection with NMKR.",
+        "SpaceBudz launched a Cardano NFT collection with NMKR.",
+        "Book.io launched a Cardano NFT collection with NMKR.",
+      ],
+    });
+    const seeds = new Set(
+      slots
+        .filter((slot) => slot.approach === "social-proof")
+        .map((slot) => slot.seed),
+    );
+    expect(seeds.size).toBe(3);
+  });
+
   it("hands each pillar's research items out in turn", () => {
     const slots = cmoPlanMonthSlots({
       plan: plan(),
@@ -604,9 +686,11 @@ describe("cmoMonthChunks", () => {
       expect(chunk.length).toBeLessThanOrEqual(24);
       expect(new Set(chunk.map((slot) => slot.channel)).size).toBe(1);
     }
-    // X at the top plan: 42 a week in two calls of 21.
+    // X at the top plan: 28 a week in two calls of 14 and 14.
     const x = chunks.filter((chunk) => chunk[0]?.channel === "x");
-    expect(x.map((chunk) => chunk.length)).toEqual(Array(8).fill(21));
+    expect(x.map((chunk) => chunk.length)).toEqual([
+      14, 14, 14, 14, 14, 14, 14, 14,
+    ]);
   });
 });
 
@@ -704,10 +788,10 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
     // Weekly networks still keep their full monthly quota.
     expect(
       slots.filter((slot) => cmoSlotNetworks(slot).includes("linkedin")).length,
-    ).toBe(20 + 4);
+    ).toBe(12 + 4);
     expect(
       slots.filter((slot) => cmoSlotNetworks(slot).includes("facebook")).length,
-    ).toBe(20);
+    ).toBe(12);
     // Every planned slot remains within cmoMonthAtLevel.
     const entries = asEntries(slots);
     expect(cmoMonthAtLevel(entries, "steady", START).made.size).toBe(
@@ -826,6 +910,73 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
     expect(ids).toContain("winter");
   });
 
+  it("reserves existing channel times when refilling a partial day", () => {
+    const refill = cmoMonthPositions({
+      start: START,
+      level: "all_in",
+      channels: [{ channel: "x", cadence: "top rate" }],
+      existing: [
+        {
+          date: START,
+          time: "08:30",
+          channel: "x",
+          format: "image",
+          status: "idea",
+        },
+      ],
+    });
+    const day = refill.filter((slot) => slot.date === START);
+    expect(day).toHaveLength(3);
+    expect(day.map((slot) => slot.time)).not.toContain("08:30");
+  });
+
+  it("reserves the destination of a shaped video and ignores skipped entries", () => {
+    const existing = {
+      date: START,
+      time: "08:30",
+      channel: "instagram",
+      format: "reel",
+      alsoOn: ["x"],
+    };
+    const refill = cmoMonthPositions({
+      start: START,
+      level: "all_in",
+      channels: [{ channel: "x", cadence: "top rate" }],
+      existing: [
+        { ...existing, status: "scheduled" },
+        { ...existing, status: "skipped", time: "10:30" },
+      ],
+    });
+    expect(refill[0]).toMatchObject({
+      date: START,
+      channel: "x",
+    });
+    expect(refill[0]!.time).toMatch(/^12:(?!00|30)\d{2}$/);
+  });
+
+  it("reserves a shaped video time on its destination regardless of case", () => {
+    const refill = cmoMonthPositions({
+      start: START,
+      level: "all_in",
+      channels: [{ channel: "linkedin", cadence: "top rate" }],
+      existing: [
+        {
+          date: START,
+          time: "09:00",
+          channel: "instagram",
+          format: "talking_video",
+          alsoOn: ["LINKEDIN_WIDE"],
+          status: "scheduled",
+        },
+      ],
+    });
+    expect(refill[0]).toMatchObject({
+      date: START,
+      channel: "linkedin",
+    });
+    expect(refill[0]!.time).toMatch(/^12:(?!00|30)\d{2}$/);
+  });
+
   it("avoids duplicate TikTok publish times in a compressed quiet week", () => {
     const base = {
       ...plan({ channels: [{ channel: "tiktok", cadence: "top rate" }] }),
@@ -941,7 +1092,7 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
   it("keeps an owner's weekly X quota within daily production caps and computes quiet-day floor shortfall", () => {
     const base = {
       ...plan({
-        channels: [{ channel: "x", cadence: "20 a week", setByOwner: true }],
+        channels: [{ channel: "x", cadence: "13 a week", setByOwner: true }],
       }),
       start: {
         working: [{ text: "No posts on Dec 8.", basis: "fact" as const }],
@@ -954,9 +1105,9 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
     );
     const eligible = cmoMonthAtLevel(items, "steady", START);
     expect(eligible.made.size).toBe(items.length);
-    // 20/wk capped at 3/day over 6 open days in week 2 leaves a 2-post quiet shortfall.
-    expect(cmoQuietDayShortfall(base, "steady", START)).toBe(2);
-    // Default daily X (3/day on steady) with 1 quiet day has a 3-post quiet shortfall.
+    // 13/wk capped at 2/day over 6 open days in week 2 leaves a 1-post quiet shortfall.
+    expect(cmoQuietDayShortfall(base, "steady", START)).toBe(1);
+    // Default daily X (2/day on steady) with 1 quiet day has a 2-post quiet shortfall.
     expect(
       cmoQuietDayShortfall(
         {
@@ -966,7 +1117,7 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
         "steady",
         START,
       ),
-    ).toBe(3);
+    ).toBe(2);
   });
 
   it.each([
@@ -1165,5 +1316,196 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
       pillar: "Chain Choice",
     });
     expect(picked?.id).toBe("i2");
+    expect(
+      distributor.pick({
+        channel: "x",
+        date: "2026-12-02",
+        pillar: "Chain Choice",
+        excludeIds: new Set(["i1", "i2"]),
+      }),
+    ).toBeNull();
+  });
+
+  it("classifies nuanced meme/joke guidance as balanced while keeping hard humor bans formal", () => {
+    expect(
+      classifyCmoVoiceProfile({
+        tone: "Warm, practical, grounded",
+        dont: ["avoid cringe memes", "no forced jokes"],
+      }),
+    ).toBe("balanced");
+    expect(
+      classifyCmoVoiceProfile({
+        tone: "Direct and witty",
+        dont: ["avoid cringe memes", "no forced jokes"],
+      }),
+    ).toBe("bold");
+    expect(
+      classifyCmoVoiceProfile({
+        tone: "Calm and authoritative",
+        dont: ["Never use memes or sarcasm"],
+      }),
+    ).toBe("formal");
+    expect(
+      classifyCmoVoiceProfile({
+        tone: "Direct",
+        dont: ["Strictly no humor"],
+      }),
+    ).toBe("formal");
+    expect(
+      classifyCmoVoiceProfile({
+        tone: "Clinical and regulatory",
+        dont: [],
+      }),
+    ).toBe("formal");
+  });
+
+  it("spreadByFormat distributes pillars proportionally inside each format without consecutive repeats", () => {
+    const slots = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        channel: "instagram",
+        format: "carousel",
+        date: `2026-12-${String(i + 1).padStart(2, "0")}`,
+      })),
+      ...Array.from({ length: 6 }, (_, i) => ({
+        channel: "instagram",
+        format: "image",
+        date: `2026-12-${String(i + 1).padStart(2, "0")}`,
+      })),
+    ];
+    const inventory = [
+      "Alpha",
+      "Alpha",
+      "Alpha",
+      "Alpha",
+      "Beta",
+      "Beta",
+      "Beta",
+      "Beta",
+      "Gamma",
+      "Gamma",
+      "Gamma",
+      "Gamma",
+    ];
+    const assigned = spreadByFormat(slots, inventory);
+    expect(assigned).toHaveLength(12);
+
+    const carouselPillars = assigned.slice(0, 6);
+    const imagePillars = assigned.slice(6, 12);
+    for (const pillar of ["Alpha", "Beta", "Gamma"]) {
+      expect(carouselPillars.filter((p) => p === pillar)).toHaveLength(2);
+      expect(imagePillars.filter((p) => p === pillar)).toHaveLength(2);
+    }
+    for (let i = 1; i < carouselPillars.length; i += 1) {
+      expect(carouselPillars[i]).not.toBe(carouselPillars[i - 1]);
+    }
+    for (let i = 1; i < imagePillars.length; i += 1) {
+      expect(imagePillars[i]).not.toBe(imagePillars[i - 1]);
+    }
+  });
+
+  it("schedules LinkedIn on real Mon-Fri weekdays (Tue/Wed/Thu first), spaces around held Friday posts, and jitters new times organically", () => {
+    // 2026-12-07 is a Monday; 2026-12-11 is a Friday.
+    const monday = "2026-12-07";
+    const fresh = cmoMonthPositions({
+      start: monday,
+      level: "steady",
+      channels: [
+        { channel: "linkedin", cadence: "3 a week", setByOwner: true },
+      ],
+      existing: [],
+    });
+    const week1Fresh = fresh.filter((s) => s.date < "2026-12-14");
+    expect(week1Fresh).toHaveLength(3);
+    // 3/week LinkedIn stays strictly on Mon-Fri weekdays (never Sat=6 or Sun=0) and prefers Tue/Wed/Thu.
+    const weekdays = week1Fresh.map((s) =>
+      new Date(`${s.date}T00:00:00Z`).getUTCDay(),
+    );
+    expect(weekdays.every((d) => d >= 1 && d <= 5)).toBe(true);
+    expect(weekdays).toContain(2);
+    expect(weekdays).toContain(3);
+    // New slots avoid robotic :00 and :30 minute marks.
+    for (const slot of week1Fresh) {
+      expect(slot.time).not.toMatch(/:(?:00|30)$/);
+    }
+
+    // Held Friday post at exact 09:00 is respected without doubling Friday or mutating its clock.
+    const withHeldFri = cmoMonthPositions({
+      start: monday,
+      level: "steady",
+      channels: [
+        { channel: "linkedin", cadence: "3 a week", setByOwner: true },
+      ],
+      existing: [
+        {
+          date: "2026-12-11",
+          time: "09:00",
+          channel: "linkedin",
+          format: "post",
+          status: "scheduled",
+        },
+      ],
+    });
+    const week1Added = withHeldFri.filter((s) => s.date < "2026-12-14");
+    expect(week1Added).toHaveLength(2);
+    expect(week1Added.some((s) => s.date === "2026-12-11")).toBe(false);
+    expect(
+      week1Added.every((s) => {
+        const d = new Date(`${s.date}T00:00:00Z`).getUTCDay();
+        return d >= 1 && d <= 5;
+      }),
+    ).toBe(true);
+
+    // jitterPublishTime is deterministic and avoids :00 / :30.
+    const t1 = jitterPublishTime("linkedin", "2026-12-08", "09:00");
+    const t2 = jitterPublishTime("linkedin", "2026-12-08", "09:00");
+    expect(t1).toBe(t2);
+    expect(t1).not.toMatch(/:(?:00|30)$/);
+  });
+});
+
+describe("posting times across the day", () => {
+  const minutes = (time: string) =>
+    Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const crowding = (slots: CmoMonthSlot[]) => {
+    const count = { sameUnder3h: 0, sameUnder2h: 0, anyUnder1h: 0 };
+    for (const [index, a] of slots.entries()) {
+      for (const b of slots.slice(index + 1)) {
+        if (a.date !== b.date) continue;
+        const gap = Math.abs(minutes(a.time) - minutes(b.time));
+        const shared = cmoSlotNetworks(a).some((network) =>
+          cmoSlotNetworks(b).includes(network),
+        );
+        if (shared && gap < 180) count.sameUnder3h += 1;
+        if (shared && gap < 120) count.sameUnder2h += 1;
+        if (gap < 60) count.anyUnder1h += 1;
+      }
+    }
+    return count;
+  };
+
+  it("keeps a Starter month's posts 3 hours apart per network and an hour apart overall", () => {
+    expect(crowding(slotsAt("steady"))).toEqual({
+      sameUnder3h: 0,
+      sameUnder2h: 0,
+      anyUnder1h: 0,
+    });
+  });
+
+  it.each(CMO_VOLUME_LEVELS)(
+    "never puts two posts of one network within 2 hours at the %s plan, inside posting hours",
+    (level) => {
+      const slots = slotsAt(level);
+      expect(crowding(slots).sameUnder2h).toBe(0);
+      for (const slot of slots) {
+        expect(minutes(slot.time)).toBeGreaterThanOrEqual(7 * 60);
+        expect(minutes(slot.time)).toBeLessThan(22 * 60 + 15);
+      }
+    },
+  );
+
+  it("comes close on the busiest plans, where Instagram carries five pieces a day", () => {
+    // Before the spacing rule: 120 (Growth) and 246 (Scale) same-network pairs under 3 hours.
+    expect(crowding(slotsAt("active")).sameUnder3h).toBeLessThanOrEqual(3);
+    expect(crowding(slotsAt("all_in")).sameUnder3h).toBeLessThanOrEqual(40);
   });
 });

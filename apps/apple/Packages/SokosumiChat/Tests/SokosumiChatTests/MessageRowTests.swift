@@ -147,7 +147,7 @@ struct MessageRowTests {
     #expect(MessageActions().menuSections(hasSelection: false, isPinned: false).isEmpty)
   }
 
-  /// Row 38b: a Soko Bot reply's thumbs lead its menu as they lead web's hover pill; a selection's Copy stays first.
+  /// A Soko Bot reply's thumbs lead its menu as they lead web's hover pill; a selection's Copy stays first.
   @Test func aSokoBotReplyLeadsWithItsThumbs() throws {
     var reply = Self.message(from: "soko")
     reply.metadata = try .init(additionalProperties: ["soko_bot": OpenAPIValueContainer(unvalidatedValue: ["turn_id": "turn_1"])])
@@ -236,7 +236,7 @@ struct MessageRowTests {
     #expect(Self.row(answered, in: readOnly).threadReplyBar != nil)
   }
 
-  /// Row 27c: the Self Direct does not send its own messages to itself.
+  /// The Self Direct does not send its own messages to itself.
   @Test func theSelfDirectSendsNothingToYourself() {
     let notes = TranscriptContext(room: Self.room(kind: .direct, selfDirect: true), viewerId: "ada", allowsPins: false,
                                   allowsThreads: true)
@@ -426,7 +426,7 @@ struct MessageRowTests {
     #expect(row.skills.isEmpty)
   }
 
-  /// Row 31b3: the newest message ending in files keeps the Seen by corner under it, until anything follows the files.
+  /// The newest message ending in files keeps the Seen by corner under it, until anything follows the files.
   @Test func theNewestAttachmentRowKeepsTheSeenByCornerClear() {
     let source = "Notes below.\n\n[notes.pdf](https://example.com/notes.pdf)"
     #expect(MessageMarkdown.endsWithAttachmentRun(source))

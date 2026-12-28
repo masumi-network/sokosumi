@@ -76,10 +76,22 @@ export function mergeCompetitorScopePages(
 export function mergeProjectedCompetitor(
   existing: ProjectSeoWorkspace["competitors"][number],
   incoming: {
+    observationId: string;
+    relevance?: ProjectSeoWorkspace["competitors"][number]["relevance"];
     keywords?: readonly CompetitorKeywordEntry[];
     scopePageUrls?: readonly string[];
   },
 ): void {
+  // An older report can contribute keywords but cannot change the latest assessment.
+  if (incoming.observationId === existing.observationId) {
+    if (existing.source === "search" && incoming.relevance === "same_site")
+      existing.relevance = "same_site";
+    else if (
+      existing.relevance === "weak_match" &&
+      incoming.relevance !== "weak_match"
+    )
+      delete existing.relevance;
+  }
   const keywords = mergeCompetitorKeywords(
     existing.keywords,
     incoming.keywords,

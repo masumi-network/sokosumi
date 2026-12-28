@@ -1,10 +1,12 @@
 "use client";
 
 import { type TaskSchedule, TaskScheduleState } from "@sokosumi/core-client";
+import { CalendarSync } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useOptimistic } from "react";
 import { ProjectAvatar } from "@/app/projects/components/project-avatar";
+import { ProjectName } from "@/app/projects/components/project-name";
 import { AssigneeAvatar } from "@/app/tasks/components/assignee-avatar";
 import type { TaskAssigneeView } from "@/app/tasks/types/task-board";
 import {
@@ -16,12 +18,12 @@ import {
   taskScheduleZoneName,
 } from "@/app/tasks/utils/task-schedule-view";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
+import { type ListColumn, ListRow } from "@/components/list-table";
 import {
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
 import type { CoworkerOption } from "@/lib/types/coworker";
-import type { SchedulesViewMode } from "@/lib/ui-preferences/schedules-view-mode";
 import { cn } from "@/lib/utils";
 
 import {
@@ -30,9 +32,14 @@ import {
 } from "./task-schedule-actions";
 import { TaskScheduleStateBadge } from "./task-schedule-state-badge";
 
+export type TaskScheduleColumn = ListColumn<
+  "state" | "project" | "assignee" | "nextRun"
+>;
+
 interface TaskScheduleRowProps {
   schedule: TaskSchedule;
-  viewMode?: SchedulesViewMode;
+  /** Set in the list view: the row is a table row. Without it, a card. */
+  columns?: readonly TaskScheduleColumn[];
   /** Names and avatars of stored assignees, wider than the create picker. */
   assigneeDisplayOptions: CoworkerOption[];
   /** The create picker's choices, for the edit dialog. */
@@ -62,7 +69,7 @@ function toAssigneeView(option: CoworkerOption): TaskAssigneeView {
  */
 export function TaskScheduleRow({
   schedule: savedSchedule,
-  viewMode = "list",
+  columns,
   assigneeDisplayOptions,
   coworkerOptions,
   projectOptions,
@@ -122,13 +129,74 @@ export function TaskScheduleRow({
           })
         : t("nextRun", { datetime: nextRun.schedule });
 
+  const rule = (
+    <>
+      {formatTaskScheduleRule(schedule.rule, formatter, tSchedule)}
+      {" · "}
+      {t("zoneTime", { zone: taskScheduleZoneName(schedule.rule.timezone) })}
+    </>
+  );
+  const stateBadge = (
+    <TaskScheduleStateBadge
+      label={t(`state.${schedule.state}`)}
+      schedule={schedule}
+    />
+  );
+  const actions = schedule.canWrite ? (
+    <TaskScheduleActions
+      inRow={columns !== undefined}
+      onChanged={onChanged}
+      onStateChanging={showStateChange}
+      schedule={schedule}
+      coworkerOptions={coworkerOptions}
+      projectOptions={projectOptions}
+      canCreatePrivate={canCreatePrivate}
+      canDeleteUnowned={canDeleteUnowned}
+    />
+  ) : null;
+
+  if (columns) {
+    return (
+      <ListRow
+        columns={columns}
+        href={taskSchedulePath(schedule.id)}
+        lead={
+          <CalendarSync aria-hidden className="text-muted-foreground size-4" />
+        }
+        title={schedule.name}
+        sub={rule}
+        cells={{
+          state: stateBadge,
+          project: project ? (
+            <ProjectName project={project} />
+          ) : (
+            <span className="truncate">{sourceName}</span>
+          ),
+          assignee: <span className="truncate">{assigneeLabel}</span>,
+          nextRun: isResuming ? null : nextRun ? (
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate">{nextRun.schedule}</span>
+              {nextRun.local ? (
+                <span className="truncate">
+                  {t("localTime", { datetime: nextRun.local })}
+                </span>
+              ) : null}
+            </span>
+          ) : (
+            <span className="truncate">{t("noNextRun")}</span>
+          ),
+        }}
+        actions={actions}
+      />
+    );
+  }
+
   return (
     <li
       className={cn(
         HOLDER_ITEM_CLASS,
         HOLDER_ITEM_HOVER_CLASS,
         "press relative flex min-w-0 flex-col gap-3 p-3 transition-colors",
-        viewMode === "list" && "lg:flex-row lg:items-center",
       )}
       data-testid="schedule-row"
     >
@@ -152,19 +220,9 @@ export function TaskScheduleRow({
             >
               {schedule.name}
             </Link>
-            <TaskScheduleStateBadge
-              label={t(`state.${schedule.state}`)}
-              schedule={schedule}
-            />
+            {stateBadge}
           </div>
-          <div
-            className={cn(
-              "text-muted-foreground flex gap-x-3 gap-y-1 text-xs",
-              viewMode === "grid"
-                ? "flex-col items-start"
-                : "flex-wrap items-center",
-            )}
-          >
+          <div className="text-muted-foreground flex flex-col items-start gap-x-3 gap-y-1 text-xs">
             <span>{assigneeLabel}</span>
             <span className="flex min-w-0 items-center gap-1.5">
               {project ? (
@@ -176,30 +234,12 @@ export function TaskScheduleRow({
               ) : null}
               <span className="break-words">{sourceName}</span>
             </span>
-            <span>
-              {formatTaskScheduleRule(schedule.rule, formatter, tSchedule)}
-              {" · "}
-              {t("zoneTime", {
-                zone: taskScheduleZoneName(schedule.rule.timezone),
-              })}
-            </span>
+            <span>{rule}</span>
             <span className="tabular-nums">{nextRunLabel}</span>
           </div>
         </div>
       </div>
-      {schedule.canWrite ? (
-        <div className="relative z-10 shrink-0">
-          <TaskScheduleActions
-            onChanged={onChanged}
-            onStateChanging={showStateChange}
-            schedule={schedule}
-            coworkerOptions={coworkerOptions}
-            projectOptions={projectOptions}
-            canCreatePrivate={canCreatePrivate}
-            canDeleteUnowned={canDeleteUnowned}
-          />
-        </div>
-      ) : null}
+      {actions ? <div className="relative z-10 shrink-0">{actions}</div> : null}
     </li>
   );
 }

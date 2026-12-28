@@ -56,6 +56,7 @@ import {
   TurnStallDetector,
   type TurnStallEvent,
 } from "./stall-detector";
+import type { TurnPicture } from "./turn-picture";
 
 export interface TurnLoopInput {
   /** The provider's prompt cache key for this system and tool set. */
@@ -65,6 +66,8 @@ export interface TurnLoopInput {
   model: LanguageModel;
   system: string;
   message: string;
+  /** Pictures sent with the message, shown to the model after its words. */
+  pictures?: readonly TurnPicture[];
   tools: ToolSet;
   maxSteps: number;
   /**
@@ -285,7 +288,20 @@ export async function runTurnLoop(
     if (!admission.admit()) refused = true;
     else admission.release();
   };
-  let messages: ModelMessage[] = [{ role: "user", content: input.message }];
+  let messages: ModelMessage[] = [
+    {
+      role: "user",
+      content: input.pictures?.length
+        ? [
+            { type: "text", text: input.message },
+            ...input.pictures.map((picture) => ({
+              type: "file" as const,
+              ...picture,
+            })),
+          ]
+        : input.message,
+    },
+  ];
   let stepsLeft = input.maxSteps;
   let text = "";
   let finishReason = "";

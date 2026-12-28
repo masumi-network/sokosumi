@@ -90,6 +90,8 @@ const {
 function confirmation() {
   return {
     id: "confirmation-1",
+    sokoBot: { userId: "owner" },
+    contextSnapshot: { packet: { trigger: { askedBy: { kind: "OWNER" } } } },
     network: "mainnet",
     preprodGeneration: null,
     intentRevision: 1,

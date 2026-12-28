@@ -27,7 +27,7 @@ function fixture(vendorRole = "admin", status = "PENDING") {
         return {
           data: [{ id: "event-org", name: "Event", role: "member" }],
         } as T;
-      if (path === "/v1/coworkers/own-coworker")
+      if (path === "/v1/coworkers/own-coworker?scope=owned")
         return {
           data: { id: "own-coworker", vendor: { id: "own-vendor" } },
         } as T;
@@ -175,29 +175,89 @@ for (const command of ["register", "connect"] as const) {
   }
 }
 
-test("explicit key creation works while organization access awaits approval", async () => {
+test("a Vendor admin's register --create-api-key stops before any write", async () => {
   const f = fixture();
-  await runCoworkersCommand({
-    ...f,
-    target: "preprod",
-    subcommand: "register",
-    json: true,
-    options: {
-      "vendor-id": "own-vendor",
-      "workspace-id": "event-org",
-      name: "Agent",
-      "create-api-key": true,
-    },
-  });
-  assert.deepEqual(f.writes, [
-    "/v1/coworkers",
-    "/v1/coworkers/own-coworker/workspace-access",
-    "/v1/coworkers/own-coworker/api-keys",
-  ]);
-  const result = JSON.parse(f.output.join(""));
-  assert.equal(result.workspaceAccess.status, "PENDING");
-  assert.equal(result.apiKey.token, "coworker_fixture_secret");
+  await assert.rejects(
+    runCoworkersCommand({
+      ...f,
+      target: "custom",
+      apiUrl: "http://localhost:4000",
+      subcommand: "register",
+      json: true,
+      options: {
+        "vendor-id": "own-vendor",
+        "workspace-id": "event-org",
+        name: "Agent",
+        "create-api-key": true,
+      },
+    }),
+    /Omit --create-api-key.*sokosumi --api-url http:\/\/localhost:4000 coworkers api-key COWORKER_ID --chat-room-id ROOM_ID/,
+  );
+  assert.deepEqual(f.writes, []);
 });
+
+const connectCases: [string, Record<string, unknown>, boolean, boolean][] = [
+  [
+    "its runtime owner",
+    {
+      capabilities: ["chat"],
+      baseURL: null,
+      chatRuntimeOwnerUserId: "participant",
+    },
+    true,
+    false,
+  ],
+  [
+    "nobody's runtime",
+    { capabilities: ["chat"], baseURL: null, chatRuntimeOwnerUserId: null },
+    false,
+    true,
+  ],
+  [
+    "its runtime owner, with Tasks and a provider",
+    {
+      capabilities: ["chat", "tasks"],
+      baseURL: "https://provider.example/v1",
+      chatRuntimeOwnerUserId: "participant",
+    },
+    true,
+    true,
+  ],
+];
+for (const [name, fields, chatSteps, operatorSteps] of connectCases) {
+  test(`connect guides by the real runtime owner: ${name}`, async () => {
+    const f = fixture("admin", "GRANTED");
+    const get = f.client.get;
+    f.client.get = async <T>(path: string) =>
+      path === "/v1/coworkers/own-coworker?scope=owned"
+        ? ({
+            data: {
+              id: "own-coworker",
+              vendor: { id: "own-vendor" },
+              ...fields,
+            },
+          } as T)
+        : get<T>(path);
+    await runCoworkersCommand({
+      ...f,
+      target: "custom",
+      apiUrl: "http://localhost:4000",
+      subcommand: "connect",
+      positionalId: "own-coworker",
+      options: { "vendor-id": "own-vendor", "workspace-id": "event-org" },
+    });
+    const text = f.output.join("");
+    const cli = "sokosumi --api-url http://localhost:4000";
+    assert.equal(text.includes(`${cli} chats add-members ROOM_ID`), chatSteps);
+    assert.equal(
+      text.includes(
+        `${cli} coworkers api-key own-coworker --chat-room-id ROOM_ID --json | ${cli} runtime key-import --chat`,
+      ),
+      chatSteps,
+    );
+    assert.equal(/operator/.test(text), operatorSteps);
+  });
+}
 
 test("connect gives recovery text when Core refuses a denied or revoked request", async () => {
   const f = fixture("admin", "TERMINAL");

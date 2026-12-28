@@ -1,3 +1,4 @@
+import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -9,6 +10,7 @@ import { AdminSchedulesPanel } from "@/components/admin/soko-bots/admin-schedule
 import { AdminSokoBotAvatar } from "@/components/admin/soko-bots/admin-soko-bot-avatar.client";
 import { AdminSokoBotDangerZone } from "@/components/admin/soko-bots/admin-soko-bot-danger-zone.client";
 import { AdminSokoBotHeader } from "@/components/admin/soko-bots/admin-soko-bot-header";
+import { AdminSokoBotNotice } from "@/components/admin/soko-bots/admin-soko-bot-notice.client";
 import { AdminSokoBotVersion } from "@/components/admin/soko-bots/admin-soko-bot-version.client";
 import { versionChoices } from "@/components/admin/soko-bots/version-choices";
 import { botFaceSeed } from "@/components/soko-bot/bot-face";
@@ -39,7 +41,7 @@ export default async function AdminSokoBotAdvancedPage({
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-2">
+      <div className="w-full space-y-6 py-2">
         <AdminSokoBotHeader bot={bot} active="advanced" />
         <AdminSokoBotVersion
           sokoBotId={bot.id}
@@ -47,6 +49,9 @@ export default async function AdminSokoBotAdvancedPage({
           versions={choices.versions}
           defaultVersionId={choices.defaultVersionId}
         />
+        {bot.versionId && CMO_SOKO_BOT_VERSION_IDS.includes(bot.versionId) ? (
+          <AdminSokoBotNotice sokoBotId={bot.id} />
+        ) : null}
         {/* The studio reads the owner console's copy, which the admin bag leaves out. */}
         <ClientMessageBoundary
           paths={[

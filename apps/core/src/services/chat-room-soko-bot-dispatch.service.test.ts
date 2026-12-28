@@ -263,6 +263,25 @@ describe("Soko Bot mention dispatch", () => {
     expect(turn.chat.said).toContain("Attached to this message");
     expect(turn.chat.question).toBe(content);
   });
+  it("tells the bot which page the owner wrote from, but keeps their question as typed", async () => {
+    await runSokoBotMentionDispatch(
+      input({
+        content: "what is planned here?",
+        metadata: {
+          page_context: {
+            title: "Calendar",
+            path: "/calendar",
+            summary: "The month's posts by day.",
+          },
+        },
+      }),
+    );
+    const [turn] = startTurn.mock.calls[0];
+    expect(turn.message).toBe(
+      'what is planned here?\n\nSent from the Calendar page (/calendar). It shows: The month\'s posts by day. When they say "this", "here" or "this page", they mean it.',
+    );
+    expect(turn.chat.question).toBe("what is planned here?");
+  });
   it("does not open another turn when the dispatch claim loses", async () => {
     claim.mockResolvedValue(null);
     await runSokoBotMentionDispatch(input());
@@ -349,6 +368,61 @@ describe("a shared Soko Bot mention", () => {
     expect(turn.message).toMatch(
       /^Ben \(via an external MCP agent, not directly from the owner\) asked:/,
     );
+  });
+
+  function emailedInput() {
+    const base = sharedInput();
+    return {
+      ...base,
+      mention: {
+        ...base.mention,
+        message: {
+          ...base.mention.message,
+          metadata: { source: "email", email_thread_id: "thread-1" },
+        },
+      },
+    };
+  }
+
+  it("runs an emailed message as the member who sent it, named by role and by email", async () => {
+    findOrgMember.mockResolvedValue({ role: "owner" });
+    await runSokoBotMentionDispatch(emailedInput());
+    const [turn] = startTurn.mock.calls[0];
+    expect(turn).toMatchObject({
+      userId: "user-b",
+      sokoBotId: "bot-s",
+      chat: expect.objectContaining({
+        askedByUserId: "user-b",
+        askedByBot: false,
+        viaEmail: true,
+      }),
+    });
+    expect(turn.message).toMatch(
+      /^Ben \(an owner of the organization, by email\) asked:/,
+    );
+  });
+
+  it("marks only an emailed message's turn as by email", async () => {
+    findOrgMember.mockResolvedValue({ role: "member" });
+    await runSokoBotMentionDispatch(sharedInput());
+    const [turn] = startTurn.mock.calls[0];
+    expect(turn.chat).not.toHaveProperty("viaEmail");
+  });
+
+  it.each([
+    "This Soko Bot's owner has paused unprompted work",
+    "Not enough credits",
+  ])("fails an emailed message the way it fails chat: %s", async (refusal) => {
+    const error = new Error(refusal);
+    startTurn.mockRejectedValue(error);
+    await runSokoBotMentionDispatch(sharedInput());
+    const chatFailure = fail.mock.calls.at(-1);
+    fail.mockClear();
+
+    await runSokoBotMentionDispatch(emailedInput());
+
+    expect(fail).toHaveBeenCalledExactlyOnceWith(...(chatFailure ?? []));
+    expect(fail).toHaveBeenCalledWith(expect.objectContaining({ error }));
   });
 
   it("refuses a room outside any organization", async () => {

@@ -99,6 +99,7 @@ export async function restoreTaskRecord(
   tx: Prisma.TransactionClient,
   task: Task,
   actor: TaskDomainActor,
+  agentName?: string,
 ): Promise<string[]> {
   if (task.parentTaskId) {
     // Lock, then write the parent row, as requireSubtaskParent does after
@@ -142,6 +143,7 @@ export async function restoreTaskRecord(
     data: {
       taskId: task.id,
       comment: TASK_RESTORED_COMMENT,
+      ...(agentName !== undefined && { agentName }),
       ...(keepStatus ? {} : { status: TaskStatus.DRAFT }),
       ...eventActorFields(actor),
     },
@@ -154,7 +156,9 @@ export async function restoreTaskRecord(
       where: { parentTaskId: task.id, archivedAt: task.archivedAt },
     });
     for (const subtask of subtasks) {
-      restoredIds.push(...(await restoreTaskRecord(tx, subtask, actor)));
+      restoredIds.push(
+        ...(await restoreTaskRecord(tx, subtask, actor, agentName)),
+      );
     }
   }
   return restoredIds;

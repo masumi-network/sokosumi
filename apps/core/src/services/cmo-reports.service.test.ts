@@ -876,6 +876,7 @@ describe("weekly change and revert", () => {
     );
 
     const dbStub = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
       sokoBotToolCall: { findMany: vi.fn().mockResolvedValue([]) },
       chatRoomMessage: {
         count: vi.fn().mockResolvedValue(2),

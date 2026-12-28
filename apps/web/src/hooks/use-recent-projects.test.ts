@@ -2,7 +2,6 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
-  appendProjectVisit,
   recentProjectsStorageKey,
   recordProjectVisit,
   useRecentProjectIds,
@@ -12,28 +11,6 @@ const userA = { userId: "user-a", organizationId: "org-1" };
 const userB = { userId: "user-b", organizationId: "org-1" };
 const userAOtherOrg = { userId: "user-a", organizationId: "org-2" };
 const userAPersonal = { userId: "user-a", organizationId: null };
-
-describe("appendProjectVisit", () => {
-  it("puts the newest visit first", () => {
-    expect(appendProjectVisit(["a", "b"], "c")).toEqual(["c", "a", "b"]);
-  });
-
-  it("moves a revisited project back to the front instead of repeating it", () => {
-    expect(appendProjectVisit(["a", "b", "c"], "c")).toEqual(["c", "a", "b"]);
-  });
-
-  it("drops the oldest visit past the cap", () => {
-    expect(appendProjectVisit(["a", "b", "c"], "d", 3)).toEqual([
-      "d",
-      "a",
-      "b",
-    ]);
-  });
-
-  it("starts a log from an empty one", () => {
-    expect(appendProjectVisit([], "a")).toEqual(["a"]);
-  });
-});
 
 describe("recordProjectVisit", () => {
   beforeEach(() => {

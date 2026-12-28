@@ -2,7 +2,7 @@ import Combine
 import CoreAPI
 import Foundation
 
-/// Core `channel-membership.ts` (SOK-1258): any host member of an organization Channel that is not matched adds people,
+/// Core `channel-membership.ts`: any host member of an organization Channel that is not matched adds people,
 /// Coworkers and their own Soko Bots and removes Guests and Coworkers; guests and matched channels manage nobody.
 /// Name/topic/visibility, Archive and removing host members need an organization owner or admin. Core enforces the
 /// same matrix; this only hides what Core would reject.

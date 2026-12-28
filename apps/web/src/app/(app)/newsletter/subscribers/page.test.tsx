@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import messages from "@/messages/en.json";
@@ -40,9 +41,9 @@ vi.mock("@/lib/services/project.service", () => ({
   },
 }));
 vi.mock("./subscribers", () => ({
-  Subscribers: (props: object) => {
+  Subscribers: ({ tabs, ...props }: { tabs: ReactNode }) => {
     mocks.subscribers(props);
-    return <div>Subscriber list</div>;
+    return <div>{tabs}Subscriber list</div>;
   },
 }));
 
@@ -51,9 +52,18 @@ vi.mock("@/app/components/project-scope/sidebar-project-scope-state", () => ({
   openScopeCreate: vi.fn(),
   setScopeCreateOpen: vi.fn(),
 }));
-vi.mock("@/app/components/project-scope/use-scope-projects", () => ({
-  usePrefetchScopeProjects: () => () => undefined,
-  useHasAnyScopeProject: () => ({ isPending: false, hasProjects: true }),
+vi.mock("@/app/components/project-scope/use-scope-projects", async () => {
+  const { scopeProjectsState } = await import(
+    "@/app/components/project-scope/project-scope-fixtures"
+  );
+  return {
+    usePrefetchScopeProjects: () => () => undefined,
+    useHasAnyScopeProject: () => ({ isPending: false, hasProjects: true }),
+    useScopeProjects: () => scopeProjectsState(),
+  };
+});
+vi.mock("@/app/components/project-scope/use-project-scope", () => ({
+  useProjectScopeSwitch: () => ({ select: () => undefined }),
 }));
 
 import SubscribersPage, { generateMetadata } from "./page";
@@ -100,11 +110,13 @@ describe("newsletter subscribers page", () => {
       </NextIntlClientProvider>,
     );
     expect(
-      screen.getByRole("searchbox", { name: messages.App.PageSearch.find }),
+      screen.getByRole("searchbox", {
+        name: messages.App.ProjectScope.picker.search,
+      }),
     ).toBeInTheDocument();
     expect(screen.getByText("pickUnavailable")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Select project" }),
+      screen.getByRole("heading", { level: 2, name: "Select a project" }),
     ).toBeInTheDocument();
     expect(mocks.openProjectScope).not.toHaveBeenCalled();
     expect(mocks.settings).not.toHaveBeenCalled();
@@ -128,6 +140,7 @@ describe("newsletter subscribers page", () => {
     expect(mocks.list).toHaveBeenCalledWith(P1, { limit: 25 });
     expect(mocks.subscribers).toHaveBeenCalledWith({
       projectId: P1,
+      title: "title",
       newsletterName: "Weekly",
       contactListId: "list1",
       data: RESPONSE.data,

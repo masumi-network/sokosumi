@@ -5,11 +5,13 @@ import type {
   ProjectSeoObservation,
 } from "@sokosumi/database";
 
-import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
+import {
+  publicSeoPayloadSchema,
+  seoRowReport,
+} from "@/helpers/project-seo-report";
 import {
   type ProjectSeoWorkspace,
   SEO_MAX_INDEX_ASSESSMENTS,
-  type SeoIndexedPage,
   type SeoWorkspaceQuery,
 } from "@/schemas/project-seo.schema";
 import {
@@ -17,7 +19,9 @@ import {
   seoTaskIndexingResultSchema,
 } from "@/schemas/seo-task-indexing.schema";
 import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
+import type { SeoMetricsProjection } from "./project-seo-metrics-projection";
 import { matchesSeoPeriod, normalizeSeoUrl } from "./project-seo-store";
+import { siteSearchConsole } from "./seo-site-search-console";
 
 const INDEXING_ROW_ID = "AC-20";
 /** Older assessments carry no rating of their own. */
@@ -68,10 +72,15 @@ function googleIndexAction(
 
 /** The newest verdict per selected page; observations arrive newest first. */
 export function newestIndexStatus(
-  sources: Array<{ at: Date; pages: SeoIndexedPage[] }>,
+  sources: SeoMetricsProjection["indexSources"],
   selectedUrls: Set<string>,
 ): ProjectSeoWorkspace["indexStatus"] {
-  const pages = new Map<string, SeoIndexedPage & { checkedAt: string }>();
+  const pages = new Map<
+    string,
+    SeoMetricsProjection["indexSources"][number]["pages"][number] & {
+      checkedAt: string;
+    }
+  >();
   for (const source of sources.toSorted(
     (a, b) => b.at.getTime() - a.at.getTime(),
   ))
@@ -174,7 +183,10 @@ export function auditIndexIssueCount(
   return count;
 }
 
-/** Only the requesting viewer's private rows are loaded by the workspace service. */
+/**
+ * The workspace service loads the private rows this viewer reads. In an organization Workspace those are every
+ * member's rows of the report, newest per audit Task (ADR 0095).
+ */
 export function newestIndexTriage(
   observations: ProjectSeoObservation[],
   selectedUrls: Set<string>,
@@ -248,12 +260,12 @@ export function indexAuditFindings(
   const auditedPagesForTask = new Map<string, ReadonlySet<string>>();
   for (const audit of auditRows) {
     if (audit.kind !== "audit_full" || !audit.sourceTaskId) continue;
-    const payload = publicSeoPayloadSchema.safeParse(audit.payload);
-    if (!payload.success) continue;
-    const audited = new Set(payload.data.pageUrls.map(normalizeSeoUrl));
+    const report = seoRowReport(audit);
+    if (!report) continue;
+    const audited = new Set(report.pageUrls.map(normalizeSeoUrl));
     auditedPagesForTask.set(audit.sourceTaskId, audited);
     const valid = taskIndexing(privateRows, audit.sourceTaskId);
-    const named = indexingIssuePages(payload.data.findings);
+    const named = indexingIssuePages(report.findings);
     const visibleDate = matchesSeoPeriod(audit.observedAt, query);
     for (const normalized of audited) {
       if (!selectedUrls.has(normalized)) continue;
@@ -328,6 +340,11 @@ export function indexAuditFindings(
       latestPage,
       auditedPagesForTask,
     ),
+    siteSearchConsole: siteSearchConsole(
+      privateRows,
+      auditRows.filter((audit) => matchesSeoPeriod(audit.observedAt, query)),
+      links,
+    ),
   };
 }
 
@@ -347,8 +364,9 @@ export function withIndexIssueCounts<
 }
 
 /**
- * The rated indexing Actions of one audit from this viewer's private result, for a Task. The caller loads only the
- * viewer's own private row of that audit's Task.
+ * The rated indexing Actions of one audit from the private result this viewer reads, for a Task. The caller loads the
+ * newest such row of that audit's Task: until 2026-12-12 only the viewer's own, now any member's in an organization
+ * Workspace (ADR 0095).
  */
 export function auditIndexActions(
   audit: ProjectSeoObservation,
@@ -377,8 +395,9 @@ export function auditIndexActions(
 }
 
 /**
- * Whether any of the viewer's later private indexing results inspected this URL. A newer Google verdict on the URL
- * replaces an older audit's fix of it, whatever the viewer's page selection or date range.
+ * Whether any later private indexing result this viewer reads inspected this URL (in an organization Workspace, any
+ * member's since 2026-12-12, ADR 0095). A newer Google verdict on the URL replaces an older audit's fix of it, whatever
+ * the viewer's page selection or date range.
  */
 export function laterIndexingInspected(
   laterRows: ProjectSeoObservation[],
@@ -389,7 +408,10 @@ export function laterIndexingInspected(
     const triage = row.sourceTaskId && taskIndexing([row], row.sourceTaskId);
     return triage
       ? triage.assessments.some(
-          (assessment) => normalizeSeoUrl(assessment.pageUrl) === url,
+          // An unavailable assessment holds no Google answer, so it supersedes nothing.
+          (assessment) =>
+            assessment.status !== "unavailable" &&
+            normalizeSeoUrl(assessment.pageUrl) === url,
         )
       : false;
   });

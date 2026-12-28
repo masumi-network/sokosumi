@@ -129,7 +129,9 @@ export function SeoStepRow({
                 variant={variant}
                 className={SEO_WRAP_CLASS}
                 onClick={() =>
-                  model.setDialog(step.available ? "analysis" : "competitor")
+                  step.available
+                    ? model.openAnalysis("audit_full")
+                    : model.setDialog("competitor")
                 }
               >
                 {step.available ? <Search /> : <Plus />}
@@ -176,9 +178,9 @@ export function SeoStepRow({
           )}
         >
           {banner ? (
-            <h3 className="text-sm font-semibold">
+            <h2 className="text-sm font-semibold">
               {sync ? t("agent.connectedSearch") : banner}
-            </h3>
+            </h2>
           ) : null}
           {/* The text and the error share one cell, so the row keeps the height of the taller one. */}
           <div className="grid">
@@ -219,13 +221,12 @@ export function SeoStepRow({
  */
 export function SeoActionsLinkRow({
   model,
+  places,
   children,
-  toList = false,
 }: {
+  places: boolean;
   model: SeoWorkspaceModel;
   children: ReactNode;
-  /** The row counts other actions, not the strategy group: it leads to the top of the list. */
-  toList?: boolean;
 }) {
   return (
     <li className="content-rise">
@@ -235,7 +236,7 @@ export function SeoActionsLinkRow({
           SEO_ROW_BUTTON_CLASS,
           "text-muted-foreground px-4 py-2.5 text-sm",
         )}
-        onClick={toList ? model.showActions : model.showStrategy}
+        onClick={() => model.showStrategy(places)}
       >
         <span className="min-w-0 flex-1">{children}</span>
         <ChevronRight className={SEO_ROW_ARROW_CLASS} />
@@ -293,8 +294,10 @@ export function SeoActionStepRow({
             />
             <span className="flex flex-wrap gap-x-2.5 max-sm:mt-1">
               {/* The severity of the issue and the plan's rating of its step are two things, named apart. */}
-              {severity ? <SeoSeverity severity={severity} labelled /> : null}
-              {priority ? <SeoPriority priority={priority} labelled /> : null}
+              {severity ? (
+                <SeoSeverity severity={severity} labelled nested />
+              ) : null}
+              {priority ? <SeoPriority priority={priority} nested /> : null}
             </span>
           </span>
           {/* A fix from an earlier check says where it stands now, as the test results of the last check count it. */}
@@ -312,7 +315,7 @@ export function SeoActionStepRow({
             <span
               id={findingId}
               aria-hidden
-              className="text-muted-foreground mt-1 line-clamp-2 text-sm break-words"
+              className="text-muted-foreground mt-1 line-clamp-2 text-sm break-words whitespace-pre-line"
             >
               <SeoActionFinding action={action} model={model} />
             </span>
@@ -372,6 +375,13 @@ export function SeoActionDialog({
         // both, the whole dialog scrolls.
         <DialogContent
           className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl"
+          onOpenAutoFocus={(event) => {
+            // Focus the dialog container rather than auto-opening the first tooltip chip on mount.
+            event.preventDefault();
+            if (event.currentTarget instanceof HTMLElement) {
+              event.currentTarget.focus();
+            }
+          }}
           onCloseAutoFocus={onCloseAutoFocus}
           // The action is the whole content: no separate description.
           aria-describedby={undefined}

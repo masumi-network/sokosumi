@@ -28,6 +28,7 @@ vi.mock("@sokosumi/soko-bot", async () => {
   };
 });
 
+import { connectionGoneSummary } from "@/helpers/social-post-publish-errors";
 import {
   cmoAlsoOnProblem,
   listMarketingStrategyPosts,
@@ -50,6 +51,7 @@ function row(
 ) {
   return {
     id,
+    projectId: "project-1",
     provider,
     text: "Caption",
     firstComment: failed.firstComment ?? null,
@@ -71,9 +73,64 @@ function row(
 function db(rows: ReturnType<typeof row>[]): Prisma.TransactionClient {
   return {
     socialPost: { findMany: async () => rows },
+    socialPostThreadPart: { findMany: async () => [] },
+    project: { findUnique: async () => ({ websiteUrl: null }) },
     sokoBotSchedule: { findMany: async () => [] },
   } as unknown as Prisma.TransactionClient;
 }
+
+describe("the posts' thread parts and Project, read beside them", () => {
+  it("give each post its own parts in order, and a post in another Project that Project's website", async () => {
+    const link = (placement: string) =>
+      `https://example.test/?utm_content=post_post-a_${placement}_1`;
+    const findOtherProjects = vi.fn(async () => [
+      { id: "project-2", websiteUrl: "https://other.test" },
+    ]);
+    const posts = await listMarketingStrategyPosts(
+      { id: "version-1", projectId: "project-1" },
+      {
+        socialPost: {
+          findMany: async () => [
+            row("post-a", "x", { id: "e1", format: "post" }),
+            {
+              ...row("post-b", "instagram", { id: "e2", format: "image" }),
+              projectId: "project-2",
+              text: "New roast, link in bio",
+            },
+          ],
+        },
+        socialPostThreadPart: {
+          findMany: async () => [
+            { postId: "post-a", text: `First ${link("thread1")}` },
+            { postId: "post-a", text: "Second, no link" },
+          ],
+        },
+        project: {
+          findUnique: async () => ({ websiteUrl: "https://own.test" }),
+          findMany: findOtherProjects,
+        },
+        sokoBotSchedule: { findMany: async () => [] },
+      } as unknown as Prisma.TransactionClient,
+    );
+    expect(posts[0]?.entry).toMatchObject({
+      trackedLinks: [
+        {
+          url: link("thread1"),
+          utmContent: "post_post-a_thread1_1",
+          placement: "thread1",
+        },
+      ],
+    });
+    expect(findOtherProjects).toHaveBeenCalledOnce();
+    expect(posts[1]?.entry).toMatchObject({
+      trackedLinks: [
+        expect.objectContaining({
+          url: expect.stringMatching(/^https:\/\/other\.test/),
+        }),
+      ],
+    });
+  });
+});
 
 describe("a talking video's posts on other networks", () => {
   const rows = [
@@ -124,6 +181,8 @@ describe("a talking video's posts on other networks", () => {
       { id: "version-1", projectId: "project-1" },
       {
         socialPost: { findMany },
+        socialPostThreadPart: { findMany: async () => [] },
+        project: { findUnique: async () => ({ websiteUrl: null }) },
         sokoBotSchedule: { findMany: async () => [] },
       } as unknown as Prisma.TransactionClient,
     );
@@ -138,11 +197,61 @@ describe("a talking video's posts on other networks", () => {
   });
 });
 
+describe("Alexa's review of a post", () => {
+  const review = (humanReview: Record<string, unknown>) =>
+    row(`post-${String(humanReview.status)}`, "linkedin", {
+      id: "e1",
+      format: "post",
+      humanReview: {
+        reviewerName: "Alexa",
+        reviewedAt: "2026-12-20T10:00:00.000Z",
+        ...humanReview,
+      },
+    });
+
+  it("reads an approval, and a post she sent back with what she asked for", async () => {
+    const posts = await listMarketingStrategyPosts(
+      { id: "version-1", projectId: "project-1" },
+      db([
+        review({ status: "approved", edited: true }),
+        review({ status: "regenerating", requestedTarget: "visual" }),
+        review({ status: "regenerating" }),
+      ]),
+    );
+    expect(posts[0]).toMatchObject({
+      humanApproval: { reviewerName: "Alexa", edited: true },
+    });
+    expect(posts[0]).not.toHaveProperty("humanReviewRequest");
+    expect(posts[1]).toMatchObject({
+      humanReviewRequest: { reviewerName: "Alexa", target: "visual" },
+    });
+    expect(posts[1]).not.toHaveProperty("humanApproval");
+    expect(posts[2]?.humanReviewRequest?.target).toBe("both");
+  });
+});
+
 describe("a post that did not go out", () => {
   const spendCap =
     'X rejected the post: Request failed error: `{"detail":"Your monthly spend cap has been reached.","status":403}`';
   const duplicate =
     'X rejected the post: Request failed error: `{"detail":"You are not allowed to create a Tweet with duplicate content.","status":403}`';
+
+  it("keeps a held draft distinct from an ordinary overdue draft", async () => {
+    const [held, ordinary] = await listMarketingStrategyPosts(
+      { id: "version-1", projectId: "project-1" },
+      db([
+        row(
+          "held",
+          "linkedin",
+          { id: "held" },
+          { lastError: "Waiting for media. This post needs all 4 slides." },
+        ),
+        row("ordinary", "linkedin", { id: "ordinary" }),
+      ]),
+    );
+    expect(held?.mediaHold).toBe(true);
+    expect(ordinary?.mediaHold).toBeUndefined();
+  });
 
   it("says why in the owner's words, not the network's JSON", () => {
     expect(
@@ -175,6 +284,48 @@ describe("a post that did not go out", () => {
         lastError: "Missed: found 40 minutes after the planned time",
       }),
     ).toBe("It missed its time.");
+  });
+
+  it("says a post held for a reconnect waits, and goes out after", () => {
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "x",
+        lastError: connectionGoneSummary("x"),
+      }),
+    ).toBe(
+      "X needs reconnecting in Channels. This post goes out after you reconnect.",
+    );
+    // The publisher's sweep of due posts on an account that needs a sign-in.
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "x",
+        lastError: "Social connection needs reconnecting",
+      }),
+    ).toBe(
+      "X needs reconnecting in Channels. This post goes out after you reconnect.",
+    );
+  });
+
+  it("says a post held for the paid plan or YouTube's daily limit waits", () => {
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "x",
+        lastError: "Paused until your CMO plan is paid.",
+      }),
+    ).toBe("Paused until your CMO plan is paid.");
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "youtube",
+        lastError:
+          "YouTube's daily upload limit is reached; this goes out after it resets.",
+      }),
+    ).toBe(
+      "YouTube's daily upload limit is reached; this goes out after it resets.",
+    );
   });
 
   it("never asks the owner to raise our app's cap", () => {
@@ -313,7 +464,7 @@ describe("a talking video's post planned again", () => {
   });
 });
 
-describe("a video in other shapes", () => {
+describe("planning feed images and video shapes", () => {
   const entry = {
     id: "v1",
     date: "2026-11-30",
@@ -381,6 +532,160 @@ describe("a video in other shapes", () => {
     };
   }
 
+  it("takes a scheduled carousel back to draft when it becomes a video", async () => {
+    const next = {
+      id: "launch",
+      title: "New launch",
+      date: "2026-11-30",
+      channel: "linkedin",
+      format: "video",
+      status: "draft",
+    };
+    const post = {
+      id: "post-1",
+      status: "SCHEDULED",
+      revision: 2,
+      text: "Caption",
+      provider: "linkedin",
+      planning: {
+        id: next.id,
+        title: next.title,
+        format: "images",
+        slides: ["One", "Two"],
+        slideHeadlines: ["Cover", "End"],
+        humanReview: {
+          status: "approved",
+          reviewerName: "Alexa",
+          reviewedAt: "2026-11-19",
+        },
+      },
+      media: ["one.jpg", "two.jpg"].map((name) => ({
+        name,
+        pathname: `drive/${name}`,
+        fileUrl: `https://blob.example/${name}`,
+        size: 100,
+        mimeType: "image/jpeg",
+        kind: "image",
+      })),
+    };
+    const { updatedData } = await plan("cmo-v38", [post], [next]);
+    expect(updatedData[0]).toMatchObject({
+      status: "DRAFT",
+      media: [],
+      planning: { format: "video" },
+    });
+    for (const key of ["slides", "slideHeadlines", "humanReview"]) {
+      expect(updatedData[0].planning).not.toHaveProperty(key);
+    }
+  });
+
+  it("clears an unscripted video when replanning as text and keeps the approval hold", async () => {
+    const next = {
+      id: "launch",
+      title: "Launch",
+      date: "2026-11-30",
+      channel: "linkedin",
+      format: "post",
+      status: "draft",
+    };
+    const existing = {
+      id: "post-1",
+      status: "NEEDS_APPROVAL",
+      revision: 1,
+      text: "Caption",
+      provider: "linkedin",
+      planning: {
+        id: next.id,
+        title: next.title,
+        format: "video",
+        visual: "Launch sequence",
+      },
+      media: [
+        {
+          name: "clip.mp4",
+          pathname: "drive/clip.mp4",
+          fileUrl: "https://blob.example/clip.mp4",
+          size: 100,
+          mimeType: "video/mp4",
+          kind: "video",
+        },
+      ],
+    };
+    const { updatedData } = await plan("cmo-v38", [existing], [next]);
+    expect(updatedData[0]).toMatchObject({
+      status: "NEEDS_APPROVAL",
+      media: [],
+      planning: { format: "post" },
+    });
+    expect(updatedData[0].planning).not.toHaveProperty("visual");
+  });
+
+  it("rejects a new LinkedIn plan with more than four slides", async () => {
+    await expect(
+      plan(
+        "cmo-v38",
+        [],
+        [
+          {
+            id: "launch",
+            title: "New launch",
+            date: "2026-11-30",
+            channel: "linkedin",
+            format: "images",
+            status: "draft",
+            slides: ["a", "b", "c", "d", "e"],
+          },
+        ],
+      ),
+    ).rejects.toThrow("at most 4 slides");
+  });
+
+  it("keeps lettering on partial saves and clears it when a new visual supplies none", async () => {
+    const image = {
+      id: "launch",
+      date: "2026-12-14",
+      channel: "linkedin",
+      title: "Release day",
+      format: "image",
+      status: "draft",
+    };
+    const feedCopy = {
+      kind: "insight",
+      kicker: "Release planning",
+      takeaway: "Ask the approver to confirm the date.",
+      items: [],
+    };
+    const post = row("post", image.channel, {
+      ...image,
+      script: undefined,
+      imageTreatment: "photo",
+      visual: "The release meeting",
+      feedCopy,
+    });
+    const save = async (patch: Record<string, unknown>) => {
+      const { updated } = await plan(
+        "cmo-v37",
+        [post],
+        [{ ...image, ...patch }],
+      );
+      expect(updated).toHaveLength(1);
+      return updated[0];
+    };
+    expect(await save({ draft: "New wording" })).toMatchObject({ feedCopy });
+    expect(
+      await save({ imageTreatment: "photo", headline: "Who signs off?" }),
+    ).toMatchObject({ feedCopy });
+    expect(await save({ imageTreatment: "card" })).not.toHaveProperty(
+      "feedCopy",
+    );
+    const replacement = { imageTreatment: "photo", visual: "The launch party" };
+    expect(await save(replacement)).not.toHaveProperty("feedCopy");
+    const next = { ...feedCopy, kicker: "After launch" };
+    expect(await save({ ...replacement, feedCopy: next })).toMatchObject({
+      feedCopy: next,
+    });
+  });
+
   it("marks each shape's post with its video's kind: a short's is no talking video", async () => {
     const { talking } = await plan("flagged");
     // v1, v1@tiktok (same shape), then the three shaped copies.
@@ -390,6 +695,7 @@ describe("a video in other shapes", () => {
   it("keeps an X video's shape when Cuso reads the calendar and saves that piece", async () => {
     const xCopy = {
       id: "3f2a9c1e-6d4b-4c8e-9a71-2b5d0e8f4c13",
+      projectId: "project-1",
       status: "DRAFT",
       provider: "x",
       text: "",
@@ -408,6 +714,8 @@ describe("a video in other shapes", () => {
     };
     const read = {
       socialPost: { findMany: async () => [xCopy] },
+      socialPostThreadPart: { findMany: async () => [] },
+      project: { findUnique: async () => ({ websiteUrl: null }) },
       sokoBotSchedule: { findMany: async () => [] },
     } as unknown as Prisma.TransactionClient;
     const [calendar] = await listMarketingStrategyPosts(
@@ -2649,5 +2957,82 @@ describe("withSocialPostCalendar", () => {
     expect(ids).toContain("standalone-tiktok-uuid");
     expect(ids).toContain("linked-copy-tiktok-uuid");
     expect(projected.calendar).toHaveLength(3);
+  });
+
+  it("preserves NEEDS_APPROVAL status when remaking media on an approval-gated post", async () => {
+    const updatedWrites: Array<{
+      id: string;
+      status?: string;
+      media?: unknown[];
+    }> = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-approval-remake",
+            marketingStrategyId: "version-1",
+            status: "NEEDS_APPROVAL",
+            provider: "linkedin",
+            text: "Original copy",
+            revision: 2,
+            socialConnectionId: "conn-li-1",
+            socialConnection: { id: "conn-li-1", provider: "linkedin" },
+            media: [
+              {
+                kind: "video",
+                fileUrl: "https://blob.example/old.mp4",
+                pathname: "drive/old.mp4",
+                name: "old.mp4",
+                mimeType: "video/mp4",
+                size: 120_000,
+              },
+            ],
+            planning: {
+              id: "entry-remake",
+              title: "Original title",
+              format: "talking_video",
+              script: "Old spoken script before revision.",
+            },
+          },
+        ],
+        updateMany: async (input: {
+          where: { id: string };
+          data: { status?: string; media?: unknown[] };
+        }) => {
+          updatedWrites.push({ id: input.where.id, ...input.data });
+          return { count: 1 };
+        },
+        createMany: async () => ({ count: 0 }),
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v38" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "entry-remake",
+          date: "2026-12-15",
+          time: "10:15",
+          channel: "linkedin",
+          format: "talking_video",
+          title: "Original title",
+          draft: "Original copy",
+          script: "Brand new spoken script that triggers video remake.",
+          status: "draft",
+        } as never,
+      ],
+    });
+
+    const remakeWrite = updatedWrites.find(
+      (row) => row.id === "post-approval-remake",
+    );
+    expect(remakeWrite).toBeDefined();
+    expect(remakeWrite?.media).toEqual([]);
+    expect(remakeWrite?.status).toBe("NEEDS_APPROVAL");
   });
 });

@@ -175,7 +175,7 @@ public final class RoomReadAttention: ObservableObject {
     public let content: Content
     /// The newest history is loaded and no jump window stands in for it.
     public let historyReadable: Bool
-    /// The transcript is at its end (SOK-1481).
+    /// The transcript is at its end.
     public let atEnd: Bool
 
     public init(room: Components.Schemas.ChatRoom, content: Content, historyReadable: Bool, atEnd: Bool) {
@@ -188,7 +188,7 @@ public final class RoomReadAttention: ObservableObject {
 
   /// With a thread open this Looks it first. `threadLooked` runs as soon as a Look reaches Core, whatever
   /// happens to the room read after it (web's `onThreadLooked`), so the Threads trigger re-counts. The room is read
-  /// only while its transcript is at its end (SOK-1481); away from it the open Thread is still Looked.
+  /// only while its transcript is at its end; away from it the open Thread is still Looked.
   @discardableResult
   public func readIfNeeded(_ inputs: AutomaticReadInputs, client: Client, organizationSlug: String?, threadLooked: () -> Void = {}) async throws -> Bool {
     let next = Marker(roomId: inputs.room.id, content: inputs.content, readsRoom: inputs.atEnd)
@@ -233,7 +233,7 @@ public final class RoomReadAttention: ObservableObject {
     try await readRoom(room, optimistic: false, client: client, organizationSlug: organizationSlug)
   }
 
-  /// Web's `markAllUnreadRead` (row 24f2): each target's room read and thread Mark all, all at once, through the
+  /// Web's `markAllUnreadRead`: each target's room read and thread Mark all, all at once, through the
   /// reads the room itself offers. A room read settles its row on Core's answer, as a read after a Look does.
   /// Every read runs; the first failure is thrown once they have all settled.
   public func markAllUnreadRead(

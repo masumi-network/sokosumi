@@ -94,7 +94,7 @@ describe("SEO keyword map", () => {
     { locale: "de", chrome: german },
     { locale: "es", chrome: spanish },
   ])(
-    "keeps result sentences in English and the keyword verbatim with $locale controls",
+    "shows units and difficulty in $locale and preserves the original keyword",
     async ({ locale, chrome }) => {
       const user = userEvent.setup();
       const keyword = "寿司教室 東京";
@@ -134,10 +134,14 @@ describe("SEO keyword map", () => {
       const card = screen.getByTestId("seo-keyword-card");
       expect(card).toHaveTextContent(keyword);
       expect(within(card).getByText(keyword)).toHaveAttribute("lang", "ja");
-      expect(card).toHaveTextContent("1,234 searches/mo · Difficulty 12/100");
+      const facts =
+        locale === "de"
+          ? "1.234 Suchen/Monat · Schwierigkeit 12/100"
+          : "1234 búsquedas/mes · Dificultad 12/100";
+      expect(card).toHaveTextContent(facts);
       await user.keyboard("{Enter}");
       const panel = await screen.findByTestId("seo-keyword-popover");
-      expect(panel).toHaveTextContent("1,234 searches/mo · Difficulty 12/100");
+      expect(panel).toHaveTextContent(facts);
       expect(
         within(panel).getByRole("button", {
           name: chrome.App.Seo.keywords.map.ask,
@@ -188,14 +192,74 @@ describe("SEO keyword map", () => {
     );
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("seo-keyword-card")).toBeNull();
-    // The table gives every number without a pointer, the most extra clicks first.
-    const rows = within(screen.getByRole("table")).getAllByRole("row");
-    expect(rows.map((item) => item.textContent)).toEqual([
-      "KeywordSearches a monthDifficultyEst. gain at #10",
-      "battery health · Idea5,0007041",
-      "battery app1,000121",
-    ]);
   });
+
+  it.each([
+    { keyword: "rival.example", label: "Likely navigation" },
+    { keyword: "rival login", label: "Likely navigation" },
+    {
+      keyword: "personalisiertes kinderbuch",
+      label: "Optional test",
+      fit: "partial" as const,
+    },
+    { keyword: "rival alternatives", label: null },
+  ])(
+    "keeps the task and chat aligned with $keyword",
+    async ({ keyword, label, fit }) => {
+      const user = userEvent.setup();
+      renderMap([
+        row({
+          keyword,
+          fit,
+          saved: true,
+          version: 1,
+          volume: 1000,
+          difficulty: 12,
+        }),
+        row({ keyword: "other", volume: 5000, difficulty: 70 }),
+      ]);
+      const map = screen.getByRole("group", { name: "Keyword opportunities" });
+      map.focus();
+      await user.keyboard("{ArrowRight}{Enter}");
+      const popover = await screen.findByTestId("seo-keyword-popover");
+      expect(popover).toHaveTextContent(keyword);
+      if (label) expect(popover).toHaveTextContent(label);
+      const task = within(popover).queryByRole("button", {
+        name: "Create task",
+      });
+      if (label === "Likely navigation") {
+        expect(task).toBeNull();
+      } else {
+        expect(task).toBeTruthy();
+        await user.click(task!);
+        expect(wizard.openNewTaskWizard).toHaveBeenCalledWith(
+          expect.objectContaining({
+            prompt: expect.stringContaining(
+              fit
+                ? "completed actions per visit"
+                : "Verify claims using dated sources",
+            ),
+          }),
+        );
+        await user.keyboard("{Enter}");
+      }
+      await user.click(
+        within(await screen.findByTestId("seo-keyword-popover")).getByRole(
+          "button",
+          { name: "Ask the SEO agent" },
+        ),
+      );
+      expect(model.openChat).toHaveBeenCalledWith(
+        expect.stringContaining(
+          fit
+            ? "without changing the main title"
+            : label
+              ? "Do not recommend targeting"
+              : "Check the product fit",
+        ),
+      );
+    },
+  );
 
   it("opens a keyword with a content Task, a question to the agent, and Track for an idea", async () => {
     const user = userEvent.setup();
@@ -584,7 +648,13 @@ describe("SEO keyword map", () => {
     expect(map).toHaveFocus();
     await user.keyboard("{Enter}");
     const popover = await screen.findByTestId("seo-keyword-popover");
-    // Between its own buttons the Tab stays in the popover.
+    // Between its own controls the Tab stays in the popover.
+    await user.tab();
+    expect(within(popover).getByText("Your keyword")).toHaveFocus();
+    await user.tab();
+    expect(
+      within(popover).getByRole("button", { name: "Close" }),
+    ).toHaveFocus();
     await user.tab();
     expect(
       within(popover).getByRole("button", { name: "Create task" }),
@@ -709,10 +779,15 @@ describe("SEO keyword map", () => {
     screen.getByRole("group", { name: "Keyword opportunities" }).focus();
     await user.keyboard("+");
     expect(zoomOut).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Pan map left" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Pan map up" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Pan map down" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Pan map right" })).toBeVisible();
     await user.click(
       screen.getByRole("button", { name: "Show the whole map" }),
     );
     expect(zoomOut).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Pan map left" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(zoomOut).toBeEnabled();
   });
@@ -877,7 +952,7 @@ it("filters the ideas that need an assessment, folded at ten, and shows all agai
   );
   // The filtered list says what the reader can do, and its file says which ideas it holds.
   const hint =
-    /^No check has estimated the chance to convert for these ideas yet\./;
+    /^We haven’t estimated conversion potential for these ideas yet\./;
   expect(screen.getByText(hint)).toBeVisible();
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ideas");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
@@ -914,7 +989,7 @@ it("filters the ideas that need an assessment, folded at ten, and shows all agai
   expect(screen.getByRole("button", { name: "assessed a" })).toBeVisible();
 });
 
-it("labels a difficult topic, and an idea that passes needs no label", () => {
+it("labels an empty shortlist, and an idea that passes needs no label", () => {
   const assessed = keywordGroups([
     row({ keyword: "battery a", source: "opportunity", conversion: "low" }),
     row({ keyword: "battery b", source: "opportunity", conversion: "medium" }),
@@ -926,12 +1001,12 @@ it("labels a difficult topic, and an idea that passes needs no label", () => {
       </NextIntlClientProvider>
     </NuqsTestingAdapter>,
   );
-  const badge = screen.getByText("Difficult topic", {
+  const badge = screen.getByText("No recommendations", {
     selector: "[data-slot=badge]",
   });
   // The badge and the reason read as two words apart, not one run of text.
   expect(badge.parentElement).toHaveTextContent(
-    /^Difficult topic No assessed idea has a high chance to convert\./,
+    /^No recommendations No assessed idea has a high chance to convert\./,
   );
 });
 
@@ -958,7 +1033,7 @@ it("marks the recommended keyword itself and keeps group counts out of table row
     .getByRole("button", { name: "long battery life" })
     .closest("tr")!;
   expect(within(keyword).getByText("Recommended")).toBeVisible();
-  expect(screen.queryByText("Difficult topic")).toBeNull();
+  expect(screen.queryByText("No recommendations")).toBeNull();
   expect(screen.getAllByRole("row")).toHaveLength(2);
 });
 
@@ -999,7 +1074,7 @@ it("says in the popover whether an idea is recommended, and how ideas qualify", 
   await user.click(within(open).getByText("How recommendations work"));
   expect(
     within(open).getByText(
-      "Reaching position 3 would bring at least 5 more clicks a month.",
+      "The audit estimates at least 5 extra clicks a month at position 3.",
     ),
   ).toBeVisible();
   expect(

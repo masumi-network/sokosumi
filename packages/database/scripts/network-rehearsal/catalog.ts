@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Client } from "pg";
-import placement from "../../prisma/network-tables.json" with { type: "json" };
+// Everything here serves the Network move, which only meets databases built before the
+// switch: placement is the copy frozen on switch day (source.json pins its hash), never
+// prisma/network-tables.json, which later per-set migrations change.
+import placement from "../../network-migrations/switch-placement.json" with {
+  type: "json",
+};
 
 import type {
   Prisma,

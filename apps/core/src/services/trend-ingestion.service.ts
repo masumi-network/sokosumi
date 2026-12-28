@@ -1,12 +1,14 @@
 import type { Prisma } from "@sokosumi/database";
 import { MAX_PROJECT_TREND_SOURCES } from "@sokosumi/soko-bot";
+import { sanitizeErrorDetail } from "@/clients/trend-providers/normalize";
 import {
   createDefaultTrendProviderRegistry,
-  sanitizeErrorDetail,
-  TrendProviderError,
   type TrendProviderRegistry,
+} from "@/clients/trend-providers/registry";
+import {
+  TrendProviderError,
   type TrendTranscriptPlatform,
-} from "@/clients/trend-providers";
+} from "@/clients/trend-providers/types";
 import { getEnv } from "@/config/env";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";

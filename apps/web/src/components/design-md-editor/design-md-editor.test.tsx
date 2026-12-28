@@ -24,8 +24,7 @@ vi.mock("@/lib/actions/design-md/action", () => ({
 }));
 
 // A plain field in place of the rich editor, which happy-dom cannot drive.
-// Its Cancel leaves at once: the Discard dialog lives in the real editor and
-// is covered by `e2e/organization-design-md.test.ts`.
+// Its Cancel leaves at once: the Discard dialog lives in the real editor.
 vi.mock("./full-page-markdown-editor", () => ({
   FullPageMarkdownEditor: ({
     onCancel,

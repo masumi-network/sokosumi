@@ -4,10 +4,26 @@ import { getFormatter, getTranslations } from "next-intl/server";
 type ModelCall = AdminSokoBotTurn["modelCalls"][number];
 
 /** One precision for every row and total, so the sums can be checked. */
-function callUsd(value: number): string {
-  if (value === 0) return "$0";
-  if (value < 0.0001) return "<$0.0001";
-  return `$${value.toFixed(4)}`;
+function callUsd(
+  value: number,
+  format: Awaited<ReturnType<typeof getFormatter>>,
+): string {
+  if (value === 0) {
+    return format.number(0, {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    });
+  }
+  const formatFour = (amount: number) =>
+    format.number(amount, {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 4,
+      maximumFractionDigits: 4,
+    });
+  if (value < 0.0001) return `<${formatFour(0.0001)}`;
+  return formatFour(value);
 }
 
 /** What answered the call; the asked-for model when the Gateway named none. */
@@ -43,7 +59,7 @@ export async function TurnModelCalls({ calls }: { calls: ModelCall[] }) {
         {spendByModel(calls).map(([model, total]) => (
           <li key={model} className="tabular-nums">
             <span className="font-mono">{model}</span> × {total.calls} ·{" "}
-            {callUsd(total.costUsd)}
+            {callUsd(total.costUsd, format)}
           </li>
         ))}
       </ul>
@@ -91,7 +107,7 @@ export async function TurnModelCalls({ calls }: { calls: ModelCall[] }) {
                   {format.number(call.outputTokens)}
                 </td>
                 <td className="py-1 text-right tabular-nums">
-                  {callUsd(call.costUsd)}
+                  {callUsd(call.costUsd, format)}
                 </td>
               </tr>
             ))}

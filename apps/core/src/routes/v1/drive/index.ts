@@ -15,6 +15,7 @@ import tasksRouter from "./tasks/index.js";
 const app = new OpenAPIHonoWithAuth({
   includeWorkspaceContext: true,
   requireOrganizationProductSeat: true,
+  coworkerRouteGroup: "drive",
 });
 
 app.route("/collections", collectionsRouter);

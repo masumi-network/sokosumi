@@ -5,7 +5,8 @@
  * first control focused from the keyboard; and the default fixture at 402px
  * after the host switches its theme while the view is open. A fixture's
  * `play` steps (fill a field, click a button) run before its shot. A shot
- * fails when the view did not load Inter. Build first.
+ * fails when the view did not load Inter (and, in CMO's views, Dela Gothic
+ * One). Build first.
  *
  *   node scripts/screenshots.ts [outDir]
  *
@@ -119,12 +120,18 @@ try {
       }
     }
     // Inter is embedded and loaded from bytes, under the spec's default CSP.
+    // CMO's views add Dela Gothic One, their headline face.
     const viewFrame = page.frames().find((frame) => frame !== page.mainFrame());
-    const inter = await viewFrame?.evaluate(async () => {
+    const fonts = view.startsWith("cmo-")
+      ? ['500 14px "CMO Inter"', '400 28px "CMO Dela Gothic One"']
+      : ['500 14px "Sokosumi Inter"'];
+    const missing = await viewFrame?.evaluate(async (wanted) => {
       await document.fonts.ready;
-      return document.fonts.check('500 14px "Sokosumi Inter"', "Ag");
-    });
-    if (!inter) errors.push("Inter did not load");
+      return wanted.filter((font) => !document.fonts.check(font, "Ag"));
+    }, fonts);
+    if (!missing || missing.length > 0) {
+      errors.push(`Fonts did not load: ${(missing ?? fonts).join(", ")}`);
+    }
     if (retheme) {
       const next = theme === "dark" ? "light" : "dark";
       await page

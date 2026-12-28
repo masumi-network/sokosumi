@@ -29,9 +29,11 @@ import {
   SEO_BRIEF_PAGE_LIMIT,
   SEO_BRIEF_ROLES,
   SEO_BRIEF_TEXT_LIMIT,
+  SEO_SECONDARY_ACTIONS,
+  suggestedBrief,
 } from "./seo-brief-model";
 import { SeoBriefFollowUp } from "./seo-brief-summary";
-import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoField, SeoSelect, seoFieldHelpId } from "./seo-form-fields";
 import {
   revealFocused,
   SEO_SCROLL_DIALOG_BODY_CLASS,
@@ -64,23 +66,27 @@ export function SeoBriefDialog({
         className={SEO_SCROLL_DIALOG_CLASS}
         onFocus={revealFocused}
       >
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle>{t("brief.title")}</DialogTitle>
           <DialogDescription>{t("brief.private")}</DialogDescription>
         </DialogHeader>
         {model.brief.data ? (
           <BriefEditor
             initial={model.brief.data}
+            choice={model.reviewGoal}
             pages={model.data.pages}
-            selectedPage={model.filters.pageId}
+            selectedPage={
+              model.reviewGoal?.pageId ?? model.addedId ?? model.filters.pageId
+            }
+            suggestion={model.setupGoalSuggestion}
             brief={model.brief}
             busy={busy}
             setBusy={setBusy}
             close={onClose}
           />
         ) : model.brief.error ? (
-          <div role="alert" className="mt-3">
-            <p>{t("brief.readFailed")}</p>
+          <div role="alert" className="mt-3 space-y-2">
+            <p className="text-destructive text-sm">{t("brief.readFailed")}</p>
             <Button
               type="button"
               variant="outline"
@@ -101,16 +107,20 @@ export function SeoBriefDialog({
 
 function BriefEditor({
   initial,
+  choice,
   pages,
   selectedPage,
+  suggestion,
   brief,
   busy,
   setBusy,
   close,
 }: {
   initial: SeoAuditBrief;
+  choice: SeoWorkspaceModel["reviewGoal"];
   pages: SavedPage[];
   selectedPage: string | null;
+  suggestion: SeoWorkspaceModel["setupGoalSuggestion"];
   brief: BriefModel;
   busy: boolean;
   setBusy: (value: boolean) => void;
@@ -118,7 +128,9 @@ function BriefEditor({
 }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
-  const [draft, setDraft] = useState(() => briefDraft(initial));
+  const [draft, setDraft] = useState(() =>
+    suggestedBrief(initial, suggestion, choice),
+  );
   const [pageId, setPageId] = useState(selectedPage ?? pages[0]?.id ?? "");
   const [error, setError] = useState<"conflict" | "error" | null>(null);
   const saving = useRef(false);
@@ -225,7 +237,7 @@ function BriefEditor({
           </SeoField>
         </fieldset>
         {!!pages.length && (
-          <fieldset className="min-w-0 space-y-4 border-t pt-4" disabled={busy}>
+          <fieldset className="min-w-0 space-y-4 border-t" disabled={busy}>
             <legend className="pe-2 text-sm font-semibold">
               {t("brief.pageSettings")}
             </legend>
@@ -281,6 +293,30 @@ function BriefEditor({
                       }
                     />
                   </SeoField>
+                  {page.action && page.action !== "none" && (
+                    <SeoField
+                      id="seo-brief-secondary"
+                      label={t("brief.secondaryAction")}
+                    >
+                      <SeoSelect
+                        id="seo-brief-secondary"
+                        value={page.secondaryAction ?? UNSET}
+                        options={optional(
+                          SEO_SECONDARY_ACTIONS.filter(
+                            (v) => v !== page.action,
+                          ),
+                          "actions",
+                        )}
+                        onValueChange={(v) =>
+                          editPage({
+                            secondaryAction: SEO_SECONDARY_ACTIONS.find(
+                              (x) => x === v,
+                            ),
+                          })
+                        }
+                      />
+                    </SeoField>
+                  )}
                   {allowsSeoCompletionEvent(page.action) && (
                     <SeoField
                       id="seo-brief-completion"
@@ -299,9 +335,14 @@ function BriefEditor({
                       />
                     </SeoField>
                   )}
-                  <SeoField id="seo-brief-index" label={t("brief.index")}>
+                  <SeoField
+                    id="seo-brief-index"
+                    label={t("brief.index")}
+                    help={t("brief.indexHelp")}
+                  >
                     <SeoSelect
                       id="seo-brief-index"
+                      describedBy={seoFieldHelpId("seo-brief-index")}
                       value={page.indexIntent}
                       options={options(SEO_BRIEF_INDEX_INTENTS, "visibility")}
                       onValueChange={(v) =>
@@ -321,7 +362,9 @@ function BriefEditor({
         {followUp ? <SeoBriefFollowUp followUp={followUp} /> : null}
         {error && (
           <div role="alert" className="space-y-2 text-sm">
-            <p>{t(error === "conflict" ? "brief.conflict" : "saveFailed")}</p>
+            <p className="text-destructive">
+              {t(error === "conflict" ? "brief.conflict" : "saveFailed")}
+            </p>
             {error === "conflict" && (
               <Button
                 type="button"

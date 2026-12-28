@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { seoAuditPlanSchema } from "./seo-audit-plan.schema";
+import { intentMismatches } from "./seo-intent.schema";
 import { seoIdSchema, seoUrlSchema } from "./seo-page.schema";
 import { seoPageSpeed } from "./seo-page-speed.schema";
 import {
@@ -8,6 +9,7 @@ import {
   seoReportPlanSignal,
 } from "./seo-report-plan.schema";
 import {
+  seoCrawlerViews,
   seoFirstScreen,
   seoKeywordTrends,
 } from "./seo-research-details.schema";
@@ -58,6 +60,7 @@ export const seoResearchCoverage = z.object({
   pageUrl: seoUrlSchema,
   scope: z.enum(["page", "site"]),
   firstScreen: seoFirstScreen.optional(),
+  crawlerViews: seoCrawlerViews.optional(),
   trends: seoKeywordTrends.optional(),
   rankedKeywordIdeas: z.boolean().optional(),
   stages: z.array(researchStage).max(3),
@@ -69,10 +72,13 @@ export const seoChecklistBreakdown = z.object({
   flagged: z.number().int().nonnegative().nullable(),
   gaps: z.array(
     z.object({
-      rowId: z.string(),
       pageUrl: seoUrlSchema,
       device: seoDeviceSchema,
-      reason: z.string().max(1200),
+      /**
+       * The audit recorded that it skipped Google's real-user speed data for this page and device. A gap
+       * carries no rule id and no audit reason: a response does not name the audit's rules.
+       */
+      fieldDataSkipped: z.literal(true).optional(),
     }),
   ),
   research: z.array(seoResearchCoverage),
@@ -114,6 +120,11 @@ export const seoObservationSchema = z
     /** Critical, major and minor findings this run saved for the selected pages. */
     issues: z.number().int().nonnegative(),
     planCandidates: z.array(seoReportPlanCandidate).optional(),
+    /**
+     * "worker": planCandidates are the SEO worker's plan in its order, the lead first, to show as they come. Absent:
+     * Core gathered the candidates from the report, and the Web ranks them.
+     */
+    planOrder: z.literal("worker").optional(),
     planSignals: z.array(seoReportPlanSignal).optional(),
     /** The SEO worker's plan for this audit, when the view holds every page it names. */
     auditPlan: seoAuditPlanSchema.optional(),
@@ -122,6 +133,7 @@ export const seoObservationSchema = z
     /** Whether the audit chat audience can read this Task plan. */
     auditPlanChatAvailable: z.boolean().optional(),
     checklistBreakdown: seoChecklistBreakdown.optional(),
+    intentMismatches: intentMismatches.optional(),
     pageSpeed: seoPageSpeed.optional(),
     pageSpeedRecoveryFileId: seoIdSchema.optional(),
     siteCrawl: seoSiteCrawlSchema.optional(),

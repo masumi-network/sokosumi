@@ -41,7 +41,7 @@ struct TranscriptScrollTests {
     #expect(scroll.followsLatest)
   }
 
-  /// Spec SOK-1481: an Unread divider placement that leaves the list at its end (content that fits, or a scroll the
+  /// An Unread divider placement that leaves the list at its end (content that fits, or a scroll the
   /// bottom clamps) moves nothing `edgesChanged` reads, so where the list next comes to rest says whether it follows.
   @Test func aPlacementSettlingAtTheEndFollowsTheLatest() {
     var scroll = TranscriptScroll()

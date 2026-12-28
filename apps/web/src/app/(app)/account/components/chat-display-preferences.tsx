@@ -30,7 +30,7 @@ async function updateUser(
  * what they do.
  *
  * It reads quieter than the grid on purpose. It takes the same white ground and
- * border as the grid's blocks on the page's gray panel, so it does not stand
+ * border as the grid's blocks on the page, so it does not stand
  * out as a different surface. Tighter padding and its heading dropped to label
  * size, so a reader meets the delivery grid first and finds this below it.
  */

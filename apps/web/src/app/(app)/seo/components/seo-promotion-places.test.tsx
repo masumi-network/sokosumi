@@ -346,9 +346,7 @@ describe("SeoActions 2-subtab navigation and top-level Advanced", () => {
     const setFilters = vi.fn();
     const model = makeModel(workspace, { setFilters });
 
-    const { rerender } = renderWithIntl(
-      <SeoActions model={model} openPage={vi.fn()} />,
-    );
+    const { rerender } = renderWithIntl(<SeoActions model={model} />);
 
     const nav = screen.getByRole("group", { name: "Actions sections" });
     expect(
@@ -380,7 +378,6 @@ describe("SeoActions 2-subtab navigation and top-level Advanced", () => {
       >
         <SeoActions
           model={makeModel(workspace, { shownStrategy: "strategy" })}
-          openPage={vi.fn()}
         />
       </NextIntlClientProvider>,
     );
@@ -407,7 +404,6 @@ describe("SeoActions 2-subtab navigation and top-level Advanced", () => {
               category: "content",
             },
           })}
-          openPage={vi.fn()}
         />
       </NextIntlClientProvider>,
     );
@@ -434,7 +430,6 @@ describe("SeoActions 2-subtab navigation and top-level Advanced", () => {
           model={makeModel(workspace, {
             filters: { ...model.filters, tab: "health" },
           })}
-          openPage={vi.fn()}
         />
       </NextIntlClientProvider>,
     );
@@ -544,7 +539,6 @@ describe("SeoActions 2-subtab navigation and top-level Advanced", () => {
             model={makeModel(workspace, {
               filters: { ...model.filters, tab: "health" },
             })}
-            openPage={vi.fn()}
             jumpTarget="crawl"
             onJumpHandled={onJumpHandled}
           />

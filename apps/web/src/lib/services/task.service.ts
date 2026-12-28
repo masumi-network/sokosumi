@@ -18,6 +18,7 @@ import type {
   TaskWorkspace,
   UserWritableTaskLinkRelation,
   WorkspaceCalendarEntry,
+  WorkspaceCalendarPagination,
   WorkspaceCalendarSourcesResponse,
 } from "@sokosumi/core-client";
 import { TaskStatus } from "@sokosumi/core-client";
@@ -25,6 +26,8 @@ import { coreClient } from "@/lib/clients/core.client";
 
 interface ListTasksParams {
   status?: TaskStatus | TaskStatus[];
+  /** Only these Tasks, when they also match the other filters. */
+  ids?: string[];
   assigneeId?: string;
   assigneeSokoBotId?: string;
   assigneeUserId?: string;
@@ -74,6 +77,10 @@ interface CreateTaskInput {
   /** `YYYY-MM-DD`. */
   dueOn?: string | null;
   priority?: TaskPriority;
+  /** Optional per-Task credit spending cap for third-party Coworkers. */
+  maxCredits?: number | null;
+  /** Opt-in: auto-approve agent charges within `maxCredits` on this Task. */
+  autoApproveSpendWithinCap?: boolean;
 }
 
 interface PatchTaskInput {
@@ -97,6 +104,7 @@ interface PatchTaskInput {
 
 interface CreateTaskEventInput {
   status?: TaskStatus;
+  expectedStatus?: TaskStatus;
   comment?: string;
   mentionedUserIds?: string[];
 }
@@ -152,12 +160,7 @@ function assigneeWriteFields(
 
 export interface WorkspaceCalendarPage {
   items: WorkspaceCalendarEntry[];
-  pagination: {
-    cursor: string | null;
-    limit: number;
-    total: number;
-    nextCursor: string | null;
-  } | null;
+  pagination: WorkspaceCalendarPagination | null;
 }
 
 export const taskService = (() => {
@@ -168,6 +171,7 @@ export const taskService = (() => {
         : params.status
           ? [params.status]
           : undefined,
+      ...(params.ids ? { ids: params.ids } : {}),
       ...(params.assigneeSokoBotId
         ? { assigneeSokoBotId: params.assigneeSokoBotId }
         : params.assigneeUserId

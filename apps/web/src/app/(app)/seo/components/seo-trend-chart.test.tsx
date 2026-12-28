@@ -848,6 +848,12 @@ describe("SEO trend chart site events", () => {
     const plot = screen.getByRole("group", { name: "Search clicks" });
     fireEvent.focus(plot);
     expect(readout).toHaveTextContent("Dec 2: 9");
+    fireEvent.keyDown(plot, { key: "Home" });
+    expect(readout).toHaveTextContent("Dec 1: 4");
+    fireEvent.keyDown(plot, { key: "End" });
+    expect(readout).toHaveTextContent("Dec 2: 9");
+    fireEvent.keyDown(plot, { key: "Escape" });
+    expect(readout).toBeEmptyDOMElement();
   });
 
   it("opens a structured details popover when a fixed-issues marker is clicked and deduplicates same-check audit details", () => {

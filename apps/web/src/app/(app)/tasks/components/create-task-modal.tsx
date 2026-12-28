@@ -18,11 +18,7 @@ import { useCreateTaskModalRouteClose } from "@/hooks/effects/use-create-task-mo
 import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import { getTaskAttachmentUploadLabelTemplate } from "./task-attachment-upload-labels";
-import {
-  TaskForm,
-  type TaskFormCreateHandler,
-  type TaskFormInitialDesignMdAttachment,
-} from "./task-form";
+import { TaskForm, type TaskFormInitialDesignMdAttachment } from "./task-form";
 import { TaskFormModal } from "./task-form-modal";
 import type { TaskFormTagPrefill } from "./task-form-types";
 import { storeTasksReturnPath } from "./task-navigation";
@@ -53,6 +49,10 @@ interface CreateTaskModalContextType {
   /** `undefined` means no Calendar source was chosen yet, `null` the Workspace. */
   projectOverrideId: string | null | undefined;
   promptOverride: string | null;
+  /** A Calendar meeting's follow-up: its name; it opens Private and a Draft. */
+  followUpOverride: { name: string } | null;
+  /** Where focus goes when the modal closes, if not back to its trigger. */
+  returnFocusRef: React.RefObject<(() => HTMLElement | null) | null>;
   runAtOverride: RunAtPrefill | null;
   copyOverride: NewTaskCopyPrefill | null;
   formInstanceKey: number;
@@ -63,6 +63,9 @@ interface CreateTaskModalContextType {
   handleOpenWithDefaults: (defaults: {
     projectId?: string | null;
     runAt?: RunAtPrefill;
+    /** A meeting's follow-up: owner-only notes stay Private, nothing runs. */
+    followUp?: { name: string; prompt: string };
+    returnFocus?: () => HTMLElement | null;
   }) => void;
   handleClose: () => void;
   clearPromptOverride: () => void;
@@ -75,6 +78,8 @@ const CreateTaskModalContext = createContext<CreateTaskModalContextType>({
   assigneeOverrideId: null,
   projectOverrideId: null,
   promptOverride: null,
+  followUpOverride: null,
+  returnFocusRef: { current: null },
   runAtOverride: null,
   copyOverride: null,
   formInstanceKey: 0,
@@ -128,6 +133,10 @@ export function CreateTaskModalProvider({
   const [promptOverride, setPromptOverride] = useState<string | null>(() =>
     initialOpen && initialPrompt ? initialPrompt : null,
   );
+  const [followUpOverride, setFollowUpOverride] = useState<{
+    name: string;
+  } | null>(null);
+  const returnFocusRef = useRef<(() => HTMLElement | null) | null>(null);
   const [runAtOverride, setRunAtOverride] = useState<RunAtPrefill | null>(null);
   const [copyOverride, setCopyOverride] = useState<NewTaskCopyPrefill | null>(
     () => (initialOpen ? initialCopy : null),
@@ -143,6 +152,8 @@ export function CreateTaskModalProvider({
     setAssigneeOverrideId(null);
     setProjectOverrideId(initialProjectId || null);
     setPromptOverride(null);
+    setFollowUpOverride(null);
+    returnFocusRef.current = null;
     setRunAtOverride(null);
     setCopyOverride(null);
     setFormInstanceKey((key) => key + 1);
@@ -155,6 +166,8 @@ export function CreateTaskModalProvider({
       setAssigneeOverrideId(assigneeId || null);
       setProjectOverrideId(initialProjectId || null);
       setPromptOverride(prompt ?? null);
+      setFollowUpOverride(null);
+      returnFocusRef.current = null;
       setRunAtOverride(null);
       setCopyOverride(null);
       setFormInstanceKey((key) => key + 1);
@@ -165,14 +178,23 @@ export function CreateTaskModalProvider({
   );
 
   const handleOpenWithDefaults = useCallback(
-    (defaults: { projectId?: string | null; runAt?: RunAtPrefill }) => {
+    (defaults: {
+      projectId?: string | null;
+      runAt?: RunAtPrefill;
+      followUp?: { name: string; prompt: string };
+      returnFocus?: () => HTMLElement | null;
+    }) => {
       setAssigneeOverrideId(null);
       // A caller that omits `projectId` keeps the old default; the Calendar
       // passes it explicitly, including `undefined` for "nothing chosen yet".
       setProjectOverrideId(
         "projectId" in defaults ? defaults.projectId : initialProjectId || null,
       );
-      setPromptOverride(null);
+      setPromptOverride(defaults.followUp?.prompt ?? null);
+      setFollowUpOverride(
+        defaults.followUp ? { name: defaults.followUp.name } : null,
+      );
+      returnFocusRef.current = defaults.returnFocus ?? null;
       setRunAtOverride(defaults.runAt ?? null);
       setCopyOverride(null);
       setFormInstanceKey((key) => key + 1);
@@ -196,6 +218,7 @@ export function CreateTaskModalProvider({
 
   const clearPromptOverride = useCallback(() => {
     setPromptOverride(null);
+    setFollowUpOverride(null);
     setCopyOverride(null);
   }, []);
 
@@ -206,6 +229,8 @@ export function CreateTaskModalProvider({
         assigneeOverrideId,
         projectOverrideId,
         promptOverride,
+        followUpOverride,
+        returnFocusRef,
         runAtOverride,
         copyOverride,
         formInstanceKey,
@@ -245,7 +270,6 @@ interface CreateTaskModalProps {
   /** Shows a skeleton instead of the form while the caller still loads
    *  `coworkerOptions` / `projectOptions` (the sidebar New Task wizard). */
   isLoadingOptions?: boolean;
-  onCreateTask?: TaskFormCreateHandler;
 }
 
 export function CreateTaskModal({
@@ -256,7 +280,6 @@ export function CreateTaskModal({
   initialDesignMdAttachment: initialDesignMdAttachmentProp = null,
   initialCreateTaskOpen = false,
   isLoadingOptions = false,
-  onCreateTask,
 }: CreateTaskModalProps) {
   const {
     open,
@@ -264,6 +287,8 @@ export function CreateTaskModal({
     assigneeOverrideId,
     projectOverrideId,
     promptOverride,
+    followUpOverride,
+    returnFocusRef,
     runAtOverride,
     copyOverride,
     formInstanceKey,
@@ -347,6 +372,13 @@ export function CreateTaskModal({
       isDismissDisabled={isDismissDisabled}
       variant="composer"
       hasUnsavedText={() => !isCreated && typedFormKeyRef.current === formKey}
+      onCloseAutoFocus={(event) => {
+        const target = returnFocusRef.current?.();
+        if (target?.isConnected) {
+          event.preventDefault();
+          target.focus();
+        }
+      }}
     >
       {isLoadingOptions ? (
         <NewTaskWizardLoading />
@@ -419,6 +451,15 @@ export function CreateTaskModal({
           initialValues={{
             ...(assigneeOverrideId ? { assigneeId: assigneeOverrideId } : {}),
             ...(promptOverride ? { description: promptOverride } : {}),
+            // Its brief holds the owner-only guests and notes: Private and a
+            // Draft until the user chooses otherwise.
+            ...(followUpOverride
+              ? {
+                  name: followUpOverride.name,
+                  visibility: "PRIVATE" as const,
+                  status: TaskStatus.DRAFT,
+                }
+              : {}),
             ...(copyOverride
               ? {
                   tags: copyOverride.tags,
@@ -435,7 +476,6 @@ export function CreateTaskModal({
             projectId: selectedProjectId,
             runAt: runAtPrefillToIso(runAtOverride),
           }}
-          onCreateTask={onCreateTask}
           onCancel={handleDismiss}
           onSubmittingChange={setIsDismissDisabled}
           onDirtyChange={(dirty) => {
@@ -444,8 +484,7 @@ export function CreateTaskModal({
           onCreatedChange={setIsCreated}
           // No router.refresh() here: `createTask` calls revalidatePath, so its
           // response already carries the current page. A refresh on top holds
-          // that render back until a second full page render ends. A custom
-          // `onCreateTask` must revalidate too, or the page never updates.
+          // that render back until a second full page render ends.
           onCreated={onTaskCreated}
           onSuccess={(task) => {
             storeTasksReturnPath();

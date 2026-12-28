@@ -21,6 +21,7 @@ import {
   taskEventDeprecatedOriginField,
 } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
+import { createTaskX402PaymentRequestSchema } from "@/schemas/x402-payment.schema";
 
 // Case-insensitive via an explicit character class, NOT the `i` flag:
 // zod-openapi serialises a flagged RegExp into the JSON-Schema `pattern` with
@@ -159,13 +160,6 @@ const masumiPaymentPayloadSchema = z
   })
   .openapi("MasumiPayment");
 
-export const taskEventParamsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
-
 export const seoSettlementFields = z.object({
   status: z.literal("COMPLETED"),
   credits: z.number().int().positive(),
@@ -195,6 +189,10 @@ export function createTaskEventRequestSchema(
   return z
     .object({
       status: taskStatusSchema
+        .optional()
+        .openapi({ example: TaskStatus.RUNNING }),
+      // Optional precondition on the Task's current status: mismatches return 409 (kind: task_status_conflict) before charging.
+      expectedStatus: taskStatusSchema
         .optional()
         .openapi({ example: TaskStatus.RUNNING }),
       comment: z
@@ -229,6 +227,18 @@ export function createTaskEventRequestSchema(
         description:
           "On-chain Masumi credit charge for a credit-bearing task event. Coworker-only; allowed on any credit-bearing event; omit credits when set.",
       }),
+      approvalId: z.string().uuid().optional().openapi({
+        example: "0198b2f4-1111-7000-8000-000000000001",
+        description:
+          "Optional single-use TaskSpendApproval voucher id issued after human approval.",
+      }),
+      idempotencyKey: createTaskX402PaymentRequestSchema.shape.idempotencyKey
+        .optional()
+        .openapi({
+          example: "step-3-charge",
+          description:
+            "Coworker-only. One key per intended event, unique for this Coworker within the Task. Repeating the same request with the same key returns the first event (201) and charges nothing. The same key with a different request is a 409. A request that was refused, also for insufficient balance, leaves its key free. Without a key every request with credits is a separate charge.",
+        }),
     })
     .superRefine((data, ctx) => {
       refineChannelOriginConflict(data, ctx);

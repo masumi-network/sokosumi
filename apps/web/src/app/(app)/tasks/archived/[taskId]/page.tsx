@@ -9,7 +9,7 @@ import { cache, Suspense } from "react";
 import { TaskDescription } from "@/app/tasks/components/task-description";
 import { TaskStatusBadge } from "@/app/tasks/components/task-status-badge";
 import { TaskTitleHeading } from "@/app/tasks/components/task-title-heading";
-import { HOLDER_CLASS } from "@/components/ui/holder-surface";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import { taskService } from "@/lib/services/task.service";
 import { cn } from "@/lib/utils";
 import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
@@ -60,7 +60,7 @@ async function ArchivedTaskContent({ params }: ArchivedTaskPageProps) {
     <div className="flex w-full flex-col gap-4 pb-6">
       <ArchivedTaskBackLink label={t("title")} />
       {/* Fades in alone: the loading shell already drew the back link. */}
-      <div className={cn(HOLDER_CLASS, "content-in")}>
+      <div className={cn(LIST_BOX_CLASS, "content-in")}>
         <div className="flex flex-col gap-6 p-4 md:p-6">
           <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 flex-col gap-2">

@@ -1,7 +1,7 @@
 import type { SocialPostProvider } from "@sokosumi/utils";
 import { socialPostProviderLabel } from "@sokosumi/utils";
-
 import { ComposioApiError } from "@/clients/composio.client";
+import { COMPOSIO_CONNECTION_GONE } from "@/clients/composio-connection-gone";
 import {
   ComposioPublishOutcomeUnknownError,
   ComposioToolError,
@@ -41,6 +41,76 @@ export function platformPausedSummary(provider: SocialPostProvider): string {
 
 export const PLATFORM_PAUSED = "platform_paused";
 
+/**
+ * YouTube's daily upload quota of our shared Google project: it resets at
+ * midnight Pacific time, so a post waits for the reset instead of failing.
+ * Only the Data API's `quotaExceeded` reason or a per-day / Video Uploads
+ * metric counts; Google's per-minute 429s keep the short retries.
+ */
+function isYouTubeDailyQuota(text: string): boolean {
+  if (/per.?minute/i.test(text)) return false;
+  return (
+    /\bquotaExceeded\b/.test(text) ||
+    (/quota exceeded/i.test(text) && /per day|video uploads/i.test(text))
+  );
+}
+
+export const DAILY_QUOTA_KIND = "daily_quota";
+export const YOUTUBE_QUOTA_TIME_ZONE = "America/Los_Angeles";
+
+/** What `lastError` says on a due post held while its CMO plan is unpaid. */
+export const CMO_PLAN_PAUSED_HOLD = "Paused until your CMO plan is paid.";
+
+/** What `lastError` says while a post waits for YouTube's daily reset. */
+export const YOUTUBE_DAILY_LIMIT_SUMMARY =
+  "YouTube's daily upload limit is reached; this goes out after it resets.";
+
+function dailyQuota(
+  provider: SocialPostProvider,
+  text: string,
+): PublishErrorClassification | null {
+  if (provider !== "youtube" || !isYouTubeDailyQuota(text)) return null;
+  return {
+    kind: DAILY_QUOTA_KIND,
+    transient: true,
+    summary: YOUTUBE_DAILY_LIMIT_SUMMARY,
+  };
+}
+
+/**
+ * Composio's words for a connected account that no longer exists, expired or
+ * was switched off: the account is gone on its side whatever status we store,
+ * and only a new sign-in brings it back.
+ */
+export const CONNECTION_GONE_KIND = "connection_gone";
+
+/** What `lastError` says while a post waits for its account's new sign-in. */
+export function connectionGoneSummary(provider: SocialPostProvider): string {
+  return `${socialPostProviderLabel(provider)} needs reconnecting in Channels. This post goes out after you reconnect.`;
+}
+
+/** Whether Composio answered that the connected account behind a call is gone. */
+export function isConnectionGone(error: unknown): boolean {
+  if (
+    !(error instanceof ComposioApiError || error instanceof ComposioToolError)
+  ) {
+    return false;
+  }
+  return COMPOSIO_CONNECTION_GONE.test(
+    `${error.message} ${error.providerMessage ?? ""}`,
+  );
+}
+
+function connectionGone(
+  provider: SocialPostProvider,
+): PublishErrorClassification {
+  return {
+    kind: CONNECTION_GONE_KIND,
+    transient: false,
+    summary: connectionGoneSummary(provider),
+  };
+}
+
 function summarize(value: string | null | undefined): string {
   const flat = (value ?? "").replace(/\s+/g, " ").trim();
   return flat ? flat.slice(0, SUMMARY_LIMIT) : UNKNOWN_SUMMARY;
@@ -73,6 +143,9 @@ function classifyApiError(
       summary: platformPausedSummary(provider),
     };
   }
+  if (isConnectionGone(error)) return connectionGone(provider);
+  const quota = dailyQuota(provider, text);
+  if (quota) return quota;
   const summary = summarize(text);
   const status = error.providerStatus ?? error.httpStatus;
   const imageMessage = error.message.startsWith("X could not upload the image")
@@ -116,6 +189,9 @@ function classifyToolError(
       summary: platformPausedSummary(provider),
     };
   }
+  if (isConnectionGone(error)) return connectionGone(provider);
+  const quota = dailyQuota(provider, `${error.message} ${providerMessage}`);
+  if (quota) return quota;
   const label = socialPostProviderLabel(provider);
   const summary = summarize(
     provider === "x" && error.message.startsWith("X could not upload the image")
@@ -157,6 +233,7 @@ export function shouldRequestReauthorization(
   error: unknown,
   classified: PublishErrorClassification,
 ): boolean {
+  if (classified.kind === CONNECTION_GONE_KIND) return true;
   // Only provider refusals: a ComposioApiError 401/403 can be our own API key or a platform outage.
   return (
     classified.kind === "unauthorized" && error instanceof ComposioToolError

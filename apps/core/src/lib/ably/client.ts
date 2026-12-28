@@ -4,6 +4,18 @@ import { getEnv } from "@/config/env";
 import { serviceUnavailable } from "@/helpers/error";
 import { evalAblyStandIn, evalAblyStandInOn } from "@/lib/evals/ably-stand-in";
 
+/**
+ * Ably's defaults let one stalled publish hold its caller for 15 s
+ * (httpMaxRetryDuration; 10 s per request). Every publish here is best-effort
+ * fan-out behind a saved write. ably@2.30.0 checks the budget between
+ * attempts, not as a hard stop, so a stall gives up after about 8 s: the
+ * attempt that crosses 6 s still runs to its 4 s timeout (SOKOSUMI-CORE-60).
+ */
+export const ABLY_REST_TIMEOUTS = {
+  httpRequestTimeout: 4_000,
+  httpMaxRetryDuration: 6_000,
+} as const;
+
 function createRest(key: string): Rest {
   // A local eval run with the stand-in on never reaches the real Ably app.
   if (evalAblyStandInOn()) return evalAblyStandIn();
@@ -12,6 +24,7 @@ function createRest(key: string): Rest {
     // Node defaults to msgpack. A JSON or padded REST body then throws
     // `${n} trailing bytes` from Ably's decoder (SOKOSUMI-CORE-3T).
     useBinaryProtocol: false,
+    ...ABLY_REST_TIMEOUTS,
   });
 }
 

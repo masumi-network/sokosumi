@@ -2,15 +2,19 @@
 
 import { Archive, Download } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ComponentProps, useRef, useState } from "react";
+import { type ComponentProps, useCallback, useRef, useState } from "react";
 import type { exportTasks } from "@/app/tasks/actions";
 import { Button } from "@/components/ui/button";
 import { PopoverClose } from "@/components/ui/popover";
+import { prefetchRouteShell } from "@/lib/navigation/prefetch-route-content";
 
 import { TasksExportDialog } from "./tasks-export-dialog";
 import { TasksViewFilters } from "./tasks-view-filters";
 import { ViewModeSwitch, type ViewModeSwitchProps } from "./view-mode-switch";
+
+const ARCHIVED_PATH = "/tasks/archived";
 
 interface TasksViewToolbarActionsProps {
   filters: Omit<ComponentProps<typeof TasksViewFilters>, "display">;
@@ -20,8 +24,8 @@ interface TasksViewToolbarActionsProps {
 }
 
 /**
- * The Tasks tab toolbar: the view switcher leads, and the Filters menu and
- * the view options menu take the right edge. Archived Tasks are another
+ * The Tasks page header: the view switcher is its tabs, and the view options
+ * menu is its ⋯ menu. Archived Tasks are another
  * way to see Tasks, so their link lives in the view options menu. New task
  * is the sidebar header's action; below md the create FAB covers creation.
  */
@@ -34,14 +38,30 @@ export function TasksViewToolbarActions({
   const tExport = useTranslations("App.Tasks.Export");
   // Outside the menu: closing the menu must not close the dialog.
   const [exportOpen, setExportOpen] = useState(false);
-  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const router = useRouter();
+  // The Archived link mounts with the menu, too late for its loading shell to
+  // arrive before a quick click, so the menu button loads it.
+  const setMenuTrigger = useCallback(
+    (button: HTMLButtonElement | null) => {
+      menuTriggerRef.current = button;
+      // The inert loading shell sends no request; the board's toolbar does.
+      // A hidden (Activity) page keeps the button in the DOM but not rendered.
+      if (button && !filters.pending) {
+        prefetchRouteShell(router, ARCHIVED_PATH, {
+          keepLoaded: () => button.getClientRects().length > 0,
+        });
+      }
+    },
+    [router, filters.pending],
+  );
 
   return (
     <TasksViewFilters
       {...filters}
       display={(activeFilters) => (
         <>
-          <ViewModeSwitch {...display} triggerRef={menuTriggerRef}>
+          <ViewModeSwitch {...display} triggerRef={setMenuTrigger}>
             <PopoverClose asChild>
               <Button
                 variant="ghost"
@@ -58,7 +78,7 @@ export function TasksViewToolbarActions({
                 className="w-full justify-start gap-2 px-2"
                 asChild
               >
-                <Link href="/tasks/archived">
+                <Link href={ARCHIVED_PATH}>
                   <Archive className="size-4" aria-hidden />
                   {t("link")}
                 </Link>

@@ -1,3 +1,4 @@
+import { VendorTrustTier } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { expect } from "vitest";
 
@@ -33,6 +34,7 @@ export function agentCredentials(
         actor: "coworker",
         coworkerId: "coworker_1",
         vendorId: "vendor_1",
+        trustTier: VendorTrustTier.FIRST_PARTY,
         context: {
           userId: person.userId,
           organizationId: person.organizationId,

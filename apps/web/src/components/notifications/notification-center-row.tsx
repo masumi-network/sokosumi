@@ -61,10 +61,17 @@ export function NotificationCenterRow({
   const showPendingAccessActions =
     showVendorGrantActions || showCoworkerAccessActions;
   const rowClassName = cn(
-    "group/row hover:bg-accent press flex w-full items-start text-left transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_72px]",
+    "group/row flex w-full items-start text-left transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_72px] has-[>button:focus-visible]:outline-2 has-[>button:focus-visible]:outline-transparent has-[>button:focus-visible]:-outline-offset-2",
     isPending && "bg-accent opacity-80",
-    showPendingAccessActions ? "cursor-default" : "cursor-pointer",
+    showPendingAccessActions
+      ? "cursor-default"
+      : "hover:bg-accent press cursor-pointer",
   );
+
+  function handleRowClick() {
+    if (isPending) return;
+    onClick(notification);
+  }
 
   const body = (
     <div className="flex w-full items-start gap-3">
@@ -78,8 +85,9 @@ export function NotificationCenterRow({
         {showPendingAccessActions ? (
           <button
             type="button"
-            className="hover:bg-accent -mx-1 cursor-pointer rounded-md px-1 text-left press"
-            onClick={() => onClick(notification)}
+            aria-disabled={isPending || undefined}
+            className="hover:bg-accent -mx-1 cursor-pointer rounded-md px-1 text-left outline-hidden press focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-inset"
+            onClick={handleRowClick}
           >
             <p className="text-sm text-pretty">{message}</p>
             <p className="text-muted-foreground text-xs tabular-nums">
@@ -130,7 +138,8 @@ export function NotificationCenterRow({
           variant="outline"
           size="sm"
           aria-label={t("replyTo", { message })}
-          onClick={() => onClick(notification)}
+          aria-disabled={isPending || undefined}
+          onClick={handleRowClick}
         >
           {t("reply")}
         </Button>
@@ -162,8 +171,9 @@ export function NotificationCenterRow({
       <NotificationUnreadRail isRead={notification.isRead} />
       <button
         type="button"
-        className="flex min-w-0 flex-1 cursor-pointer p-3 text-left"
-        onClick={() => onClick(notification)}
+        aria-disabled={isPending || undefined}
+        className="focus-visible:ring-ring flex min-w-0 flex-1 cursor-pointer p-3 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-inset"
+        onClick={handleRowClick}
       >
         {body}
       </button>

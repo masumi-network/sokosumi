@@ -1,25 +1,33 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { useTranslations } from "next-intl";
+import { SeoDate } from "./seo-date";
+import { SeoPageListPopover } from "./seo-page-list-popover";
 import { SeoResearchDetails } from "./seo-research-details";
-import { SeoDate, SeoFoldSummary } from "./seo-shared";
+import { SeoFoldSummary } from "./seo-shared";
 
 type Breakdown = NonNullable<
   ProjectSeoWorkspace["observations"][number]["checklistBreakdown"]
 >;
 
 export function SeoChecklistDetails({ data }: { data?: Breakdown | null }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   if (!data || data.passed === null || data.flagged === null)
     return (
-      <details lang="en" className="mt-1">
+      <details className="mt-1">
         <SeoFoldSummary>{t("timeline.viewResults")}</SeoFoldSummary>
         <p className="mt-2">{t("summary.totalsOnly")}</p>
       </details>
     );
-  const groups = Map.groupBy(data.gaps, (gap) => gap.reason);
-  const pages = new Set(data.gaps.map((gap) => gap.pageUrl));
+  // By page, with a count: the rule ids and the audit's own reasons stay out of the page.
+  const pages = Array.from(
+    Map.groupBy(data.gaps, (gap) => gap.pageUrl),
+    ([url, gaps]) => ({
+      url,
+      note: t("summary.noVerdictCount", { count: gaps.length }),
+    }),
+  );
   return (
-    <details lang="en" className="mt-1">
+    <details className="mt-1">
       <SeoFoldSummary>{t("timeline.viewResults")}</SeoFoldSummary>
       <p className="mt-2">
         {t("summary.verdictCounts", {
@@ -28,31 +36,13 @@ export function SeoChecklistDetails({ data }: { data?: Breakdown | null }) {
           missing: data.gaps.length,
         })}
       </p>
-      {groups.size > 0 && (
-        <ul className="mt-2 space-y-3">
-          {Array.from(groups, ([reason, gaps]) => (
-            <li key={reason}>
-              <p className="break-words text-foreground">{reason}</p>
-              {Array.from(
-                Map.groupBy(gaps, (gap) => gap.pageUrl),
-                ([url, rows]) => (
-                  <p key={url} className="break-words">
-                    {pages.size > 1 && <span className="block">{url}</span>}
-                    {rows
-                      .map(
-                        (row) =>
-                          row.rowId +
-                          " (" +
-                          t(`breakdown.devices.${row.device}`) +
-                          ")",
-                      )
-                      .join(", ")}
-                  </p>
-                ),
-              )}
-            </li>
-          ))}
-        </ul>
+      {pages.length > 0 && (
+        <p className="mt-1 max-w-prose leading-relaxed">
+          {t("summary.noVerdictHelp")}{" "}
+          <SeoPageListPopover title={t("summary.noVerdictTitle")} rows={pages}>
+            {t("summary.noVerdictPages", { count: pages.length })}
+          </SeoPageListPopover>
+        </p>
       )}
     </details>
   );
@@ -65,17 +55,13 @@ export function SeoResearchStatus({
   data: Breakdown["research"];
   observedAt: ProjectSeoWorkspace["observations"][number]["observedAt"];
 }) {
-  const t = useSeoResultTranslations("App.Seo");
+  const t = useTranslations("App.Seo");
   if (!data.length) return null;
   const showScope = data.length > 1;
   return (
-    <section
-      lang="en"
-      aria-label={t("research.checks")}
-      className="min-w-0 space-y-3"
-    >
+    <section aria-label={t("research.checks")} className="min-w-0 space-y-3">
       <p className="text-xs text-muted-foreground">
-        <SeoDate report day value={observedAt} />
+        <SeoDate day value={observedAt} />
       </p>
       {data.map(({ scope, pageUrl, stages, firstScreen, trends }) => (
         <div key={scope + pageUrl}>

@@ -7,43 +7,36 @@ import { useSeoWorklistFocus } from "./use-seo-worklist-focus";
 function WorklistHarness({
   focusStrategy,
   onFocusHandled,
-  showFilters = true,
-  showSecondFilter = true,
   showStrategyRow = true,
   showSummaryRow = false,
   returned,
+  highlighted,
   showReturnedRow = false,
+  returnedActionKey = "returned",
 }: {
   focusStrategy: false | "strategy" | "list";
   onFocusHandled: () => void;
-  showFilters?: boolean;
-  showSecondFilter?: boolean;
   showStrategyRow?: boolean;
   showSummaryRow?: boolean;
   returned?: { key: string | null; handled: () => void };
+  highlighted?: { key: string | null; handled: () => void };
   showReturnedRow?: boolean;
+  returnedActionKey?: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const filterLine = useRef<HTMLFieldSetElement>(null);
   const list = useRef<HTMLUListElement>(null);
   useSeoWorklistFocus(
     root,
-    filterLine,
     list,
     focusStrategy,
     onFocusHandled,
     returned,
+    highlighted,
   );
   return (
     <div>
       <button type="button">Outside</button>
       <div ref={root}>
-        {showFilters ? (
-          <fieldset ref={filterLine}>
-            <button type="button">All</button>
-            {showSecondFilter ? <button type="button">Low</button> : null}
-          </fieldset>
-        ) : null}
         <ul ref={list}>
           {showSummaryRow ? (
             <li>
@@ -63,7 +56,7 @@ function WorklistHarness({
           ) : null}
           {showReturnedRow ? (
             <li>
-              <button type="button" data-action-key="returned">
+              <button type="button" data-action-key={returnedActionKey}>
                 Restored action
               </button>
             </li>
@@ -136,30 +129,18 @@ describe("useSeoWorklistFocus", () => {
     expect(onFocusHandled).toHaveBeenCalledExactlyOnceWith();
   });
 
-  it("recovers lost focus to the filter line or first row without calling onFocusHandled", () => {
+  it("recovers lost focus to the first row without calling onFocusHandled", () => {
     const onFocusHandled = vi.fn();
     const { rerender } = render(
       <WorklistHarness focusStrategy={false} onFocusHandled={onFocusHandled} />,
     );
 
-    // Focus inside the filter line on a control that disappears -> moves to All.
-    screen.getByRole("button", { name: "Low" }).focus();
+    screen.getByRole("button", { name: "Strategy action" }).focus();
     rerender(
       <WorklistHarness
         focusStrategy={false}
         onFocusHandled={onFocusHandled}
-        showSecondFilter={false}
-      />,
-    );
-    expect(screen.getByRole("button", { name: "All" })).toHaveFocus();
-    expect(onFocusHandled).not.toHaveBeenCalled();
-
-    // Whole filter line disappears while All has focus -> moves to first list control.
-    rerender(
-      <WorklistHarness
-        focusStrategy={false}
-        onFocusHandled={onFocusHandled}
-        showFilters={false}
+        showStrategyRow={false}
         showSummaryRow={true}
       />,
     );
@@ -207,10 +188,29 @@ describe("useSeoWorklistFocus", () => {
       <WorklistHarness
         focusStrategy={false}
         onFocusHandled={onFocusHandled}
-        showFilters={false}
+        showStrategyRow={false}
       />,
     );
     expect(outside).toHaveFocus();
     expect(onFocusHandled).not.toHaveBeenCalled();
+  });
+
+  it("escapes special characters in action keys when focusing returned or highlighted rows", () => {
+    const specialKey = "action:https://example.com/path[0]?a=1";
+    const onFocusHandled = vi.fn();
+    const handled = vi.fn();
+    render(
+      <WorklistHarness
+        focusStrategy={false}
+        onFocusHandled={onFocusHandled}
+        highlighted={{ key: specialKey, handled }}
+        showReturnedRow
+        returnedActionKey={specialKey}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Restored action" }),
+    ).toHaveFocus();
+    expect(handled).toHaveBeenCalledOnce();
   });
 });

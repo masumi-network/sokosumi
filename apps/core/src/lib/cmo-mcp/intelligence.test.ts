@@ -13,12 +13,12 @@ import type { CmoMcpCaller } from "./auth";
 import {
   CMO_MCP_TREND_REFRESH_BUDGET_MS,
   CMO_MCP_TREND_REFRESH_MAX_EXTRACTIONS,
-  clipUntrustedText,
   UNTRUSTED_COMPETITOR_SAFETY_NOTICE,
   UNTRUSTED_TREND_POST_SAFETY_NOTICE,
 } from "./intelligence";
 import { createCmoMcpServer } from "./server";
 import { getCmoMcpSkillCatalog } from "./skills";
+import { clipUntrustedText } from "./status";
 
 const PROJECT_A = "11111111-1111-4111-8111-111111111111";
 const PROJECT_B = "22222222-2222-4222-8222-222222222222";
@@ -1396,17 +1396,22 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     const byName = new Map(
       toolsRes.data.result.tools.map((tool) => [tool.name, tool.annotations]),
     );
-    expect(byName.size).toBe(33);
+    expect(byName.size).toBe(43);
 
     const pureReadTools = [
       "cuso_plans",
       "cuso_skills_read",
       "cuso_list",
       "cuso_get_status",
+      "cuso_show_today",
       "cuso_wait",
       "cuso_chat_history",
       "cuso_piece_text_read",
       "cuso_tiktok_creator_read",
+      "cuso_results_read",
+      "cuso_media_read",
+      "cuso_ads_read",
+      "cuso_newsletter_read",
       "cuso_agent_tokens_list",
       "cuso_trends_watchlist_list",
       "cuso_trends_breakouts",
@@ -1424,6 +1429,8 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     const destructiveTools = [
       "cuso_connect_channel",
       "cuso_draft_manage",
+      "cuso_ads_manage",
+      "cuso_newsletter_manage",
       "cuso_agent_tokens_revoke",
       "cuso_trends_watchlist_manage",
       "cuso_competitors_manage",

@@ -18,7 +18,11 @@ import {
 } from "@/lib/hono";
 import { deleteDriveFolderRequestSchema } from "@/schemas/drive-file.schema";
 import { requireNotCmoDriveFile } from "@/services/cmo-cuso.service";
-import { deleteDataRoomsUnder } from "@/services/data-room-paths.service";
+import {
+  deleteDriveFolder,
+  hasDriveFolderRow,
+  recordDriveFolderWriteFailure,
+} from "@/services/drive-folder.service";
 import { tombstoneDriveUploadResources } from "@/services/file-catalog.service";
 
 const route = withCoworkerContextHeaderParameters(
@@ -155,12 +159,28 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       }
     }
 
-    // 404 if no blobs exist under this prefix
-    if (!foundAnyBlobs) {
+    // A folder Blob does not show is still there while it has a row: one
+    // emptied by deleting or moving its files. Without either, a 404 leaves
+    // room and file evidence live, so keep its rows too.
+    if (
+      !foundAnyBlobs &&
+      !(await hasDriveFolderRow({ scope, ownerId, folderPath }))
+    ) {
       throw notFound("Folder not found");
     }
 
-    await deleteDataRoomsUnder({ scope, ownerId, folderPath });
+    const rowsDelete = deleteDriveFolder({
+      workspaceId: workspace.workspaceId,
+      scope,
+      ownerId,
+      folderPath,
+    });
+    // Only the rows said this folder exists: their failure is the delete's.
+    if (!foundAnyBlobs) await rowsDelete;
+    else
+      await rowsDelete.catch((cause) =>
+        recordDriveFolderWriteFailure(workspace.workspaceId, cause),
+      );
 
     return empty(c);
   });

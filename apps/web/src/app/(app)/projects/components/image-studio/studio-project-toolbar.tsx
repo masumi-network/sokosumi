@@ -8,19 +8,16 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
-
-import { STUDIO_COMPOSER_GUTTER_CLASS } from "./studio-classes";
 
 /**
- * Hides a project toolbar label below `md`, leaving the icon.
+ * Hides a project toolbar label below `xl`, leaving the icon.
  *
  * The label stays in the accessibility tree, so the button keeps its name.
  */
-export const STUDIO_TOOLBAR_LABEL_CLASS = "max-md:sr-only";
+export const STUDIO_TOOLBAR_LABEL_CLASS = "max-xl:sr-only";
 
 /**
- * Names a project toolbar action on hover below `md`, where its label is
+ * Names a project toolbar action on hover below `xl`, where its label is
  * hidden. On wider screens the label is visible, so the tip stays hidden
  * rather than repeat it.
  */
@@ -34,16 +31,16 @@ export function StudioToolbarTip({
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent className="md:hidden">{label}</TooltipContent>
+      <TooltipContent className="xl:hidden">{label}</TooltipContent>
     </Tooltip>
   );
 }
 
 /**
- * The selected project's actions above the gallery.
+ * The selected project's actions, in the page header.
  *
- * Below `md` every action is an icon, so the row stays one line on a phone
- * and the gallery keeps its height.
+ * Below `xl` every action is an icon, so the row stays one line beside the
+ * title and the gallery keeps its height.
  */
 export function StudioProjectToolbar({
   assistantControls,
@@ -62,12 +59,7 @@ export function StudioProjectToolbar({
 }) {
   const t = useTranslations("App.Studio");
   return (
-    <div
-      className={cn(
-        "flex flex-wrap justify-end gap-2 pt-2",
-        STUDIO_COMPOSER_GUTTER_CLASS,
-      )}
-    >
+    <div className="flex flex-wrap justify-end gap-2">
       {children}
       <StudioToolbarTip label={t("Assistant.title")}>
         <Button

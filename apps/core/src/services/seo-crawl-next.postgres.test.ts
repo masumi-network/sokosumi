@@ -36,7 +36,10 @@ import {
   importProjectSeoAudit,
   reconcileProjectSeoTaskFile,
 } from "./project-seo-import.service";
-import { SEO_WORKSPACE_EVIDENCE_LIMIT } from "./project-seo-store";
+import {
+  SEO_MULTI_PAGE_REPORT_MAX_BYTES,
+  SEO_WORKSPACE_EVIDENCE_LIMIT,
+} from "./project-seo-store";
 import { requestSeoCrawlNext } from "./seo-crawl-next.service";
 import { archiveTaskRecord } from "./task-domain-archive";
 
@@ -188,7 +191,7 @@ async function settleCrawl(
 ) {
   const app = createTaskScheduleTestApp(
     mountTaskEvents,
-    { actor: "coworker", coworkerId, vendorId },
+    { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
     null,
   );
   const post = (path: string, body: Record<string, unknown>) =>
@@ -306,7 +309,12 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
       data: { id: auditId, workspaceId, createdById: userId, name: "Crawl" },
     });
     await prisma.vendor.create({
-      data: { id: vendorId, slug: vendorId, name: "SEO crawl vendor" },
+      data: {
+        id: vendorId,
+        slug: vendorId,
+        name: "SEO crawl vendor",
+        trustTier: "FIRST_PARTY",
+      },
     });
     await prisma.coworker.create({
       data: {
@@ -398,7 +406,7 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
     );
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const started = await app.request(
@@ -584,7 +592,7 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
     });
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const expectedContext = {
@@ -1145,10 +1153,12 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
         { fetchImpl: async () => new Response(body) },
       );
     };
-    await expect(upload(report(9 * 1024 * 1024))).rejects.toMatchObject({
+    await expect(
+      upload(report(SEO_MULTI_PAGE_REPORT_MAX_BYTES)),
+    ).rejects.toMatchObject({
       message: "The SEO report has an invalid size",
     });
-    expect(await upload(report(3 * 1024 * 1024))).toMatchObject({
+    expect(await upload(report(16 * 1024 * 1024))).toMatchObject({
       kind: "crawl_next",
     });
   });

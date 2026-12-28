@@ -8,7 +8,7 @@ import {
   type SeoActionImpactRow,
   seoActionImpactModel,
 } from "./seo-action-impact-model";
-import { SeoPeriod } from "./seo-shared";
+import { SeoPeriod } from "./seo-date";
 
 /**
  * A done action in Search Console: the same number of days before and after it, for its page alone. The words
@@ -52,7 +52,7 @@ export function SeoActionImpact({
       <p className="text-muted-foreground">
         {t(impact.anchorKind, { date: day(impact.anchor) })}
       </p>
-      <div className="overflow-x-auto rounded-md border">
+      <div className="scroll-edge-x overflow-x-auto rounded-md border">
         <table className="w-full text-start text-xs tabular-nums">
           <thead>
             <tr className="border-b">

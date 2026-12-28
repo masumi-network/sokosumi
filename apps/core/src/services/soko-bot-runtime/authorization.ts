@@ -1,16 +1,21 @@
 import { type Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
+  isSokoBotGuestCapability,
   isSokoBotPreprodCapability,
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
 import { getEnv } from "@/config/env";
 import {
+  isGuestTurn,
   sokoBotTurnAudience,
   sokoBotTurnReaderOf,
 } from "@/helpers/soko-bot-owner";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
-import { sokoBotSharedScopeOf } from "@/helpers/task-visibility";
+import {
+  sokoBotSharedScopeOf,
+  sokoBotTurnReader,
+} from "@/helpers/task-visibility";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -20,7 +25,11 @@ import {
   admittedTurnScope,
   DetachedNetworkRefusal,
 } from "@/lib/soko-bot/detached-network";
-import { isStoredMeetingPrep } from "@/lib/soko-bot/system-routes";
+import { reasoningEffortSchema } from "@/lib/soko-bot/reasoning-effort";
+import {
+  isStoredMeetingPrep,
+  storedSystemKey,
+} from "@/lib/soko-bot/system-routes";
 import {
   type SokoBotWriteTargets,
   sokoBotWriteScopeRefusal,
@@ -145,9 +154,22 @@ export async function authorize(
   }
   const actingUserId = sokoBotActingUserId(turn);
   const meetingPrep = isStoredMeetingPrep(turn);
+  // Decided once per call; every reader of `authorized` follows it. A guest's
+  // grant is cut to the guest list whatever the row stored, so a grant from
+  // before this rule (or a wrong one) never reaches a tool, the shell or MCP.
+  const guest = isGuestTurn(turn);
   // An in-flight turn from before meeting prep lost its read tools can still have a stale grant.
   const grant = buildTurnGrant(
-    meetingPrep ? { ...turn, capabilityNames: [] } : turn,
+    meetingPrep
+      ? { ...turn, capabilityNames: [] }
+      : guest
+        ? {
+            ...turn,
+            capabilityNames: turn.capabilityNames.filter(
+              isSokoBotGuestCapability,
+            ),
+          }
+        : turn,
     input.sessionId,
   );
   // A Preprod turn runs only Preprod's tools, whatever its row was granted
@@ -269,15 +291,25 @@ export async function authorize(
   if (storedSessionId !== input.sessionId) {
     throw new SokoBotRuntimeAuthorizationError("Runtime session mismatch");
   }
+  // A guest is never the owner, whatever its packet says.
+  const askedByKind = guest
+    ? sokoBotTurnAudience(turn) === "ASSISTANT"
+      ? "ASSISTANT"
+      : "TEAMMATE"
+    : sokoBotTurnAudience(turn);
 
   return {
     scope,
     provenance: admittedTurnProvenance(turn),
     grant,
+    ...(turn.source === "CHAT" ? { ownerRequest: turn.userMessage } : {}),
     ...(meetingPrep ? { meetingPrep: true as const } : {}),
     toolCallLimit: sokoBotToolCallLimit(turn),
-    askedByKind: sokoBotTurnAudience(turn),
-    reader: sokoBotTurnReaderOf(turn),
+    askedByKind,
+    ...(guest ? { guest: true as const } : {}),
+    reader: guest
+      ? sokoBotTurnReader(actingUserId, askedByKind, null)
+      : sokoBotTurnReaderOf(turn),
     turn: {
       id: turn.id,
       sokoBotId: turn.sokoBotId,
@@ -292,6 +324,7 @@ export async function authorize(
       modelId: turn.modelId,
       source: turn.source,
       clientTurnId: turn.clientTurnId,
+      presetSystemKey: storedSystemKey(turn),
       chainDepth: turn.chainDepth,
       intentId: turn.intentId,
       intentRevision: turn.intentRevision,
@@ -303,21 +336,14 @@ export async function authorize(
       typeof turn.classification.confidence === "number"
         ? turn.classification.confidence
         : 1,
-    ...complexityOf(turn.classification),
+    reasoningEffort: reasoningEffortSchema.safeParse(
+      turn.classification &&
+        typeof turn.classification === "object" &&
+        "reasoningEffort" in turn.classification
+        ? turn.classification.reasoningEffort
+        : undefined,
+    ).data,
   };
-}
-
-function complexityOf(classification: unknown): { complexity?: string } {
-  const label =
-    typeof classification === "object" &&
-    classification !== null &&
-    "complexity" in classification &&
-    typeof classification.complexity === "object" &&
-    classification.complexity !== null &&
-    "label" in classification.complexity
-      ? classification.complexity.label
-      : undefined;
-  return typeof label === "string" ? { complexity: label } : {};
 }
 
 export async function requireMutationAuthority(

@@ -40,7 +40,7 @@ function YouTabAvatar({ sessionUser }: { sessionUser: SessionUser | null }) {
     return (
       <span
         data-testid="mobile-you-tab-avatar-skeleton"
-        className="bg-muted size-5 animate-pulse rounded-full"
+        className="bg-muted size-5 animate-pulse motion-reduce:animate-none rounded-full"
         aria-hidden
       />
     );
@@ -105,6 +105,11 @@ export function ChatMobileBottomNav({
               <Link
                 href={tab.href}
                 aria-current={isActive ? "page" : undefined}
+                aria-label={
+                  showChatsUnreadDot
+                    ? `${label}, ${t("chatsUnread")}`
+                    : undefined
+                }
                 className={cn(
                   "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-xs",
                   isApple && "rounded-full px-1",
@@ -124,7 +129,8 @@ export function ChatMobileBottomNav({
                   )}
                   {showChatsUnreadDot ? (
                     <span
-                      aria-label={t("chatsUnread")}
+                      aria-hidden
+                      data-testid="mobile-chats-unread-dot"
                       className="bg-foreground ring-background absolute -top-0.5 -right-0.5 size-1.5 rounded-full ring-2"
                     />
                   ) : null}

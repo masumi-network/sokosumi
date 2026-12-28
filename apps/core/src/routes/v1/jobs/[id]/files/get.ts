@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { BlobStatus } from "@sokosumi/database";
 
 import { requireJobReadForRouteVars } from "@/helpers/access-control.js";
@@ -9,13 +9,7 @@ import {
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { filesSchema } from "@/schemas/file.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmi4gmksz000104l8wps8p7fp",
-  }),
-});
+import { jobParamsSchema } from "../../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -24,7 +18,7 @@ const route = withCoworkerContextHeaderParameters(
     description: "Get files associated with a job",
     tags: ["Jobs"],
     request: {
-      params,
+      params: jobParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(filesSchema, "Retrieve files by job ID", {

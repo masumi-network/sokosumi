@@ -42,6 +42,17 @@ const PACKAGE_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const REPO_ROOT = path.resolve(PACKAGE_ROOT, "../..");
 const SCRIPT = path.join(PACKAGE_ROOT, "scripts", "check-bundle-includes.mjs");
 
+/** The script and the module it imports, for a run outside this package. */
+function copyScript(directory: string) {
+  const copied = `${directory}/check-bundle-includes.mjs`;
+  copyFileSync(SCRIPT, copied);
+  copyFileSync(
+    path.join(path.dirname(SCRIPT), "ocr-bundle.mjs"),
+    `${directory}/ocr-bundle.mjs`,
+  );
+  return copied;
+}
+
 function run(cwd: string) {
   return spawnSync(process.execPath, [SCRIPT], { cwd, encoding: "utf8" });
 }
@@ -60,6 +71,20 @@ describe("the pdfjs packaging guard", () => {
       "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
     );
   });
+
+  it.each(["api", "sync"])(
+    "ships both static Inter faces in the %s function",
+    (target) => {
+      const result = spawnSync(process.execPath, [SCRIPT, target], {
+        cwd: PACKAGE_ROOT,
+        encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      for (const weight of ["Regular", "Bold"]) {
+        expect(result.stdout).toContain(`assets/fonts/Inter-${weight}.ttf`);
+      }
+    },
+  );
 
   it("fails when it cannot see the config it guards", () => {
     /**
@@ -120,8 +145,7 @@ describe("the pdfjs packaging guard", () => {
      */
     const elsewhere = mkdtempSync(`${tmpdir()}/pdfjs-guard-`);
     try {
-      const copied = `${elsewhere}/check-bundle-includes.mjs`;
-      copyFileSync(SCRIPT, copied);
+      const copied = copyScript(elsewhere);
 
       /**
        * `NODE_PATH` has to go, and that is not a trick to force the test
@@ -178,8 +202,7 @@ describe("the pdfjs packaging guard", () => {
     try {
       // A tree the script can run in: the real script, the real
       // node_modules symlink, and a vercel.json keeping only main's half.
-      const copied = `${withoutOurHalf}/check-bundle-includes.mjs`;
-      copyFileSync(SCRIPT, copied);
+      const copied = copyScript(withoutOurHalf);
       symlinkSync(
         path.join(PACKAGE_ROOT, "node_modules"),
         `${withoutOurHalf}/node_modules`,
@@ -233,8 +256,7 @@ describe("the pdfjs packaging guard", () => {
      */
     const withoutMainsHalf = mkdtempSync(`${tmpdir()}/pdfjs-runner-`);
     try {
-      const copied = `${withoutMainsHalf}/check-bundle-includes.mjs`;
-      copyFileSync(SCRIPT, copied);
+      const copied = copyScript(withoutMainsHalf);
       symlinkSync(
         path.join(PACKAGE_ROOT, "node_modules"),
         `${withoutMainsHalf}/node_modules`,

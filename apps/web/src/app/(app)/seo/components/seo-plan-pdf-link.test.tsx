@@ -110,9 +110,9 @@ it("waits with a busy button, and offers a retry when the files do not load", as
   expect(
     screen.getByRole("button", { name: "Open full audit PDF" }),
   ).toHaveAttribute("aria-busy", "true");
-  expect(
-    await screen.findByText(messages.App.Seo.reportFiles.failed),
-  ).toBeVisible();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(messages.App.Seo.reportFiles.failed);
+  expect(alert.className).toContain("text-destructive");
   getTaskById.mockResolvedValue(taskWith([file("pdf", "application/pdf")]));
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(

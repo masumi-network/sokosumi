@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 
 import { ContractForm } from "@/components/admin/enterprise-contracts/contract-form";
 import { ContractLoadError } from "@/components/admin/enterprise-contracts/contract-load-error";
@@ -12,10 +13,14 @@ import { adminOrganizationService } from "@/lib/services/admin-organization.serv
 
 export const instant = false;
 
-export const metadata: Metadata = {
-  title: "Edit enterprise contract",
-  description: "Edit a draft enterprise contract",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("App.Admin.EnterpriseContracts.Edit");
+
+  return {
+    title: t("metaTitle"),
+    description: t("metaDescription"),
+  };
+}
 
 interface EditEnterpriseContractPageProps {
   params: Promise<{ id: string }>;
@@ -24,7 +29,10 @@ interface EditEnterpriseContractPageProps {
 export default async function EditEnterpriseContractPage({
   params,
 }: EditEnterpriseContractPageProps) {
-  const { id } = await params;
+  const [{ id }, t] = await Promise.all([
+    params,
+    getTranslations("App.Admin.EnterpriseContracts"),
+  ]);
   const result = await getEnterpriseContractAction({ id });
 
   if (!result.ok) {
@@ -34,9 +42,9 @@ export default async function EditEnterpriseContractPage({
 
     return (
       <div className="min-h-full w-full">
-        <div className="mx-auto max-w-3xl space-y-6 px-4 py-2">
+        <div className="w-full space-y-6 py-2">
           <Button variant="outline" asChild>
-            <Link href="/admin/enterprise-contracts">Back to list</Link>
+            <Link href="/admin/enterprise-contracts">{t("backToList")}</Link>
           </Button>
           <ContractLoadError message={result.error.message} />
         </div>
@@ -55,19 +63,19 @@ export default async function EditEnterpriseContractPage({
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-3xl space-y-6 px-4 py-2">
+      <div className="w-full space-y-6 py-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">
-              Edit draft contract
+              {t("Edit.title")}
             </h1>
             <p className="text-muted-foreground text-sm">
-              Only draft contracts can be edited.
+              {t("Edit.description")}
             </p>
           </div>
           <Button variant="outline" asChild>
             <Link href={`/admin/enterprise-contracts/${id}`}>
-              Back to detail
+              {t("Edit.backToDetail")}
             </Link>
           </Button>
         </div>

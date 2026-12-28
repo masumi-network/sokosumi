@@ -19,7 +19,7 @@ import {
   type TranslateFn,
 } from "./notification-shared.js";
 
-/** Reminder emails (SOK-916). */
+/** Reminder emails. */
 const FOLLOW_UP_SCOPE = "notifications.followUp";
 
 interface FollowUpEmailOptions {
@@ -96,8 +96,7 @@ function standsForSeveral(unreadCount?: null | number): boolean {
  * A mention in a named room that the reader never opened.
  *
  * One mention is quoted, the way the event email quoted it. Several are
- * counted and none is quoted, because no one of them speaks for the rest
- * (SOK-1142).
+ * counted and none is quoted, because no one of them speaks for the rest.
  */
 export function renderChatMentionFollowUpEmail({
   actionUrl,

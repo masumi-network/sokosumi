@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   FileMetadataState,
   FileResourceLifecycle,
@@ -7,14 +8,17 @@ import { ssrfSafeFetch } from "@sokosumi/net";
 import { type BrandBrain, brandBrainSchema } from "@sokosumi/soko-bot";
 import { head, list } from "@vercel/blob";
 import { waitUntil } from "@vercel/functions";
+import pTimeout from "p-timeout";
 import type { Browser } from "puppeteer-core";
 import { z } from "zod";
 
+import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
 import { driveOwnerOf } from "@/lib/drive-blob";
 import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
 import { emitCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import { getRedisClient } from "@/lib/redis";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   capturePage,
@@ -23,9 +27,17 @@ import {
   type PageCapture,
   type SiteImage,
   type SiteSectionKind,
+  type SiteVideo,
   withBrowser,
 } from "@/lib/site-capture";
 import { readRobots, readSitemapPages } from "@/lib/site-pages";
+import {
+  probeSiteVideo,
+  SITE_VIDEO_EXTENSIONS,
+  type SiteVideoType,
+  sniffSiteVideoType,
+  UnusableSiteVideoError,
+} from "@/lib/site-video";
 import type { CmoBrandMedia } from "@/schemas/cmo.schema";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import {
@@ -50,6 +62,42 @@ export const CMO_BRAND_LOGO_FILES = {
   mark: "mark",
 } as const;
 
+/** Where the brand's pictures live, the site's and the owner's. */
+export const CMO_BRAND_PICTURES_FOLDER = `${CMO_BRAND_MEDIA_FOLDER}/Pictures`;
+
+/**
+ * What the owner gave Cuso himself (`owner-…` under Pictures and Logo). A
+ * capture never writes such a name, so reading the site again neither
+ * overwrites nor hides it.
+ */
+export const CMO_OWNER_FILE_PREFIX = "owner-";
+/** The owner's logo files. While there is one, the site's logo files are not used. */
+export const CMO_OWNER_LOGO_FILES = {
+  src: `${CMO_OWNER_FILE_PREFIX}logo-main-`,
+  srcDark: `${CMO_OWNER_FILE_PREFIX}logo-dark-`,
+} as const;
+
+/** The owner's files are no sign that the site was captured. */
+const NOT_OWNER_FILES = [
+  {
+    sourceId: {
+      contains: `/${CMO_BRAND_PICTURES_FOLDER}/${CMO_OWNER_FILE_PREFIX}`,
+    },
+  },
+  {
+    sourceId: {
+      contains: `/${CMO_BRAND_LOGO_FOLDER}/${CMO_OWNER_FILE_PREFIX}`,
+    },
+  },
+];
+
+/** Whether a Drive path is a brand picture or logo the owner gave. */
+export function isCmoOwnerBrandFile(path: string): boolean {
+  return [CMO_BRAND_PICTURES_FOLDER, CMO_BRAND_LOGO_FOLDER].some((folder) =>
+    path.startsWith(`${folder}/${CMO_OWNER_FILE_PREFIX}`),
+  );
+}
+
 /** Screenshot file names (without ".jpg") and how CMO labels them, in order. */
 const PAGE_LABELS: Record<string, string> = {
   home: "Home",
@@ -62,6 +110,27 @@ const PAGE_LABELS: Record<string, string> = {
 };
 /** A page's phone screenshot is named after the page: "pricing-mobile". */
 const MOBILE_SUFFIX = "-mobile";
+/**
+ * A page on a phone from the top, several screens tall and at a phone's own
+ * pixel density: a vertical video scrolls it full screen like a screen
+ * recording. The one-screen phone shot at 390 pixels wide blurred at 1080 and
+ * left almost nothing to scroll.
+ */
+const PHONE_SCROLL_FOLDER = "Phone scrolls";
+const PHONE_SCROLL_SCREENS = 3;
+const PHONE_SCALE = 3;
+
+/**
+ * Whether a shot is one flat colour: an app that draws nothing until someone
+ * signs in. A video that scrolls it shows an empty screen.
+ */
+async function isBlankShot(shot: Buffer): Promise<boolean> {
+  const { default: sharp } = await import("sharp");
+  return sharp(shot)
+    .stats()
+    .then((stats) => stats.channels.every((channel) => channel.stdev < 2))
+    .catch(() => false);
+}
 
 /** What a section is called where Cuso and CMO name it. */
 const SECTION_LABELS: Record<SiteSectionKind, string> = {
@@ -90,17 +159,44 @@ const brandIndexSchema = z.object({
   sections: z.array(
     z.object({ name: z.string(), title: z.string(), pageUrl: z.string() }),
   ),
+  /**
+   * Each video saved from a page, by its file name under Videos ("01-demo.mp4").
+   * Absent in an index written before videos were kept.
+   */
+  videos: z
+    .array(
+      z.object({
+        name: z.string(),
+        title: z.string(),
+        pageUrl: z.string(),
+        contentType: z.string(),
+        durationSec: z.number().nullable(),
+        width: z.number().nullable(),
+        height: z.number().nullable(),
+        hasAudio: z.boolean().nullable(),
+      }),
+    )
+    .optional(),
 });
 type BrandIndex = z.infer<typeof brandIndexSchema>;
+type BrandIndexVideo = NonNullable<BrandIndex["videos"]>[number];
+
+/** A video's stills are named after it: "01-demo-poster", "01-demo-frame2". */
+const VIDEO_FOLDER = "Videos";
+const VIDEO_POSTER_SUFFIX = "-poster";
+const VIDEO_FRAME_SUFFIX = "-frame2";
+const videoStem = (name: string) => name.replace(/\.[a-z0-9]+$/, "");
 
 interface ResearchFile {
   fileId: string;
   pathname: string;
   contentRevision: number;
-  /** "", "Competitors", "Pictures", "Sections", "Full pages" or "Logo". */
+  /** "", "Competitors", "Pictures", "Sections", "Full pages", "Phone scrolls", "Videos" or "Logo". */
   folder: string;
-  /** The file name without ".jpg" or ".png". */
+  /** The file name without ".jpg" or ".png"; a video keeps its extension. */
   name: string;
+  /** What Files calls it: for the owner's picture, its description. */
+  displayName: string | null;
 }
 
 /** A section file's page, kind and words, read from its name. */
@@ -139,7 +235,14 @@ async function listResearchFiles(
       },
     },
     select: {
-      resource: { select: { id: true, sourceId: true, contentRevision: true } },
+      resource: {
+        select: {
+          id: true,
+          sourceId: true,
+          contentRevision: true,
+          displayName: true,
+        },
+      },
     },
     orderBy: { resource: { updatedAt: "desc" } },
   });
@@ -166,13 +269,24 @@ async function listResearchFiles(
         contentRevision: resource.contentRevision,
         folder: slash === -1 ? "" : path.slice(0, slash),
         name: path.slice(slash + 1).replace(/\.(jpg|png)$/, ""),
+        displayName: resource.displayName,
       },
     ];
   });
 }
 
+/** A site picture's place in the capture ("01-red-sneaker" is "01"). */
+function pictureSlot(name: string): string {
+  return name.match(/\d+/)?.[0] ?? name;
+}
+
+function isOwnerPicture(file: ResearchFile): boolean {
+  return file.name.startsWith(CMO_OWNER_FILE_PREFIX);
+}
+
 /**
- * The pictures, one per slot ("01-red-sneaker"): a later capture whose
+ * The pictures: every one the owner gave, newest first, then the site's, one
+ * per slot ("01-red-sneaker"): a later capture whose
  * picture had other alt text saved a second file for the same slot.
  * shortcut: the older file stays in the Project; delete it on recapture if
  * stale pictures confuse members.
@@ -180,21 +294,117 @@ async function listResearchFiles(
 function latestPictures(files: ResearchFile[]): ResearchFile[] {
   const slots = new Map<string, ResearchFile>();
   for (const file of files) {
-    if (file.folder !== "Pictures") continue;
-    const slot = file.name.match(/\d+/)?.[0] ?? file.name;
+    if (file.folder !== "Pictures" || isOwnerPicture(file)) continue;
+    const slot = pictureSlot(file.name);
     if (!slots.has(slot)) slots.set(slot, file);
   }
-  return [...slots.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([, file]) => file);
+  return [
+    ...files.filter(
+      (file) => file.folder === "Pictures" && isOwnerPicture(file),
+    ),
+    ...[...slots.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, file]) => file),
+  ];
 }
 
-/** "01-red-sneaker" reads "red sneaker"; "picture-02" had no alt text. */
-function pictureAlt(name: string): string {
-  return name
+/**
+ * "01-red-sneaker" reads "red sneaker"; "picture-02" had no alt text. The
+ * owner's picture is described by its display name, in any script.
+ */
+function pictureAlt(file: ResearchFile): string {
+  if (isOwnerPicture(file))
+    return (file.displayName ?? "").replace(/\.jpg$/, "").trim();
+  return file.name
     .replace(/^(picture-)?\d+-?/, "")
     .replace(/-/g, " ")
     .trim();
+}
+
+/**
+ * The site's pictures the owner had taken out, as their alt text is written
+ * in a file name: a capture leaves them out. One without alt text cannot be
+ * told from its neighbours and may come back.
+ */
+async function removedPictureWords(projectId: string): Promise<Set<string>> {
+  const links = await prisma.fileProjectLink.findMany({
+    where: {
+      projectId,
+      state: FileMetadataState.REJECTED,
+      resource: {
+        sourceKind: FileSourceKind.DRIVE_UPLOAD,
+        sourceId: { contains: `/${CMO_BRAND_PICTURES_FOLDER}/` },
+      },
+    },
+    select: { resource: { select: { sourceId: true } } },
+  });
+  return new Set(
+    links.flatMap(({ resource }) => {
+      const name = resource.sourceId.split("/").at(-1) ?? "";
+      const words = name.match(/^\d+-(.+)\.jpg$/)?.[1];
+      return words ? [words] : [];
+    }),
+  );
+}
+
+/** A brand picture as the owner's own changes name it. */
+export interface CmoOwnBrandPicture {
+  fileId: string;
+  description: string;
+  fromOwner: boolean;
+}
+
+/** The brand pictures an owner can change (no page or section screenshots) and the logo in use. */
+export async function listCmoChangeablePictures(projectId: string): Promise<{
+  pictures: CmoOwnBrandPicture[];
+  logo: { fileId: string; fromOwner: boolean } | null;
+  /** The version for dark backgrounds, when it stands beside `logo`. */
+  logoOnDark: { fileId: string; fromOwner: boolean } | null;
+}> {
+  const files = await listResearchFiles(projectId);
+  const logos = logoFilesInUse(files);
+  const inUse = (file: typeof logos.src) =>
+    file ? { fileId: file.fileId, fromOwner: isOwnerPicture(file) } : null;
+  return {
+    pictures: latestPictures(files).map((file) => ({
+      fileId: file.fileId,
+      description: pictureAlt(file),
+      fromOwner: isOwnerPicture(file),
+    })),
+    logo: inUse(logos.src ?? logos.srcDark),
+    logoOnDark: logos.src ? inUse(logos.srcDark) : null,
+  };
+}
+
+/**
+ * Every file behind one brand picture: an older capture's file for the same
+ * slot would show again once the newest is gone. Empty when the file is not
+ * one of the Project's brand pictures.
+ */
+export async function cmoBrandPictureFileIds(
+  projectId: string,
+  fileId: string,
+): Promise<string[]> {
+  const pictures = (await listResearchFiles(projectId, "Pictures/")).filter(
+    (file) => file.folder === "Pictures",
+  );
+  const picture = pictures.find((file) => file.fileId === fileId);
+  if (!picture) return [];
+  if (isOwnerPicture(picture)) return [fileId];
+  const slot = pictureSlot(picture.name);
+  return pictures
+    .filter((file) => !isOwnerPicture(file) && pictureSlot(file.name) === slot)
+    .map((file) => file.fileId);
+}
+
+/** The owner's logo files on the Project: all, or one version's (`CMO_OWNER_LOGO_FILES`). */
+export async function cmoOwnerLogoFileIds(
+  projectId: string,
+  prefix: string = CMO_OWNER_FILE_PREFIX,
+): Promise<string[]> {
+  return (await listResearchFiles(projectId, "Logo/"))
+    .filter((file) => file.folder === "Logo" && file.name.startsWith(prefix))
+    .map((file) => file.fileId);
 }
 
 /** Sections Cuso is offered: enough for a month, short enough for his context. */
@@ -215,10 +425,15 @@ const SHOWN_SECTION_KINDS = new Set<SiteSectionKind>([
 export interface CmoBrandPicture {
   fileId: string;
   alt: string;
-  /** A screenshot of a whole page, a crop of one of its sections, or a photo. */
-  kind?: "page" | "section" | "photo";
+  /**
+   * A screenshot of a whole page, a crop of one of its sections, a photo, or
+   * a still of a video the site plays.
+   */
+  kind?: "page" | "section" | "photo" | "video";
   /** A page screenshot's phone shot, for a tall (9:16) picture or video. */
   phoneFileId?: string;
+  /** The same page on a phone, several screens tall, for a video to scroll. */
+  phoneScrollFileId?: string;
   /**
    * A page screenshot's desktop first screen and its best sections, for a
    * feed picture: each piece shows another of them.
@@ -229,6 +444,8 @@ export interface CmoBrandPicture {
    * in the site's pages and their notes, not in his list of brand pictures.
    */
   fromSite?: true;
+  /** The owner gave this picture himself. */
+  fromOwner?: true;
 }
 
 const SOFTWARE_BRAND_RE =
@@ -356,6 +573,9 @@ export async function listCmoBrandPictures(
     ([name, label]): CmoBrandPicture[] => {
       const desktop = pageFile(name);
       const phone = pageFile(`${name}${MOBILE_SUFFIX}`);
+      const phoneScroll = files.find(
+        (file) => file.folder === PHONE_SCROLL_FOLDER && file.name === name,
+      );
       if (!desktop) {
         return phone
           ? [
@@ -373,6 +593,7 @@ export async function listCmoBrandPictures(
           alt: `${label} page screenshot`,
           kind: "page",
           ...(phone ? { phoneFileId: phone.fileId } : {}),
+          ...(phoneScroll ? { phoneScrollFileId: phoneScroll.fileId } : {}),
           wideFileIds: [
             desktop.fileId,
             ...sectionFiles
@@ -402,8 +623,9 @@ export async function listCmoBrandPictures(
     }));
   const photos = latestPictures(files).map((file) => ({
     fileId: file.fileId,
-    alt: pictureAlt(file.name),
+    alt: pictureAlt(file),
     kind: "photo" as const,
+    ...(isOwnerPicture(file) ? { fromOwner: true as const } : {}),
   }));
   const site = await readCmoResearchJson(
     projectId,
@@ -440,6 +662,165 @@ export async function listCmoBrandPictures(
 }
 
 /**
+ * The saved brand pictures a video shows when the website cannot be captured
+ * now: what the owner gave first, then real pages, sections and photos from the
+ * brand's own site, best first, people's portraits left out. A tall video takes a page's phone shot.
+ */
+export function videoFallbackPictureIds(
+  pictures: readonly CmoBrandPicture[],
+  options: { tall: boolean; limit: number },
+): string[] {
+  return [
+    ...pictures.filter((picture) => picture.fromOwner),
+    ...pictures.filter(
+      (picture) =>
+        !picture.fromOwner && !isCmoPeopleOrAvatarPicture({ alt: picture.alt }),
+    ),
+  ]
+    .map((picture) =>
+      options.tall ? (picture.phoneFileId ?? picture.fileId) : picture.fileId,
+    )
+    .slice(0, options.limit);
+}
+
+/** A video saved from the brand's site, and the stills cut from it. */
+export interface CmoBrandVideo {
+  fileId: string;
+  /** Its file name under Videos, extension included. */
+  name: string;
+  title: string;
+  pageUrl: string;
+  contentType: string;
+  durationSec: number | null;
+  width: number | null;
+  height: number | null;
+  /** A JPEG still of the video; null when none could be made. */
+  posterFileId: string | null;
+  /** A second still from later in the video. */
+  frameFileId: string | null;
+}
+
+/** The index's videos joined to their files; one without its file is left out. */
+function indexedVideos(
+  index: BrandIndex | null,
+  files: ResearchFile[],
+): {
+  entry: BrandIndexVideo;
+  file: ResearchFile;
+  poster?: ResearchFile;
+  frame?: ResearchFile;
+}[] {
+  const inFolder = (name: string) =>
+    files.find((file) => file.folder === VIDEO_FOLDER && file.name === name);
+  return (index?.videos ?? []).flatMap((entry) => {
+    const file = inFolder(entry.name);
+    const stem = videoStem(entry.name);
+    return file
+      ? [
+          {
+            entry,
+            file,
+            poster: inFolder(`${stem}${VIDEO_POSTER_SUFFIX}`),
+            frame: inFolder(`${stem}${VIDEO_FRAME_SUFFIX}`),
+          },
+        ]
+      : [];
+  });
+}
+
+/**
+ * The videos the last capture saved from the brand's own pages (product
+ * demos, hero loops), each with its stills, in the order the site shows
+ * them. Empty before a capture kept any, and when its index cannot be read.
+ */
+export async function listCmoBrandVideos(
+  projectId: string,
+): Promise<CmoBrandVideo[]> {
+  const index = await readCmoResearchJson(
+    projectId,
+    INDEX_FILE,
+    brandIndexSchema,
+  ).catch(() => null);
+  if (!index?.data.videos?.length) return [];
+  const files = await listResearchFiles(projectId, `${VIDEO_FOLDER}/`);
+  return indexedVideos(index.data, files).map(
+    ({ entry, file, poster, frame }) => ({
+      fileId: file.fileId,
+      name: entry.name,
+      title: entry.title,
+      pageUrl: entry.pageUrl,
+      contentType: entry.contentType,
+      durationSec: entry.durationSec,
+      width: entry.width,
+      height: entry.height,
+      posterFileId: poster?.fileId ?? null,
+      frameFileId: frame?.fileId ?? null,
+    }),
+  );
+}
+
+/**
+ * Each video's first still as a brand picture, named by the video's title: a
+ * short shows it as it is, like a photo from the site.
+ */
+export function cmoBrandVideoStills(
+  videos: readonly CmoBrandVideo[],
+): CmoBrandPicture[] {
+  return videos.flatMap((video) =>
+    video.posterFileId
+      ? [
+          {
+            fileId: video.posterFileId,
+            alt: video.title || "Product video on the site",
+            kind: "video" as const,
+          },
+        ]
+      : [],
+  );
+}
+
+/** The logo file in use for each version: the owner's when he gave one, else the site's. */
+function logoFilesInUse(files: ResearchFile[]): {
+  src?: ResearchFile;
+  srcDark?: ResearchFile;
+  mark?: ResearchFile;
+} {
+  const find = (name: string) =>
+    files.find((file) => file.folder === "Logo" && file.name === name);
+  const owner = (prefix: string) =>
+    files.find(
+      (file) => file.folder === "Logo" && file.name.startsWith(prefix),
+    );
+  const src = owner(CMO_OWNER_LOGO_FILES.src);
+  const srcDark = owner(CMO_OWNER_LOGO_FILES.srcDark);
+  if (src || srcDark) return { src, srcDark };
+  return {
+    src: find(CMO_BRAND_LOGO_FILES.src),
+    srcDark: find(CMO_BRAND_LOGO_FILES.srcDark),
+    mark: find(CMO_BRAND_LOGO_FILES.mark),
+  };
+}
+
+/** Which logo files the Project has, without downloading them. */
+export async function readCmoBrandLogoMetadata(projectId: string): Promise<{
+  hasLogo: boolean;
+  hasDarkLogo: boolean;
+  fileId: string | null;
+  darkFileId: string | null;
+}> {
+  const { src: srcFile, srcDark: darkFile } = logoFilesInUse(
+    await listResearchFiles(projectId, "Logo/"),
+  );
+  const darkFileId = darkFile?.fileId ?? null;
+  return {
+    hasLogo: Boolean(srcFile ?? darkFile),
+    hasDarkLogo: Boolean(darkFile),
+    fileId: srcFile?.fileId ?? darkFileId,
+    darkFileId,
+  };
+}
+
+/**
  * The brand's full logo from the Project's files, and its version for a dark
  * background: what goes onto a picture. Null where research saved none.
  */
@@ -451,13 +832,8 @@ export async function readCmoBrandLogo(projectId: string): Promise<{
   /** The dark-background logo's Project file, when research saved one. */
   darkFileId?: string | null;
 }> {
-  const files = await listResearchFiles(projectId);
-  const find = (name: string) =>
-    files.find(
-      (candidate) => candidate.folder === "Logo" && candidate.name === name,
-    );
-  const bytes = async (name: string) => {
-    const file = find(name);
+  const { src, srcDark } = logoFilesInUse(await listResearchFiles(projectId));
+  const bytes = async (file: ResearchFile | undefined) => {
     if (!file) return null;
     try {
       // Our own Blob store: its bot check refuses the SSRF-safe fetch.
@@ -469,17 +845,13 @@ export async function readCmoBrandLogo(projectId: string): Promise<{
       return null;
     }
   };
-  const logo = await bytes(CMO_BRAND_LOGO_FILES.src);
-  const dark = await bytes(CMO_BRAND_LOGO_FILES.srcDark);
-  const darkFileId = dark
-    ? (find(CMO_BRAND_LOGO_FILES.srcDark)?.fileId ?? null)
-    : null;
+  const logo = await bytes(src);
+  const dark = await bytes(srcDark);
+  const darkFileId = dark ? (srcDark?.fileId ?? null) : null;
   return {
     logo,
     dark,
-    fileId: logo
-      ? (find(CMO_BRAND_LOGO_FILES.src)?.fileId ?? null)
-      : darkFileId,
+    fileId: logo ? (src?.fileId ?? null) : darkFileId,
     darkFileId,
   };
 }
@@ -614,9 +986,23 @@ async function readCachedSiteIndex(blob: {
 type ResearchBlobs = Map<string, { url: string; uploadedAt: Date }>;
 const RESEARCH_BLOB_CACHE_MS = 30_000;
 const RESEARCH_BLOB_CACHE_SIZE = 200;
+const RESEARCH_BLOB_REDIS_TIMEOUT_MS = 50;
+const researchBlobSnapshotSchema = z.object({
+  expiresAt: z.number(),
+  blobs: z.array(
+    z.tuple([
+      z.string(),
+      z.object({ url: z.string(), uploadedAt: z.iso.datetime() }),
+    ]),
+  ),
+});
 const researchBlobCache = new Map<
   string,
-  { revision: string; expiresAt: number; blobs: Promise<ResearchBlobs> }
+  {
+    revision: string;
+    expiry: { expiresAt: number };
+    blobs: Promise<ResearchBlobs>;
+  }
 >();
 
 async function listResearchBlobs(prefix: string): Promise<ResearchBlobs> {
@@ -624,9 +1010,63 @@ async function listResearchBlobs(prefix: string): Promise<ResearchBlobs> {
   let cursor: string | undefined;
   do {
     const page = await list({ prefix, cursor });
-    for (const blob of page.blobs) blobs.set(blob.pathname, blob);
+    for (const { pathname, url, uploadedAt } of page.blobs) {
+      blobs.set(pathname, { url, uploadedAt });
+    }
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
+  return blobs;
+}
+
+async function loadResearchBlobs(
+  projectId: string,
+  prefix: string,
+  revision: string,
+  entry: { expiresAt: number },
+): Promise<ResearchBlobs> {
+  const redis = getRedisClient();
+  if (!redis) return listResearchBlobs(prefix);
+
+  const hash = createHash("sha256")
+    .update(JSON.stringify([getEnv().BLOB_READ_WRITE_TOKEN, revision]))
+    .digest("hex");
+  const key = `cmo:brand-research:blobs:${projectId}:${hash}`;
+  const raw = await pTimeout(redis.get(key), {
+    milliseconds: RESEARCH_BLOB_REDIS_TIMEOUT_MS,
+  }).catch(() => undefined);
+  if (raw) {
+    try {
+      const snapshot = researchBlobSnapshotSchema.parse(JSON.parse(raw));
+      if (snapshot.expiresAt > Date.now()) {
+        entry.expiresAt = snapshot.expiresAt;
+        return new Map(
+          snapshot.blobs.map(([pathname, blob]) => [
+            pathname,
+            { url: blob.url, uploadedAt: new Date(blob.uploadedAt) },
+          ]),
+        );
+      }
+    } catch {
+      // Rebuild an unreadable snapshot from Blob.
+    }
+  }
+
+  const blobs = await listResearchBlobs(prefix);
+  const remainingMs = entry.expiresAt - Date.now();
+  if (raw !== undefined && remainingMs > 0) {
+    waitUntil(
+      pTimeout(
+        redis.set(
+          key,
+          JSON.stringify({ expiresAt: entry.expiresAt, blobs: [...blobs] }),
+          "PX",
+          remainingMs,
+          "NX",
+        ),
+        { milliseconds: RESEARCH_BLOB_REDIS_TIMEOUT_MS },
+      ).catch(() => null),
+    );
+  }
   return blobs;
 }
 
@@ -646,22 +1086,25 @@ function readResearchBlobs(
   );
   const now = Date.now();
   const cached = researchBlobCache.get(projectId);
-  if (cached?.revision === revision && cached.expiresAt > now) {
+  if (cached?.revision === revision && cached.expiry.expiresAt > now) {
     return cached.blobs;
   }
-  const blobs = listResearchBlobs(prefix).catch((error) => {
-    if (researchBlobCache.get(projectId)?.blobs === blobs) {
-      researchBlobCache.delete(projectId);
-    }
-    throw error;
-  });
+  const expiry = { expiresAt: now + RESEARCH_BLOB_CACHE_MS };
+  const blobs = loadResearchBlobs(projectId, prefix, revision, expiry).catch(
+    (error) => {
+      if (researchBlobCache.get(projectId)?.blobs === blobs) {
+        researchBlobCache.delete(projectId);
+      }
+      throw error;
+    },
+  );
   if (researchBlobCache.size >= RESEARCH_BLOB_CACHE_SIZE) {
     const oldest = researchBlobCache.keys().next().value;
     if (oldest !== undefined) researchBlobCache.delete(oldest);
   }
   researchBlobCache.set(projectId, {
     revision,
-    expiresAt: now + RESEARCH_BLOB_CACHE_MS,
+    expiry,
     blobs,
   });
   return blobs;
@@ -782,14 +1225,28 @@ export async function cmoBrandMedia(input: {
   });
   const pictures = latestPictures(files).flatMap((file) => {
     const saved = shown(file);
-    return saved ? [{ ...saved, alt: pictureAlt(file.name) }] : [];
+    return saved ? [{ ...saved, alt: pictureAlt(file) }] : [];
   });
-  const logoFile = (name: string) => {
-    const file = files.find(
-      (candidate) => candidate.folder === "Logo" && candidate.name === name,
-    );
-    return (file && shown(file)) ?? null;
-  };
+  const videos = indexedVideos(index, files).flatMap(
+    ({ entry, file, poster }) => {
+      const saved = shown(file);
+      return saved
+        ? [
+            {
+              ...saved,
+              title: entry.title,
+              pageUrl: entry.pageUrl,
+              contentType: entry.contentType,
+              durationSec: entry.durationSec,
+              poster: (poster && shown(poster)) ?? null,
+            },
+          ]
+        : [];
+    },
+  );
+  const logos = logoFilesInUse(files);
+  const logoFile = (file: ResearchFile | undefined) =>
+    (file && shown(file)) ?? null;
   const siteShot = (name: string) => {
     const file = files.find(
       (candidate) => candidate.folder === "Site" && candidate.name === name,
@@ -804,10 +1261,11 @@ export async function cmoBrandMedia(input: {
     sections,
     competitors,
     pictures,
+    ...(videos.length > 0 ? { videos } : {}),
     logos: {
-      logo: logoFile(CMO_BRAND_LOGO_FILES.src),
-      dark: logoFile(CMO_BRAND_LOGO_FILES.srcDark),
-      mark: logoFile(CMO_BRAND_LOGO_FILES.mark),
+      logo: logoFile(logos.src),
+      dark: logoFile(logos.srcDark),
+      mark: logoFile(logos.mark),
     },
     ...(siteIndex && siteIndex.pages.length > 0
       ? {
@@ -953,15 +1411,20 @@ async function inBatches<T, R>(
   return results;
 }
 
+/** The slug of words without a Latin letter or digit. */
+const NO_SLUG = "page";
+
 export function cmoFileSlug(text: string): string {
   return (
     text
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
-      .slice(0, 60) || "page"
+      .slice(0, 60) || NO_SLUG
   );
 }
+
+const PICTURE_DOWNLOAD_TIMEOUT_MS = 15_000;
 
 async function downloadPicture(
   image: SiteImage,
@@ -969,6 +1432,7 @@ async function downloadPicture(
   try {
     const response = await ssrfSafeFetch(image.url, {
       maxResponseBytes: MAX_PICTURE_BYTES,
+      signal: AbortSignal.timeout(PICTURE_DOWNLOAD_TIMEOUT_MS),
     });
     const contentType = (response.headers.get("content-type") ?? "")
       .split(";")[0]
@@ -1016,6 +1480,162 @@ async function asJpeg(
   } finally {
     await page.close().catch(() => undefined);
   }
+}
+
+const MAX_SITE_VIDEOS = 8;
+/** A response past this is refused before and while it is read, never buffered. */
+const MAX_SITE_VIDEO_BYTES = 50 * 1024 * 1024;
+const VIDEO_DOWNLOAD_TIMEOUT_MS = 20_000;
+/** No video is started after this; the pages and pictures are saved by then. */
+const VIDEO_BUDGET_MS = 45_000;
+/** What a CDN calls a file it does not know: the bytes decide. */
+const UNTYPED = new Set([
+  "",
+  "application/octet-stream",
+  "binary/octet-stream",
+]);
+
+/** Why a video on the site was not kept. */
+type VideoRefusal =
+  | "unreachable"
+  | "status"
+  | "content_type"
+  | "too_large"
+  | "unusable";
+
+/**
+ * Downloads one video file through the SSRF-safe fetch, which refuses a
+ * response whose Content-Length or streamed body passes the byte cap. Only an
+ * MP4, WebM or QuickTime file is kept, and its bytes say which: the type a
+ * server declares is never taken for what the file is.
+ */
+async function downloadSiteVideo(
+  video: SiteVideo,
+): Promise<{ body: Buffer; contentType: SiteVideoType } | VideoRefusal> {
+  try {
+    const response = await ssrfSafeFetch(video.url, {
+      maxResponseBytes: MAX_SITE_VIDEO_BYTES,
+      signal: AbortSignal.timeout(VIDEO_DOWNLOAD_TIMEOUT_MS),
+    });
+    if (!response.ok) return "status";
+    const declared = (response.headers.get("content-type") ?? "")
+      .split(";")[0]
+      ?.trim()
+      .toLowerCase();
+    if (!UNTYPED.has(declared ?? "") && !isSiteVideoType(declared))
+      return "content_type";
+    const body = Buffer.from(await response.arrayBuffer());
+    const sniffed = sniffSiteVideoType(body);
+    return sniffed ? { body, contentType: sniffed } : "content_type";
+  } catch (error) {
+    return error instanceof Error && /maxResponseBytes/.test(error.message)
+      ? "too_large"
+      : "unreachable";
+  }
+}
+
+function isSiteVideoType(type: string | undefined): type is SiteVideoType {
+  return type !== undefined && Object.hasOwn(SITE_VIDEO_EXTENSIONS, type);
+}
+
+/** The video's own poster picture as a JPEG; null when it has none or it fails. */
+async function downloadPoster(video: SiteVideo): Promise<Buffer | null> {
+  if (!video.posterUrl) return null;
+  const picture = await downloadPicture({
+    url: video.posterUrl,
+    width: 0,
+    height: 0,
+    alt: "",
+  });
+  if (!picture) return null;
+  const { default: sharp } = await import("sharp");
+  return sharp(picture.body)
+    .flatten({ background: "#fff" })
+    .jpeg({ quality: 88 })
+    .toBuffer()
+    .catch(() => null);
+}
+
+/**
+ * Saves the videos the brand's pages play under "Brand research/Videos", one
+ * at a time so a single file is in memory: each video, a still of it
+ * ("-poster", cut a fifth of the way in, or the page's own poster when ffmpeg
+ * is not there) and a second still ("-frame2"). A video that cannot be
+ * fetched, is not a video file, is too large or does not decode is left out
+ * and counted; it never ends the capture.
+ */
+async function saveSiteVideos(
+  drive: CusoDrive,
+  found: SiteVideo[],
+  failures: SaveFailure[],
+): Promise<{ saved: BrandIndexVideo[]; refused: VideoRefusal[] }> {
+  const folder = `${CMO_BRAND_MEDIA_FOLDER}/${VIDEO_FOLDER}`;
+  const deadline = Date.now() + VIDEO_BUDGET_MS;
+  const saved: BrandIndexVideo[] = [];
+  const refused: VideoRefusal[] = [];
+  const seen = new Set<string>();
+  const videos = found
+    .filter((video) => {
+      const key = video.url.split(/[?#]/)[0] ?? video.url;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, MAX_SITE_VIDEOS);
+  for (const video of videos) {
+    if (Date.now() >= deadline) break;
+    const download = await downloadSiteVideo(video);
+    if (typeof download === "string") {
+      refused.push(download);
+      continue;
+    }
+    const extension = SITE_VIDEO_EXTENSIONS[download.contentType];
+    const probe = await probeSiteVideo(download.body, extension).catch(
+      (error: unknown) =>
+        error instanceof UnusableSiteVideoError ? ("unusable" as const) : null,
+    );
+    if (probe === "unusable") {
+      refused.push(probe);
+      continue;
+    }
+    const title = (video.title ?? video.alt ?? "").trim();
+    const slot = String(saved.length + 1).padStart(2, "0");
+    const stem = title ? `${slot}-${cmoFileSlug(title)}` : `video-${slot}`;
+    const name = `${stem}.${extension}`;
+    const fileId = await saveCmoResearchFile(
+      drive,
+      { folder, filename: name },
+      download.body,
+      download.contentType,
+      failures,
+    );
+    if (!fileId) continue;
+    const poster = probe?.poster ?? (await downloadPoster(video));
+    for (const [suffix, still] of [
+      [VIDEO_POSTER_SUFFIX, poster],
+      [VIDEO_FRAME_SUFFIX, probe?.frame ?? null],
+    ] as const) {
+      if (!still) continue;
+      await saveCmoResearchFile(
+        drive,
+        { folder, filename: `${stem}${suffix}.jpg` },
+        still,
+        "image/jpeg",
+        failures,
+      );
+    }
+    saved.push({
+      name,
+      title,
+      pageUrl: video.pageUrl,
+      contentType: download.contentType,
+      durationSec: probe?.durationSeconds ?? video.durationSec ?? null,
+      width: probe?.width ?? video.width ?? null,
+      height: probe?.height ?? video.height ?? null,
+      hasAudio: probe?.hasAudio ?? null,
+    });
+  }
+  return { saved, refused };
 }
 
 const RECAPTURE_AFTER_MS = 10 * 60_000;
@@ -1080,6 +1700,20 @@ function saveShot(
   );
 }
 
+const HOMEPAGE_CAPTURE_TIMEOUT_MS = 120_000;
+/** Past its budget, a crawl's page in flight gets this long to finish. */
+const CRAWL_GRACE_MS = 15_000;
+
+/**
+ * The crawl's whole budget, its wait for the instance's browser included:
+ * the browser closes this long after the deadline its loop already checks.
+ */
+export function crawlSignal(deadline: number): AbortSignal {
+  return AbortSignal.timeout(
+    Math.max(0, deadline - Date.now()) + CRAWL_GRACE_MS,
+  );
+}
+
 /**
  * The homepage, on a desktop and on a phone, the moment Cuso is hired: it
  * needs nothing from research, so the Brand Brain opens with it. Each shot is
@@ -1092,25 +1726,29 @@ export async function captureCmoHomepage(
   if (!drive) return;
   const home = new URL("/", cuso.websiteUrl).href;
   if (!(await readRobots(home)).allows("/")) return;
-  await withBrowser(async (browser: Browser) => {
-    await Promise.all([
-      capturePage(browser, home).then(
-        (capture) =>
-          capture &&
-          saveShot(drive, CMO_BRAND_MEDIA_FOLDER, "home", capture.screenshot),
-      ),
-      capturePage(browser, home, MOBILE).then(
-        (capture) =>
-          capture &&
-          saveShot(
-            drive,
-            CMO_BRAND_MEDIA_FOLDER,
-            "home-mobile",
-            capture.screenshot,
-          ),
-      ),
-    ]);
-  });
+  await withBrowser(
+    async (browser: Browser) => {
+      await Promise.all([
+        capturePage(browser, home).then(
+          (capture) =>
+            capture &&
+            saveShot(drive, CMO_BRAND_MEDIA_FOLDER, "home", capture.screenshot),
+        ),
+        capturePage(browser, home, MOBILE).then(
+          (capture) =>
+            capture &&
+            saveShot(
+              drive,
+              CMO_BRAND_MEDIA_FOLDER,
+              "home-mobile",
+              capture.screenshot,
+            ),
+        ),
+      ]);
+      // Bounds the wait for the instance's one browser as well as the shots.
+    },
+    { signal: AbortSignal.timeout(HOMEPAGE_CAPTURE_TIMEOUT_MS) },
+  );
   nudgeFileIndexing();
 }
 
@@ -1148,8 +1786,11 @@ export async function scheduleMissingCmoBrandIndex(
           updatedAt: { gte: new Date(now.getTime() - RETRY_INDEX_AFTER_MS) },
           resource: {
             sourceId: { contains: `/${CMO_BRAND_MEDIA_FOLDER}/` },
-            // The site's pages are read on their own rhythm.
-            NOT: { sourceId: { contains: `/${CMO_BRAND_SITE_FOLDER}/` } },
+            NOT: [
+              // The site's pages are read on their own rhythm.
+              { sourceId: { contains: `/${CMO_BRAND_SITE_FOLDER}/` } },
+              ...NOT_OWNER_FILES,
+            ],
           },
         },
       ],
@@ -1227,6 +1868,7 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
           })),
           { sourceId: { contains: `/${CMO_BRAND_LOGO_FOLDER}/` } },
           { sourceId: { contains: `/${CMO_BRAND_SITE_FOLDER}/` } },
+          ...NOT_OWNER_FILES,
         ],
       },
     },
@@ -1243,7 +1885,10 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
   const hasLogo = await prisma.fileProjectLink.findFirst({
     where: {
       projectId: cuso.projectId,
-      resource: { sourceId: { contains: `/${CMO_BRAND_LOGO_FOLDER}/` } },
+      resource: {
+        sourceId: { contains: `/${CMO_BRAND_LOGO_FOLDER}/` },
+        NOT: NOT_OWNER_FILES,
+      },
     },
     select: { id: true },
   });
@@ -1313,106 +1958,135 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
   let ownPagesMissed = 0;
   let stopped = false;
   try {
-    const media = await withBrowser(async (browser: Browser) => {
-      step = "home";
-      const home = robots.allows("/")
-        ? await capturePage(browser, site.href, {
+    const media = await withBrowser(
+      async (browser: Browser) => {
+        step = "home";
+        const home = robots.allows("/")
+          ? await capturePage(browser, site.href, {
+              ...DESKTOP,
+              fullScreens: FULL_PAGE_SCREENS,
+              sections: HOME_SECTIONS,
+            })
+          : null;
+        if (home) await saveOwnPage("Home", home);
+        else if (robots.allows("/")) ownPagesMissed += 1;
+        step = "pages";
+        // The site's own header and footer say which pages matter; its sitemap
+        // fills in what they leave out.
+        const found = home
+          ? [
+              ...home.links.map((link) => link.url),
+              ...(await readSitemapPages(site.origin, robots)),
+            ]
+          : [];
+        const ownPages = cmoOwnPages(cuso.websiteUrl, brain.data, found)
+          .slice(1)
+          .filter((page) => robots.allows(new URL(page.url).pathname));
+        const rest = await inBatches(ownPages, async (page) => {
+          if (!inTime()) return null;
+          const capture = await capturePage(browser, page.url, {
             ...DESKTOP,
             fullScreens: FULL_PAGE_SCREENS,
-            sections: HOME_SECTIONS,
-          })
-        : null;
-      if (home) await saveOwnPage("Home", home);
-      else if (robots.allows("/")) ownPagesMissed += 1;
-      step = "pages";
-      // The site's own header and footer say which pages matter; its sitemap
-      // fills in what they leave out.
-      const found = home
-        ? [
-            ...home.links.map((link) => link.url),
-            ...(await readSitemapPages(site.origin, robots)),
-          ]
-        : [];
-      const ownPages = cmoOwnPages(cuso.websiteUrl, brain.data, found)
-        .slice(1)
-        .filter((page) => robots.allows(new URL(page.url).pathname));
-      const rest = await inBatches(ownPages, async (page) => {
-        if (!inTime()) return null;
-        const capture = await capturePage(browser, page.url, {
-          ...DESKTOP,
-          fullScreens: FULL_PAGE_SCREENS,
-          sections: PAGE_SECTIONS,
+            sections: PAGE_SECTIONS,
+          });
+          if (!capture) ownPagesMissed += 1;
+          return capture && (await saveOwnPage(page.label, capture))
+            ? { label: page.label, capture }
+            : null;
         });
-        if (!capture) ownPagesMissed += 1;
-        return capture && (await saveOwnPage(page.label, capture))
-          ? { label: page.label, capture }
-          : null;
-      });
-      const own = [
-        ...(home ? [{ label: "Home", capture: home }] : []),
-        ...rest.filter(
-          (entry): entry is { label: string; capture: PageCapture } =>
-            entry !== null,
-        ),
-      ];
-      step = "phones";
-      await inBatches(index.pages, async (page) => {
-        if (!inTime()) return;
-        const phone = await capturePage(browser, page.url, MOBILE);
-        if (phone) {
-          await saveShot(
-            drive,
-            CMO_BRAND_MEDIA_FOLDER,
-            `${page.name}${MOBILE_SUFFIX}`,
-            phone.screenshot,
-            failures,
-          );
-        }
-      });
-      step = "competitors";
-      await inBatches(competitorPages, async (page) => {
-        if (!inTime() || !(await readRobots(page.url)).allows("/")) return;
-        const capture = await capturePage(browser, page.url);
-        if (capture) {
-          await saveShot(
-            drive,
-            `${CMO_BRAND_MEDIA_FOLDER}/Competitors`,
-            page.name,
-            capture.screenshot,
-            failures,
-          );
-        }
-      });
-      step = "pictures";
-      const seen = new Set<string>();
-      const candidates = own
-        .flatMap(({ label, capture }) =>
-          (capture.images ?? []).filter(
-            (image) =>
-              !isCmoPeopleOrAvatarPicture({
-                alt: image.alt,
-                url: image.url,
-                pageLabel: label,
-              }),
+        const own = [
+          ...(home ? [{ label: "Home", capture: home }] : []),
+          ...rest.filter(
+            (entry): entry is { label: string; capture: PageCapture } =>
+              entry !== null,
           ),
-        )
-        .filter((image) => {
-          const key = image.url.split("?")[0] ?? image.url;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        })
-        .slice(0, MAX_PICTURES);
-      const pictures: { image: SiteImage; body: Buffer }[] = [];
-      for (const image of candidates) {
-        const picture = await downloadPicture(image);
-        const body = picture ? await asJpeg(browser, picture) : null;
-        if (body) pictures.push({ image, body });
-      }
-      return { pictures };
-    });
+        ];
+        step = "phones";
+        await inBatches(index.pages, async (page) => {
+          if (!inTime()) return;
+          const phone = await capturePage(browser, page.url, {
+            ...MOBILE,
+            scale: PHONE_SCALE,
+            fullScreens: PHONE_SCROLL_SCREENS,
+          });
+          if (phone && !(await isBlankShot(phone.screenshot))) {
+            await saveShot(
+              drive,
+              CMO_BRAND_MEDIA_FOLDER,
+              `${page.name}${MOBILE_SUFFIX}`,
+              phone.screenshot,
+              failures,
+            );
+            if (phone.fullPage) {
+              await saveShot(
+                drive,
+                `${CMO_BRAND_MEDIA_FOLDER}/${PHONE_SCROLL_FOLDER}`,
+                page.name,
+                phone.fullPage,
+                failures,
+              );
+            }
+          }
+        });
+        step = "competitors";
+        await inBatches(competitorPages, async (page) => {
+          if (!inTime() || !(await readRobots(page.url)).allows("/")) return;
+          const capture = await capturePage(browser, page.url);
+          if (capture) {
+            await saveShot(
+              drive,
+              `${CMO_BRAND_MEDIA_FOLDER}/Competitors`,
+              page.name,
+              capture.screenshot,
+              failures,
+            );
+          }
+        });
+        step = "pictures";
+        const seen = new Set<string>();
+        const candidates = own
+          .flatMap(({ label, capture }) =>
+            (capture.images ?? []).filter(
+              (image) =>
+                !isCmoPeopleOrAvatarPicture({
+                  alt: image.alt,
+                  url: image.url,
+                  pageLabel: label,
+                }),
+            ),
+          )
+          .filter((image) => {
+            const key = image.url.split("?")[0] ?? image.url;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })
+          .slice(0, MAX_PICTURES);
+        const pictures: { image: SiteImage; body: Buffer }[] = [];
+        for (const image of candidates) {
+          const picture = await downloadPicture(image);
+          const body = picture ? await asJpeg(browser, picture) : null;
+          if (body) pictures.push({ image, body });
+        }
+        return {
+          pictures,
+          videos: own.flatMap(({ capture }) => capture.videos ?? []),
+        };
+      },
+      { signal: crawlSignal(deadline) },
+    );
     step = "save pictures";
+    const removed = await removedPictureWords(cuso.projectId);
+    const slugs = media.pictures.map(({ image }) =>
+      image.alt.trim() ? cmoFileSlug(image.alt) : NO_SLUG,
+    );
+    // Words several pictures share, or that did not survive as a slug, cannot
+    // tell which one the owner had taken out: such a picture may come back.
+    const namesOne = (slug: string) =>
+      slug !== NO_SLUG && slugs.indexOf(slug) === slugs.lastIndexOf(slug);
     for (const [index, { image, body }] of media.pictures.entries()) {
+      const words = slugs[index] ?? NO_SLUG;
+      if (removed.has(words) && namesOne(words)) continue;
       const slot = String(index + 1).padStart(2, "0");
       // The alt text names the picture, so Cuso finds a product's photo.
       const filename = image.alt.trim()
@@ -1420,10 +2094,33 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
         : `picture-${slot}.jpg`;
       await saveCmoResearchFile(
         drive,
-        { folder: `${CMO_BRAND_MEDIA_FOLDER}/Pictures`, filename },
+        { folder: CMO_BRAND_PICTURES_FOLDER, filename },
         body,
         "image/jpeg",
         failures,
+      );
+    }
+    step = "videos";
+    // After the browser closed: a video and Chromium never share the memory.
+    const videos = await saveSiteVideos(drive, media.videos, failures);
+    index.videos = videos.saved;
+    if (videos.refused.length > 0) {
+      emitCoreWarning(
+        {
+          operation: "cmo_brand_media",
+          sokoBot: { id: sokoBotId },
+          brandMedia: {
+            step,
+            videosSaved: videos.saved.length,
+            videosRefused: videos.refused.length,
+            refusal: videos.refused[0],
+          },
+        },
+        {
+          message: "Some of the site's videos were not kept",
+          why: "A video did not download, was not a video file, passed the size cap or did not decode",
+          fix: "The capture kept everything else. brandMedia.refusal names the first reason: unreachable, status, content_type, too_large or unusable.",
+        },
       );
     }
   } catch (error) {

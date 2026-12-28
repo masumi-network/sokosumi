@@ -12,7 +12,7 @@
     var value = 1.0
   }
 
-  /// Row 10d: the renderer behind web's policy. No window: it draws into a bitmap of its own.
+  /// The renderer behind web's policy. No window: it draws into a bitmap of its own.
   struct MermaidRendererTests {
     private static func accepted(_ source: String) -> SokosumiChat.MermaidDiagram {
       SokosumiChat.MermaidDiagram(source: source, complete: true, overLimit: false)
@@ -95,7 +95,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 10d: the figure in a message body. Words and controls come from the hosted view's accessibility nodes.
+    /// The figure in a message body. Words and controls come from the hosted view's accessibility nodes.
     @MainActor struct MermaidFigureTests {
       private static let accepted = "flowchart TD\n  A[Start] --> B{Ready?}\n  B -->|yes| C(Ship it)\n  B -- not yet --> D[[Wait]]"
 

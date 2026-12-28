@@ -5,7 +5,7 @@ import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import {
-  adminSearchQuerySchema,
+  adminUserSearchQuerySchema,
   adminUserSearchResponseSchema,
 } from "@/schemas/admin.schema";
 
@@ -15,10 +15,11 @@ const route = createRoute({
   method: "get",
   path: "/users",
   operationId: "searchAdminUsers",
-  description: "Search users by name or email (admin only).",
+  description:
+    "Search users by name or email, in one organization when `organizationId` is given (admin only).",
   tags: ["Admin"],
   request: {
-    query: adminSearchQuerySchema,
+    query: adminUserSearchQuerySchema,
   },
   responses: {
     200: jsonSuccessResponse(
@@ -41,7 +42,7 @@ const route = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    const { query } = c.req.valid("query");
+    const { query, organizationId } = c.req.valid("query");
     const trimmed = (query ?? "").trim();
     if (!trimmed) {
       return ok(c, adminUserSearchResponseSchema.parse([]));
@@ -49,6 +50,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     const users = await prisma.user.findMany({
       where: {
+        ...(organizationId ? { members: { some: { organizationId } } } : {}),
         OR: [
           { name: { contains: trimmed, mode: "insensitive" } },
           { email: { contains: trimmed, mode: "insensitive" } },

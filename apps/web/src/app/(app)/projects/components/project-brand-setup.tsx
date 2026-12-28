@@ -31,13 +31,11 @@ interface ProjectBrandSetupProps {
   projectId: string;
   projectName: string;
   websiteUrl: string;
-  onReadyLogo?: (logoUrl: string | null) => void;
   onBrandChange?: (brand: ProjectBrandChange) => void;
 }
 
 export function ProjectBrandSetup(props: ProjectBrandSetupProps) {
-  const { projectId, projectName, websiteUrl, onReadyLogo, onBrandChange } =
-    props;
+  const { projectId, projectName, websiteUrl, onBrandChange } = props;
   const t = useTranslations("App.Projects.Wizard.brand");
   const viewerId = useSession().data?.user.id;
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -57,7 +55,6 @@ export function ProjectBrandSetup(props: ProjectBrandSetupProps) {
         });
         const nextLogo = result.ok ? (result.value.url ?? null) : null;
         setLogoUrl(nextLogo);
-        onReadyLogo?.(nextLogo);
         onBrandChange?.({ logo: nextLogo });
         if (nextLogo) {
           const updateResult = await updateProject({
