@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // The sidebar and mobile chrome call useSession. The real better-auth session
@@ -49,6 +49,8 @@ vi.mock("@/hooks/use-mobile", () => ({
 }));
 
 import { AppShellLoadingFrame } from "@/app/components/app-shell-loading-frame";
+import { YouPageClient } from "@/app/you/components/you-page.client";
+import { GlobalModalsContextProvider } from "@/components/modals/global-modals-context";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { useAccountNotice } from "@/contexts/account-notice-provider";
 import { useNotifications } from "@/contexts/notification-provider";
@@ -93,6 +95,54 @@ describe("AppShellLoadingFrame Instant Nav page children", () => {
     expect(screen.getByTestId("instant-nav-page-probe")).toHaveTextContent(
       "notice-null:0:true",
     );
+  });
+
+  it("renders the Menu page with a switcher placeholder until the switcher's provider streams in", () => {
+    render(
+      <GlobalModalsContextProvider>
+        <TestQueryProvider>
+          <SidebarProvider defaultOpen>
+            <AppShellLoadingFrame>
+              <YouPageClient
+                sessionUser={{
+                  id: "user_1",
+                  name: "Test User",
+                  email: "test@example.com",
+                  emailVerified: true,
+                  image: null,
+                  createdAt: "2026-01-01T00:00:00.000Z",
+                  updatedAt: "2026-01-01T00:00:00.000Z",
+                  termsAccepted: true,
+                  marketingOptIn: false,
+                }}
+                planName="Pro"
+                totalCredits={100}
+                extraCredits={0}
+                creditUsage={null}
+                subscriptionPeriodEndMs={null}
+                currentTimestampMs={1_700_000_000_000}
+                lowCreditsThreshold={100}
+                buyCreditsLabel="getMoreCredits"
+                buyCreditsPath="/billing?tab=credits"
+                adminSettingsChrome={{
+                  adminMenuEnabled: false,
+                  members: [],
+                  activeOrganizationId: null,
+                  showDeveloperVendors: false,
+                }}
+              />
+            </AppShellLoadingFrame>
+          </SidebarProvider>
+        </TestQueryProvider>
+      </GlobalModalsContextProvider>,
+    );
+
+    const menu = within(screen.getByTestId("you-page"));
+    // As tall as the loaded row, so the page does not jump.
+    expect(menu.getByTestId("workspace-switcher-chrome-skeleton")).toHaveClass(
+      "h-11",
+    );
+    expect(menu.queryByTestId("workspace-switcher-chrome")).toBeNull();
   });
 });
 

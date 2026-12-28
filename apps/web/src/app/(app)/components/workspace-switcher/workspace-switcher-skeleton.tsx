@@ -34,6 +34,12 @@ interface WorkspaceSwitcherPlacementProps {
 export const WORKSPACE_SWITCHER_ROW_CLASS =
   "flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-md text-sm md:gap-2 md:px-2";
 
+/** The Menu page's row, as tall as the rows under it. */
+export const WORKSPACE_SWITCHER_MENU_ROW_CLASS = cn(
+  WORKSPACE_SWITCHER_ROW_CLASS,
+  "h-11 w-full gap-2 rounded-none px-3",
+);
+
 export const WORKSPACE_SWITCHER_AVATAR_CLASS = "size-4 shrink-0 md:size-5";
 
 /** Shortened with "…" in the sidebar; read out but not shown on a phone. */
@@ -92,7 +98,9 @@ export function WorkspaceSwitcherSkeleton({
   return (
     <div
       className={cn(
-        WORKSPACE_SWITCHER_ROW_CLASS,
+        placement === "menu"
+          ? WORKSPACE_SWITCHER_MENU_ROW_CLASS
+          : WORKSPACE_SWITCHER_ROW_CLASS,
         placement !== "sidebar" && "w-full",
       )}
       aria-hidden

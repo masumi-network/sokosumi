@@ -27,6 +27,7 @@ import {
 } from "./workspace-switcher.client";
 import {
   WORKSPACE_SWITCHER_AVATAR_CLASS,
+  WORKSPACE_SWITCHER_MENU_ROW_CLASS,
   WORKSPACE_SWITCHER_NAME_CLASS,
   WORKSPACE_SWITCHER_RAIL_AVATAR_CLASS,
   WORKSPACE_SWITCHER_ROW_CLASS,
@@ -51,8 +52,8 @@ const TRIGGER_CLASS: Record<WorkspaceSwitcherPlacement, string> = {
   sidebar: SIDEBAR_TRIGGER_CLASS,
   drawer: cn(SIDEBAR_TRIGGER_CLASS, "w-full"),
   menu: cn(
-    WORKSPACE_SWITCHER_ROW_CLASS,
-    "text-foreground press hover:bg-accent h-11 w-full gap-2 rounded-none px-3 transition-[opacity,background-color]",
+    WORKSPACE_SWITCHER_MENU_ROW_CLASS,
+    "text-foreground press hover:bg-accent transition-[opacity,background-color]",
   ),
   topBar: cn(
     WORKSPACE_SWITCHER_ROW_CLASS,
@@ -219,6 +220,10 @@ export default function WorkspaceSwitcherMenu({
   const tOrganizationSwitcher = useTranslations(
     "Components.OrganizationSwitcher",
   );
+  const state = useWorkspaceSwitcherState();
+  if (!state) {
+    return <WorkspaceSwitcherSkeleton placement={placement} />;
+  }
   const {
     sessionUser,
     personalWorkspace,
@@ -235,7 +240,7 @@ export default function WorkspaceSwitcherMenu({
     canUsePreprod,
     network,
     selectNetwork,
-  } = useWorkspaceSwitcherState();
+  } = state;
   const showOrganizationHeader =
     activeWorkspace !== null && activeOrganizationId !== null;
   const isRail = placement === "rail";

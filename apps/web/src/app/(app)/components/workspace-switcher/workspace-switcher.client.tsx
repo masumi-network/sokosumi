@@ -86,14 +86,9 @@ const WorkspaceSwitcherContext = createContext<WorkspaceSwitcherState | null>(
   null,
 );
 
-export function useWorkspaceSwitcherState(): WorkspaceSwitcherState {
-  const state = use(WorkspaceSwitcherContext);
-  if (!state) {
-    throw new Error(
-      "useWorkspaceSwitcherState must be used within WorkspaceSwitcherProvider",
-    );
-  }
-  return state;
+/** Null in `AppShellLoadingFrame`, which renders the page before the provider. */
+export function useWorkspaceSwitcherState(): WorkspaceSwitcherState | null {
+  return use(WorkspaceSwitcherContext);
 }
 
 function getOrderedWorkspaces(
