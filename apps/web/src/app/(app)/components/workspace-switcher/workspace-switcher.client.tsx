@@ -242,12 +242,14 @@ export function WorkspaceSwitcherProvider({
     if (workspaceId === null && !personalWorkspace) {
       return;
     }
-    const onPhone = openPlacement === "menu";
+    // Picking the active workspace again is no switch: its filter stays.
+    const switchesOnPhone =
+      openPlacement === "menu" && workspaceId !== activeOrganizationId;
     setOpenPlacement(null);
     void sweepWorkspace(async () => {
       const settled = whenSettled();
       await handleSelectWorkspace(workspaceId);
-      if (onPhone) forgetProjectScopes();
+      if (switchesOnPhone) forgetProjectScopes();
       await settled;
     });
   }

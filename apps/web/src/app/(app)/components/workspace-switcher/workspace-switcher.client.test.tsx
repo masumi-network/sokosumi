@@ -204,6 +204,31 @@ describe("WorkspaceSwitcherProvider", () => {
     },
   );
 
+  it("keeps every project filter when the active workspace is picked again", async () => {
+    const keys = ["org-a", "org-b"].map((id) =>
+      JSON.stringify([PROJECT_SCOPE_STORAGE_PREFIX, id]),
+    );
+    for (const key of keys) sessionStorage.setItem(key, "proj-1");
+    const settled = vi.fn((done: () => void) => done());
+    mocks.useWorkspaceSwitcher.mockReturnValue({
+      isPending: false,
+      handleSelectWorkspace: vi.fn(async () => {}),
+      whenSettled: () => ({ then: settled }),
+    });
+    const user = userEvent.setup();
+    renderChrome();
+
+    await user.click(trigger("menu"));
+    await user.click(screen.getByRole("menuitem", { name: "Org A" }));
+
+    // The last step of a selection: whatever it clears is cleared by now.
+    await waitFor(() => expect(settled).toHaveBeenCalled());
+    expect(keys.map((key) => sessionStorage.getItem(key))).toEqual([
+      "proj-1",
+      "proj-1",
+    ]);
+  });
+
   it("opens only the drawer workspace menu", async () => {
     const user = userEvent.setup();
     renderChrome();

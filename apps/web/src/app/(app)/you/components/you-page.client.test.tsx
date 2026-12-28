@@ -197,10 +197,35 @@ describe("YouPageClient", () => {
         },
       ],
     };
-    // Its rows are the reader's Mailboxes.
-    const keys = NAV_DESTINATIONS.map(({ key }) => key).filter(
-      (key) => key !== "mailboxes",
-    );
+    // Written out, in page order: read from NAV_DESTINATIONS, a wrong address
+    // there would pass.
+    const pages: [key: string, href: string][] = [
+      ["task-manager", "/tasks"],
+      ["schedules", "/schedules?from=you"],
+      ["agents", "/agents?from=you"],
+      ["soko-bot", "/personal-assistant"],
+      ["connections", "/connections"],
+      ["omi", "/omi"],
+      ["calendar", "/calendar?from=you"],
+      ["calendar-connections", "/calendar/connections"],
+      ["drive", "/drive?from=you"],
+      ["tables", "/tables?from=you"],
+      ["contacts", "/contacts?from=you"],
+      ["company", "/company"],
+      ["company-team", "/company/team"],
+      ["company-profile", "/company/profile"],
+      ["company-holidays", "/company/holidays"],
+      ["company-data-rooms", "/company/data-rooms"],
+      ["company-fundraising", "/company/fundraising"],
+      ["studio", "/studio?from=you"],
+      ["tiktok-studio", "/tiktok-studio?from=you"],
+      ["social", "/social?from=you"],
+      ["newsletter", "/newsletter"],
+      ["ads", "/ads"],
+      ["seo", "/seo"],
+      ["competitors", "/competitors"],
+    ];
+    const keys = pages.map(([key]) => key);
     const companyKeys = keys.filter((key) => key.startsWith("company"));
     const managerKeys = ["company-profile", "company-fundraising"];
     const everything = { newsletterEnabled: true, omiBetaEnabled: true };
@@ -223,7 +248,7 @@ describe("YouPageClient", () => {
       {
         who: "a personal workspace",
         props: everything,
-        hidden: companyKeys as string[],
+        hidden: companyKeys,
       },
       {
         who: "a reader without beta access",
@@ -233,12 +258,34 @@ describe("YouPageClient", () => {
     ])("lists every page $who can open", ({ props, hidden }) => {
       renderYouPage(props);
 
-      const shown = keys.filter((key) => screen.queryByTestId(`you-${key}`));
-      expect(shown).toEqual(keys.filter((key) => !hidden.includes(key)));
-      for (const key of shown) {
-        // getByTestId fails on a second row for the same page.
-        expect(screen.getByTestId(`you-${key}`)).toHaveAttribute("href");
-      }
+      const rows = screen
+        .getAllByRole("link")
+        .map((link) => [
+          link.dataset.testid?.replace("you-", "") ?? "",
+          link.getAttribute("href"),
+        ])
+        .filter(([key]) => keys.includes(key ?? ""));
+      expect(rows).toEqual(pages.filter(([key]) => !hidden.includes(key)));
+    });
+
+    it("knows every page of the sidebar", () => {
+      // Mailboxes has a row for each Mailbox instead, tested below.
+      expect(keys.toSorted()).toEqual(
+        NAV_DESTINATIONS.map(({ key }) => key)
+          .filter((key) => key !== "mailboxes")
+          .toSorted(),
+      );
+    });
+
+    it("names Content Studio and Competitors", () => {
+      renderYouPage();
+
+      expect(screen.getByTestId("you-studio")).toHaveTextContent(
+        "contentStudio",
+      );
+      expect(screen.getByTestId("you-competitors")).toHaveTextContent(
+        "competitors",
+      );
     });
 
     it("lists the reader's Mailboxes with their unread threads", () => {
