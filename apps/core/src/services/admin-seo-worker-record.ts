@@ -1,12 +1,13 @@
 import { getEnv } from "@/config/env";
 
-// Full recordings use up to 64 MiB plus 30 MiB of evidence and JSON framing.
+// Per response. Evidence beyond this travels in the next batch.
 const STEP_BYTES = 96 * 1024 * 1024;
 
 /** Only called with a server-resolved Task. The caller authorizes the kind of evidence. */
 export async function workerRecord(
   taskId: string,
   index: number | "delivery" | "progress",
+  offset = 0,
 ) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(taskId)) return;
   const { SEO_AUDIT_SNAPSHOT_ENDPOINT: endpoint, SEO_AUDIT_SNAPSHOT_KEY: key } =
@@ -26,6 +27,7 @@ export async function workerRecord(
     const response = await fetch(url, {
       headers: {
         authorization: "Bearer " + key,
+        ...(offset && { "x-seo-step-offset": String(offset) }),
         ...(typeof index === "number" && { "x-seo-step-download": "full-v1" }),
       },
       signal: AbortSignal.timeout(typeof index === "number" ? 90_000 : 1500),

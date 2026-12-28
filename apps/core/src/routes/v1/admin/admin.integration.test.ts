@@ -299,7 +299,35 @@ describe("admin router (real mount, real auth + admin guard)", () => {
       expect((await adminRouter.request(url.slice(0, -1) + "1")).status).toBe(
         404,
       );
-      expect(worker).toHaveBeenCalledTimes(2);
+      const continuation = { headers: { "x-seo-step-offset": "77" } };
+      expect(
+        (
+          await adminRouter.request(url, {
+            headers: { "x-seo-step-offset": "-1" },
+          })
+        ).status,
+      ).toBe(404);
+      worker.mockResolvedValueOnce(
+        Response.json({ ...body, output: null, offset: 78 }),
+      );
+      expect((await adminRouter.request(url, continuation)).status).toBe(404);
+      const part = {
+        schema: body.schema,
+        index: 0,
+        span,
+        offset: 77,
+        records: [
+          { port: "search.console", output: { rows: [{ keys: ["[2026]"] }] } },
+        ],
+      };
+      worker.mockResolvedValueOnce(Response.json(part));
+      const next = await adminRouter.request(url, continuation);
+      expect(next.status).toBe(200);
+      expect(JSON.parse((await next.json()).data.json)).toEqual(part);
+      expect(worker.mock.calls.at(-1)?.[1]?.headers).toMatchObject({
+        "x-seo-step-offset": "77",
+      });
+      expect(worker).toHaveBeenCalledTimes(4);
     } finally {
       worker.mockRestore();
       config.mockRestore();

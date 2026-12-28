@@ -95,12 +95,12 @@ export const readAdminSeoAuditTimelineAction = withSession<
 });
 
 export const readAdminSeoAuditStepAction = withSession<
-  AuthenticatedRequest & { id: string; index: number },
+  AuthenticatedRequest & { id: string; index: number; offset?: number },
   ActionResultDto<
     Awaited<ReturnType<typeof readAdminSeoAuditStep>>,
     ActionError
   >
->(async ({ session, id, index }) => {
+>(async ({ session, id, index, offset = 0 }) => {
   try {
     assertAdminSession(session);
     return toActionResult(
@@ -108,6 +108,7 @@ export const readAdminSeoAuditStepAction = withSession<
         await readAdminSeoAuditStep(
           z.uuid().parse(id),
           z.int().min(0).max(1499).parse(index),
+          z.int().min(0).max(99_999_999).parse(offset),
         ),
       ),
     );

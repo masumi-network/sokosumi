@@ -72,11 +72,20 @@ export async function readAdminSeoAuditTimeline(id: string) {
   return result.data;
 }
 
-export async function readAdminSeoAuditStep(id: string, index: number) {
+export async function readAdminSeoAuditStep(
+  id: string,
+  index: number,
+  offset = 0,
+) {
   const result = await executeCoreOperation(
     createCoreGeneratedClient,
     (client) =>
-      getAdminSeoAuditStep({ client, path: { id, index }, cache: "no-store" }),
+      getAdminSeoAuditStep({
+        client,
+        path: { id, index },
+        cache: "no-store",
+        headers: { "x-seo-step-offset": String(offset) },
+      }),
     "Failed to download the SEO audit step",
   );
   return result.data;

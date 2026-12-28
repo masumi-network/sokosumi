@@ -40,7 +40,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       const user = seoAdmin(c.var.authContext);
       const { id, index } = c.req.valid("param");
       c.header("Cache-Control", "private, no-store");
-      const result = await readAdminSeoStep(id, index);
+      const offset = c.req.header("x-seo-step-offset") ?? "0";
+      if (!/^(0|[1-9]\d{0,7})$/.test(offset))
+        throw notFound("Snapshot unavailable");
+      const result = await readAdminSeoStep(id, index, Number(offset));
       if (!result) throw notFound("Snapshot unavailable");
       auditSeoRead(user.userId, id, "step", index);
       // Verify the exact span before emitting any bytes. Stream the usual success

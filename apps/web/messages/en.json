@@ -8604,7 +8604,7 @@
           "download": "Download snapshot (JSON)",
           "downloading": "Downloading…",
           "downloadFailed": "Snapshot unavailable. Check your access to this report or try again.",
-          "partial": "Some fields were omitted for privacy or size.",
+          "partial": "This recording is incomplete. The file contains all available step data.",
           "priceDescription": "Rendered public pricing pages to find visible prices.",
           "data": {
             "urls": "Public URLs",
