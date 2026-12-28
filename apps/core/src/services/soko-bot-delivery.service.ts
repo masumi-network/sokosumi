@@ -45,7 +45,10 @@ import {
   cusoEmailThreadForTurn,
   sendCusoEmailReply,
 } from "./cuso-email-reply.service";
-import { persistSokoBotChatTurn } from "./soko-bot-chat.service";
+import {
+  failUndeliveredSokoBotChatReply,
+  persistSokoBotChatTurn,
+} from "./soko-bot-chat.service";
 import { deliverSokoBotEffect } from "./soko-bot-effect-outbox.service";
 
 const audienceSchema = z.object({
@@ -821,7 +824,16 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
   } catch (error) {
     const delivery = await prisma.sokoBotDelivery.findFirst({
       where: { id, leaseToken },
-      include: { turn: { select: { destinationRoomId: true } } },
+      include: {
+        turn: {
+          select: {
+            destinationRoomId: true,
+            source: true,
+            parentTurnId: true,
+            chatMentionId: true,
+          },
+        },
+      },
     });
     if (!delivery) return false;
     const invalidDestination =
@@ -831,7 +843,9 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
       RETRY_DELAYS_MS[
         Math.min(delivery.attempts - 1, RETRY_DELAYS_MS.length - 1)
       ] ?? 60_000;
+    const abandoned: { replyId: string | null } = { replyId: null };
     await serializableTransaction(async (tx) => {
+      abandoned.replyId = null;
       const changed = await tx.sokoBotDelivery.updateMany({
         where: { id, leaseToken },
         data: {
@@ -857,9 +871,58 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         (invalidDestination || expired) &&
         delivery.purpose === "FINAL" &&
         delivery.destinationId === delivery.turn.destinationRoomId
-      )
+      ) {
         await releasePendingNudges(tx, delivery.turnId);
+        // Given up for good: the "Thinking…" reply becomes the failed card
+        // rather than an empty bubble nothing will ever fill.
+        if (fillsChatPlaceholder(delivery.turn))
+          abandoned.replyId = await failUndeliveredSokoBotChatReply(
+            delivery.turnId,
+            tx,
+          );
+      }
     }, "Delivery failure collided with reminder staging");
+    if (abandoned.replyId) {
+      const replyId = abandoned.replyId;
+      const { publishChatRoomMessageRealtimeById } = await import(
+        "@/helpers/chat-room-message-realtime"
+      );
+      // As a persisted reply is announced: the card, its mention's status on
+      // the asker's message, and the room's cached readers.
+      const announce = async () => {
+        await publishChatRoomMessageRealtimeById(replyId, "update", {
+          throwOnError: true,
+        });
+        const mention = delivery.turn.chatMentionId
+          ? await prisma.chatRoomMention.findUnique({
+              where: { id: delivery.turn.chatMentionId },
+              select: { messageId: true },
+            })
+          : null;
+        if (mention)
+          await publishChatRoomMessageRealtimeById(
+            mention.messageId,
+            "mention_status",
+            { throwOnError: true },
+          );
+        if (delivery.roomId)
+          await invalidateChatRoomMessageReaders({
+            roomId: delivery.roomId,
+            throwOnError: true,
+          });
+      };
+      await announce().catch((publishError: unknown) =>
+        emitCoreWarning(
+          { operation: "soko_bot_delivery", deliveryId: id },
+          {
+            message: "Could not announce a failed Soko Bot reply",
+            why: "Publishing the failed card or its mention status, or invalidating the room's readers, threw",
+            fix: "The card is saved; readers see it when they next load the room.",
+          },
+          { failure: messageSafeErrorFields(publishError) },
+        ),
+      );
+    }
     return false;
   }
 }

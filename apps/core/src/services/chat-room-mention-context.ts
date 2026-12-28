@@ -126,6 +126,9 @@ export async function loadRoomContextMessages(params: {
       id: { not: params.messageId },
       deletedAt: null,
       createdAt: { lte: params.createdAt },
+      // An empty message from anyone but a person is a reply still thinking
+      // or a failed card. Listed, it read as the bot sending a blank reply.
+      NOT: { content: "", senderUserId: null },
       ...(params.threadRootId
         ? {
             OR: [
