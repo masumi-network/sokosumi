@@ -5,8 +5,6 @@ import {
   type TaskStatusLabelKey,
 } from "@/lib/utils/task-status-order";
 
-export type { TaskStatusLabelKey };
-
 function buildTaskStatusLabelRecord(
   translate: (key: TaskStatusLabelKey) => string,
 ): Record<TaskStatus, string> {

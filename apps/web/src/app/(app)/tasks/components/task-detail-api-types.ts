@@ -6,8 +6,6 @@ import {
 } from "@sokosumi/core-client";
 import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
 
-export type { TaskStatus };
-
 export interface TaskPickerTask {
   id: string;
   name: string;
