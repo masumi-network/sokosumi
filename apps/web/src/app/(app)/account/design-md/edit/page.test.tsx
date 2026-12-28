@@ -50,4 +50,18 @@ describe("AccountDesignMdEditPage", () => {
     expect(fetchDesignMdMarkdownMock).toHaveBeenCalledWith(DESIGN_MD_URL);
     expect(page.props).toMatchObject({ initialMarkdown: "# Brand" });
   });
+
+  it("says there is no DESIGN.md yet, not that a fetch failed, when none is attached", async () => {
+    getSessionMock.mockResolvedValue(sessionWith({}));
+
+    const page = await AccountDesignMdEditPage();
+
+    expect(fetchDesignMdMarkdownMock).not.toHaveBeenCalled();
+    expect(page.props).toMatchObject({
+      title: "editNoFileTitle",
+      description: "editNoFileDescription",
+      backLabel: "editBackToAccount",
+      backHref: "/account",
+    });
+  });
 });

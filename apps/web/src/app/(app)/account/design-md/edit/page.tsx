@@ -16,13 +16,14 @@ export default async function AccountDesignMdEditPage() {
   const designMdUrl = userMetadata.designMdUrl;
   const returnHref = "/account";
 
+  // No file is not a failed fetch: say so, and point to where one is added.
   if (!designMdUrl) {
     return (
       <DesignMdLoadError
         backHref={returnHref}
-        backLabel={t("editBackToProfile")}
-        description={t("editLoadErrorDescription")}
-        title={t("editUnavailableTitle")}
+        backLabel={t("editBackToAccount")}
+        description={t("editNoFileDescription")}
+        title={t("editNoFileTitle")}
       />
     );
   }
