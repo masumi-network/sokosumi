@@ -127,6 +127,34 @@ export function core(request: string): unknown {
 
 const API = ["--api-url", "https://fixture.invalid"];
 
+/** `cmo-review post-as-bot` with a file: upload, Blob PUT, finalize, post. */
+const POST_AS_BOT: CliSurfaceFixture = {
+  argv: [
+    ...API,
+    "cmo-review",
+    "post-as-bot",
+    "bot-1",
+    "room-1",
+    "--input-json",
+    JSON.stringify({
+      content: "Here is the video",
+      file: fileURLToPath(new URL("../../package.json", import.meta.url)),
+    }),
+  ],
+  response: (request) =>
+    request === "POST /admin/soko-bots/bot-1/files"
+      ? {
+          data: {
+            uploadUrl: "https://blob.fixture.invalid/drive/package.json",
+            pathname: "drive/package.json",
+            headers: { "Content-Type": "application/json" },
+          },
+        }
+      : request === "POST /admin/soko-bots/bot-1/files/finalize"
+        ? { data: { resourceId: "file-1" } }
+        : core(request),
+};
+
 /**
  * Runs `runtime serve`'s agent without the OS sandbox: these fixtures check
  * the ACP and Core protocol on every host, and `chat-runtime.test.ts` proves
@@ -303,6 +331,9 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "--json",
     ],
   },
+  "POST /admin/soko-bots/{sokoBotId}/chats/{roomId}/messages": POST_AS_BOT,
+  "POST /admin/soko-bots/{sokoBotId}/files": POST_AS_BOT,
+  "POST /admin/soko-bots/{sokoBotId}/files/finalize": POST_AS_BOT,
   "GET /admin/evals/cases": { argv: [...API, "evals", "cases", "--json"] },
   "GET /admin/evals/runs": { argv: [...API, "evals", "list", "--json"] },
   "GET /admin/evals/runs/{id}": {

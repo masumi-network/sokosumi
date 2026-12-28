@@ -403,6 +403,7 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "cmo-review approve POST_ID | cmo-review rewrite POST_ID --input-json '{...}'",
       'cmo-review regenerate POST_ID --input-json \'{"target":"copy","note":"..."}\'',
       'cmo-review respace --input-json \'{"apply":false}\' plans moving crowded upcoming posts (3h per network, 1h between pieces); "apply":true moves them, "projectId" limits it to one brand.',
+      'cmo-review post-as-bot SOKO_BOT_ID ROOM_ID --input-json \'{"content":"...","file":"/abs/path.mp4"}\' posts in the chat as the customer\'s Soko Bot. "file" goes to the bot\'s Content Studio folder first and shows as a file card; "fileId" reuses a Drive file; optional "reason" and "operationId" (default: derived from bot, room and text, so a rerun posts once).',
     ],
   },
 ];
