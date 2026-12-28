@@ -704,7 +704,7 @@ test("create, rename, archive, restore and complete a task", async ({
     `the archived Task's frame moves when it loads (top ${detail.shellTop} -> ${detail.loadedTop}px)`,
   ).toBe(detail.shellTop);
   await page
-    .getByRole("link", { name: "Archived tasks" })
+    .getByRole("link", { name: "Archived tasks", exact: true })
     .filter({ visible: true })
     .click();
   await page.getByRole("button", { name: `Restore ${LONG_NAME}` }).click();
