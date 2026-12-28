@@ -166,20 +166,28 @@ app.use("*", (c, next) => {
 // After CORS, so a browser can read the 400.
 app.use("*", requestNetworkMiddleware);
 
-app.doc31("/openapi.json", {
-  openapi: "3.1.0",
-  info: {
-    version: "1.0.0",
-    title: "Sokosumi API",
-    description:
-      "Sokosumi API documentation.\n\nEvery operation can also answer 426 `client_update_required` to an outdated Apple build (see the `X-Sokosumi-Client` parameter), 400 `network_unknown` to an `X-Sokosumi-Network` value that names no Network (see the `X-Sokosumi-Network` parameter), and a path or method Core does not serve answers 404 `route_not_found`.",
-  },
-  servers: [
-    {
-      url: "/v1",
-    },
-  ],
-  security: [{ bearerAuth: [] }],
+// Building takes over a second, so the first request builds it (every router
+// below is mounted by then) and later ones are served the same string.
+let openApiJson: string | undefined;
+app.get("/openapi.json", (c) => {
+  openApiJson ??= JSON.stringify(
+    app.getOpenAPI31Document({
+      openapi: "3.1.0",
+      info: {
+        version: "1.0.0",
+        title: "Sokosumi API",
+        description:
+          "Sokosumi API documentation.\n\nEvery operation can also answer 426 `client_update_required` to an outdated Apple build (see the `X-Sokosumi-Client` parameter), 400 `network_unknown` to an `X-Sokosumi-Network` value that names no Network (see the `X-Sokosumi-Network` parameter), and a path or method Core does not serve answers 404 `route_not_found`.",
+      },
+      servers: [
+        {
+          url: "/v1",
+        },
+      ],
+      security: [{ bearerAuth: [] }],
+    }),
+  );
+  return c.body(openApiJson, 200, { "Content-Type": "application/json" });
 });
 
 // Mount Routes
