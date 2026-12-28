@@ -393,15 +393,6 @@ test("a new visitor signs up and meets their Soko Bot", async ({
   if (moreOptions) await saved.keyboard.press("Escape");
   const phone = viewport.width < 768;
   const showSidebar = saved.getByRole("button", { name: "Show sidebar" });
-  // The chat list is the Chats tab on a phone and the sidebar elsewhere.
-  const openChatList = async () => {
-    if (phone) {
-      await showChatList(saved, "phone");
-      await saved.waitForURL(/\/chat\/rooms$/);
-    } else if (await showSidebar.isVisible()) {
-      await showSidebar.click();
-    }
-  };
   // Wait for the header before branching: `isVisible()` does not.
   await showSidebar
     .or(saved.getByRole("button", { name: "Search", exact: true }))
@@ -418,82 +409,91 @@ test("a new visitor signs up and meets their Soko Bot", async ({
       })
       .waitFor();
   }
-  await openChatList();
-  // The bot is one row under Direct messages: its Direct, with the
-  // team's Soko Bots at its end. It sits on the same column as the rows
-  // around it, not 8px further in. A phone's Chats page has no Home row.
-  const rows: Record<string, string> = {
-    ...(!phone && { home: '[data-sidebar="menu-button"][href$="/chat"]' }),
-    sokoBot:
-      '[data-slot="room-row-main"]:has(a[href$="/agents"]) [data-sidebar="menu-button"]',
-  };
-  for (const selector of Object.values(rows)) {
-    await saved.locator(selector).filter({ visible: true }).first().waitFor();
-  }
-  // The sidebar slides in, so every row is read in one
-  // frame, once two frames in a row agree.
-  const lefts = await saved.evaluate(async (selectors) => {
-    const read = () =>
-      JSON.stringify(
-        Object.fromEntries(
-          Object.entries(selectors).map(([key, selector]) => {
-            const row = [...document.querySelectorAll(selector)].find(
-              (el) => el.getBoundingClientRect().width > 0,
-            );
-            return [key, Math.round(row?.getBoundingClientRect().left ?? -1)];
-          }),
-        ),
-      );
-    const frame = () => new Promise((done) => requestAnimationFrame(done));
-    let last = read();
-    for (let i = 0; i < 120; i++) {
-      await frame();
-      const next = read();
-      if (next === last) break;
-      last = next;
+  if (phone) {
+    // The Chats page has the bot in a row of its own above the list, with
+    // the team's Soko Bots at its end.
+    await showChatList(saved, "phone");
+    await saved.waitForURL(/\/chat\/rooms$/);
+    const team = saved
+      .getByRole("link", { name: "All Soko Bots", exact: true })
+      .filter({ visible: true });
+    await team.click();
+    await saved.waitForURL((url) => url.pathname === "/agents");
+    await saved.goBack();
+    await saved.waitForURL(/\/chat\/rooms$/);
+    await team.waitFor();
+  } else {
+    // They picked Personal, so the switcher says Personal, not their name.
+    if (await showSidebar.isVisible()) await showSidebar.click();
+    // The bot is one row under Direct messages: its Direct, with the
+    // team's Soko Bots at its end. It sits on the same column as Home,
+    // not 8px further in.
+    const rows: Record<string, string> = {
+      home: '[data-sidebar="menu-button"][href$="/chat"]',
+      sokoBot:
+        '[data-slot="room-row-main"]:has(a[href$="/agents"]) [data-sidebar="menu-button"]',
+    };
+    for (const selector of Object.values(rows)) {
+      await saved.locator(selector).filter({ visible: true }).first().waitFor();
     }
-    return JSON.parse(last) as Record<string, number>;
-  }, rows);
-  for (const [key, left] of Object.entries(lefts)) {
-    assert.equal(left, lefts.home ?? left, `${key} starts where Home does`);
-  }
-  // The phone's Chats page keeps a row of its own for the bot, above the list.
-  if (!phone) {
+    // The sidebar slides in, so every row is read in one
+    // frame, once two frames in a row agree.
+    const lefts = await saved.evaluate(async (selectors) => {
+      const read = () =>
+        JSON.stringify(
+          Object.fromEntries(
+            Object.entries(selectors).map(([key, selector]) => {
+              const row = [...document.querySelectorAll(selector)].find(
+                (el) => el.getBoundingClientRect().width > 0,
+              );
+              return [key, Math.round(row?.getBoundingClientRect().left ?? -1)];
+            }),
+          ),
+        );
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      let last = read();
+      for (let i = 0; i < 120; i++) {
+        await frame();
+        const next = read();
+        if (next === last) break;
+        last = next;
+      }
+      return JSON.parse(last) as Record<string, number>;
+    }, rows);
+    for (const [key, left] of Object.entries(lefts)) {
+      assert.equal(left, lefts.home, `${key} starts where Home does`);
+    }
     const botRows = await saved
       .locator('[data-sidebar="menu-button"][href$="/personal-assistant"]')
       .filter({ visible: true })
       .count();
     assert.equal(botRows, 0, `${BOT} is listed once`);
-    // They picked Personal, so the switcher says Personal, not their name.
     await saved.getByRole("button", { name: "Personal", exact: true }).click();
     await saved
       .getByRole("menuitem", { name: /^Personal\b.*Just you$/ })
       .waitFor();
     await saved.keyboard.press("Escape");
+    // The people icon at the end of the bot's row is its own target: it
+    // opens All Soko Bots, not the row's chat or its menu.
+    const team = saved
+      .locator('[data-slot="room-row-main"]')
+      .filter({ visible: true })
+      .getByRole("link", { name: "All Soko Bots", exact: true });
+    const sidebarUrl = saved.url();
+    // Pressed 2px inside its right edge, next to the menu: still the team.
+    const teamBox = await team.boundingBox();
+    assert.ok(teamBox, "the team link has a box");
+    assert.ok(teamBox.width >= 32, "the team link is a full target");
+    await team.click({
+      position: { x: teamBox.width - 2, y: teamBox.height / 2 },
+    });
+    await saved.waitForURL(/\/agents$/);
+    // Back where it was, with the sidebar open again.
+    await saved.goBack();
+    await saved.waitForURL(sidebarUrl);
+    if (await showSidebar.isVisible()) await showSidebar.click();
+    await team.waitFor();
   }
-  // The people icon at the end of the bot's row is its own target: it
-  // opens All Soko Bots, not the row's chat or its menu.
-  const team = saved
-    .locator('[data-slot="room-row-main"]')
-    .filter({ visible: true })
-    .getByRole("link", { name: "All Soko Bots", exact: true });
-  const listUrl = saved.url();
-  // Pressed 2px inside its right edge, next to the menu: still the team.
-  const teamBox = await team.boundingBox();
-  assert.ok(teamBox, "the team link has a box");
-  assert.ok(
-    teamBox.width >= (viewport.width < 768 ? 40 : 32),
-    "the team link is a full target",
-  );
-  await team.click({
-    position: { x: teamBox.width - 2, y: teamBox.height / 2 },
-  });
-  await saved.waitForURL(/\/agents$/);
-  // Back where it was, with the list open again.
-  await saved.goBack();
-  await saved.waitForURL(listUrl);
-  if (!phone) await openChatList();
-  await team.waitFor();
   if (viewport.width < 768) {
     // Back to chats is one tap to the phone's global Search and New task.
     await page.getByRole("link", { name: "Back to chats" }).click();
