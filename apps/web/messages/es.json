@@ -15320,7 +15320,7 @@
           "none": "No hay reuniones esos días en los calendarios que Sokosumi puede ver.",
           "found": "{count, plural, one {Tienes # reunión esos días.} other {Tienes # reuniones esos días.}}",
           "failed": "No se pudieron comprobar tus reuniones. Aun así puedes registrar los días.",
-          "reconnect": "Hay que reconectar un calendario conectado, así que no se pudieron comprobar tus reuniones. Aun así puedes registrar los días.",
+          "reconnect": "No se pudieron comprobar tus reuniones. Hay que reconectar un calendario conectado. Aun así puedes registrar los días.",
           "openConnections": "Abrir calendarios conectados",
           "limit": "Los días posteriores al {date} aún no se pueden comprobar.",
           "retry": "Comprobar de nuevo",

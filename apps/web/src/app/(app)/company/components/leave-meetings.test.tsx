@@ -172,7 +172,7 @@ describe("LeaveMeetings", () => {
     renderMeetings("2026-12-08", "2026-12-10");
     const retry = await screen.findByRole("button", { name: "Check again" });
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Your meetings couldn't be checked.",
+      "Failed to check your meetings. You can still",
     );
     expect(screen.queryByText(NONE)).not.toBeInTheDocument();
     getWorkspaceCalendar.mockResolvedValue({ data: [], meta: {} });
@@ -216,7 +216,7 @@ describe("LeaveMeetings", () => {
     renderMeetings("2026-12-08", "2026-12-10");
     await screen.findByRole("button", { name: "Check again" });
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Your meetings couldn't be checked.",
+      "Failed to check your meetings. You can still",
     );
   });
 

@@ -162,13 +162,13 @@ function MeetingLinks({
   };
   return (
     <>
-      <ul className="border-border divide-border min-w-0 divide-y rounded-md border">
+      <ul className="border-border divide-border min-w-0 divide-y overflow-hidden rounded-md border">
         {meetings.slice(0, SHOWN).map((meeting) => (
           <li key={meeting.id}>
             <Link
               href={calendarEventHref(meeting, timeZone)}
               target="_blank"
-              className="hover:bg-quinary focus-visible:ring-ring flex min-w-0 items-baseline justify-between gap-3 rounded-md px-3 py-2 outline-none focus-visible:ring-2"
+              className="hover:bg-accent focus-visible:ring-ring flex min-w-0 flex-col gap-0.5 px-3 py-2 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset sm:flex-row sm:items-baseline sm:justify-between sm:gap-3"
             >
               <span className="min-w-0 truncate" title={meeting.title ?? ""}>
                 {meeting.title || t("untitled")}

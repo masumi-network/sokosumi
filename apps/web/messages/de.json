@@ -15320,7 +15320,7 @@
           "none": "Keine Termine an diesen Tagen in den Kalendern, die Sokosumi sieht.",
           "found": "{count, plural, one {Du hast # Termin an diesen Tagen.} other {Du hast # Termine an diesen Tagen.}}",
           "failed": "Deine Termine konnten nicht geprüft werden. Du kannst die Tage trotzdem erfassen.",
-          "reconnect": "Ein verbundener Kalender muss neu verbunden werden. Deine Termine konnten deshalb nicht geprüft werden. Du kannst die Tage trotzdem erfassen.",
+          "reconnect": "Deine Termine konnten nicht geprüft werden. Ein verbundener Kalender muss neu verbunden werden. Du kannst die Tage trotzdem erfassen.",
           "openConnections": "Verbundene Kalender öffnen",
           "limit": "Tage nach dem {date} können noch nicht geprüft werden.",
           "retry": "Noch einmal prüfen",
