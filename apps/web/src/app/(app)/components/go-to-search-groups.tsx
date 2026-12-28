@@ -1,5 +1,6 @@
 "use client";
 
+import type { ChatPerson } from "@sokosumi/core-client";
 import { useQuery } from "@tanstack/react-query";
 import { Repeat } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
@@ -21,6 +22,9 @@ import {
   CoreApiRequestError,
   coreClient,
 } from "@/lib/clients/core.browser.client";
+import { listAllChatPeople } from "@/lib/utils/list-chat-people";
+import { getInitials } from "@/lib/utils/text";
+import { chatQueryKeys } from "@/queries/chat";
 
 const GO_TO_LIMIT = 5;
 const SCHEDULE_SEARCH_DEBOUNCE_MS = 250;
@@ -99,6 +103,51 @@ function useScheduleAndCoworkerSearch({
   };
 }
 
+function goToState(
+  reads: { pending: boolean; failed: boolean }[],
+  count: number,
+): GoToSearchState {
+  return {
+    pending: reads.some((read) => read.pending),
+    failed: reads.some((read) => read.failed),
+    count,
+  };
+}
+
+/**
+ * The address to show for a teammate, or null for a placeholder on the
+ * reserved `.invalid` domain (RFC 2606), which no one can be reached at.
+ */
+function shownEmail(email: string): string | null {
+  return /\.invalid$/i.test(email) ? null : email;
+}
+
+/**
+ * Everyone the reader may start a Direct with (Core's list, any workspace),
+ * read once the reader types and matched here by name or email.
+ */
+function useTeammateSearch(query: string, currentUserId: string) {
+  const needle = query.trim().toLowerCase();
+  const read = useQuery({
+    queryKey: chatQueryKeys.people(currentUserId),
+    queryFn: () => listAllChatPeople(coreClient),
+    enabled: needle.length > 0,
+  });
+  return {
+    teammates: needle
+      ? (read.data ?? [])
+          .filter(
+            (person) =>
+              person.name.toLowerCase().includes(needle) ||
+              shownEmail(person.email)?.toLowerCase().includes(needle),
+          )
+          .slice(0, GO_TO_LIMIT)
+      : [],
+    pending: read.isLoading,
+    failed: read.isError,
+  };
+}
+
 /**
  * Search's result list, led by the Projects and channels whose name matches
  * so Search can jump to them; the dialog's other groups follow as children.
@@ -115,6 +164,9 @@ export function GoToSearchList({
   labels,
   onSelect,
   onNewTaskWith,
+  onMessage,
+  currentUserId,
+  openingTeammateId,
   renderStatus,
   listRef,
   listStyle,
@@ -128,10 +180,18 @@ export function GoToSearchList({
     schedulesGroup: string;
     coworkersGroup: string;
     newTask: string;
+    teammatesGroup: string;
+    message: string;
   };
   onSelect: (href: string) => void;
   /** Opens New task with this Coworker; without it, no Coworkers group. */
   onNewTaskWith?: (coworkerId: string) => void;
+  /** Opens a Direct with this person. */
+  onMessage: (person: ChatPerson) => void;
+  /** The signed-in reader, whose people read this is. */
+  currentUserId: string;
+  /** A Direct is opening with this person: teammate rows wait. */
+  openingTeammateId: string | null;
   /** The dialog's status line, told whether these reads are still out. */
   renderStatus: (state: GoToSearchState) => ReactNode;
   listRef: (list: HTMLDivElement | null) => void;
@@ -154,37 +214,42 @@ export function GoToSearchList({
         room.kind === "channel" && room.name.toLowerCase().includes(needle),
     )
     .slice(0, GO_TO_LIMIT);
-  const {
-    schedules,
-    schedulesStale,
-    coworkers,
-    pending: extraPending,
-    failed: extraFailed,
-  } = useScheduleAndCoworkerSearch({
+  const scheduleRead = useScheduleAndCoworkerSearch({
     query,
     activeOrganizationId,
     withCoworkers: Boolean(onNewTaskWith),
   });
+  const { schedules, schedulesStale, coworkers } = scheduleRead;
+  const teammateRead = useTeammateSearch(query, currentUserId);
+  const teammates = teammateRead.teammates;
 
   return (
     <>
       {renderStatus(
         typed
-          ? {
-              // A failed source is answered, not pending: its failure shows
-              // once the other source answers too.
-              pending:
-                extraPending ||
-                (rooms === null && !roomsFailed) ||
-                (!scopeProjects.isError &&
-                  (scopeProjects.isPending || scopeProjects.isSearchPending)),
-              failed: roomsFailed || scopeProjects.isError || extraFailed,
-              count:
-                projects.length +
+          ? goToState(
+              [
+                // A failed source is answered, not pending: its failure
+                // shows once the other sources answer too.
+                {
+                  pending: rooms === null && !roomsFailed,
+                  failed: roomsFailed,
+                },
+                {
+                  pending:
+                    !scopeProjects.isError &&
+                    (scopeProjects.isPending || scopeProjects.isSearchPending),
+                  failed: scopeProjects.isError,
+                },
+                scheduleRead,
+                teammateRead,
+              ],
+              projects.length +
                 channels.length +
                 schedules.length +
-                coworkers.length,
-            }
+                coworkers.length +
+                teammates.length,
+            )
           : IDLE_GO_TO,
       )}
       <CommandList ref={listRef} style={listStyle}>
@@ -210,6 +275,12 @@ export function GoToSearchList({
             ))}
           </CommandGroup>
         ) : null}
+        <TeammateResults
+          teammates={teammates}
+          labels={labels}
+          onMessage={onMessage}
+          disabled={openingTeammateId !== null}
+        />
         {channels.length > 0 ? (
           <CommandGroup heading={labels.channelsGroup}>
             {channels.map((room) => (
@@ -316,6 +387,55 @@ function CoworkerResults({
           <span className="truncate">{coworker.name}</span>
           <span className="text-muted-foreground ml-auto shrink-0 text-xs">
             {labels.newTask}
+          </span>
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
+}
+
+function TeammateResults({
+  teammates,
+  labels,
+  onMessage,
+  disabled,
+}: {
+  teammates: ChatPerson[];
+  labels: { teammatesGroup: string; message: string };
+  onMessage: (person: ChatPerson) => void;
+  disabled: boolean;
+}) {
+  if (teammates.length === 0) return null;
+  return (
+    <CommandGroup heading={labels.teammatesGroup}>
+      {teammates.map((person) => (
+        <CommandItem
+          key={person.id}
+          value={`teammate:${person.id}`}
+          disabled={disabled}
+          onSelect={() => onMessage(person)}
+        >
+          {/* As the Coworkers row: a ring edge keeps the circle on the
+              highlighted row's fill. */}
+          <Avatar
+            aria-hidden
+            className="ring-border -mx-0.5 size-5 shrink-0 rounded-full ring-1"
+          >
+            <AvatarImage src={person.image ?? undefined} alt="" />
+            <AvatarFallback className="text-2xs rounded-full font-medium">
+              {getInitials(person.name)}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 flex-1">
+            <span className="block truncate">{person.name}</span>
+            {shownEmail(person.email) && (
+              <span className="text-muted-foreground block truncate text-xs">
+                {person.email}
+              </span>
+            )}
+          </div>
+          <span className="text-muted-foreground ml-auto shrink-0 text-xs">
+            {labels.message}
           </span>
         </CommandItem>
       ))}

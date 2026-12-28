@@ -26,7 +26,10 @@ describe("HistorySearchDialogProvider when its chunk fails", () => {
     expectConsole("error", /^Error: chunk load failed/);
     expectConsole("error", /^\[history-search-dialog-error-boundary\]/);
     render(
-      <HistorySearchDialogProvider activeOrganizationId={null}>
+      <HistorySearchDialogProvider
+        activeOrganizationId={null}
+        currentUserId="user-me"
+      >
         <main>page</main>
       </HistorySearchDialogProvider>,
     );

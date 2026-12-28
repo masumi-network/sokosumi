@@ -102,11 +102,25 @@ export async function SokoBotHome({
   const pillClassName =
     "bg-muted text-foreground hover:bg-quinary focus-visible:ring-ring inline-flex h-8 items-center gap-2 rounded-full px-3 text-sm font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2";
 
-  const suggestions = [
-    t("suggestions.catchUp"),
-    t("suggestions.teamWins"),
-    t("suggestions.planTomorrow"),
-  ];
+  // "What did we finish?" with nothing finished read as a dead end on a new
+  // account; offer first steps until the summary counts finished work.
+  // ponytail: the summary's two days stand in for "ever"; an account idle for
+  // two days sees the first steps again.
+  const nothingFinished =
+    summary !== null &&
+    summary.completed === 0 &&
+    summary.previous.completed === 0;
+  const suggestions = nothingFinished
+    ? [
+        t("suggestions.whatCanYouDo"),
+        t("suggestions.weeklyReminder"),
+        t("suggestions.planTomorrow"),
+      ]
+    : [
+        t("suggestions.catchUp"),
+        t("suggestions.teamWins"),
+        t("suggestions.planTomorrow"),
+      ];
 
   return (
     <SokoBotHomeComposer

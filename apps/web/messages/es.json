@@ -1181,7 +1181,7 @@
       "kind": {
         "task": "Tarea",
         "task_schedule": "Programación de tarea",
-        "bot_schedule": "Seguimiento del bot",
+        "bot_schedule": "Programación",
         "social_post": "Publicación social",
         "studio_job": "Generación en Studio",
         "job": "Resultado del agente",
@@ -2065,6 +2065,8 @@
           "suggestions": {
             "catchUp": "Ponme al día",
             "teamWins": "¿Qué terminamos?",
+            "whatCanYouDo": "¿Qué puedes hacer por mí?",
+            "weeklyReminder": "Crear un recordatorio semanal",
             "planTomorrow": "Planificar mañana"
           },
           "failedReply": "{name} no pudo terminar su última respuesta",
@@ -6555,7 +6557,7 @@
     },
     "HistorySearchDialog": {
       "title": "Buscar",
-      "description": "Buscar tareas, etiquetas, personas, eventos, proyectos, canales, programaciones, coworkers, trabajos, resultados de trabajos, imágenes o archivos",
+      "description": "Buscar tareas, etiquetas, personas, compañeros de equipo, eventos, proyectos, canales, programaciones, coworkers, trabajos, resultados de trabajos, imágenes o archivos",
       "searchPlaceholder": "Buscar...",
       "empty": "No se encontraron resultados",
       "loading": "Cargando...",
@@ -6580,7 +6582,11 @@
       "channelsGroup": "Canales",
       "schedulesGroup": "Programaciones",
       "coworkersGroup": "Coworkers",
-      "newTask": "Nueva tarea"
+      "newTask": "Nueva tarea",
+      "teammatesGroup": "Compañeros de equipo",
+      "message": "Mensaje",
+      "messageFailed": "No se pudo abrir un chat con {name}",
+      "messageOpening": "Abriendo un chat con {name}…"
     },
     "NoticeDialog": {
       "defaultTitle": "Aviso",

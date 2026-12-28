@@ -52,6 +52,7 @@ vi.mock("@/lib/clients/core.browser.client", () => {
   const clients = {
     coreClient: {
       getHistory: getHistoryMock,
+      listChatPeople: async () => ({ data: [] }),
       listTaskSchedules: async () => ({ data: [] }),
       getTaskScheduleAssignees: async () => ({
         data: { coworkers: [], sokoBot: null },
@@ -106,6 +107,10 @@ const labels = {
   schedulesGroup: "Schedules",
   coworkersGroup: "Coworkers",
   newTask: "New task",
+  teammatesGroup: "Teammates",
+  message: "Message",
+  messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
+  messageOpening: (name: string) => `Opening a chat with ${name}…`,
 };
 
 function contact(
@@ -140,6 +145,7 @@ function renderDialog(onOpenChange = vi.fn()) {
         open
         onOpenChange={onOpenChange}
         activeOrganizationId="org-1"
+        currentUserId="user-me"
         labels={labels}
       />
     </QueryClientProvider>,
