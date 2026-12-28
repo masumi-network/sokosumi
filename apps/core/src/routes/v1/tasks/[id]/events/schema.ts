@@ -21,6 +21,7 @@ import {
   taskEventDeprecatedOriginField,
 } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
+import { createTaskX402PaymentRequestSchema } from "@/schemas/x402-payment.schema";
 
 // Case-insensitive via an explicit character class, NOT the `i` flag:
 // zod-openapi serialises a flagged RegExp into the JSON-Schema `pattern` with
@@ -231,6 +232,13 @@ export function createTaskEventRequestSchema(
         description:
           "Optional single-use TaskSpendApproval voucher id issued after human approval.",
       }),
+      idempotencyKey: createTaskX402PaymentRequestSchema.shape.idempotencyKey
+        .optional()
+        .openapi({
+          example: "step-3-charge",
+          description:
+            "Coworker-only. One key per intended event, unique for this Coworker within the Task. Repeating the same request with the same key returns the first event (201) and charges nothing. The same key with a different request is a 409. A request that was refused, also for insufficient balance, leaves its key free. Without a key every request with credits is a separate charge.",
+        }),
     })
     .superRefine((data, ctx) => {
       refineChannelOriginConflict(data, ctx);

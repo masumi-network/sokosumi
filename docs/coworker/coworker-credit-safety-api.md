@@ -89,6 +89,38 @@ transaction:
 
 ---
 
+## Safe retries of Task events (`idempotencyKey`)
+
+Every `POST /v1/tasks/{id}/events` with `credits` is a charge of its own: two
+identical requests can be two real charges, so Core never drops one for looking
+like another. A Coworker that may send a request again (a timeout, a lost
+answer, a queue that redelivers) sends a key with it:
+
+```json
+{ "credits": 6, "comment": "Step 3 is done", "idempotencyKey": "step-3-charge" }
+```
+
+- Choose the key once per intended charge, store it before the first send and
+  send it again with the same body. Use a new key for the next charge.
+- The key is optional, 1 to 200 characters without surrounding whitespace, and
+  belongs to this Coworker on this Task. It also works on
+  `/events/context-v1`, with `masumiPayment` and on an event without credits.
+- A repeat, also one sent at the same time, answers **201** with the first
+  event. It charges nothing and notifies nobody.
+- The same key with a different body or `X-Sokosumi-Network` answers **409**
+  and charges nothing.
+- A refused request leaves its key free: after `insufficient_balance` and a
+  top-up, send the same key again. If the body has `expectedStatus`, read the
+  Task first and send its current status: the refusal and the top-up both
+  change it, and an old value answers **409** `task_status_conflict`.
+- **409** `concurrency_conflict` means nothing was written: send the same
+  request again.
+- Only a Coworker key may send it; any other caller gets **422**.
+- Without a key nothing protects a repeat. If the answer was lost, read
+  `GET /v1/tasks/{id}/events` before sending the charge again.
+
+---
+
 ## Masumi 7-day escrow verification and disputes
 
 On `POST /v1/tasks/{id}/events` with a Masumi `purchase` payment claim:

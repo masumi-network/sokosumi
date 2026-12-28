@@ -136304,6 +136304,10 @@ export type PostTasksByIdEventsData = {
          * Optional single-use TaskSpendApproval voucher id issued after human approval.
          */
         approvalId?: string;
+        /**
+         * Coworker-only. One key per intended event, unique for this Coworker within the Task. Repeating the same request with the same key returns the first event (201) and charges nothing. The same key with a different request is a 409. A request that was refused, also for insufficient balance, leaves its key free. Without a key every request with credits is a separate charge.
+         */
+        idempotencyKey?: string;
     };
     headers?: {
         /**
@@ -136487,6 +136491,10 @@ export type PostTasksByIdEventsContextV1Data = {
          * Optional single-use TaskSpendApproval voucher id issued after human approval.
          */
         approvalId?: string;
+        /**
+         * Coworker-only. One key per intended event, unique for this Coworker within the Task. Repeating the same request with the same key returns the first event (201) and charges nothing. The same key with a different request is a 409. A request that was refused, also for insufficient balance, leaves its key free. Without a key every request with credits is a separate charge.
+         */
+        idempotencyKey?: string;
     } & {
         expectedContext: TaskWorkerContext;
     };
@@ -136999,6 +137007,10 @@ export type PostTasksByIdEventsSeoSettlementV1Data = {
          * Optional single-use TaskSpendApproval voucher id issued after human approval.
          */
         approvalId?: string;
+        /**
+         * Coworker-only. One key per intended event, unique for this Coworker within the Task. Repeating the same request with the same key returns the first event (201) and charges nothing. The same key with a different request is a 409. A request that was refused, also for insufficient balance, leaves its key free. Without a key every request with credits is a separate charge.
+         */
+        idempotencyKey?: string;
     } & {
         status: 'COMPLETED';
         credits: number;

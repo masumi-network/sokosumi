@@ -87,7 +87,7 @@ import {
   isSokoBotAuthContext,
   requireUserContext,
 } from "@/middleware/auth";
-import { paymentScope } from "@/middleware/network-scope";
+import { paymentScope, requestNetwork } from "@/middleware/network-scope";
 import { extractMasumiUnlockTime } from "@/routes/v1/tasks/[id]/payments/dispute-routes";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
@@ -98,6 +98,10 @@ import {
   verifySeoAuditStart,
 } from "@/services/seo-audit-worker-start";
 import { sourceImportService } from "@/services/source-import.service";
+import {
+  findRepeatedTaskEvent,
+  readTaskEventIdempotency,
+} from "@/services/task-event-idempotency.service";
 import {
   createTaskPaymentClaim,
   preprodClaimFence,
@@ -151,6 +155,16 @@ function mountTaskEventRoute(
             "expectedContext" in payload ? payload.expectedContext : undefined,
           );
 
+    const idempotency = readTaskEventIdempotency(
+      authContext,
+      requestNetwork(c),
+      body,
+    );
+    // Before the payment preflight below, which refuses an ended Task.
+    const repeated =
+      idempotency && (await findRepeatedTaskEvent(prisma, taskId, idempotency));
+    if (repeated) return created(c, taskEventSchema.parse(repeated));
+
     /** The Task's status at the first attempt: a conflict runs `writeEvent` again. */
     let firstStatus: TaskStatus | undefined;
     /** Stays true once an attempt read a limit pause, even if a newer pause replaced it. */
@@ -159,6 +173,11 @@ function mountTaskEventRoute(
       tx: Prisma.TransactionClient,
       checkedStart?: string,
     ) => {
+      // Again in the transaction: of two first uses at once one commits, and
+      // the other's retry finds its event here, before any charge or pause.
+      const repeated =
+        idempotency && (await findRepeatedTaskEvent(tx, taskId, idempotency));
+      if (repeated) return { repeated };
       if (admission)
         await requireSeoAdmission(authContext, taskId, admission, tx);
       else if (expectedContext)
@@ -433,6 +452,10 @@ function mountTaskEventRoute(
           ...(chargedScope && { network: chargedScope.network }),
           ...actorData,
           ...(agentName !== undefined && { agentName }),
+          // A refused charge leaves its key free for the retry after a top-up.
+          ...(!pausedForInsufficientBalance &&
+            !crawlStepCharged &&
+            idempotency),
         },
       });
       if (overDailyLimit) await explainDailyLimitPause(tx, createdEvent);
@@ -573,53 +596,77 @@ function mountTaskEventRoute(
     let verifiedMasumiAgentId: string | null = null;
     let verifiedMasumiAgentName: string | null = null;
     let verifiedMasumiSellerVkey: string | null = null;
-    if (
-      isCoworkerAuthContext(authContext) &&
-      getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
-      body.masumiPayment !== undefined
-    ) {
-      const preflightTask = await requireTaskStatusWriteAccess(c.var, taskId);
-      requireTaskStatusChargeable(preflightTask.status);
-      const namedNetwork = body.masumiPayment.PaymentSource?.network;
-      const preflightScope = await paymentScope(c, {
-        payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
-        billed: {
-          userId: preflightTask.ownerId,
-          organizationId: preflightTask.organizationId,
-        },
-        db: prisma,
-      });
-      if (isRestrictedThirdPartyCoworker(authContext, preflightScope.network)) {
-        const verified = await verifyMasumiTaskPaymentCatalog({
-          scope: preflightScope,
-          authContext,
-          masumiPayment: body.masumiPayment,
+    // The first request with this key can commit while this one runs: a check
+    // outside the transaction then reads the ended Task, or the key's unique
+    // index refuses the event. So look once more before refusing.
+    const repeatedOrThrow = async (error: unknown) => {
+      const repeated =
+        idempotency &&
+        (await findRepeatedTaskEvent(prisma, taskId, idempotency));
+      if (!repeated) throw error;
+      return { repeated, auditStart: undefined };
+    };
+    try {
+      if (
+        isCoworkerAuthContext(authContext) &&
+        getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
+        body.masumiPayment !== undefined
+      ) {
+        const preflightTask = await requireTaskStatusWriteAccess(c.var, taskId);
+        requireTaskStatusChargeable(preflightTask.status);
+        const namedNetwork = body.masumiPayment.PaymentSource?.network;
+        const preflightScope = await paymentScope(c, {
+          payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
+          billed: {
+            userId: preflightTask.ownerId,
+            organizationId: preflightTask.organizationId,
+          },
+          db: prisma,
         });
-        verifiedMasumiAgentId = verified.agentId;
-        verifiedMasumiAgentName = verified.agentName;
-        verifiedMasumiSellerVkey = verified.sellerVkey;
+        if (
+          isRestrictedThirdPartyCoworker(authContext, preflightScope.network)
+        ) {
+          const verified = await verifyMasumiTaskPaymentCatalog({
+            scope: preflightScope,
+            authContext,
+            masumiPayment: body.masumiPayment,
+          });
+          verifiedMasumiAgentId = verified.agentId;
+          verifiedMasumiAgentName = verified.agentName;
+          verifiedMasumiSellerVkey = verified.sellerVkey;
+        }
       }
+    } catch (error) {
+      const { repeated } = await repeatedOrThrow(error);
+      return created(c, taskEventSchema.parse(repeated));
     }
 
     const commitEvent = (checkedStart?: string) =>
       serializableTransaction(
         (tx) => writeEvent(tx, checkedStart),
         "Task changed by a concurrent request. Please retry.",
-      ).catch((error) => {
-        if (
-          body.masumiPayment &&
-          isBlockchainIdentifierUniqueConstraintError(error)
-        ) {
-          throw conflict(
-            "A task payment with this blockchainIdentifier already exists",
-          );
-        }
-        throw error;
-      });
+      )
+        .catch(repeatedOrThrow)
+        .catch((error) => {
+          if (
+            body.masumiPayment &&
+            isBlockchainIdentifierUniqueConstraintError(error)
+          ) {
+            throw conflict(
+              "A task payment with this blockchainIdentifier already exists",
+            );
+          }
+          throw error;
+        });
     const first = await commitEvent();
     const transactionResult = first.auditStart
-      ? await commitEvent(await verifySeoAuditStart(first.auditStart))
+      ? await verifySeoAuditStart(first.auditStart).then(
+          commitEvent,
+          repeatedOrThrow,
+        )
       : first;
+    if (transactionResult.repeated)
+      return created(c, taskEventSchema.parse(transactionResult.repeated));
     if (transactionResult.auditStart)
       throw conflict("The audit changed before start. Try again.");
     const {

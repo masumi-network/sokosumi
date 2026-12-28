@@ -210,6 +210,8 @@ function buildTaskEventFixture(
     coworkerId: null,
     sokoBotId: null,
     network: null,
+    idempotencyKey: null,
+    idempotencyRequestHash: null,
     cents: null,
     user: null,
     coworker: null,
