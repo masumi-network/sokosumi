@@ -6545,6 +6545,13 @@ model TaskEvent {
   /// express CHECKs.
   network String?
 
+  /// Sent by the Coworker that wrote the event: a repeat with the same key on
+  /// the same Task returns this event and charges nothing. The hash of the
+  /// request tells a repeat from another request under the same key. Both null
+  /// without a key, and on a refused charge, which leaves its key free.
+  idempotencyKey         String? @db.VarChar(200)
+  idempotencyRequestHash String? @db.VarChar(64)
+
 
 
   mentions     TaskEventMention[]
@@ -6552,6 +6559,7 @@ model TaskEvent {
 
   /// The target of `TaskEventCharge`'s key to the event and its tag.
   @@unique([id, network], map: "taskEvent_id_network_key")
+  @@unique([taskId, coworkerId, idempotencyKey], map: "taskEvent_taskId_coworkerId_idempotencyKey_key", where: { idempotencyKey: { not: null } })
   @@index([sokoBotId])
   @@index([taskId, createdAt])
   @@index([createdAt])

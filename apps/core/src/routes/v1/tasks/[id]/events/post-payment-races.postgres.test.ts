@@ -298,7 +298,10 @@ async function payer(tasks: number) {
   return { userId: user.id, taskIds };
 }
 
-async function pay(taskId: string) {
+async function pay(
+  taskId: string,
+  repeat: { idempotencyKey?: string; blockchainIdentifier?: string } = {},
+) {
   const response = await app.request(`${ORIGIN}/v1/tasks/${taskId}/events`, {
     method: "POST",
     headers: {
@@ -307,8 +310,10 @@ async function pay(taskId: string) {
       authorization: `Bearer ${coworker.token}`,
     },
     body: JSON.stringify({
+      idempotencyKey: repeat.idempotencyKey,
       masumiPayment: {
-        blockchainIdentifier: randomBytes(20).toString("hex"),
+        blockchainIdentifier:
+          repeat.blockchainIdentifier ?? randomBytes(20).toString("hex"),
         identifierFromPurchaser: "aabbccddeeff00112233",
         agentIdentifier:
           "7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74",
@@ -464,6 +469,34 @@ describe.skipIf(!enabled)("Task payment races", () => {
     });
     await prisma.vendor.deleteMany({ where: { id: { in: made.vendorIds } } });
   }, SETUP_TIMEOUT);
+
+  it(
+    "charges and claims a payment repeated under its idempotencyKey once",
+    async () => {
+      outside.create = "ok";
+      const { userId, taskIds } = await payer(1);
+      const [taskId] = taskIds;
+      if (!taskId) throw new Error("task missing");
+      const repeat = {
+        idempotencyKey: "payment-1",
+        blockchainIdentifier: randomBytes(20).toString("hex"),
+      };
+      const answers = await Promise.all([
+        pay(taskId, repeat),
+        pay(taskId, repeat),
+      ]);
+      answers.push(await pay(taskId, repeat));
+      await settle();
+      expect(answers.map(({ status }) => status)).toEqual([201, 201, 201]);
+      expect(await rows(userId, taskIds)).toMatchObject({
+        events: [{ status: null, cents: String(CREDIT) }],
+        transactions: [CREDIT, -CREDIT].map(String),
+        claims: ["PURCHASED"],
+      });
+      takeCoreLogFailures();
+    },
+    CASE_TIMEOUT,
+  );
 
   // After the payment commits, its route's claim worker purchases the claim
   // in the background while the deletion, released from the payer's lock,

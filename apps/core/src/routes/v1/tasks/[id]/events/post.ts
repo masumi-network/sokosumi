@@ -87,7 +87,7 @@ import {
   isSokoBotAuthContext,
   requireUserContext,
 } from "@/middleware/auth";
-import { paymentScope } from "@/middleware/network-scope";
+import { paymentScope, requestNetwork } from "@/middleware/network-scope";
 import { extractMasumiUnlockTime } from "@/routes/v1/tasks/[id]/payments/dispute-routes";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
@@ -104,6 +104,7 @@ import {
   processTaskPaymentClaim,
 } from "@/services/task-payment-claim.service";
 import { createTaskEventRoute, type TaskEventRouteMode } from "./event-route";
+import { findRepeatedTaskEvent, readTaskEventIdempotency } from "./idempotency";
 import { mapCreatedTaskEventForResponse } from "./map-created-event";
 import { requireSeoAdmission } from "./seo-admission";
 import { settleTaskEventCharge } from "./settle-charge";
@@ -151,6 +152,16 @@ function mountTaskEventRoute(
             "expectedContext" in payload ? payload.expectedContext : undefined,
           );
 
+    const idempotency = readTaskEventIdempotency(
+      authContext,
+      requestNetwork(c),
+      body,
+    );
+    // Before the payment preflight below, which refuses an ended Task.
+    const repeated =
+      idempotency && (await findRepeatedTaskEvent(prisma, taskId, idempotency));
+    if (repeated) return created(c, taskEventSchema.parse(repeated));
+
     /** The Task's status at the first attempt: a conflict runs `writeEvent` again. */
     let firstStatus: TaskStatus | undefined;
     /** Stays true once an attempt read a limit pause, even if a newer pause replaced it. */
@@ -159,6 +170,11 @@ function mountTaskEventRoute(
       tx: Prisma.TransactionClient,
       checkedStart?: string,
     ) => {
+      // Again in the transaction: of two first uses at once one commits, and
+      // the other's retry finds its event here, before any charge or pause.
+      const repeated =
+        idempotency && (await findRepeatedTaskEvent(tx, taskId, idempotency));
+      if (repeated) return { repeated };
       if (admission)
         await requireSeoAdmission(authContext, taskId, admission, tx);
       else if (expectedContext)
@@ -433,6 +449,10 @@ function mountTaskEventRoute(
           ...(chargedScope && { network: chargedScope.network }),
           ...actorData,
           ...(agentName !== undefined && { agentName }),
+          // A refused charge leaves its key free for the retry after a top-up.
+          ...(!pausedForInsufficientBalance &&
+            !crawlStepCharged &&
+            idempotency),
         },
       });
       if (overDailyLimit) await explainDailyLimitPause(tx, createdEvent);
@@ -620,6 +640,8 @@ function mountTaskEventRoute(
     const transactionResult = first.auditStart
       ? await commitEvent(await verifySeoAuditStart(first.auditStart))
       : first;
+    if (transactionResult.repeated)
+      return created(c, taskEventSchema.parse(transactionResult.repeated));
     if (transactionResult.auditStart)
       throw conflict("The audit changed before start. Try again.");
     const {

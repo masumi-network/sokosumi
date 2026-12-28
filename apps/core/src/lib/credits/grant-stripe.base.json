@@ -5177,6 +5177,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -5348,6 +5350,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -5802,6 +5806,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -6054,6 +6060,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -6239,6 +6247,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -6593,6 +6603,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -6913,6 +6925,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -7141,6 +7155,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -7571,6 +7587,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -7915,6 +7933,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -8429,6 +8449,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -8640,6 +8662,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -9038,6 +9062,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -9297,6 +9323,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -9657,6 +9685,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -10742,6 +10772,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -11062,6 +11094,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -12362,6 +12396,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -12619,6 +12655,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
@@ -12967,6 +13005,8 @@
         "coworkerId": null,
         "sokoBotId": null,
         "network": null,
+        "idempotencyKey": null,
+        "idempotencyRequestHash": null,
         "transactionId": null
       }
     ],
