@@ -94,7 +94,7 @@ export function tableCount({
 }: Omit<ColumnDefault, "id">): TableCount | null {
   const parsed = tableCountDefaultSchema.safeParse(defaultValue);
   if (!parsed.success) return null;
-  const digits = /\d+$/.exec(parsed.data.countFrom)![0];
+  const digits = /\d{1,9}$/.exec(parsed.data.countFrom)![0];
   const prefix = parsed.data.countFrom.slice(0, -digits.length);
   if (type !== "text" && !(type === "number" && !prefix)) return null;
   return { prefix, start: Number(digits), width: digits.length };
