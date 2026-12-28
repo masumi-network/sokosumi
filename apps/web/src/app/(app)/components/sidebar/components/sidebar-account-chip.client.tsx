@@ -148,7 +148,7 @@ function SidebarAccountChipDesktop({
             }
             alt=""
           />
-          <AvatarFallback className="bg-muted text-muted-foreground text-2xs font-medium">
+          <AvatarFallback className="bg-sidebar-accent text-muted-foreground text-2xs font-medium">
             {getInitials(displayName)}
           </AvatarFallback>
         </Avatar>
