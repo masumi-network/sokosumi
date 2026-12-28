@@ -920,7 +920,8 @@ test("archived rows open where the loading frame drew them", async ({
       ).toBeVisible();
     },
     shellSelector: "ul > li:has(.animate-pulse)",
-    loadedSelector: "main ul > li:has(a)",
+    // Not the phone's bottom bar, which is also a list of links in main.
+    loadedSelector: "main ul:not(nav ul) > li:has(a)",
     shellChecks: {
       heading: "h1",
       search: 'input[type="search"]',

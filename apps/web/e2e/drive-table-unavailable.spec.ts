@@ -76,8 +76,14 @@ test("a table from another workspace says so at once and leads back to Files", a
   await rejectNonEssentialCookies(page);
   await expectWorkspace(page, "Personal");
   if (isPhone(page)) await page.goto("/tables");
-  await page.getByRole("button", { name: "New table" }).click();
   const create = page.getByRole("dialog", { name: "New table" });
+  // A click before the reloaded page hydrates opens nothing.
+  await expect(async () => {
+    await page
+      .getByRole("button", { name: "New table" })
+      .click({ timeout: 2_000 });
+    await expect(create).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await create.getByRole("textbox", { name: "Title" }).fill(TITLE);
   await create.getByRole("button", { name: "Create table" }).click();
   await expect(page).toHaveURL(/\/tables\/[^/?]+$/);
