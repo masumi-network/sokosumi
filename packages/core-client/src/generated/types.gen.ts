@@ -1584,6 +1584,73 @@ export const ChatSignalTag = {
  */
 export type ChatSignalTag = typeof ChatSignalTag[keyof typeof ChatSignalTag];
 
+export type AdminSokoBotMessage = {
+    message: ChatRoomMessage;
+    replayed: boolean;
+};
+
+export type AdminSokoBotMessageRequest = {
+    operationId: string;
+    content: string;
+    fileId?: string;
+    reason: string;
+};
+
+export type DriveFileUploadSession = {
+    /**
+     * Presigned Blob PUT URL (time-scoped, path-scoped)
+     */
+    uploadUrl: string;
+    /**
+     * Server-generated upload pathname (no random suffix for Drive)
+     */
+    pathname: string;
+    /**
+     * Blob access level for the upload: private inside a data room.
+     */
+    access: 'public' | 'private';
+    /**
+     * HTTP method for the client upload request
+     */
+    method: 'PUT';
+    /**
+     * Headers the client must send on the PUT
+     */
+    headers: {
+        'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
+    };
+    /**
+     * When the presigned upload URL expires (ISO-8601)
+     */
+    expiresAt: Date;
+    /**
+     * Maximum supported file size for this upload policy
+     */
+    maxSizeBytes: number;
+    /**
+     * Drive files use exact pathnames (no random suffix)
+     */
+    addRandomSuffix: boolean;
+};
+
+export type AdminSokoBotUploadRequest = {
+    filename: string;
+    contentType: string;
+    size: number;
+};
+
+export type AdminSokoBotUploadFinalize = {
+    resourceId: string;
+};
+
+export type AdminSokoBotUploadFinalizeRequest = {
+    pathname: string;
+};
+
 export type AdminSokoBotDetail = SokoBot & {
     schedules: Array<AdminSokoBotSchedule>;
     adminPausedAt: Date | null;
@@ -6389,47 +6456,6 @@ export type SetDataRoomColleaguesRequest = {
      * Every colleague who should be in the room; anyone left out loses access.
      */
     userIds: Array<string>;
-};
-
-export type DriveFileUploadSession = {
-    /**
-     * Presigned Blob PUT URL (time-scoped, path-scoped)
-     */
-    uploadUrl: string;
-    /**
-     * Server-generated upload pathname (no random suffix for Drive)
-     */
-    pathname: string;
-    /**
-     * Blob access level for the upload: private inside a data room.
-     */
-    access: 'public' | 'private';
-    /**
-     * HTTP method for the client upload request
-     */
-    method: 'PUT';
-    /**
-     * Headers the client must send on the PUT
-     */
-    headers: {
-        'Content-Type': string;
-        /**
-         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
-         */
-        'x-content-type': string;
-    };
-    /**
-     * When the presigned upload URL expires (ISO-8601)
-     */
-    expiresAt: Date;
-    /**
-     * Maximum supported file size for this upload policy
-     */
-    maxSizeBytes: number;
-    /**
-     * Drive files use exact pathnames (no random suffix)
-     */
-    addRandomSuffix: boolean;
 };
 
 export type CreateDriveFileUploadSessionRequest = {
@@ -30163,6 +30189,337 @@ export type ListAdminSokoBotChatMessagesResponses = {
 };
 
 export type ListAdminSokoBotChatMessagesResponse = ListAdminSokoBotChatMessagesResponses[keyof ListAdminSokoBotChatMessagesResponses];
+
+export type PostAdminSokoBotChatMessageData = {
+    body: AdminSokoBotMessageRequest;
+    path: {
+        sokoBotId: string;
+        roomId: string;
+    };
+    query?: never;
+    url: '/admin/soko-bots/{sokoBotId}/chats/{roomId}/messages';
+};
+
+export type PostAdminSokoBotChatMessageErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostAdminSokoBotChatMessageError = PostAdminSokoBotChatMessageErrors[keyof PostAdminSokoBotChatMessageErrors];
+
+export type PostAdminSokoBotChatMessageResponses = {
+    /**
+     * Posted message
+     */
+    200: {
+        data: AdminSokoBotMessage;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostAdminSokoBotChatMessageResponse = PostAdminSokoBotChatMessageResponses[keyof PostAdminSokoBotChatMessageResponses];
+
+export type CreateAdminSokoBotFileUploadData = {
+    body: AdminSokoBotUploadRequest;
+    path: {
+        sokoBotId: string;
+    };
+    query?: never;
+    url: '/admin/soko-bots/{sokoBotId}/files';
+};
+
+export type CreateAdminSokoBotFileUploadErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CreateAdminSokoBotFileUploadError = CreateAdminSokoBotFileUploadErrors[keyof CreateAdminSokoBotFileUploadErrors];
+
+export type CreateAdminSokoBotFileUploadResponses = {
+    /**
+     * Upload session
+     */
+    201: {
+        data: DriveFileUploadSession;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CreateAdminSokoBotFileUploadResponse = CreateAdminSokoBotFileUploadResponses[keyof CreateAdminSokoBotFileUploadResponses];
+
+export type FinalizeAdminSokoBotFileUploadData = {
+    body: AdminSokoBotUploadFinalizeRequest;
+    path: {
+        sokoBotId: string;
+    };
+    query?: never;
+    url: '/admin/soko-bots/{sokoBotId}/files/finalize';
+};
+
+export type FinalizeAdminSokoBotFileUploadErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type FinalizeAdminSokoBotFileUploadError = FinalizeAdminSokoBotFileUploadErrors[keyof FinalizeAdminSokoBotFileUploadErrors];
+
+export type FinalizeAdminSokoBotFileUploadResponses = {
+    /**
+     * Upload finalized
+     */
+    200: {
+        data: AdminSokoBotUploadFinalize;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type FinalizeAdminSokoBotFileUploadResponse = FinalizeAdminSokoBotFileUploadResponses[keyof FinalizeAdminSokoBotFileUploadResponses];
 
 export type GetAdminSokoBotTurnData = {
     body?: never;

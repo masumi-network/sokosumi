@@ -6767,6 +6767,186 @@ export const ChatSignalTagSchema = {
     description: 'What Jev read in a message: `question` (asks a named person), `needsDecision`, `commitment`, `blocker`, `decisionMade`, `announcement` (news for the whole room), `fyi`, `urgent`, `chitChat`, `workRequest`, `escalation` (an unhappy outside party; external channels only), `bug` (reports something broken), `review` (asks for feedback on something specific).'
 } as const;
 
+export const AdminSokoBotMessageSchema = {
+    type: 'object',
+    properties: {
+        message: {
+            $ref: '#/components/schemas/ChatRoomMessage'
+        },
+        replayed: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'message',
+        'replayed'
+    ]
+} as const;
+
+export const AdminSokoBotMessageRequestSchema = {
+    type: 'object',
+    properties: {
+        operationId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        content: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4000
+        },
+        fileId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2000
+        }
+    },
+    required: [
+        'operationId',
+        'content',
+        'reason'
+    ],
+    additionalProperties: false
+} as const;
+
+export const DriveFileUploadSessionSchema = {
+    type: 'object',
+    properties: {
+        uploadUrl: {
+            type: 'string',
+            format: 'uri',
+            example: 'https://store.public.blob.vercel-storage.com/drive/users/user_123/report.pdf?vercel-blob-delegation=…',
+            description: 'Presigned Blob PUT URL (time-scoped, path-scoped)'
+        },
+        pathname: {
+            type: 'string',
+            example: 'drive/users/user_123/report.pdf',
+            description: 'Server-generated upload pathname (no random suffix for Drive)'
+        },
+        access: {
+            type: 'string',
+            enum: [
+                'public',
+                'private'
+            ],
+            example: 'public',
+            description: 'Blob access level for the upload: private inside a data room.'
+        },
+        method: {
+            type: 'string',
+            enum: [
+                'PUT'
+            ],
+            example: 'PUT',
+            description: 'HTTP method for the client upload request'
+        },
+        headers: {
+            type: 'object',
+            properties: {
+                'Content-Type': {
+                    type: 'string',
+                    example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
+                }
+            },
+            required: [
+                'Content-Type',
+                'x-content-type'
+            ],
+            description: 'Headers the client must send on the PUT'
+        },
+        expiresAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2026-08-18T12:00:00.000Z',
+            description: 'When the presigned upload URL expires (ISO-8601)'
+        },
+        maxSizeBytes: {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            example: 104857600,
+            description: 'Maximum supported file size for this upload policy'
+        },
+        addRandomSuffix: {
+            type: 'boolean',
+            example: false,
+            description: 'Drive files use exact pathnames (no random suffix)'
+        }
+    },
+    required: [
+        'uploadUrl',
+        'pathname',
+        'access',
+        'method',
+        'headers',
+        'expiresAt',
+        'maxSizeBytes',
+        'addRandomSuffix'
+    ]
+} as const;
+
+export const AdminSokoBotUploadRequestSchema = {
+    type: 'object',
+    properties: {
+        filename: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        },
+        contentType: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        },
+        size: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        }
+    },
+    required: [
+        'filename',
+        'contentType',
+        'size'
+    ],
+    additionalProperties: false
+} as const;
+
+export const AdminSokoBotUploadFinalizeSchema = {
+    type: 'object',
+    properties: {
+        resourceId: {
+            type: 'string'
+        }
+    },
+    required: [
+        'resourceId'
+    ]
+} as const;
+
+export const AdminSokoBotUploadFinalizeRequestSchema = {
+    type: 'object',
+    properties: {
+        pathname: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 1000
+        }
+    },
+    required: [
+        'pathname'
+    ],
+    additionalProperties: false
+} as const;
+
 export const AdminSokoBotDetailSchema = {
     allOf: [
         {
@@ -23784,86 +23964,6 @@ export const SetDataRoomColleaguesRequestSchema = {
     required: [
         'scope',
         'userIds'
-    ]
-} as const;
-
-export const DriveFileUploadSessionSchema = {
-    type: 'object',
-    properties: {
-        uploadUrl: {
-            type: 'string',
-            format: 'uri',
-            example: 'https://store.public.blob.vercel-storage.com/drive/users/user_123/report.pdf?vercel-blob-delegation=…',
-            description: 'Presigned Blob PUT URL (time-scoped, path-scoped)'
-        },
-        pathname: {
-            type: 'string',
-            example: 'drive/users/user_123/report.pdf',
-            description: 'Server-generated upload pathname (no random suffix for Drive)'
-        },
-        access: {
-            type: 'string',
-            enum: [
-                'public',
-                'private'
-            ],
-            example: 'public',
-            description: 'Blob access level for the upload: private inside a data room.'
-        },
-        method: {
-            type: 'string',
-            enum: [
-                'PUT'
-            ],
-            example: 'PUT',
-            description: 'HTTP method for the client upload request'
-        },
-        headers: {
-            type: 'object',
-            properties: {
-                'Content-Type': {
-                    type: 'string',
-                    example: 'application/pdf'
-                },
-                'x-content-type': {
-                    type: 'string',
-                    example: 'application/pdf',
-                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
-                }
-            },
-            required: [
-                'Content-Type',
-                'x-content-type'
-            ],
-            description: 'Headers the client must send on the PUT'
-        },
-        expiresAt: {
-            type: 'string',
-            format: 'date-time',
-            example: '2026-08-18T12:00:00.000Z',
-            description: 'When the presigned upload URL expires (ISO-8601)'
-        },
-        maxSizeBytes: {
-            type: 'integer',
-            exclusiveMinimum: 0,
-            example: 104857600,
-            description: 'Maximum supported file size for this upload policy'
-        },
-        addRandomSuffix: {
-            type: 'boolean',
-            example: false,
-            description: 'Drive files use exact pathnames (no random suffix)'
-        }
-    },
-    required: [
-        'uploadUrl',
-        'pathname',
-        'access',
-        'method',
-        'headers',
-        'expiresAt',
-        'maxSizeBytes',
-        'addRandomSuffix'
     ]
 } as const;
 

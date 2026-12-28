@@ -34,4 +34,6 @@ If a send fails while you are typing again, insert the unsent text or keep writi
 
 If the owner sends while Chat is refreshing, the new message stays on screen and Chat retries the interrupted refresh.
 
+When a turn failed (an outage, say), a platform admin can answer for Cuso with `sokosumi cmo-review post-as-bot`. The owner sees an ordinary Cuso message. A video, picture or file sent with it shows under it as his own work card.
+
 **Missing today:** Chat takes pictures only, no other files. Brand colors and fonts can't be changed from chat. Cuso's reply arrives with the app's 4-second read, not streamed.

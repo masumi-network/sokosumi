@@ -16,10 +16,12 @@ const {
   db: {
     sokoBotToolCall: { findMany: vi.fn(), findFirst: vi.fn() },
     sokoBotTurn: { findMany: vi.fn() },
-    sokoBot: { findUniqueOrThrow: vi.fn() },
+    sokoBot: { findUniqueOrThrow: vi.fn(), findUnique: vi.fn() },
     projectImageJob: { findMany: vi.fn() },
     task: { findMany: vi.fn(), findFirst: vi.fn() },
     job: { findMany: vi.fn() },
+    sokoBotAdminAction: { findMany: vi.fn() },
+    chatRoomMessage: { findMany: vi.fn() },
   },
   liveResources: vi.fn(),
   ensureFile: vi.fn(),
@@ -226,6 +228,8 @@ beforeEach(() => {
   recordTable.mockResolvedValue(null);
   db.task.findMany.mockResolvedValue([]);
   db.job.findMany.mockResolvedValue([]);
+  db.sokoBotAdminAction.findMany.mockResolvedValue([]);
+  db.chatRoomMessage.findMany.mockResolvedValue([]);
   liveResources.mockResolvedValue([]);
   ensureFile.mockImplementation(async ({ jobId }: { jobId: string }) => ({
     pathname: `drive/${jobId}.jpg`,
@@ -245,6 +249,70 @@ afterEach(() => {
 });
 
 describe("listCmoChatWork", () => {
+  it("shows a video an admin posted as Cuso under that message", async () => {
+    db.sokoBotAdminAction.findMany.mockResolvedValue([
+      {
+        targetId: "message-1",
+        createdAt: now,
+        after: { roomId: "room-1", fileId: "file-1" },
+      },
+      // Deleted since: not shown.
+      {
+        targetId: "message-2",
+        createdAt: now,
+        after: { roomId: "room-1", fileId: "file-1" },
+      },
+      // Text only: nothing to show.
+      {
+        targetId: "message-3",
+        createdAt: now,
+        after: { roomId: "room-1", fileId: null },
+      },
+      // Another room of Cuso's: not CMO's chat.
+      {
+        targetId: "message-4",
+        createdAt: now,
+        after: { roomId: "room-2", fileId: "file-1" },
+      },
+    ]);
+    db.sokoBot.findUnique.mockResolvedValue({ sharedRoomId: "room-1" });
+    // Message 4 is live too: only its room keeps it out.
+    db.chatRoomMessage.findMany.mockResolvedValue([
+      { id: "message-1" },
+      { id: "message-4" },
+    ]);
+    liveResources.mockResolvedValue([
+      {
+        id: "file-1",
+        displayName: "better.mp4",
+        mimeType: "video/mp4",
+        sourceId: "drive/better.mp4",
+      },
+    ]);
+
+    await expect(listCmoChatWork(target)).resolves.toEqual([
+      {
+        ...alone,
+        sourceTurnId: null,
+        id: "message-1",
+        at: now,
+        kind: "video",
+        state: "ready",
+        title: "better.mp4",
+        url: "https://blob/drive/better.mp4",
+      },
+    ]);
+    expect(db.sokoBotAdminAction.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: "bot-1",
+          action: "POST_MESSAGE",
+          status: "SUCCEEDED",
+        }),
+      }),
+    );
+  });
+
   it("reads only this Cuso's finished tool calls", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValue([]);
 
