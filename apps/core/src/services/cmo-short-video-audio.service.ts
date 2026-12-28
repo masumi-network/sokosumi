@@ -615,7 +615,7 @@ async function lastBrandMusicSlot(projectId: string): Promise<number | null> {
  * of a few beds in the brand's mood, the one after the bed the last Reel
  * used, made on first use and kept in private Studio Blob storage. Without
  * it, or with `CMO_VIDEO_MUSIC` off, it is the one fixed bed every Project
- * used to share. Fails open to an older bed and then to `null`, so music
+ * shares. Fails open to an older bed and then to `null`, so music
  * never delays or breaks a Reel.
  */
 export async function ensureBrandMusicBedForProject(input: {

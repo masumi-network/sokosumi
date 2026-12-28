@@ -47,8 +47,6 @@ import {
   requireCmoMcpCuso,
 } from "./status";
 
-export { clipUntrustedText };
-
 export const CMO_MCP_TREND_REFRESH_BUDGET_MS = 24_000;
 export const CMO_MCP_TREND_REFRESH_MAX_EXTRACTIONS = 5;
 

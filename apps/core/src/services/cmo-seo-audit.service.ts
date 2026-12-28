@@ -687,8 +687,6 @@ export async function listCmoSeoAuditRuns(
   });
 }
 
-export { pageText } from "./cmo-seo-page-text";
-
 /**
  * Whether the page carries the text (its title, description or heading
  * included); null when the page could not be read.

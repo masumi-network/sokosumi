@@ -602,8 +602,8 @@ export const talkingVideoScriptsSchema = z
  * One catalog row, and the whole contract a client has about a model.
  *
  * Lean on purpose: this ships about a hundred and fifty times, so nothing is
- * repeated here that a client does not read. It used to ride inside every poll
- * of the studio state; it now has its own cached route for exactly that reason.
+ * repeated here that a client does not read. For the same reason it has its own
+ * cached route instead of riding inside every poll of the studio state.
  */
 export const imageStudioCatalogModelSchema = z
   .object({

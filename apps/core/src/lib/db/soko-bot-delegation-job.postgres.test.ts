@@ -10,7 +10,7 @@ import {
   networks,
   seed,
   shared,
-} from "../../../fixtures/delegation-job";
+} from "@/test-fixtures/delegation-job";
 
 const parentKey = "soko_bot_delegation_job_delegationId_network_fkey";
 const check = "soko_bot_delegation_job_network_check";

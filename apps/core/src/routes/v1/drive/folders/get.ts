@@ -21,8 +21,8 @@ const querySchema = z.object({
 /**
  * How many folder rows the facet reads: a bound against a runaway store, not
  * a page size. Rows count empty folders and ancestors too, so it sits far
- * above any real store (production held about 290 rows in all) and drops no
- * folder the catalog's 500 leaf folders used to name.
+ * above any real store (production held about 290 rows in all) and above the
+ * catalog's 500 leaf folders.
  */
 const FOLDER_FACET_LIMIT = 10_000;
 

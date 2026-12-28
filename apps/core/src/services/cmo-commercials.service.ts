@@ -745,8 +745,8 @@ function addLocalDays(date: string, days: number): string {
  * at a time that keeps the spacing rule (`cmo-post-spacing`) on the networks
  * it goes to; the first day with room wins, else the closest fit on the first
  * day. A commercial already out on another network joins that time, so the
- * cross-posts stay together. It used to go out at 10:00 the next morning,
- * before the month's own posts (Patrick, 2026-12-22: "too fast").
+ * cross-posts stay together. Never 10:00 the next morning, before the month's
+ * own posts (Patrick, 2026-12-22: "too fast").
  */
 export function commercialAutoScheduledAt(input: {
   scheduledDate: string;

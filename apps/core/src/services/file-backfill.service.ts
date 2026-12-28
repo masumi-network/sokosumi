@@ -240,14 +240,14 @@ async function storeBackfillProgress(input: {
 /**
  * Whether this store still has objects to adopt.
  *
- * This used to ask whether the store had *zero* catalog rows, which was
- * wrong twice over: a store larger than one listing page stopped being
- * "uncatalogued" after its first 200 objects and never adopted the rest, and
- * a store that saw any upload after this deploy — `reserveDriveUploadResource`
- * writes a row at grant-mint time — was never backfilled at all, leaving
- * every pre-existing file invisible.
+ * Asking whether the store has *zero* catalog rows would be wrong twice
+ * over: a store larger than one listing page would stop being
+ * "uncatalogued" after its first 200 objects and never adopt the rest, and
+ * a store that saw any upload — `reserveDriveUploadResource` writes a row at
+ * grant-mint time — would never be backfilled at all, leaving every
+ * pre-existing file invisible.
  *
- * Completion is now recorded per store, so the answer is "not finished yet"
+ * Completion is recorded per store, so the answer is "not finished yet"
  * rather than "never started".
  */
 export async function isDriveStoreBackfillPending(input: {

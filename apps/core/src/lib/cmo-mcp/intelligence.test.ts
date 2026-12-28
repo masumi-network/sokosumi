@@ -13,12 +13,12 @@ import type { CmoMcpCaller } from "./auth";
 import {
   CMO_MCP_TREND_REFRESH_BUDGET_MS,
   CMO_MCP_TREND_REFRESH_MAX_EXTRACTIONS,
-  clipUntrustedText,
   UNTRUSTED_COMPETITOR_SAFETY_NOTICE,
   UNTRUSTED_TREND_POST_SAFETY_NOTICE,
 } from "./intelligence";
 import { createCmoMcpServer } from "./server";
 import { getCmoMcpSkillCatalog } from "./skills";
+import { clipUntrustedText } from "./status";
 
 const PROJECT_A = "11111111-1111-4111-8111-111111111111";
 const PROJECT_B = "22222222-2222-4222-8222-222222222222";

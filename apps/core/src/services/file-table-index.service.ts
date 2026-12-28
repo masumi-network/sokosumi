@@ -222,14 +222,13 @@ export async function indexDataTable(
    * Replace rather than append — a table's text is a snapshot of its rows
    * — and replace in one transaction.
    *
-   * The delete used to commit on its own, ahead of the writes. Between
-   * the two, every other connection saw a document with no text at all
-   * while its version row still said INDEXED with coverage 1: the table
-   * was listed in Drive, a search for a value in it returned nothing, and
-   * there was no error and no coverage shortfall to explain the absence.
-   * A re-index of a large table holds that state open for as long as the
-   * chunk writes take, and this runs on the sync cycle against tables
-   * people are using.
+   * A delete committed on its own, ahead of the writes, would leave every
+   * other connection seeing a document with no text at all while its
+   * version row still says INDEXED with coverage 1: the table listed in
+   * Drive, a search for a value in it returning nothing, and no error or
+   * coverage shortfall to explain the absence. A re-index of a large table
+   * would hold that state open for as long as the chunk writes take, and
+   * this runs on the sync cycle against tables people are using.
    *
    * One transaction closes it. An observer outside reads the previous
    * chunks until this commits and the new ones after, and never the gap:
