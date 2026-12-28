@@ -2,6 +2,7 @@
 
 import { resolveAccountDisplayName, type SessionUser } from "@sokosumi/utils";
 import {
+  Building2,
   Code2,
   Coins,
   History,
@@ -36,6 +37,7 @@ import {
   visibleSidebarDestinations,
 } from "@/app/components/sidebar/components/sidebar-sections";
 import {
+  YOU_COMPANY_PATH,
   YOU_DEVELOPER_PATH,
   YOU_HELP_PATH,
   YOU_LEGAL_PATH,
@@ -194,6 +196,19 @@ export function YouPageClient({
 
           {groups.map(({ id, items }) => {
             const title = tMenu(`groups.${id}`);
+            // One row, which opens the Company pages' own list.
+            if (id === "company") {
+              return (
+                <MobileStackedMenuGroup key={id}>
+                  <MobileStackedMenuLink
+                    href={YOU_COMPANY_PATH}
+                    icon={<Building2 className="size-4 shrink-0" aria-hidden />}
+                    label={title}
+                    testId="you-company"
+                  />
+                </MobileStackedMenuGroup>
+              );
+            }
             const headingId = `you-group-${id}`;
             // A group led by the page of the same name would say it twice.
             const [first] = items;

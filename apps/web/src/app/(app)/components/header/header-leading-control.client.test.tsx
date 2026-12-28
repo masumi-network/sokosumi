@@ -167,7 +167,6 @@ describe("HeaderLeadingControl", () => {
     ["/history", ""],
     ["/agents", ""],
     ["/social", "projectId=p1&tab=accounts"],
-    ["/company/team", ""],
     ["/personal-assistant", ""],
     ["/mailboxes/m1", ""],
   ])("shows a named back to Menu on %s?%s", (pathname, search) => {
@@ -196,6 +195,9 @@ describe("HeaderLeadingControl", () => {
     ["/account/design-md/edit", "backTo account", "account"],
     ["/organizations/o1/design-md/edit", "backTo organization", "organization"],
     ["/developer/api-keys", "backTo developer", "developer"],
+    ["/company", "backTo groups.company", "groups.company"],
+    ["/company/team", "backTo groups.company", "groups.company"],
+    ["/company/data-rooms/r1", "backTo companyDataRooms", "companyDataRooms"],
     ["/developer/coworkers/c1", "backTo coworkers", "coworkers"],
     // Records and admin sections have no name here.
     ["/tasks/t1/edit", "back", "back"],
@@ -237,7 +239,12 @@ describe("HeaderLeadingControl", () => {
   });
 
   it("shows back to You on You submenu stacks", () => {
-    for (const path of ["/you/developer", "/you/help", "/you/legal"]) {
+    for (const path of [
+      "/you/company",
+      "/you/developer",
+      "/you/help",
+      "/you/legal",
+    ]) {
       mockPathname = path;
       const { unmount } = render(<HeaderLeadingControl />);
       const back = screen.getByRole("link", { name: "backToYou" });
