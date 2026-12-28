@@ -15,9 +15,9 @@ import { recordCoreWarning } from "@/lib/evlog";
 /**
  * The folder rows of a Drive store (`DriveFolder`).
  *
- * A folder used to exist only as a prefix of Blob pathnames, plus a marker
- * blob for an empty one. Every Drive write that puts a file or a folder at a
- * path now records the folder and its ancestors here too.
+ * In Blob a folder is only a prefix of pathnames, plus a marker blob for an
+ * empty one. Every Drive write that puts a file or a folder at a path records
+ * the folder and its ancestors here too.
  *
  * The folder facet (`GET /v1/drive/folders`) lists these rows; the Drive
  * browser still lists Blob. A folder emptied by deleting or moving its files

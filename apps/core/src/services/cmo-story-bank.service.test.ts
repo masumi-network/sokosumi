@@ -38,10 +38,8 @@ import {
   CMO_STORY_BANK_MAX_SLOTS_PER_SUB_ANGLE,
   CMO_STORY_BANK_MIN_REMAINING_MS,
   CMO_STORY_BANK_SYSTEM,
-  type CmoStoryIdea,
   cmoEducationBudget,
   cmoStoryBankOutputSchema,
-  cmoStoryIdeaSchema,
   filterRejectedCmoIndustryItems,
   findRejectedCmoIndustryIds,
   formatChunkStoryThemes,
@@ -51,6 +49,10 @@ import {
   sanitizeCmoStoryBank,
   selectCmoStorySitePages,
 } from "@/services/cmo-story-bank.service";
+import {
+  type CmoStoryIdea,
+  cmoStoryIdeaSchema,
+} from "@/services/cmo-story-bank-schema";
 import { expectCoreLog } from "@/test/core-log";
 
 const START = "2026-12-01";

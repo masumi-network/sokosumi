@@ -37,7 +37,6 @@ import {
   type CmoStoryBankOutput,
   type CmoStoryIdea,
   cmoStoryBankOutputSchema,
-  cmoStoryIdeaSchema,
   isCmoUserSitePage,
   normalizeCmoSitePath,
   type PersistedSlotAssignment,
@@ -154,7 +153,7 @@ const COMPETITOR_KIND_PRIORITY: Record<string, number> = {
   social: 60,
 };
 
-export { type CmoStoryIdea, cmoStoryBankOutputSchema, cmoStoryIdeaSchema };
+export { cmoStoryBankOutputSchema };
 
 export interface CmoStoryBank {
   createdAt: string;

@@ -107,8 +107,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     /**
      * Tell the catalog what moved.
      *
-     * Both branches below mutate Drive objects and neither used to say so,
-     * which left every relocated document indexed under its old pathname.
+     * Both branches below mutate Drive objects, so both must say so, or every
+     * relocated document stays indexed under its old pathname.
      */
     // Resolved once, and deliberately resolved *before* the blob mutation
     // in each branch: resolving it afterwards means a failure here leaves
