@@ -396,8 +396,6 @@ describe("MenuItems groups", () => {
 
   it.each([
     ["one", [support]],
-    ["one", [support]],
-    ["several", [support, sales]],
     ["several", [support, sales]],
   ])("lists %s openable Mailbox by name", (_, list) => {
     pathnameRef.current = "/mailboxes";
