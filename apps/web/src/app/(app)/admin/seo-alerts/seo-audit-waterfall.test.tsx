@@ -13,6 +13,7 @@ import {
   type AuditTimeline,
   waterfallModel,
 } from "./seo-audit-waterfall-model";
+import { downloadStep } from "./seo-step-download";
 
 const download = vi.hoisted(() => vi.fn());
 const save = vi.hoisted(() => vi.fn());
@@ -144,11 +145,47 @@ it("shows saved inputs, outcomes and actual overlaps on one time axis beside cos
     output: { text: "Enterprise $199" },
     partial: true,
   };
+  const record = {
+    port: "search.console",
+    output: {
+      rows: [
+        {
+          keys: ["[2026]", "https://example.com/?lang=de"],
+          clicks: 2,
+          impressions: 14,
+        },
+      ],
+    },
+  };
+  const page = { snapshotId: "abc", totalRecords: 2, partial: false };
   download
     .mockResolvedValueOnce({ ok: true, value: { json: JSON.stringify(data) } })
+    .mockResolvedValueOnce({
+      ok: true,
+      value: {
+        json: JSON.stringify({
+          ...page,
+          offset: 0,
+          records: [record],
+          partial: true,
+          batchPartial: false,
+          nextOffset: 1,
+        }),
+      },
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      value: {
+        json: JSON.stringify({
+          ...page,
+          offset: 1,
+          records: [{ port: "page.raw" }],
+        }),
+      },
+    })
     .mockResolvedValueOnce({ ok: false });
   fireEvent.click(button);
-  await screen.findByText(/Some fields were omitted/);
+  await screen.findByText(/This recording is incomplete/);
   expect(download).toHaveBeenCalledWith({ id: "example-run", index: 0 });
   expect(save).toHaveBeenCalledWith(
     expect.any(Blob),
@@ -157,6 +194,40 @@ it("shows saved inputs, outcomes and actual overlaps on one time axis beside cos
   expect(JSON.parse(await save.mock.calls[0][0].text())).toEqual(data);
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(download).toHaveBeenLastCalledWith({
+    id: "example-run",
+    index: 0,
+    offset: 1,
+  });
+  expect(JSON.parse(await save.mock.calls[1][0].text()).records).toEqual([
+    record,
+    { port: "page.raw" },
+  ]);
+  expect(screen.queryByText(/This recording is incomplete/)).toBeNull();
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
   await screen.findByText(/Snapshot unavailable/);
-  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it("never saves a partial file if a continuation belongs to another run or ends early", async () => {
+  const part = { index: 5, snapshotId: "one", totalRecords: 3, records: [{}] };
+  for (const tail of [
+    { ...part, offset: 1 },
+    { ...part, offset: 1, records: [{}, {}], snapshotId: "two" },
+    { ...part, offset: 0, nextOffset: 1 },
+  ]) {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(
+        JSON.stringify({ ...part, offset: 0, nextOffset: 1 }),
+      )
+      .mockResolvedValueOnce(JSON.stringify(tail));
+    await expect(downloadStep(read)).rejects.toThrow();
+    expect(read).toHaveBeenCalledTimes(2);
+  }
+  await expect(
+    downloadStep(async () => JSON.stringify({ ...part, offset: 0 })),
+  ).rejects.toThrow();
 });

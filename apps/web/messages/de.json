@@ -8535,7 +8535,7 @@
           "download": "Snapshot herunterladen (JSON)",
           "downloading": "Wird heruntergeladen…",
           "downloadFailed": "Snapshot nicht verfügbar. Prüfe deinen Zugriff auf diesen Bericht oder versuche es erneut.",
-          "partial": "Einige Felder fehlen aus Datenschutz- oder Platzgründen.",
+          "partial": "Diese Aufzeichnung ist unvollständig. Die Datei enthält alle verfügbaren Daten zu diesem Schritt.",
           "priceDescription": "Öffentliche Preisseiten wurden gerendert, um sichtbare Preise zu ermitteln.",
           "data": {
             "urls": "Öffentliche URLs",

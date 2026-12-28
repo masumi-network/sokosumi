@@ -17,6 +17,7 @@ import {
   stepLabels,
   waterfallModel,
 } from "./seo-audit-waterfall-model";
+import { downloadStep } from "./seo-step-download";
 
 const columns =
   "grid grid-cols-[minmax(0,35%)_minmax(0,1fr)_4.25rem] items-center gap-1 sm:grid-cols-[minmax(8rem,30%)_minmax(6rem,1fr)_5rem] sm:gap-3";
@@ -79,15 +80,16 @@ function StepDownload({ runId, index }: { runId: string; index: number }) {
     setStatus(null);
     start(async () => {
       try {
-        const result = await readAdminSeoAuditStepAction({ id: runId, index });
-        if (!result.ok) return setStatus("downloadFailed");
-        const snapshot = JSON.parse(result.value.json);
-        saveBlob(
-          new Blob([JSON.stringify(snapshot, null, 2)], {
-            type: "application/json",
-          }),
-          `seo-audit-${runId}-step-${index + 1}.json`,
-        );
+        const snapshot = await downloadStep(async (offset) => {
+          const result = await readAdminSeoAuditStepAction({
+            id: runId,
+            index,
+            ...(offset && { offset }),
+          });
+          if (!result.ok) throw new Error("Snapshot unavailable");
+          return result.value.json;
+        });
+        saveBlob(snapshot.file, `seo-audit-${runId}-step-${index + 1}.json`);
         if (snapshot.partial) setStatus("partial");
       } catch {
         setStatus("downloadFailed");
