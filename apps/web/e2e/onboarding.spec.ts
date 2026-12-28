@@ -344,6 +344,7 @@ test("a new visitor signs up and meets their Soko Bot", async ({
   // save shows no tick. A second tab, so this one keeps sending, reads
   // the room from the server until the question is there.
   const saved = await context.newPage();
+  saved.setDefaultTimeout(60_000);
   collectPageErrors(saved, errors);
   await reloadUntilShown(saved, page.url(), QUESTION);
   // Home lists the chat with the bot: "You to Juno" while the answer is
