@@ -41,6 +41,7 @@ describe("mapChatRoomSokoBotParticipant", () => {
       ownerUserId: "user_ana",
       scope: "personal",
       sharedRoomId: null,
+      cmoProjectId: null,
       presence: "online",
     });
     expect(chatRoomSokoBotParticipantSchema.parse(participant)).toEqual(
@@ -64,6 +65,7 @@ describe("mapChatRoomSokoBotParticipant", () => {
         ownerUserId: null,
         scope,
         sharedRoomId: ROOM_ID,
+        cmoProjectId: null,
       });
       expect(chatRoomSokoBotParticipantSchema.parse(participant)).toEqual(
         participant,
@@ -99,6 +101,10 @@ describe("mapChatRoomSokoBotParticipant", () => {
           avatarImageUrl: "https://blob.example/owl.webp",
         }),
       ),
-    ).toMatchObject({ image: CUSO_FACE_URL, avatarCode: null });
+    ).toMatchObject({
+      image: CUSO_FACE_URL,
+      avatarCode: null,
+      cmoProjectId: "project_1",
+    });
   });
 });

@@ -2,7 +2,7 @@ import type {
   ProjectSeoAction,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -134,7 +134,9 @@ describe("SEO action detail check", () => {
     await user.click(button);
     await user.click(button);
     expect(current.execute).toHaveBeenCalledTimes(1);
-    release(true);
+    await act(async () => {
+      release(true);
+    });
   });
 
   it("starts a check of the fix's page while that page or any other is being checked", async () => {
@@ -176,13 +178,13 @@ describe("SEO action detail check", () => {
       name: "a rejected report",
       status: "failed" as const,
       taskId: "check-task",
-      note: "The last report was rejected. Its Task is still open: wait for it to finish, or cancel it.",
+      note: "The latest report could not be saved. Its task is still open: wait for it to finish, or cancel it.",
     },
     {
       name: "a rejected report of a hidden Task",
       status: "failed" as const,
       taskId: null,
-      note: "The last report was rejected. Its Task is still open.",
+      note: "The latest report could not be saved. Its task is still open.",
     },
   ])(
     "says that the last check waits for $name, links its Task when the reader sees it, and still starts a check",

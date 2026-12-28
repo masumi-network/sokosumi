@@ -71,6 +71,7 @@ describe("core.preferences.browser.client", () => {
       expect.objectContaining({
         url: "/users/{id}/preferences",
         path: { id: "me" },
+        query: { includeMailbox: "true" },
         body: { pushOptIn: true },
       }),
     );
@@ -102,6 +103,7 @@ describe("core.preferences.browser.client", () => {
       expect.objectContaining({
         url: "/users/{id}/preferences",
         path: { id: "me" },
+        query: { includeMailbox: "true" },
         cache: "no-store",
       }),
     );

@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { OtherWorkspaceRoomsLive } from "@/components/chat/use-other-workspace-rooms";
+import { PreprodStatusGate } from "@/components/network/preprod-outage-banner.client";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import QueryProvider from "@/contexts/query-provider";
 import { ClientMessageBoundary } from "@/i18n/client-message-boundary";
 import { APP_SHELL_MESSAGE_PATHS } from "@/i18n/message-namespaces";
+import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 
 import { AppShellLoadingFrame } from "./components/app-shell-loading-frame";
 import { AuthSessionGuard } from "./components/auth-session-guard";
@@ -29,7 +32,17 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function AppLayout({ children }: AppLayoutProps) {
+export default async function AppLayout({ children }: AppLayoutProps) {
+  const { network, status } = await getRequestNetwork();
+  if (status === "stale" || status === "unavailable") {
+    return (
+      <ClientMessageBoundary paths={APP_SHELL_MESSAGE_PATHS}>
+        <PreprodStatusGate status={status} />
+      </ClientMessageBoundary>
+    );
+  }
+  const isPreprod = network === PREPROD;
+
   return (
     <ClientMessageBoundary paths={APP_SHELL_MESSAGE_PATHS}>
       <QueryProvider>
@@ -39,9 +52,10 @@ export default function AppLayout({ children }: AppLayoutProps) {
             paint; SidebarProvider takes over at hydration. */}
           <SidebarBootScript />
           <SidebarProvider
-            // Cookie preference restored client-side (boot script before paint,
-            // SidebarProvider at hydration) so this layout stays sync for
-            // Instant Nav.
+            // Sidebar cookie preference is restored client-side (boot script
+            // before paint, SidebarProvider at hydration); this layout awaits
+            // only the request's Network decision, a cookie read with no Core
+            // call on Mainnet.
             defaultOpen
             data-app-shell
             className="flex max-w-svw overflow-clip [--app-rail-width:calc(var(--spacing)*18)]"
@@ -51,7 +65,9 @@ export default function AppLayout({ children }: AppLayoutProps) {
             <SidebarPanelProvider>
               <Suspense
                 fallback={
-                  <AppShellLoadingFrame>{children}</AppShellLoadingFrame>
+                  <AppShellLoadingFrame isPreprod={isPreprod}>
+                    {children}
+                  </AppShellLoadingFrame>
                 }
               >
                 <AuthenticatedAppFrame>{children}</AuthenticatedAppFrame>

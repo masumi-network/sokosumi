@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardFontDir } from "@/test/card-font";
 import { causeMessage, expectCoreLog } from "@/test/core-log";
 
-const { withBrowser, captionFontsDir } = vi.hoisted(() => ({
+const { withBrowser, captionFontsDir, BrowserBusy } = vi.hoisted(() => ({
   withBrowser: vi.fn(),
   captionFontsDir: vi.fn(),
+  BrowserBusy: class BrowserBusy extends Error {},
 }));
-vi.mock("@/lib/site-capture", () => ({ withBrowser }));
+vi.mock("@/lib/site-capture", () => ({ withBrowser, BrowserBusy }));
 vi.mock("@/config/env", () => ({ getEnv: () => ({}) }));
 vi.mock("@/lib/ffmpeg", () => ({
   CAPTION_FONT_FAMILY: "Montserrat Black",
@@ -89,8 +90,13 @@ describe("rendering cards past the deadline", () => {
     }));
     const close = vi.fn(async () => undefined);
     let finished: Promise<unknown> | undefined;
+    // As withBrowser does: an aborted signal closes the open browser.
     withBrowser.mockImplementation(
-      (work: (browser: unknown) => Promise<unknown>) => {
+      (
+        work: (browser: unknown) => Promise<unknown>,
+        options: { signal: AbortSignal },
+      ) => {
+        options.signal.addEventListener("abort", () => void close());
         finished = work({ newPage, close });
         return finished;
       },
@@ -117,6 +123,19 @@ describe("rendering cards past the deadline", () => {
     release();
     await expect(finished).resolves.toBeNull();
     expect(newPage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a browser stopped for capacity", () => {
+  it("throws BrowserBusy instead of making the video without its cards", async () => {
+    withBrowser.mockRejectedValueOnce(new BrowserBusy("deadline"));
+    await expect(
+      renderVideoCards(
+        [{ kind: "title", text: "One" }],
+        { colors: [], font: null },
+        "9:16",
+      ),
+    ).rejects.toBeInstanceOf(BrowserBusy);
   });
 });
 
@@ -190,6 +209,11 @@ describe("fitting a card in a bundled Core", () => {
     );
 
     expect(pngs).toEqual([new Uint8Array([1])]);
+    // Without it the brand's font never loads.
+    expect(withBrowser).toHaveBeenLastCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ network: true }),
+    );
     const shim = evaluated.indexOf(CARD_PAGE_NAME_SHIM);
     const fit = evaluated.findIndex(
       (script) => typeof script === "function" && script.name === "fitCard",
@@ -202,6 +226,22 @@ describe("fitting a card in a bundled Core", () => {
 const BRAND = { colors: ["#6400FF", "#FFFFFF"], font: "Inter" };
 
 describe("video cards", () => {
+  it("declines a card instead of truncating its offer or dropping a condition", async () => {
+    withBrowser.mockClear();
+    const pngs = await renderVideoCards(
+      [
+        {
+          kind: "offer",
+          text: "Our offer",
+          detail: "A".repeat(142) + "limited to members",
+        },
+      ],
+      BRAND,
+      "9:16",
+    );
+    expect(pngs).toBeNull();
+    expect(withBrowser).not.toHaveBeenCalled();
+  });
   it("draws a card in the frame of its shape, inside the part no overlay covers", () => {
     for (const shape of ["9:16", "4:5", "1:1", "16:9"] as const) {
       const { frame, safe } = VIDEO_LAYOUTS[shape];
@@ -222,6 +262,19 @@ describe("video cards", () => {
     expect(cardColours({ colors: ["purple"], font: null }).fill).toBe(
       "#101010",
     );
+  });
+
+  it("keeps at least 4.5:1 text contrast on vivid and mid-tone brand colours", () => {
+    for (const [fill, ink] of [
+      ["#00FF00", "#101010"],
+      ["#777777", "#000000"],
+      ["#0000FF", "#FFFFFF"],
+    ] as const) {
+      expect(cardColours({ colors: [fill], font: null })).toEqual({
+        fill,
+        ink,
+      });
+    }
   });
 
   it("loads the brand's font by name, and only a plain family name", () => {

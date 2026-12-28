@@ -31,6 +31,7 @@ export async function copyPostgresTestDatabase(
     | "job_writes_test"
     | "mainnet_only_test"
     | "preprod_proceed_test"
+    | "ready_test"
     | "task_event_pick_test"
     | "task_readers_test",
 ) {

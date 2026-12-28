@@ -49,13 +49,17 @@ interface OAuthRefreshOptions extends OAuthTokenRequestOptions {
   refreshToken: string;
 }
 
+interface OAuthRevokeOptions extends OAuthTokenRequestOptions {
+  token: string;
+  tokenTypeHint: "access_token" | "refresh_token";
+}
+
 export interface BrowserLoginOptions extends OAuthTokenRequestOptions {
   scope?: string;
   port?: number;
   callbackPath?: string;
   timeoutMs?: number;
   openUrl?: (url: string) => void | Promise<void>;
-  serverFactory?: () => Server;
 }
 
 class OAuthTokenError extends Error {
@@ -204,6 +208,8 @@ async function parseResponse(response: Response): Promise<unknown> {
   return payload;
 }
 
+const TOKEN_BODY_TIMEOUT_MS = 10_000;
+
 async function postTokenRequest({
   authBaseUrl,
   body,
@@ -218,16 +224,34 @@ async function postTokenRequest({
   if (typeof fetchImpl !== "function") {
     throw new Error("fetch is required for OAuth token exchange");
   }
-  const response = await fetchImpl(
-    `${trimBaseUrl(authBaseUrl, "authBaseUrl")}/oauth2/token`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams(body).toString(),
-      signal,
-    },
-  );
-  return normalizeTokenResponse(await parseResponse(response));
+  // The caller's signal only guards the request until the server answers.
+  // Once headers arrive the server may have rotated the refresh token, so the
+  // body is read under its own deadline and the new tokens are not dropped.
+  const request = new AbortController();
+  const onAbort = () => request.abort(signal?.reason);
+  if (signal?.aborted) onAbort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  let bodyTimer: NodeJS.Timeout | undefined;
+  try {
+    const response = await fetchImpl(
+      `${trimBaseUrl(authBaseUrl, "authBaseUrl")}/oauth2/token`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(body).toString(),
+        signal: request.signal,
+      },
+    );
+    signal?.removeEventListener("abort", onAbort);
+    bodyTimer = setTimeout(
+      () => request.abort(new DOMException("timed out", "TimeoutError")),
+      TOKEN_BODY_TIMEOUT_MS,
+    );
+    return normalizeTokenResponse(await parseResponse(response));
+  } finally {
+    clearTimeout(bodyTimer);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }
 
 export async function exchangeAuthorizationCode({
@@ -266,6 +290,37 @@ export async function refreshAccessToken({
   };
   if (clientSecret) body.client_secret = String(clientSecret).trim();
   return postTokenRequest({ authBaseUrl, body, fetchImpl, signal });
+}
+
+/** Ends a token on the server (RFC 7009). A refresh token takes its access tokens with it. */
+export async function revokeToken({
+  authBaseUrl,
+  clientId,
+  clientSecret,
+  token,
+  tokenTypeHint,
+  fetchImpl = globalThis.fetch,
+  signal,
+}: OAuthRevokeOptions): Promise<void> {
+  const body: Record<string, string> = {
+    client_id: requireText(clientId, "clientId"),
+    token: requireText(token, "token"),
+    token_type_hint: tokenTypeHint,
+  };
+  if (clientSecret) body.client_secret = String(clientSecret).trim();
+  const response = await fetchImpl(
+    `${trimBaseUrl(authBaseUrl, "authBaseUrl")}/oauth2/revoke`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(body).toString(),
+      signal,
+    },
+  );
+  await response.body?.cancel();
+  if (!response.ok) {
+    throw new Error(`OAuth revocation failed with status ${response.status}`);
+  }
 }
 
 export const OAUTH_LOOPBACK_HOST = "127.0.0.1";
@@ -465,7 +520,6 @@ export async function loginWithBrowser({
   callbackPath = DEFAULT_OAUTH_REDIRECT_PATH,
   timeoutMs = 5 * 60 * 1000,
   openUrl = (url) => openInBrowser(url),
-  serverFactory = () => createServer(),
   fetchImpl,
   signal,
 }: BrowserLoginOptions): Promise<OAuthTokenCredentials> {
@@ -486,7 +540,7 @@ export async function loginWithBrowser({
   const pkce = createPkcePair();
   const state = randomBytes(32).toString("base64url");
   const redirectUri = `http://${OAUTH_LOOPBACK_HOST}:${resolvedPort}${resolvedPath}`;
-  const server = serverFactory();
+  const server = createServer();
   let callbackPromise: Promise<OAuthCallbackResult> | undefined;
 
   const callbackAbortController = new AbortController();

@@ -4,7 +4,7 @@ Required when the matching trigger in [AGENTS.md](../../AGENTS.md) applies. How 
 
 ## Production deploys
 
-- **A merge is a production deploy.** Every merge to `main` production-deploys Core, Web, CMO, and the CMO.XYZ website wherever the change affects them; there is no separate release step. `/deploy mainnet` builds previews on a Neon copy of mainnet, not production.
+- **A merge is a production deploy.** Every merge to `main` production-deploys Core, Web, CMO, and the CMO.XYZ website wherever the change affects them; there is no separate release step. `/deploy` builds previews on a Neon copy of mainnet, not production; the copy has production's layout (`shared`, `mainnet`, `preprod`).
 - **Prove a Core change is live** before merging anything that depends on it: `curl -s https://api.sokosumi.com/v1/openapi.json` and look for the new `operationId`. A merge alone proves nothing, because the ignore step may skip a project, and the deploy takes minutes.
 - **Release-ordered PRs** (Core route, then its caller, then a lock) merge one at a time, each after the previous one is live.
 
@@ -33,3 +33,9 @@ Required when the matching trigger in [AGENTS.md](../../AGENTS.md) applies. How 
 - **Prove Sentry-visible behaviour on production.** Sentry shows only `environment: production`; confirm whether any deployment reports at all by sending a request with your own `X-Request-Id` and querying `requestId:<tag>` in Sentry Logs (production lands within about a minute). For anything only Sentry can show, plan a production query after merge and say so in the PR. Traces are sampled at 0.5% (`tracesSampleRate` in `apps/core/src/lib/sentry.ts`); errors are not sampled.
 - **Core "N+1 Query" issues are usually false positives.** Core sends no SQL text (`databaseQueryData: false`, which keeps secrets out), so every DB span reads `[Filtered]` with one hash and any three consecutive queries trip the detector, typically the auth middleware's. Before changing a route, compare each span's `data.sentry.group` in the event JSON: different groups mean no N+1. Recurring false positives are fixed by turning off the project's N+1 DB detector, not in code.
 - The Sentry CLI needs the org prefix: `sentry issue view masumi/SOKOSUMI-CORE-40`.
+
+### Personal Soko Bot guest privacy cutover (item 824)
+
+1. After automatic promotion, verify the production Core API and sync aliases serve the reviewed revision. Check the retiring deployment’s invocation logs for its last request and completion of background work. The current function limits are 300 seconds for API and 800 seconds for sync, measured from the last invocation.
+2. During overlap, a retiring worker can still publish pending legacy guest chat output. Check the counts of outstanding guest chat effects, deliveries and recoverable mentions in the PR evidence. Investigate any nonzero count before relying on the new fences or routing traffic back to an older revision.
+3. Verify the one-minute `/sync/soko-bot-turns` cron runs on the new deployment. Follow outstanding leases and backoff until legacy output is suppressed and cancelled `guest_turn_cutover` turns have a confirmed cleanup. Repeated provider failures should stop after the VM lifetime expires.

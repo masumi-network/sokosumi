@@ -3,8 +3,8 @@
  *
  * These live apart from both the transport and the request builder because
  * both need them: `jev-client` sends them, and `jev-request` has to count
- * them against the token ceiling. They used to live only in the transport,
- * which is precisely how they escaped the measurement.
+ * them against the token ceiling. Kept only in the transport, they would
+ * escape the measurement.
  */
 
 /** Which rubric to ask. The caller names the judgement, not the wire shape. */
@@ -23,25 +23,23 @@ const UNTRUSTED =
 /**
  * ## Why no "answer false when unclear"
  *
- * Every instruction here used to end with that sentence. It was written on
- * the assumption that an answer is a boolean, where a model with no opinion
+ * That sentence assumes an answer is a boolean, where a model with no opinion
  * has to pick one and the instruction tells it which way to fall.
  *
  * The answer is not a boolean. It is a probability, so the model's
  * uncertainty is already the value — and instructing it to round down before
- * we threshold the result counted the same caution twice. The caution now
+ * we threshold the result would count the same caution twice. The caution
  * lives in exactly one visible place, `RUNG_TRUE_PROBABILITY` and
  * `LABEL_MIN_PROBABILITY` in `jev-client.ts`, where it can be tuned by
  * someone who can see it.
  *
  * The Gateway's `criteria` field is the documented way to define what the
  * true and false ends of a boolean question mean. It is deliberately not used
- * yet: it has never been exercised over this transport, and this branch has
- * been bitten twice by sending a shape nobody verified.
+ * yet: it has never been exercised over this transport.
  *
  * Rungs are ordered high to low, each a strictly weaker claim than the one
  * above. Asking every rung in one request keeps this at one paid call per
- * pair, the same cost as the single ordinal question it replaces.
+ * pair, the same cost as a single ordinal question.
  */
 export const RUBRICS: Record<JevRubricKey, readonly RubricRung[]> = {
   relevance: [
@@ -63,9 +61,8 @@ export const RUBRICS: Record<JevRubricKey, readonly RubricRung[]> = {
   ],
   /**
    * Related documents are judged against the seed passages, not a query.
-   * They used to reuse the `relevance` rungs, which ask about "the query" —
-   * a field a related-pair request does not contain. The model was being
-   * asked about something that was not in front of it.
+   * The `relevance` rungs ask about "the query", a field a related-pair
+   * request does not contain.
    */
   relatedness: [
     {
@@ -89,11 +86,9 @@ export const RUBRICS: Record<JevRubricKey, readonly RubricRung[]> = {
 /**
  * The one model Files may send document text to.
  *
- * This was `FILES_RANKING_MODEL`, a free-form `z.string()` read from the
- * environment. A typo or a stray value in a deployment's config would have
- * routed document excerpts to whatever model that string named, and nothing
- * would have complained — the request would simply have gone somewhere else.
- * A literal cannot be mistyped at runtime, and it matches how the shipped
+ * A literal, not an environment value: a typo or a stray value in a
+ * deployment's config would route document excerpts to whatever model that
+ * string named, and nothing would complain. It matches how the shipped
  * task-tag classifier pins its own model.
  */
 export const FILES_RANKING_MODEL = "typesafe-ai/jev";
@@ -101,16 +96,13 @@ export const FILES_RANKING_MODEL = "typesafe-ai/jev";
 /**
  * One boolean per vocabulary entry, asked in a single request.
  *
- * The suggestion path used to send one whole request per candidate label —
- * up to 30 per document, each carrying the same 2,048-token excerpt, each
- * with its own admission row and scheduler reservation. The contract this
- * branch adopted is the one that makes that unnecessary: main's shipped
- * classifier puts one boolean question per vocabulary entry in a single
- * request, and that is what this builds.
+ * One request per candidate label would repeat the same 2,048-token excerpt
+ * up to 30 times per document, each with its own admission row and scheduler
+ * reservation. main's shipped classifier puts one boolean question per
+ * vocabulary entry in a single request, and that is what this builds.
  *
- * The question is phrased at the confident end deliberately. The ladder it
- * replaces suggested at score ≥ 2 of 3; "clearly belongs" is the score-3
- * rung, so the bar moves up rather than down.
+ * The question is phrased at the confident end deliberately: "clearly
+ * belongs" sets a high bar.
  */
 export function labelQuestions(
   labels: readonly { id: string; name: string; description: string | null }[],
@@ -152,9 +144,9 @@ export function labelEnvelopeTokens(
  * The request the provider receives is not the body this module's builders
  * produce. It is that body nested under `state`, alongside the model id, the
  * whole question map with its instruction strings, and the retention
- * options. The ceiling used to add a flat 64-token allowance for all of
- * that, which under-counted a relevance call by several hundred tokens —
- * the instructions alone are three sentences per rung.
+ * options. A flat framing allowance would under-count a relevance call by
+ * several hundred tokens — the instructions alone are three sentences per
+ * rung.
  *
  * This serializes the real envelope with an empty state and counts it, so
  * the number moves automatically when a rubric is reworded.

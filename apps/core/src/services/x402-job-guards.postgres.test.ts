@@ -2,9 +2,10 @@
  * The x402 Job hire's guards on a real PostgreSQL: what a paid answer may
  * store and return, the status of an interrupted or late hire, https only,
  * the caller and payer checks of the Task route, the Organization key scope,
- * admission before any outbound call, and what reaches Sentry. Same stubs as `x402-job.postgres.test.ts`: only the payment
- * node, the resource's HTTP, Sentry, the job-name model and the rate-limit
- * counter.
+ * admission before any outbound call, a Soko Bot's daily limit on a Task's
+ * charges, and what reaches Sentry. Same stubs as `x402-job.postgres.test.ts`:
+ * only the payment node, the resource's HTTP, Sentry, the job-name model and
+ * the rate-limit counter. Ably is stubbed too.
  *
  * Run: RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core exec vitest run src/services/x402-job-guards.postgres.test.ts
  *
@@ -14,12 +15,20 @@
 import "@hono/zod-openapi";
 
 import { randomUUID } from "node:crypto";
-import { err } from "neverthrow";
+import { err, ok } from "neverthrow";
 import { Client, type Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { X402_JOB_IN_FLIGHT_PER_PAYER } from "@/services/x402-job.admission";
-import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
+import { testSchemaNames } from "@/test/split-layout";
 import {
   ANSWER,
   CASE_TIMEOUT,
@@ -33,6 +42,7 @@ import {
   SETUP_TIMEOUT,
   serveResource,
   signed,
+  type World,
 } from "@/test-fixtures/x402-job-world";
 
 const pools = vi.hoisted(() => [] as Pool[]);
@@ -64,7 +74,12 @@ vi.mock("@/helpers/billing-notifications", async (importOriginal) => ({
 }));
 vi.mock("@/clients/masumi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/clients/masumi")>()),
-  masumiClients: () => ({ payment: { payX402: outside.payX402 } }),
+  masumiClients: () => ({
+    payment: {
+      payX402: outside.payX402,
+      createPurchaseFromMasumiTaskPayment: async () => ok({ id: "purchase" }),
+    },
+  }),
 }));
 vi.mock("@sokosumi/net", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@sokosumi/net")>()),
@@ -85,6 +100,10 @@ vi.mock("@/clients/openrouter.client", async (importOriginal) => {
     },
   };
 });
+vi.mock("@/lib/ably/publish", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ably/publish")>()),
+  publishTaskEventData: vi.fn(),
+}));
 vi.mock("@/lib/redis-rate-limit", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/redis-rate-limit")>()),
   incrementRedisRateLimit: outside.rateLimit,
@@ -92,17 +111,22 @@ vi.mock("@/lib/redis-rate-limit", async (importOriginal) => ({
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  process.env.DATABASE_URL?.startsWith("postgres") &&
-  !onSplitLayout;
+  process.env.DATABASE_URL?.startsWith("postgres");
 
 const STALE_MS = 6 * 60 * 1000;
 const JOB_EVENTS = `"${testSchemaNames().DATABASE_SCHEMA_MAINNET}"."jobEvent"`;
 const JOBS = `"${testSchemaNames().DATABASE_SCHEMA_MAINNET}"."Job"`;
 const HISTORY = `"${testSchemaNames().DATABASE_SCHEMA_SHARED}"."history"`;
-/** 5 minutes less the 30 s margin of `x402-job.terminal.ts`, in seconds. */
-const RESULT_DEADLINE_S = 270;
-/** The COMPLETED write bound of `x402-job.terminal.ts`. */
-const TERMINAL_WRITE_BOUND_MS = 10_000;
+/** The result margin, 30 s in production, here 8 s so the waits stay short. */
+const RESULT_MARGIN_S = 8;
+/** The terminal write bound, 10 s in production, here 3 s. 1 s / 3 s failed. */
+const TERMINAL_WRITE_BOUND_MS = 3_000;
+vi.mock("@/services/x402-job.terminal-bounds", () => ({
+  X402_JOB_RESULT_MARGIN_MS: 8_000,
+  X402_JOB_TERMINAL_WRITE_BOUND_MS: 3_000,
+}));
+/** 5 minutes (the stale time) less the result margin, in seconds. */
+const RESULT_DEADLINE_S = 300 - RESULT_MARGIN_S;
 
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -246,8 +270,9 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
         expect(read.status).toBe(200);
         expect(readBody.data?.status).toBe("failed");
 
+        const { netFunction } = await import("@sokosumi/database/sql-tables");
         const [history] = await loaded.prisma.$queryRaw<{ status: string }[]>`
-          SELECT compute_history_job_status(${jobId}) AS status
+          SELECT ${netFunction("mainnet", "compute_history_job_status")}(${jobId}) AS status
         `;
         expect(history?.status).toBe("failed");
         expect(await world.debits()).toHaveLength(1);
@@ -276,46 +301,178 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
     CASE_TIMEOUT,
   );
 
+  /** A Task of the person, assigned to their new Soko Bot, and its key. */
+  async function withBotTask(
+    world: World,
+    run: (bot: {
+      id: string;
+      key: string;
+      taskId: string;
+      userId: string;
+    }) => Promise<void>,
+  ) {
+    const person = await world.person("bot owner");
+    const key = await loaded.fixture.createSokoBotKey(person.userId);
+    const { id } = await loaded.prisma.sokoBot.findFirstOrThrow({
+      where: { userId: person.userId },
+    });
+    const task = await loaded.prisma.task.create({
+      data: {
+        ownerId: person.userId,
+        creatorUserId: person.userId,
+        workspaceId: person.workspaceId,
+        assigneeSokoBotId: id,
+        name: "x402 job bot fixture",
+        status: "RUNNING",
+      },
+    });
+    world.made.taskIds.push(task.id);
+    try {
+      await run({ id, key, taskId: task.id, userId: person.userId });
+    } finally {
+      await loaded
+        .mainnet()
+        .job.deleteMany({ where: { creatorSokoBotId: id } });
+      await loaded
+        .mainnet()
+        .taskX402Payment.deleteMany({ where: { taskId: task.id } });
+      await loaded.mainnet().taskPaymentClaim.deleteMany({
+        where: { transaction: { userId: person.userId } },
+      });
+      await loaded.prisma.task.deleteMany({ where: { id: task.id } });
+      await loaded.prisma.coworkerApiKey.deleteMany({
+        where: { sokoBotId: id },
+      });
+      await loaded.prisma.sokoBot.deleteMany({ where: { id } });
+    }
+  }
+
   it(
     "refuses a Soko Bot with an X-Context header on its own Task",
     () =>
       withWorld(async (world) => {
         const agentId = await world.agent();
         serveResource(outside.resource, () => demandOf());
-        const person = await world.person("bot owner");
-        const key = await loaded.fixture.createSokoBotKey(person.userId);
-        const bot = await loaded.prisma.sokoBot.findFirstOrThrow({
-          where: { userId: person.userId },
-        });
-        const task = await loaded.prisma.task.create({
-          data: {
-            ownerId: person.userId,
-            creatorUserId: person.userId,
-            workspaceId: person.workspaceId,
-            assigneeSokoBotId: bot.id,
-            name: "x402 job bot fixture",
-            status: "RUNNING",
-          },
-        });
-        world.made.taskIds.push(task.id);
-        try {
+        await withBotTask(world, async (bot) => {
           const answer = await post(
-            `/tasks/${task.id}/x402-jobs`,
-            key,
+            `/tasks/${bot.taskId}/x402-jobs`,
+            bot.key,
             { ...hire(), agentId },
-            { "X-Context-User-Id": person.userId },
+            { "X-Context-User-Id": bot.userId },
           );
           expect(answer.status).toBe(403);
           expect(answer.message).toContain("X-Context");
           expect(outside.resource).not.toHaveBeenCalled();
           expect(await world.debits()).toEqual([]);
-        } finally {
-          await loaded.prisma.task.deleteMany({ where: { id: task.id } });
-          await loaded.prisma.coworkerApiKey.deleteMany({
-            where: { sokoBotId: bot.id },
-          });
-          await loaded.prisma.sokoBot.deleteMany({ where: { id: bot.id } });
-        }
+        });
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "hires for a Soko Bot up to its daily credit limit, and charges nothing over it",
+    () =>
+      withWorld(async (world) => {
+        const agentId = await world.agent();
+        const paid = serveResource(outside.resource, () => demandOf());
+        await withBotTask(world, async (bot) => {
+          const limit = (dailyCreditCap: number) =>
+            loaded.prisma.sokoBot.update({
+              where: { id: bot.id },
+              data: { dailyCreditCap },
+            });
+          const ask = () =>
+            post(`/tasks/${bot.taskId}/x402-jobs`, bot.key, {
+              ...hire(),
+              agentId,
+            });
+          await limit(1);
+          const refused = await ask();
+          expect(refused.status).toBe(422);
+          expect(refused.message).toContain("daily credit limit is 1 credits");
+          expect(await world.debits()).toEqual([]);
+          expect(await world.jobs()).toEqual([]);
+          expect(paid).toEqual([]);
+
+          await limit(2);
+          expect((await ask()).status).toBe(201);
+          expect((await ask()).message).toContain("it spent 2 in");
+          expect(await world.debits()).toHaveLength(1);
+          expect(paid).toHaveLength(1);
+        });
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it.each([
+    ["credits", "events", 201, () => ({ comment: "Paid work", credits: 2 })],
+    [
+      "a Masumi payment",
+      "events",
+      201,
+      (_agentId: string, unit: string) => ({
+        masumiPayment: {
+          blockchainIdentifier: randomUUID(),
+          identifierFromPurchaser: "aabbccddeeff00112233",
+          agentIdentifier: `${"ab".repeat(28)}01`,
+          sellerVkey: "ab".repeat(28),
+          submitResultTime: "1775681853000",
+          payByTime: "1775737949000",
+          unlockTime: "1775763149000",
+          externalDisputeUnlockTime: "1775784749000",
+          inputHash: "ab".repeat(32),
+          Amounts: [{ amount: "2", unit }],
+        },
+      }),
+    ],
+    [
+      "an x402 payment",
+      "x402-payments",
+      200,
+      (agentId: string) => ({
+        idempotencyKey: randomUUID(),
+        agentId,
+        paymentRequired: demandOf(),
+      }),
+    ],
+  ] as const)(
+    "charges %s to a Soko Bot's Task up to its daily credit limit",
+    (_kind, path, charged, body) =>
+      withWorld(async (world) => {
+        const agentId = await world.agent();
+        const unit = randomUUID().replaceAll("-", "");
+        const { id } = await loaded.mainnet().creditCost.create({
+          data: { unit, centsPerUnit: CREDIT },
+        });
+        onTestFinished(async () => {
+          await loaded.mainnet().creditCost.delete({ where: { id } });
+        });
+        await withBotTask(world, async (bot) => {
+          const limit = (dailyCreditCap: number) =>
+            loaded.prisma.sokoBot.update({
+              where: { id: bot.id },
+              data: { dailyCreditCap },
+            });
+          const ask = () =>
+            post(`/tasks/${bot.taskId}/${path}`, bot.key, body(agentId, unit));
+          await limit(1);
+          const refused = await ask();
+          expect(refused.status).toBe(422);
+          expect(refused.message).toContain("daily credit limit is 1 credits");
+          expect(await world.debits()).toEqual([]);
+
+          await limit(2);
+          expect((await ask()).status).toBe(charged);
+          expect((await ask()).message).toContain("it spent 2 in");
+          expect(await world.debits()).toHaveLength(1);
+          // Over the limit is not out of credits: the Task keeps running.
+          expect(
+            await loaded.prisma.task.findUniqueOrThrow({
+              where: { id: bot.taskId },
+              select: { status: true },
+            }),
+          ).toEqual({ status: "RUNNING" });
+        });
       }),
     CASE_TIMEOUT,
   );
@@ -893,7 +1050,7 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
               const { rows } = await holder.query<{ stale: boolean }>(
                 `SELECT bool_and((clock_timestamp() AT TIME ZONE 'UTC') >= "createdAt" + make_interval(secs => $2)) AS stale
                  FROM ${JOBS} WHERE "agentId" = $1`,
-                [agentId, RESULT_DEADLINE_S + 30],
+                [agentId, RESULT_DEADLINE_S + RESULT_MARGIN_S],
               );
               expect(rows[0]?.stale).toBe(true);
             },
@@ -987,9 +1144,9 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
             },
             { timeout: 20_000 },
           );
-          // Past the 10 s bound, the FAILED write waits on the same row.
+          // Past the bound, the FAILED write waits on the same row.
           await new Promise((resolve) =>
-            setTimeout(resolve, TERMINAL_WRITE_BOUND_MS + 2_000),
+            setTimeout(resolve, TERMINAL_WRITE_BOUND_MS + 1_000),
           );
           await holder.query("COMMIT");
 
@@ -1066,7 +1223,8 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
           const blockedAt = Date.now();
           const answer = await hiring;
           expect(Date.now() - blockedAt).toBeLessThan(
-            2 * TERMINAL_WRITE_BOUND_MS + 5_000,
+            // Less than a third bound: 2.5 bounds in production, 2.67 here.
+            2 * TERMINAL_WRITE_BOUND_MS + 2_000,
           );
           expect(answer.status).toBe(201);
           expect(answer.data?.job.status).toBe("failed");
@@ -1173,6 +1331,7 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
               httpStatus: 200,
               contentType: "application/json",
               body: '{"summary":"second writer"}',
+              settlementTxHash: null,
             },
           );
           await waiterOf(first);

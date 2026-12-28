@@ -1,11 +1,11 @@
 import { createRoute } from "@hono/zod-openapi";
-import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
+import { requireFirstPartyUserAuthContext } from "@/middleware/auth";
 import {
   brandBrainProjectParamsSchema,
   brandBrainSchema,
@@ -26,7 +26,7 @@ const route = withCoworkerContextHeaderParameters(
     operationId: "answerProjectBrandBrainQuestion",
     tags: ["Projects"],
     description:
-      "A member answers one of the Brand Brain's yes/no questions: yes, no or not sure, each with the member's optional details. A yes lands in its section as a confirmed finding (with the details); a not sure lands only its details; a no lands as what is true instead (or that the statement is not true) and stays uncorrected until the section is rewritten, which the next strategy request asks Cuso to do first.",
+      "A member answers a Brand Brain question in a first-party session. Yes confirms the statement, no records a correction, and unsure keeps the note with the question without confirming it.",
     request: {
       params: brandBrainProjectParamsSchema,
       body: {
@@ -48,7 +48,7 @@ const route = withCoworkerContextHeaderParameters(
 
 export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
   app.openapi(route, async (c) => {
-    const { userId } = await requireAuthorizedUserContext(c.var.authContext);
+    const { userId } = requireFirstPartyUserAuthContext(c.var.authContext);
     const { projectId } = await requireWorkspaceProject(
       c,
       c.req.valid("param").id,

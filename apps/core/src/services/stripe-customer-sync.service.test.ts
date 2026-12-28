@@ -104,8 +104,8 @@ describe("stripeCustomerSyncService.syncAllStripeCustomers", () => {
 
     createUserCustomerMock.mockResolvedValue({ id: "cus_user" });
     createOrganizationCustomerMock.mockResolvedValue({ id: "cus_org" });
-    userUpdateMock.mockResolvedValue(undefined);
-    organizationUpdateMock.mockResolvedValue(undefined);
+    userUpdateMock.mockResolvedValue({});
+    organizationUpdateMock.mockResolvedValue({});
   });
 
   it("uses p-limit with configured concurrency for users and organizations", async () => {

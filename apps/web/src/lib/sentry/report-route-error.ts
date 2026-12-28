@@ -1,7 +1,11 @@
 import * as Sentry from "@sentry/nextjs";
 
 import { CORE_AUTH_UNAVAILABLE_ERROR_DIGEST } from "@/lib/auth/errors";
-import { isStaleDeploymentError } from "@/lib/utils/deployment-refresh";
+import {
+  hasDeploymentRefreshGuard,
+  isLazyElementError,
+  isStaleDeploymentError,
+} from "@/lib/utils/deployment-refresh";
 
 /**
  * Route `error.tsx` files do not report on their own. Sentry's request hook
@@ -12,7 +16,9 @@ export function shouldReportRouteError(
   error: Error & { digest?: string },
 ): boolean {
   if (error.digest === CORE_AUTH_UNAVAILABLE_ERROR_DIGEST) return false;
-  return !isStaleDeploymentError(error.message ?? "");
+  const message = error.message ?? "";
+  if (isLazyElementError(message)) return hasDeploymentRefreshGuard();
+  return !isStaleDeploymentError(message);
 }
 
 export function reportRouteError(error: Error & { digest?: string }): boolean {

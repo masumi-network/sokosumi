@@ -1,3 +1,5 @@
+import { AGENTS_COMMAND_CATALOG } from "./agents-catalog.js";
+import { RUNTIME_COMMAND_CATALOG } from "./runtime-catalog.js";
 import { SEO_COMMAND_CATALOG } from "./seo-catalog.js";
 
 export type CoreMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -45,38 +47,7 @@ export const CLI_COMMAND_CATALOG = [
   { command: "evals show", usage: "RUN_ID [--markdown]" },
   { command: "evals list", usage: "[--limit N]" },
   { command: "evals cases", usage: "" },
-  { command: "agents list", usage: "" },
-  {
-    command: "agents input-schema",
-    usage: "AGENT_ID",
-    operation: "GET /agents/{id}/input-schema",
-  },
-  {
-    command: "agents hire",
-    usage:
-      "AGENT_ID --input-json JSON|--input-file FILE [--max-credits N] [--name NAME]",
-  },
-  { command: "agents get", usage: "AGENT_ID", operation: "GET /agents/{id}" },
-  {
-    command: "agents jobs",
-    usage: "AGENT_ID [--query scope=workspace]",
-    operation: "GET /agents/{id}/jobs",
-  },
-  {
-    command: "agents reviews",
-    usage: "AGENT_ID [--query limit=N]",
-    operation: "GET /agents/{id}/reviews",
-  },
-  {
-    command: "agents my-review",
-    usage: "AGENT_ID",
-    operation: "GET /agents/{id}/reviews/me",
-  },
-  {
-    command: "agents rating-eligibility",
-    usage: "AGENT_ID",
-    operation: "GET /agents/{id}/ratings/eligibility",
-  },
+  ...AGENTS_COMMAND_CATALOG,
   {
     command: "coworkers list",
     usage:
@@ -92,8 +63,14 @@ export const CLI_COMMAND_CATALOG = [
   { command: "coworkers connect", usage: "COWORKER_ID [--personal] [options]" },
   { command: "coworkers update", usage: "COWORKER_ID [options]" },
   {
+    command: "coworkers setup",
+    usage:
+      "[--coworker-id ID] [--vendor-id ID] [--workspace-id ID] [--chat-room-id ID] [--name NAME] [--vendor-name NAME] [--agent codex|claude-code] [--agent-dir DIR] [--agent-home DIR] [--cwd DIR] [--allow-inference-host HOST] [--model-key-stdin] [--key-days N] [--renew-key] [--yes] [--check]",
+  },
+  {
     command: "coworkers api-key",
-    usage: "COWORKER_ID [--api-key-name NAME] [--api-key-expires-at ISO_DATE]",
+    usage:
+      "COWORKER_ID [--chat-room-id ROOM_ID] [--key-days N | --api-key-expires-at ISO_DATE] [--api-key-name NAME]",
   },
   {
     command: "coworkers list-api-keys",
@@ -236,25 +213,20 @@ export const CLI_COMMAND_CATALOG = [
   },
   { command: "workspaces list", usage: "[--personal]" },
   { command: "workspaces check", usage: "ORGANIZATION_ID" },
-  { command: "runtime key-import", usage: "[options]" },
-  { command: "runtime start", usage: "TASK_ID [options]" },
-  { command: "runtime complete", usage: "TASK_ID [options]" },
-  { command: "runtime run", usage: "TASK_ID [options]" },
-  { command: "runtime receipt", usage: "TASK_ID [options]" },
-  { command: "runtime me", usage: "--coworker-id ID" },
-  { command: "runtime events", usage: "--coworker-id ID" },
-  {
-    command: "runtime report-usage",
-    usage: "--coworker-id ID --input-json JSON",
-  },
-  { command: "tasks list", usage: "[options]" },
+  ...RUNTIME_COMMAND_CATALOG,
+  { command: "tasks list", usage: "[--label NAME] [options]" },
   {
     command: "tasks create",
-    usage: "[--organization-slug WORKSPACE_SLUG | --personal]",
+    usage:
+      "[--organization-slug WORKSPACE_SLUG | --personal] [--label NAME]...",
   },
   {
     command: "tasks get",
     usage: "TASK_ID [--organization-slug WORKSPACE_SLUG]",
+  },
+  {
+    command: "tasks wait",
+    usage: "[--task TASK_ID] [--timeout 10m] [--cursor CURSOR]",
   },
   {
     command: "tasks events",
@@ -275,7 +247,8 @@ export const CLI_COMMAND_CATALOG = [
   },
   {
     command: "tasks update",
-    usage: "TASK_ID [--organization-slug WORKSPACE_SLUG]",
+    usage:
+      "TASK_ID [--organization-slug WORKSPACE_SLUG] [--label NAME]... [--remove-label NAME]...",
   },
   {
     command: "tasks links",
@@ -452,6 +425,11 @@ export const CLI_COMMAND_CATALOG = [
     usage: "TASK_ID --input-json JSON",
     operation: "POST /tasks/{id}/files",
   },
+  {
+    command: "tasks deny-spend-approval",
+    usage: "TASK_ID APPROVAL_ID --input-json '{}'",
+    operation: "POST /tasks/{id}/spend-approvals/{approvalId}/deny",
+  },
   { command: "jobs list", usage: "[--organization-slug WORKSPACE_SLUG]" },
   {
     command: "jobs get",
@@ -468,6 +446,16 @@ export const CLI_COMMAND_CATALOG = [
   },
   { command: "jobs files", usage: "JOB_ID", operation: "GET /jobs/{id}/files" },
   { command: "jobs links", usage: "JOB_ID", operation: "GET /jobs/{id}/links" },
+  {
+    command: "projects ads-tuning",
+    usage: "PROJECT_ID",
+    operation: "GET /cmo/projects/{projectId}/ads/tuning",
+  },
+  {
+    command: "projects ads-meta",
+    usage: "PROJECT_ID --query entryId=ID",
+    operation: "GET /cmo/projects/{projectId}/ads/meta",
+  },
   // SOKD-378: ads, image-studio, social and calendar reads.
   {
     command: "image-studio catalog",
@@ -648,6 +636,18 @@ export const CLI_COMMAND_CATALOG = [
     operation: "POST /workspaces/calendar/connections/{id}/hide",
   },
   {
+    command: "workspaces refresh-calendar",
+    usage: "CONNECTION_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /workspaces/calendar/connections/{id}/refresh",
+    noBody: true,
+  },
+  {
+    command: "workspaces search-calendar-events",
+    usage:
+      "--query q=TEXT [--query limit=5] [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /workspaces/calendar/events",
+  },
+  {
     command: "workspaces create-calendar-event",
     usage:
       '--input-json \'{"connectionId":"CONNECTION_ID","title":"Standup","startsAt":"ISO","endsAt":"ISO","timeZone":"Europe/Zurich"}\' [--organization-slug WORKSPACE_SLUG]',
@@ -780,6 +780,28 @@ export const CLI_COMMAND_CATALOG = [
     command: "workspaces set-ad-data-consent",
     usage: "WORKSPACE_ID --input-json JSON",
     operation: "PUT /workspaces/{id}/ad-data-consent",
+  },
+  {
+    command: "workspaces coworker-grants",
+    usage: "WORKSPACE_ID",
+    operation: "GET /workspaces/{id}/coworker-grants",
+  },
+  {
+    command: "workspaces pause-coworker-grant",
+    usage: "WORKSPACE_ID COWORKER_ID",
+    operation: "POST /workspaces/{id}/coworker-grants/{coworkerId}/pause",
+    noBody: true,
+  },
+  {
+    command: "workspaces revoke-coworker-grant",
+    usage: "WORKSPACE_ID COWORKER_ID",
+    operation: "POST /workspaces/{id}/coworker-grants/{coworkerId}/revoke",
+    noBody: true,
+  },
+  {
+    command: "workspaces third-party-coworker-policy",
+    usage: "WORKSPACE_ID",
+    operation: "GET /workspaces/{id}/third-party-coworker-policy",
   },
   {
     command: "workspaces design-md",
@@ -993,6 +1015,11 @@ export const CLI_COMMAND_CATALOG = [
     command: "projects image-studio-video",
     usage: `PROJECT_ID --input-json '{"prompt":"...","idempotencyKey":"..."}'`,
     operation: "POST /projects/{id}/image-studio/video-jobs",
+  },
+  {
+    command: "projects image-studio-commercial-video",
+    usage: `PROJECT_ID --input-json '{"prompt":"Show a late diner finding a table","durationSeconds":15,"aspectRatio":"9:16","idempotencyKey":"dinner-01"}'`,
+    operation: "POST /projects/{id}/image-studio/commercial-video-jobs",
   },
   {
     command: "projects image-studio-short-video",
@@ -1284,11 +1311,6 @@ export const CLI_COMMAND_CATALOG = [
     command: "projects set-brand-brain",
     usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
     operation: "PUT /projects/{id}/brand-brain",
-  },
-  {
-    command: "projects answer-brand-brain",
-    usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
-    operation: "POST /projects/{id}/brand-brain/answers",
   },
   {
     command: "projects competitors",
@@ -2512,6 +2534,16 @@ export const CLI_COMMAND_CATALOG = [
     operation: "DELETE /soko-bots/me/schedules/{scheduleId}",
   },
   {
+    command: "soko-bots my-uncertain-actions",
+    usage: "[--query turnId=ID]",
+    operation: "GET /soko-bots/me/uncertain-actions",
+  },
+  {
+    command: "soko-bots resolve-my-uncertain-action",
+    usage: "ACTION_ID --input-json JSON",
+    operation: "POST /soko-bots/me/uncertain-actions/{actionId}",
+  },
+  {
     command: "soko-bots introduce-mine",
     usage: "--input-json JSON",
     operation: "POST /soko-bots/me/introduce",
@@ -2791,6 +2823,38 @@ export const CLI_COMMAND_CATALOG = [
     command: "company remove-round",
     usage: "ROUND_ID",
     operation: "DELETE /company/rounds/{id}",
+  },
+  {
+    command: "cmo-review queue",
+    usage:
+      "[--query projectId=ID] [--query provider=PROVIDER] [--query limit=N] [--query cursor=POST_ID]",
+    operation: "GET /admin/cmo-review/queue",
+  },
+  {
+    command: "cmo-review approve",
+    usage: "POST_ID",
+    operation: "POST /admin/cmo-review/{postId}/approve",
+    noBody: true,
+  },
+  {
+    command: "cmo-review rewrite",
+    usage: "POST_ID --input-json JSON",
+    operation: "POST /admin/cmo-review/{postId}/rewrite",
+  },
+  {
+    command: "cmo-review regenerate",
+    usage: "POST_ID --input-json JSON",
+    operation: "POST /admin/cmo-review/{postId}/regenerate",
+  },
+  {
+    command: "cmo-review respace",
+    usage: "--input-json JSON",
+    operation: "POST /admin/cmo-review/respace",
+  },
+  {
+    command: "cmo-review post-as-bot",
+    usage: "SOKO_BOT_ID ROOM_ID --input-json JSON",
+    operation: "POST /admin/soko-bots/{sokoBotId}/chats/{roomId}/messages",
   },
 ] as const satisfies readonly CliCommandCatalogEntry[];
 

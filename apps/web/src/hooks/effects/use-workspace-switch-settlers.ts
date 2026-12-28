@@ -15,5 +15,5 @@ export function useWorkspaceSwitchSettlers(
   useEffect(() => {
     if (isPending) return;
     for (const settle of settlersRef.current.splice(0)) settle();
-  }, [isPending]);
+  }, [isPending, settlersRef]);
 }

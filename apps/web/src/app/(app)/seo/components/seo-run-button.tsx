@@ -51,7 +51,7 @@ export function SeoRunButton({
   const scheduleDisabled =
     unavailable || model.pending || !model.data.scope.pageIds.length;
   return (
-    <div className="flex">
+    <div className="flex min-w-0 max-w-full">
       <Button
         size="sm"
         variant={variant}
@@ -59,7 +59,7 @@ export function SeoRunButton({
         aria-disabled={!ready || undefined}
         aria-describedby={describedBy}
         className={cn(
-          "aria-disabled:pointer-events-none aria-disabled:opacity-50",
+          "h-auto min-h-8 min-w-0 shrink py-1.5 whitespace-normal wrap-anywhere aria-disabled:pointer-events-none aria-disabled:opacity-50",
           variant === "secondary" && SECONDARY_ON_CARD_CLASS,
           menu && "rounded-e-none",
         )}
@@ -87,7 +87,7 @@ export function SeoRunButton({
               disabled={unavailable || model.pending || (!ready && !schedule)}
               // The line between the halves: a cut in the card colour through the fill, or the border of the outline.
               className={cn(
-                "rounded-s-none border-s px-2 max-md:min-w-10",
+                "h-auto shrink-0 rounded-s-none border-s px-2 max-md:min-w-10",
                 variant === "secondary"
                   ? cn(SECONDARY_ON_CARD_CLASS, "border-s-card-background")
                   : "-ms-px",
@@ -96,7 +96,10 @@ export function SeoRunButton({
               <ChevronDown className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent
+            align="end"
+            className="max-w-[calc(100vw-2rem)] wrap-anywhere"
+          >
             {kinds.length ? (
               <>
                 <DropdownMenuLabel>{t("runMenu.runOnce")}</DropdownMenuLabel>

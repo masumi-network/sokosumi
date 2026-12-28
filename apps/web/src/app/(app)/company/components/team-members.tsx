@@ -78,7 +78,7 @@ export async function TeamMembers({
   ]);
 
   return (
-    <div className={cn(HOLDER_CLASS, "flex flex-col gap-3 p-3")}>
+    <div className={cn(HOLDER_CLASS, "flex flex-col gap-3")}>
       {/* Focus target for the blocked-deletion dialog's "Go to members". */}
       <Card
         id="members"
@@ -88,12 +88,12 @@ export async function TeamMembers({
       >
         <CardHeader className="flex flex-wrap items-center justify-between gap-3 max-sm:px-4">
           <CardTitle>
-            <h3 id="members-title" className="flex items-baseline gap-2">
+            <h2 id="members-title" className="flex items-baseline gap-2">
               {tMembers("title")}
               <span className="text-muted-foreground text-sm font-normal tabular-nums">
                 {members.length}
               </span>
-            </h3>
+            </h2>
           </CardTitle>
           {isOwnerOrAdmin ? (
             <div className="flex items-center gap-1.5">

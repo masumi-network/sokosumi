@@ -1,10 +1,7 @@
 import { z } from "@hono/zod-openapi";
+import { SEO_FULL_AUDIT_MAX_PAGES } from "@sokosumi/utils";
 import { badRequest } from "@/helpers/error";
-import {
-  seoDeviceSchema,
-  seoModuleCoverageSchema,
-  seoUrlSchema,
-} from "@/schemas/project-seo.schema";
+import { SEO_MAX_PAGES, seoUrlSchema } from "@/schemas/project-seo.schema";
 import {
   OPEN_STRATEGY,
   publicDecisionSourceSchema,
@@ -14,15 +11,21 @@ import {
 import { seoSeasonalIdeaSchema } from "@/schemas/project-seo-seasonal.schema";
 import { seoStrategyPayloadSchema } from "@/schemas/project-seo-strategy.schema";
 import {
+  seoDeviceSchema,
+  seoModuleCoverageSchema,
   seoPageMarketEvidence,
   seoResearchCoverage,
   storedSeoChecklist,
 } from "@/schemas/seo-audit-coverage.schema";
+import { intentMismatches } from "@/schemas/seo-intent.schema";
 import { seoPageSpeed } from "@/schemas/seo-page-speed.schema";
 import { seoSiteCrawlSchema } from "@/schemas/seo-site-crawl.schema";
 import { storedSiteSpeed } from "@/schemas/seo-site-speed.schema";
 import * as seoDecisions from "./project-seo-decisions";
-import { legacySeoReportSchema } from "./project-seo-legacy-report";
+import {
+  legacySeoReportSchema,
+  MAX_SEASONAL_IDEAS,
+} from "./project-seo-legacy-report";
 import { assertValidPartialSeoActions } from "./project-seo-partial-actions";
 import {
   finiteReportNumber as numberAt,
@@ -50,6 +53,7 @@ import {
   seoSerpReadsSchema,
 } from "./project-seo-report-serps";
 import { readSeasonalInsight } from "./project-seo-seasonal";
+import { siteActionRanks } from "./project-seo-site-actions";
 import {
   auditedSeoPageKey,
   publicSiteFindings,
@@ -78,21 +82,36 @@ import {
 import { readSiteCrawl } from "./seo-site-crawl";
 import { readableStoredSiteSpeed, readSiteSpeed } from "./seo-site-speed";
 
+// Only the report root may supply findings. Child pages cannot inject a finding for a sibling.
+function reportMismatches(raw: unknown, urls: string[]) {
+  const rows = intentMismatches.safeParse(object(raw)?.intentMismatches).data;
+  return rows?.length && rows.every((row) => urls.includes(row.pageUrl))
+    ? rows
+    : undefined;
+}
+
 const publicSeoPayload = z.object({
   version: z.literal(1),
   kind: z.string().max(100),
   lightAudit: z.literal(true).optional(),
   requestId: z.string().uuid().nullable(),
-  pageUrls: z.array(seoUrlSchema).min(1).max(10),
+  pageUrls: z.array(seoUrlSchema).min(1).max(SEO_FULL_AUDIT_MAX_PAGES),
   observedAt,
   countryCode: z.string().max(10),
   languageCode: z.string().max(20),
   /** Pages whose own report establishes the observation's market. Older site reports omit this. */
-  marketPageUrls: z.array(seoUrlSchema).max(10).optional(),
+  marketPageUrls: z
+    .array(seoUrlSchema)
+    .max(SEO_FULL_AUDIT_MAX_PAGES)
+    .optional(),
   rulebookVersion: text,
-  researchCoverage: z.array(seoResearchCoverage).max(11).optional(),
+  researchCoverage: z
+    .array(seoResearchCoverage)
+    .max(SEO_FULL_AUDIT_MAX_PAGES + 1)
+    .optional(),
   pageMarketEvidence: seoPageMarketEvidence.optional(),
   publicSitemaps: publicSitemapList.optional().catch(undefined),
+  intentMismatches: intentMismatches.optional().catch(undefined),
   pageSpeed: z.preprocess(readableStoredPageSpeed, seoPageSpeed.optional()),
   /** A site audit's speed table. A stored row Core cannot read is dropped and counted; an unreadable table goes, not the audit. */
   siteSpeed: z.preprocess(
@@ -112,18 +131,30 @@ const publicSeoPayload = z.object({
     failed: z.number().int().nonnegative(),
     modules: seoModuleCoverageSchema.optional(),
   }),
-  notes: z.array(text).max(500),
+  notes: z.array(text).max(50 * SEO_FULL_AUDIT_MAX_PAGES),
   /** A site audit's strategy results. Older rows and focused checks have none. */
   strategy: seoStrategyPayloadSchema.optional(),
   strategyDecisions: storedSeoDecisionsSchema.optional(),
   plan: z.json().optional(), // readAuditPlan writes it, scopedAuditPlan reads it
-  articleDates: z.array(seoArticleDates).max(10).optional(),
-  topicLaunches: z.array(seoTopicLaunch).max(10).optional(),
-  reviewSources: z.array(seoReviewSource).max(10).optional(),
-  seasonalIdeas: z.array(seoSeasonalIdeaSchema).max(100).optional(),
+  articleDates: z
+    .array(seoArticleDates)
+    .max(SEO_FULL_AUDIT_MAX_PAGES)
+    .optional(),
+  topicLaunches: z
+    .array(seoTopicLaunch)
+    .max(SEO_FULL_AUDIT_MAX_PAGES)
+    .optional(),
+  reviewSources: z
+    .array(seoReviewSource)
+    .max(SEO_FULL_AUDIT_MAX_PAGES)
+    .optional(),
+  seasonalIdeas: z
+    .array(seoSeasonalIdeaSchema)
+    .max(MAX_SEASONAL_IDEAS * SEO_FULL_AUDIT_MAX_PAGES)
+    .optional(),
   decisionSources: z
     .array(publicDecisionSourceSchema)
-    .max(10)
+    .max(SEO_FULL_AUDIT_MAX_PAGES)
     .optional()
     .catch(undefined),
   /** A focused result's SERP reads per keyword and device. Older results and audits have none. */
@@ -136,9 +167,26 @@ export const publicSeoPayloadSchema = publicSeoPayload.transform(
 );
 export type PublicSeoPayload = z.infer<typeof publicSeoPayloadSchema>;
 
+/** A stored row with the public Report the workspace load parsed once (null: unreadable). Other rows have none. */
+export interface SeoReportRow {
+  payload: unknown;
+  report?: PublicSeoPayload | null;
+}
+
+/**
+ * The row's public Report, null when unreadable. Parsing a full audit is the read's main CPU cost, so every reader of
+ * a workspace row takes the one the load parsed; only rows read elsewhere parse here.
+ */
+export function seoRowReport(row: SeoReportRow): PublicSeoPayload | null {
+  return row.report !== undefined
+    ? row.report
+    : (publicSeoPayloadSchema.safeParse(row.payload).data ?? null);
+}
+
 const frozenRequest = z.object({
   lightAudit: z.literal(true).optional(),
-  pageUrls: z.array(seoUrlSchema).min(1),
+  pageUrls: z.array(seoUrlSchema).min(1).max(SEO_MAX_PAGES),
+  price: z.unknown().optional(),
   autoPages: z.number().int().min(1).optional(),
   excludePageUrls: z.array(seoUrlSchema).optional(),
   countryCode: text,
@@ -283,6 +331,8 @@ const partial = z
           ...ESTIMATE_KEYS,
           editorial: true,
           ideaRank: true,
+          recommendation: true,
+          contentPlan: true,
         }),
       )
       .max(5000),
@@ -308,7 +358,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
   if (object(raw)?.kind === "site") {
     const site = z
       .object({
-        pages: z.array(z.unknown()).min(1).max(10),
+        pages: z.array(z.unknown()).min(1).max(SEO_FULL_AUDIT_MAX_PAGES),
         rulebookVersion: text,
       })
       .safeParse(raw);
@@ -344,6 +394,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       }),
     );
     const ranks = pages.flatMap((p) => p.reviewSources ?? []);
+    const siteRanks = siteActionRanks(raw, pages);
     const pageSpeed = pages.flatMap((page) => page.pageSpeed ?? []);
     const decisions = seoDecisions.readWorkerDecisions(
       raw,
@@ -358,6 +409,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       marketPageUrls: pages
         .filter(sameMarket)
         .flatMap((page) => page.marketPageUrls ?? page.pageUrls.slice(0, 1)),
+      intentMismatches: reportMismatches(raw, pageUrls),
       pageSpeed,
       siteSpeed: readSiteSpeed(raw, pageUrls, pageSpeed),
       siteCrawl: readSiteCrawl(raw),
@@ -408,6 +460,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
         page.actions.map((row) => ({
           ...row,
           id: `${index}:${row.id}`,
+          siteRank: siteRanks.get(`${index}:${row.id}`),
           findingIds: row.findingIds.map((id) => `${index}:${id}`),
         })),
       ),
@@ -505,9 +558,23 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
     role: "competitor" as const,
     scopePageUrls: [pageUrl],
     rank: row.rank,
+    ...(row.keywords?.length
+      ? {
+          keywords: row.keywords
+            .filter((entry) => entry.keyword.trim().length > 0)
+            .slice(0, 30)
+            .map((entry) => ({
+              keyword: entry.keyword.trim(),
+              position: entry.position,
+            })),
+        }
+      : {}),
     backlinks: null,
     referringDomains: row.referringDomains ?? null,
     source: row.source,
+    ...(row.source === "search" && row.relevance
+      ? { relevance: row.relevance }
+      : {}),
     sourceRef: result.snapshotId,
     observedAt: at,
   }));
@@ -532,6 +599,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
     requestId: null,
     pageUrls: [pageUrl],
     publicSitemaps: workerSitemaps(raw, result),
+    intentMismatches: reportMismatches(raw, [pageUrl]),
     pageSpeed: readPageSpeed(
       object(raw)?.speed,
       pageUrl,
@@ -581,6 +649,8 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       expectedEffect: row.whatToExpect,
       edit: row.edit ? { ...row.edit, before: row.edit.before ?? null } : null,
       ...(row.bodyDraft && { bodyDraft: row.bodyDraft }),
+      ...(row.priority && { priority: row.priority }),
+      ...(row.lever && { lever: row.lever }),
     })),
     coverage: {
       checked: result.checklist.filter(

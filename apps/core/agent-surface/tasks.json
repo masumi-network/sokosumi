@@ -190,9 +190,28 @@
       "reason": "Payments: a Coworker's own API key pays an x402 demand at run time."
     },
     "POST /tasks/{id}/x402-jobs": {
-      "cli": false,
+      "cli": "runtime x402-hire",
       "mcp": false,
       "reason": "Payments: a Coworker's own API key or a Soko Bot hires an x402 agent with the Task owner's credits at run time."
+    },
+    "POST /tasks/{id}/spend-approvals/{approvalId}/approve": {
+      "cli": false,
+      "mcp": false,
+      "reason": "A person approves third-party Coworker credit spend in Sokosumi (ADR 0077)."
+    },
+    "POST /tasks/{id}/spend-approvals/{approvalId}/deny": {
+      "cli": "tasks deny-spend-approval",
+      "mcp": "tasks_deny_spend_approval"
+    },
+    "POST /tasks/{id}/viewed": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Records an interactive Task Owner view in the web app to suppress redundant dispute reminders."
+    },
+    "POST /tasks/{id}/payments/{claimId}/dispute": {
+      "cli": false,
+      "mcp": false,
+      "reason": "A person initiates an on-chain Masumi escrow dispute in Sokosumi (ADR 0077)."
     },
     "POST /tasks/{id}/seo-corrections/context-v1": {
       "cli": false,
@@ -203,6 +222,21 @@
       "cli": false,
       "mcp": false,
       "reason": "SEO worker runtime call for the assigned Coworker; not a person's action."
+    },
+    "POST /tasks/{id}/seo-drafts/consent-v1": {
+      "cli": false,
+      "mcp": false,
+      "reason": "A first-party human approves or withdraws personal data room evidence."
+    },
+    "POST /tasks/{id}/seo-drafts/context-v1": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Assigned SEO worker runtime read of approved claims."
+    },
+    "POST /tasks/{id}/seo-intent/context-v1": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Assigned worker only, scoped to approved full audit pages."
     },
     "POST /tasks/{id}/seo-indexing/context-v1": {
       "cli": false,
@@ -230,6 +264,16 @@
       "reason": "SEO worker runtime call for the assigned Coworker; not a person's action."
     },
     "POST /tasks/{id}/integrations/search-console/reads": {
+      "cli": false,
+      "mcp": false,
+      "reason": "SEO worker runtime call for the assigned Coworker; not a person's action."
+    },
+    "GET /tasks/{id}/integrations/google-analytics": {
+      "cli": false,
+      "mcp": false,
+      "reason": "SEO worker runtime call for the assigned Coworker; not a person's action."
+    },
+    "POST /tasks/{id}/integrations/google-analytics/reads": {
       "cli": false,
       "mcp": false,
       "reason": "SEO worker runtime call for the assigned Coworker; not a person's action."

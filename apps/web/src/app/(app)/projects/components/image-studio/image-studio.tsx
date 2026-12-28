@@ -35,6 +35,8 @@ import { toast } from "sonner";
 
 import { switchScopeHref } from "@/app/components/project-scope/project-scope-href";
 import { openProjectScope } from "@/app/components/project-scope/sidebar-project-scope-state";
+import { PageHeader } from "@/components/page-header";
+import { PageListSearchField } from "@/components/page-list-search-field";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useImageStudioSteadyDock } from "@/hooks/effects/use-image-studio-steady-dock";
@@ -89,6 +91,7 @@ import {
   STUDIO_COLUMN_FEED_HEIGHT_CLASS,
   STUDIO_COLUMN_MOBILE_APPLE_HEIGHT_CLASS,
   STUDIO_COLUMN_MOBILE_SHELL_CLASS,
+  STUDIO_COLUMN_ROW_CLASS,
   STUDIO_COMPOSER_GUTTER_CLASS,
 } from "./studio-classes";
 import { StudioCompare } from "./studio-compare";
@@ -96,7 +99,7 @@ import { StudioComposer } from "./studio-composer";
 import { StudioCreativeStart } from "./studio-creative-start";
 import { StudioFailedSubmission } from "./studio-failed-submission";
 import { getDistinctProviderError } from "./studio-failure-notice";
-import { StudioGallery } from "./studio-gallery";
+import { StudioGallery, StudioGalleryFilters } from "./studio-gallery";
 import { StudioGalleryColumn } from "./studio-gallery-column";
 import { readStudioHeadlineKit } from "./studio-headline-kit";
 import { StudioImage } from "./studio-image";
@@ -484,6 +487,7 @@ export function ImageStudio({
   });
 
   const studioRootRef = useRef<HTMLDivElement>(null);
+  const [groupByProduct, setGroupByProduct] = useState(true);
 
   const syncSelectionToUrl = useCallback(
     (assetId: string | null) => {
@@ -1508,6 +1512,62 @@ export function ImageStudio({
       />
     );
 
+  const pageHeader = (
+    <PageHeader
+      title={t("title")}
+      actions={
+        activeProjectId && !readOnly ? (
+          <StudioProjectToolbar
+            assistantControls={assistant ? "studio-assistant-panel" : undefined}
+            assistantOpen={assistantOpen}
+            assistantTriggerRef={assistantTriggerRef}
+            onAssistantIntent={preloadStudioChat}
+            onAssistantToggle={() => {
+              if (assistantOpen) closeAssistant();
+              else openAssistant(assistant?.asset ?? null);
+            }}
+          >
+            <StudioModelScoreboard
+              catalog={catalog}
+              key={`scores:${activeProjectId}`}
+              projectId={activeProjectId}
+            />
+            <StudioWebsiteTools
+              key={activeProjectId}
+              canUseProduct={!uploadingPhoto}
+              onLogoChange={(logo, position) =>
+                setBrandKitLogo({ projectId: activeProjectId, logo, position })
+              }
+              onUseProduct={useProduct}
+              onUseBatch={useProductBatch}
+              projectId={activeProjectId}
+              websiteUrl={websiteUrl}
+            />
+          </StudioProjectToolbar>
+        ) : null
+      }
+      // Before the first image it finds a template. Only a read-only project
+      // has neither.
+      search={
+        showsNothing && !recentProjects && readOnly ? null : (
+          <div className={cn("contents", assistantOpen && "max-lg:hidden")}>
+            <PageListSearchField />
+          </div>
+        )
+      }
+      filters={
+        showsNothing ? null : (
+          <StudioGalleryFilters
+            groupByProduct={groupByProduct}
+            hasProducts={visibleAssets.some((asset) => asset.product)}
+            onGroupByProductChange={setGroupByProduct}
+            sort={studio.sort}
+          />
+        )
+      }
+    />
+  );
+
   const studioColumn = (
     <StudioGalleryColumn
       assistantOpen={assistantOpen}
@@ -1517,36 +1577,7 @@ export function ImageStudio({
       {showsNothing && !readOnly && !recentProjects ? (
         <StudioTemplateCanvas labels={labels} onApplyTemplate={applyTemplate} />
       ) : null}
-      {problem ? <Notice closeLabel={labels.close}>{problem}</Notice> : null}
-      {activeProjectId && !readOnly ? (
-        <StudioProjectToolbar
-          assistantControls={assistant ? "studio-assistant-panel" : undefined}
-          assistantOpen={assistantOpen}
-          assistantTriggerRef={assistantTriggerRef}
-          onAssistantIntent={preloadStudioChat}
-          onAssistantToggle={() => {
-            if (assistantOpen) closeAssistant();
-            else openAssistant(assistant?.asset ?? null);
-          }}
-        >
-          <StudioModelScoreboard
-            catalog={catalog}
-            key={`scores:${activeProjectId}`}
-            projectId={activeProjectId}
-          />
-          <StudioWebsiteTools
-            key={activeProjectId}
-            canUseProduct={!uploadingPhoto}
-            onLogoChange={(logo, position) =>
-              setBrandKitLogo({ projectId: activeProjectId, logo, position })
-            }
-            onUseProduct={useProduct}
-            onUseBatch={useProductBatch}
-            projectId={activeProjectId}
-            websiteUrl={websiteUrl}
-          />
-        </StudioProjectToolbar>
-      ) : null}
+      {problem ? <Notice>{problem}</Notice> : null}
 
       <div
         className={cn(
@@ -1582,12 +1613,13 @@ export function ImageStudio({
                   <h2 className="text-foreground text-3xl font-semibold text-balance">
                     {labels.emptyTitle}
                   </h2>
-                  <p className="text-muted-foreground text-sm text-pretty">
+                  <p className="text-muted-foreground text-sm text-pretty max-sm:mx-auto max-sm:max-w-xs">
                     {labels.emptyBody}
                   </p>
                 </>
               )}
-              <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-2">
+              {/* Phone: the stacked buttons share the body's measure, one width. */}
+              <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-2 max-sm:mx-auto max-sm:grid max-sm:w-full max-sm:max-w-xs max-sm:justify-stretch">
                 {projectScopePrompt}
                 {readOnly ? null : (
                   <StudioCreativeStart
@@ -1603,6 +1635,7 @@ export function ImageStudio({
               assets={visibleAssets}
               cancelRequestedJobIds={cancelRequestedJobIds}
               catalog={catalog}
+              groupByProduct={groupByProduct}
               labels={labels}
               sort={studio.sort}
               onRate={readOnly ? undefined : handleRate}
@@ -1932,10 +1965,10 @@ export function ImageStudio({
           }}
           siblings={
             studio.sort === "best"
-              ? [...visibleAssets].sort(
+              ? visibleAssets.toSorted(
                   (a, b) => (b.score ?? 0) - (a.score ?? 0),
                 )
-              : [...visibleAssets].reverse()
+              : visibleAssets.toReversed()
           }
         />
       ) : null}
@@ -1962,60 +1995,63 @@ export function ImageStudio({
   return (
     <div
       className={cn(
-        "flex min-w-0",
+        "flex min-w-0 flex-col",
         STUDIO_COLUMN_MOBILE_SHELL_CLASS,
         isApple && STUDIO_COLUMN_MOBILE_APPLE_HEIGHT_CLASS,
         STUDIO_COLUMN_FEED_HEIGHT_CLASS,
       )}
       ref={studioRootRef}
     >
-      {studioColumn}
-      {assistant && activeProjectId ? (
-        <aside
-          aria-labelledby="studio-assistant-heading"
-          className={cn(
-            "border-border bg-card-background min-h-0 min-w-0 w-full flex-col lg:w-96 lg:shrink-0 lg:border-l",
-            assistantOpen ? "flex" : "hidden",
-          )}
-          id="studio-assistant-panel"
-          hidden={!assistantOpen}
-        >
-          <div className="border-border flex items-center justify-between gap-2 border-b px-4 py-2">
-            <h2 className="text-sm font-medium" id="studio-assistant-heading">
-              {t("Assistant.title")}
-            </h2>
-            <Button
-              aria-label={labels.close}
-              onClick={closeAssistant}
-              ref={assistantCloseRef}
-              size="icon"
-              type="button"
-              variant="ghost"
-            >
-              <X aria-hidden />
-            </Button>
-          </div>
-          <StudioChatPanel
-            assets={state.assets}
-            errorMessage={t("Assistant.refreshFailed")}
-            jobs={state.jobs}
-            key={activeProjectId}
-            labels={labels}
-            onActivity={(updates) => {
-              rememberHeadlines(updates);
-              void refresh();
-            }}
-            onPreviewAd={(asset) => {
-              selectAsset(asset.id);
-              setViewing({ mode: "single" });
-            }}
-            onSelectResult={(asset) => setAssistant({ open: true, asset })}
-            projectId={activeProjectId}
-            retryLabel={t("Assistant.retryConnection")}
-            selectedAsset={assistant.asset}
-          />
-        </aside>
-      ) : null}
+      {pageHeader}
+      <div className={STUDIO_COLUMN_ROW_CLASS}>
+        {studioColumn}
+        {assistant && activeProjectId ? (
+          <aside
+            aria-labelledby="studio-assistant-heading"
+            className={cn(
+              "border-border bg-card-background min-h-0 min-w-0 w-full flex-col lg:w-96 lg:shrink-0 lg:border-l",
+              assistantOpen ? "flex" : "hidden",
+            )}
+            id="studio-assistant-panel"
+            hidden={!assistantOpen}
+          >
+            <div className="border-border flex items-center justify-between gap-2 border-b px-4 py-2">
+              <h2 className="text-sm font-medium" id="studio-assistant-heading">
+                {t("Assistant.title")}
+              </h2>
+              <Button
+                aria-label={labels.close}
+                onClick={closeAssistant}
+                ref={assistantCloseRef}
+                size="icon"
+                type="button"
+                variant="ghost"
+              >
+                <X aria-hidden />
+              </Button>
+            </div>
+            <StudioChatPanel
+              assets={state.assets}
+              errorMessage={t("Assistant.refreshFailed")}
+              jobs={state.jobs}
+              key={activeProjectId}
+              labels={labels}
+              onActivity={(updates) => {
+                rememberHeadlines(updates);
+                void refresh();
+              }}
+              onPreviewAd={(asset) => {
+                selectAsset(asset.id);
+                setViewing({ mode: "single" });
+              }}
+              onSelectResult={(asset) => setAssistant({ open: true, asset })}
+              projectId={activeProjectId}
+              retryLabel={t("Assistant.retryConnection")}
+              selectedAsset={assistant.asset}
+            />
+          </aside>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -2143,33 +2179,14 @@ export function FailedJob({
 }
 
 /** One shape for everything that has gone wrong, wherever it came from. */
-function Notice({
-  children,
-  closeLabel,
-  onDismiss,
-}: {
-  children: React.ReactNode;
-  closeLabel: string;
-  onDismiss?: () => void;
-}) {
+function Notice({ children }: { children: React.ReactNode }) {
   return (
     <p
-      className="bg-card-background text-foreground mx-3 mt-2 flex shrink-0 items-start gap-2 rounded-xl p-3 text-sm md:mx-5"
+      className="bg-card-background text-foreground mx-4 mb-2 flex shrink-0 items-start gap-2 rounded-xl p-3 text-sm"
       role="status"
     >
       <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
       <span className="min-w-0 flex-1 break-words">{children}</span>
-      {onDismiss ? (
-        <Button
-          aria-label={closeLabel}
-          className="hit-area size-6"
-          onClick={onDismiss}
-          size="icon"
-          variant="ghost"
-        >
-          <X aria-hidden className="size-3.5" />
-        </Button>
-      ) : null}
     </p>
   );
 }

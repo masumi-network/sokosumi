@@ -49,6 +49,7 @@ function landOf(atlas: Topology) {
   };
 }
 
+// biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
 const coarse = countries as unknown as Topology;
 const land = landOf(coarse);
 const WIDTH = 960;
@@ -85,6 +86,7 @@ let fine: Promise<Outline> | undefined;
 /** The sharper outline, fetched once, the first time someone zooms in. */
 function loadFine(): Promise<Outline> {
   fine ??= import("world-atlas/countries-50m.json").then((module) =>
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     outlineOf(module.default as unknown as Topology),
   );
   return fine;
@@ -366,7 +368,7 @@ export function clusterPlaces(
   project: (place: ContactMapPlace) => [number, number],
 ): Cluster[] {
   const clusters: Cluster[] = [];
-  const busiestFirst = [...places].sort(
+  const busiestFirst = places.toSorted(
     (a, b) => b.contacts.length - a.contacts.length,
   );
   for (const place of busiestFirst) {
@@ -455,7 +457,7 @@ function PlaceDot({
                       <button
                         type="button"
                         onClick={() => onOpen(contact.id)}
-                        className="hover:bg-quinary focus-visible:bg-quinary flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start focus-visible:outline-none"
+                        className="hover:bg-quinary focus-visible:bg-quinary focus-visible:ring-ring flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start outline-hidden focus-visible:ring-2"
                       >
                         <ContactAvatar
                           name={contact.name}

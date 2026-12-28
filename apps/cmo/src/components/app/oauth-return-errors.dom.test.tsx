@@ -14,6 +14,10 @@ import {
   vi,
 } from "vitest";
 
+import {
+  connectReturnError,
+  connectReturnNotice,
+} from "../../lib/connect-return";
 import { cmoOverview } from "../../test-fixtures/cmo";
 import { CmoApp, type CmoAppActions } from "./cmo-app";
 import { preloadViewsInTurn } from "./view-chunks";
@@ -59,6 +63,8 @@ function stubActions(): CmoAppActions {
     loadSeo: async () => null,
     searchKeywords: async () => ({ search: null, error: null }),
     setSeoSuggestionStatus: noop,
+    setSiteBuilder: noop,
+    sendSeoChangesToBuilder: noop,
     markLandingPageLive: async () => ({ note: null, error: null }),
     askCusoForArticles: noop,
     approveStrategy: async () => cmoOverview(),
@@ -84,6 +90,7 @@ function stubActions(): CmoAppActions {
     },
     trends: {
       loadWatchlist: async () => ({ watchlist: null, error: null }),
+      discoverSources: async () => ({ result: null, error: null }),
       addSource: async () => ({ source: null, watchlist: null, error: null }),
       removeSource: async () => ({ removedId: null, error: null }),
       loadBreakouts: async () => ({ data: null, error: null }),
@@ -92,13 +99,14 @@ function stubActions(): CmoAppActions {
     },
     connectChannel: noopConnect,
     changeChannel: noopConnect,
-    addMailingList: async () => ({ overview: null, error: null }),
     connectMeasurement: noopConnect,
     connectAds: noopConnect,
     launchAd: async () => ({ overview: null, error: null }),
     setAdCampaignStatus: async () => ({ overview: null, error: null }),
     loadAdCampaigns: async () => [],
     setTimeZone: noop,
+    setEmailAsks: noop,
+    setRecoveryEmails: noop,
     markUpgradeSeen: async () => undefined,
     startOver: noop,
     startTopUp: noopConnect,
@@ -118,7 +126,7 @@ describe("CMO OAuth return errors during hydration", () => {
     ],
     [
       "/channels?ads=none&project=project-1",
-      "That login has no ad account. Create one in Google Ads or Meta, then connect again.",
+      "That login has no ad account. Create one in Meta, then connect again.",
     ],
   ])(
     "keeps the Channels ads return error visible after hydration strips %s",
@@ -141,7 +149,7 @@ describe("CMO OAuth return errors during hydration", () => {
         root = hydrateRoot(host, element);
       });
 
-      expect(window.location.search).toBe("");
+      expect(window.location.search).toBe("?project=project-1");
       expect(host.querySelector('[role="alert"]')?.textContent).toBe(
         expectedError,
       );
@@ -172,9 +180,37 @@ describe("CMO OAuth return errors during hydration", () => {
       root = hydrateRoot(host, element);
     });
 
-    expect(window.location.search).toBe("");
+    expect(window.location.search).toBe("?project=project-1");
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(
       expectedError,
+    );
+  });
+
+  it("says the channel is connected and the posts are being made, back from a finished sign-in", async () => {
+    const notice = connectReturnNotice("connected");
+    const element = (
+      <CmoApp
+        overview={cmoOverview()}
+        messages={[]}
+        name="Ada"
+        email="ada@example.com"
+        initialView="channels"
+        connectError={connectReturnError("connected")}
+        connectNotice={notice}
+        actions={stubActions()}
+      />
+    );
+    host.innerHTML = renderToString(element);
+
+    await act(async () => {
+      root = hydrateRoot(host, element);
+    });
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      [...host.querySelectorAll('[role="status"]')].map((n) => n.textContent),
+    ).toContain(
+      "Connected. Cuso is making the posts for it now. Follow them on Today.",
     );
   });
 
@@ -208,7 +244,7 @@ describe("CMO OAuth return errors during hydration", () => {
     );
 
     const todayLink = host.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Main"] a[href="/"]',
+      'nav[aria-label="Main"] a[href="/?project=project-1"]',
     );
     expect(todayLink).not.toBeNull();
 
@@ -216,24 +252,23 @@ describe("CMO OAuth return errors during hydration", () => {
       todayLink?.click();
     });
     expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?project=project-1");
 
     // Channels opens from the brand's menu at the head of the sidebar.
     await act(async () => {
       host
-        .querySelector<HTMLButtonElement>(
-          'nav[aria-label="Main"] .brand-button',
-        )
+        .querySelector<HTMLButtonElement>('nav[aria-label="Main"] .who-button')
         ?.click();
     });
     const channelsLink = host.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Main"] [role="menu"] a[href="/channels"]',
+      'nav[aria-label="Main"] .ob-who-menu a[href="/channels?project=project-1"]',
     );
     expect(channelsLink).not.toBeNull();
     await act(async () => {
       channelsLink?.click();
     });
     expect(window.location.pathname).toBe("/channels");
-    expect(window.location.search).toBe("");
+    expect(window.location.search).toBe("?project=project-1");
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -266,10 +301,10 @@ describe("CMO OAuth return errors during hydration", () => {
     );
 
     const todayLink = host.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Main"] a[href="/"]',
+      'nav[aria-label="Main"] a[href="/?project=project-1"]',
     );
     const resultsLink = host.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Main"] a[href="/results"]',
+      'nav[aria-label="Main"] a[href="/results?project=project-1"]',
     );
     expect(todayLink).not.toBeNull();
     expect(resultsLink).not.toBeNull();
@@ -278,12 +313,13 @@ describe("CMO OAuth return errors during hydration", () => {
       todayLink?.click();
     });
     expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?project=project-1");
 
     await act(async () => {
       resultsLink?.click();
     });
     expect(window.location.pathname).toBe("/results");
-    expect(window.location.search).toBe("");
+    expect(window.location.search).toBe("?project=project-1");
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 });
@@ -370,11 +406,12 @@ describe("measurement on Channels", () => {
 
     await render("connected");
     const [link] = openSeo();
-    expect(link?.getAttribute("href")).toBe("/seo");
+    expect(link?.getAttribute("href")).toBe("/seo?project=project-1");
     await act(async () => {
       (link as HTMLAnchorElement).click();
     });
     expect(window.location.pathname).toBe("/seo");
+    expect(window.location.search).toBe("?project=project-1");
   });
 
   it("keeps the Channels measurement return error visible after hydration strips /channels?measure=failed", async () => {

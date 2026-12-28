@@ -418,18 +418,14 @@ describe("verifyX402DemandAgainstAgentSources", () => {
     expect(demand.amount).toBe("100");
   });
 
-  it("rejects same-pair entries that disagree on the signed terms", () => {
-    // The node is only restricted by (network, asset); a second entry on the
-    // chosen pair with a different payTo could be the one it signs.
-    expect422(
-      () =>
-        verifyX402DemandAgainstAgentSources(
-          [createEntry(), createEntry({ payTo: OTHER_PAY_TO })],
-          [createSource()],
-          "Preprod",
-        ),
-      /Conflicting 402 entries/,
+  it("pays the registered entry beside another recipient, never a same-payTo price variant", () => {
+    const demand = verifyX402DemandAgainstAgentSources(
+      [createEntry({ payTo: OTHER_PAY_TO, amount: "1" }), createEntry()],
+      [createSource()],
+      "Preprod",
     );
+    expect(demand.payTo).toBe(PAY_TO);
+    expect(demand.entry.payTo).toBe(PAY_TO);
     expect422(
       () =>
         verifyX402DemandAgainstAgentSources(

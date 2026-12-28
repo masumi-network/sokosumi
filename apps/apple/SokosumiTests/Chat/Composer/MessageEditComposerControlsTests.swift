@@ -24,10 +24,10 @@
   }
 
   extension NativeWindowTests {
-    /// Row 18b as refined by the user (2026-09-23): the edit field keeps a pointer path as two compact icon
+    /// As refined by the user (2026-09-23): the edit field keeps a pointer path as two compact icon
     /// controls at its trailing edge, Cancel then Save, centred on the first line. Save runs the same commit
     /// as Return, Cancel cancels, and both are disabled while a save is in flight; Save also over the limit
-    /// and, since row 18c, on an empty or unchanged draft.
+    /// and on an empty or unchanged draft.
     /// SwiftUI draws the buttons without an `NSView`, so the tests find them by their pixels.
     @MainActor struct MessageEditComposerControlsTests {
       private static let overLimit = String(repeating: "a", count: ComposerContent.maximumLength + 1)
@@ -35,7 +35,7 @@
 
       @Test(arguments: [false, true])
       func drawsCancelThenSaveBesideTheFirstLine(dark: Bool) async throws {
-        // The render doubles as PARITY's fixture image; show the formatting bar in both appearances.
+        // The render doubles as a fixture image; show the formatting bar in both appearances.
         let toolbarWasVisible = ComposerPreferences().toolbarVisible
         ComposerPreferences().toolbarVisible = true
         defer { ComposerPreferences().toolbarVisible = toolbarWasVisible }
@@ -119,8 +119,8 @@
         #expect(EditRequestProtocol.requests.isEmpty, "Nothing was sent.")
       }
 
-      /// Row 18c, web's `canSaveEdit`: Save is enabled only for a changed, non-empty draft within the limit.
-      /// Cancel stays enabled throughout. The renders are PARITY's 18c fixture image.
+      /// Web's `canSaveEdit`: Save is enabled only for a changed, non-empty draft within the limit.
+      /// Cancel stays enabled throughout.
       @Test(arguments: [false, true])
       func saveIsEnabledOnlyForAChangedDraft(dark: Bool) async throws {
         let toolbarWasVisible = ComposerPreferences().toolbarVisible
@@ -148,7 +148,7 @@
         #expect(again[1].strength > enabled[1].strength * 0.8, "Save comes back with a change (\(again[1].strength)).")
       }
 
-      /// Before 18c a click on ✓ over an empty or unchanged draft ran the commit, which cancels it. Now the
+      /// Previously a click on ✓ over an empty or unchanged draft ran the commit, which cancels it. Now the
       /// control is disabled: the edit stays open and nothing is sent. Return still cancels such a draft
       /// (`MessageEditComposerReturnTests`), as web's Enter does.
       @Test(arguments: ["Original", "  Original  ", ""])

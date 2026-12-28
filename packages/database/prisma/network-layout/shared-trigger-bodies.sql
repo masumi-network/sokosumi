@@ -29,9 +29,11 @@
 -- its Job (`scope_notification_to_workspace_membership`): a row without a
 -- value is from before the Networks were split, so it is Mainnet's.
 --
--- Not a migration. Today's layout keeps the migrations' bodies. Only
--- `scripts/split-network-layout.sh` applies this file, to CI's split test
--- database. The move script of the maintenance window applies the same text.
+-- Not a migration. Today's layout keeps the migrations' bodies.
+-- `scripts/split-network-layout.sh` applies this file to the reference database
+-- that the Network baselines are generated from; CI builds its split test
+-- database from those committed baselines (`prisma:apply-baselines`). The move
+-- script of the maintenance window applies the same text.
 --
 -- Contract: apply it once, in one transaction that stops at the first error
 -- (`psql --single-transaction -v ON_ERROR_STOP=1`). The file does not open
@@ -157,10 +159,15 @@ BEGIN
   END LOOP;
   -- This file replaces every function of `shared`, so each must have had its
   -- digest compared above: one without a line there would be replaced
-  -- whatever a migration made of it.
+  -- whatever a migration made of it. Except the functions a shared migration
+  -- created after the cutover, already free of Network names: this file
+  -- neither holds nor replaces them, and a database being moved has none.
   SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text) INTO problem
   FROM pg_proc p
   WHERE p.pronamespace = 'shared'::regnamespace AND p.oid <> ALL (checked)
+    -- 20261221130928_add_mailboxes, 20261223004410_mailbox_thread_read_state,
+    -- 20261228093011_chat_room_mention_room
+    AND p.proname <> ALL (ARRAY['mailbox_member_leave_on_organization_member_delete', 'mailbox_shared_with_everyone_at', 'chat_room_mention_set_room', 'chat_room_message_keep_room'])
     AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e');
   IF problem IS NOT NULL THEN
     RAISE EXCEPTION 'no digest for %: add its line to the guard of % and its body below. If a trigger or CHECK on a Network table runs it, add it to networkFunctions in packages/database/prisma/network-tables.json and to network-trigger-bodies/ instead',

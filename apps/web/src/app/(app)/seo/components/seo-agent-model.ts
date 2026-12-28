@@ -20,7 +20,7 @@ type Action = ProjectSeoWorkspace["actions"][number];
 export type SeoAgentStep =
   | { kind: "action"; action: Action }
   | { kind: "strategy"; count: number; places: boolean }
-  | { kind: "refresh"; reason: "stale" | "no_queries" }
+  | { kind: "refresh"; reason: "no_queries" }
   | { kind: "connect"; provider: "ga4" | "search_console" }
   | { kind: "competitors"; available: boolean };
 
@@ -57,20 +57,16 @@ export function seoAgentBrief(workspace: ProjectSeoWorkspace, now: Date) {
     kind: "action",
     action,
   }));
-  // The audit's strategy actions are one step that opens their list. It has no end,
-  // so it comes after the work that has one.
-  // One row per place: the list it opens has that many rows, without the ones the reader dismissed.
   const reviewDismissals = seoReviewDismissals(workspace);
-  const strategyRows = seoStrategyRows(
+  for (const group of seoStrategyRows(
     workspace.strategy,
     reviewDismissals.has,
-  );
-  if (strategyRows.count) steps.push({ kind: "strategy", ...strategyRows });
-  if (refresh && (staleSearch || !workspace.searchQueries))
-    steps.push({
-      kind: "refresh",
-      reason: staleSearch ? "stale" : "no_queries",
-    });
+  )) {
+    steps.push({ kind: "strategy", ...group });
+  }
+  // Old saved figures refresh on their own (autoRefresh below): only missing query rows are a step to tell.
+  if (refresh && !workspace.searchQueries)
+    steps.push({ kind: "refresh", reason: "no_queries" });
   // One Google step at a time: Search Console first, Google Analytics after its statistics are saved.
   const needsSearch = canSync && !searchSaved;
   if (needsSearch) steps.push({ kind: "connect", provider: "search_console" });
@@ -78,12 +74,19 @@ export function seoAgentBrief(workspace: ProjectSeoWorkspace, now: Date) {
   const competitors = workspace.competitors.filter(
     (row) => row.role === "competitor",
   );
-  // Without paid data the only step is adding known competitors; once one is saved, it is done.
+  const hasProductCompetitors = (workspace.productCompetitors ?? []).some(
+    (row) =>
+      row.auditStatus !== "not_product" &&
+      (row.auditStatus === "product" || Boolean(row.trackedCompetitorId)),
+  );
+  // Without paid data the only step is adding known competitors; once one is saved (or a product competitor is tracked/verified), it is done.
   // With checks off too, a saved competitor can show nothing, so the step would lead nowhere.
   if (
     paidSearch
       ? !competitors.some((row) => row.observationId)
-      : workspace.availableActions.canRequestAnalysis && !competitors.length
+      : workspace.availableActions.canRequestAnalysis &&
+        !competitors.length &&
+        !hasProductCompetitors
   )
     steps.push({ kind: "competitors", available: paidSearch });
   if (canSync && !needsSearch && !analytics.length)

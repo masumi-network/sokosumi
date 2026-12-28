@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
  */
 export function useCoworkerThoughtLiveElapsed(startedAtMs: number): number {
   const [now, setNow] = useState(startedAtMs);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(startedAtMs): A different start time samples the clock immediately and restarts the tick interval.
   useEffect(() => {
     setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 100);

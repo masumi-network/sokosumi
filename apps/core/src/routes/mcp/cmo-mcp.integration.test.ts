@@ -79,7 +79,6 @@ const h = vi.hoisted(() => ({
   requireCmoStrategyFitted: vi.fn(),
   startCmoProductionForProject: vi.fn(),
   newestMarketingStrategy: vi.fn(),
-  editCmoDraft: vi.fn(),
   approveCmoDraft: vi.fn(),
   declineCmoDraft: vi.fn(),
   readCmoTikTokCreator: vi.fn(),
@@ -87,10 +86,13 @@ const h = vi.hoisted(() => ({
   readCmoPieceText: vi.fn(),
   initiateProjectSocialConnection: vi.fn(),
   disconnectProjectSocialConnection: vi.fn(),
-  sendCmoMcpChatMessage: vi.fn(),
+  postCusoMemberMessage: vi.fn(),
   listCmoMcpChatHistory: vi.fn(),
   mayApproveMarketingStrategy: vi.fn(),
   projectSocialConnectionFindFirst: vi.fn(),
+  updateSocialPost: vi.fn(),
+  cmoPayer: vi.fn(),
+  cmoOrganizationId: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => {
@@ -197,26 +199,37 @@ vi.mock("@/lib/db/prisma", () => {
             : null,
       },
       socialPost: {
-        findFirst: async ({ where }: { where: Row }) =>
-          where.id === POST_A
-            ? {
-                id: POST_A,
-                provider: "x",
-                status: "NEEDS_APPROVAL",
-                revision: 2,
-                text: "Launch post draft",
-                scheduledAt: null,
-              }
-            : where.id === POST_TIKTOK
-              ? {
-                  id: POST_TIKTOK,
-                  provider: "tiktok",
-                  status: "NEEDS_APPROVAL",
-                  revision: 1,
-                  text: "TikTok demo video",
-                  scheduledAt: null,
-                }
-              : null,
+        findFirst: async ({ where }: { where: Row }) => {
+          const draft = {
+            status: "NEEDS_APPROVAL",
+            firstComment: null,
+            media: [],
+            quotedPostId: null,
+            quotedPost: null,
+            scheduledAt: null,
+            timezone: null,
+            socialConnectionId: null,
+            socialConnection: null,
+            threadParts: [],
+          };
+          if (where.id === POST_A)
+            return {
+              ...draft,
+              id: POST_A,
+              provider: "x",
+              revision: 2,
+              text: "Launch post draft",
+            };
+          if (where.id === POST_TIKTOK)
+            return {
+              ...draft,
+              id: POST_TIKTOK,
+              provider: "tiktok",
+              revision: 1,
+              text: "TikTok demo video",
+            };
+          return null;
+        },
       },
       projectSocialConnection: {
         findFirst: h.projectSocialConnectionFindFirst,
@@ -292,7 +305,14 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
     requireCuso: h.requireCuso,
     listCusosForUser: h.listCusosForUser,
     startCmoProductionForProject: h.startCmoProductionForProject,
+    cmoPayer: h.cmoPayer,
+    cmoOrganizationId: h.cmoOrganizationId,
   };
+});
+vi.mock("@/services/social-posts.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/services/social-posts.service")>();
+  return { ...actual, updateSocialPost: h.updateSocialPost };
 });
 vi.mock("@/services/cmo-overview.service", async (importOriginal) => {
   const actual =
@@ -359,7 +379,6 @@ vi.mock("@/services/cmo-drafts.service", async (importOriginal) => {
     await importOriginal<typeof import("@/services/cmo-drafts.service")>();
   return {
     ...actual,
-    editCmoDraft: h.editCmoDraft,
     approveCmoDraft: h.approveCmoDraft,
     declineCmoDraft: h.declineCmoDraft,
     readCmoTikTokCreator: h.readCmoTikTokCreator,
@@ -380,8 +399,10 @@ vi.mock(
   },
 );
 vi.mock("@/lib/cmo-mcp/chat", () => ({
-  sendCmoMcpChatMessage: h.sendCmoMcpChatMessage,
   listCmoMcpChatHistory: h.listCmoMcpChatHistory,
+}));
+vi.mock("@/services/cuso-room-message.service", () => ({
+  postCusoMemberMessage: h.postCusoMemberMessage,
 }));
 
 const CORE = "https://core.example.test";
@@ -505,6 +526,7 @@ function makeOverview(overrides: Record<string, unknown> = {}) {
     upgrade: null,
     routines: [],
     timeZone: "UTC",
+    emailAsks: { available: false, enabled: false },
     roomId: "77777777-7777-4777-8777-777777777777",
     subscriptionActive: true,
     viewerCanApprove: true,
@@ -547,6 +569,8 @@ function makeOverview(overrides: Record<string, unknown> = {}) {
     // CMO MCP strips it completely before responding!
     connectChannelUrl: "https://app.sokosumi.com/social?projectId=" + PROJECT_A,
     tiktokEnabled: false,
+    postingMode: "cuso",
+    postsByHandPaused: false,
     adProviders: [],
     measurement: [],
     production: {
@@ -815,12 +839,22 @@ beforeEach(async () => {
     approvedAt: new Date("2026-11-29T11:00:00.000Z"),
   });
   h.startCmoProductionForProject.mockResolvedValue(undefined);
+  h.cmoOrganizationId.mockResolvedValue("org-a");
+  h.cmoPayer.mockResolvedValue({
+    organizationId: "org-a",
+    referenceId: "org-a",
+  });
+  h.updateSocialPost.mockResolvedValue({
+    id: POST_A,
+    status: "NEEDS_APPROVAL",
+    revision: 3,
+  });
   h.projectSocialConnectionFindFirst.mockResolvedValue(null);
   h.initiateProjectSocialConnection.mockResolvedValue({
     connectionId: "conn-x-1",
     redirectUrl: "https://connect.composio.dev/link_xyz",
   });
-  h.sendCmoMcpChatMessage.mockResolvedValue({
+  h.postCusoMemberMessage.mockResolvedValue({
     messageId: "msg-1",
     mentionId: "mention-1",
     roomId: "room-1",
@@ -883,7 +917,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(toolsText).not.toContain("—");
     expect(toolsText).not.toContain("–");
     const toolNames = toolsJson.result.tools.map((tool) => tool.name);
-    expect(toolNames).toHaveLength(33);
+    expect(toolNames).toHaveLength(43);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "cuso_plans",
@@ -897,7 +931,10 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "cuso_strategy_answer_question",
         "cuso_strategy_approve",
         "cuso_ads_budget",
+        "cuso_ads_read",
+        "cuso_ads_manage",
         "cuso_channel_mode",
+        "cuso_email_asks",
         "cuso_presenter",
         "cuso_get_checkout_link",
         "cuso_connect_channel",
@@ -906,6 +943,12 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "cuso_piece_text_read",
         "cuso_tiktok_creator_read",
         "cuso_draft_manage",
+        "cuso_post_create",
+        "cuso_results_read",
+        "cuso_media_read",
+        "cuso_media_generate",
+        "cuso_newsletter_read",
+        "cuso_newsletter_manage",
         "cuso_skills_read",
         "cuso_agent_tokens_list",
         "cuso_agent_tokens_revoke",
@@ -918,6 +961,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "cuso_competitors_manage",
         "cuso_seo_read",
         "cuso_seo_work",
+        "cuso_show_today",
         "cuso_billing_portal",
       ]),
     );
@@ -1602,13 +1646,16 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       authHeaders,
     );
     expect(draftEdit.status).toBe(200);
-    expect(h.editCmoDraft).toHaveBeenCalledWith({
-      userId,
+    expect(h.updateSocialPost).toHaveBeenCalledWith({
+      cmo: true,
+      agent: true,
       projectId: PROJECT_A,
+      workspaceId: WORKSPACE_A,
+      organizationId: "org-a",
+      userId,
       postId: POST_A,
       revision: 2,
       text: "Updated launch copy",
-      agent: true,
     });
 
     const draftPause = await postCmoMcp(
@@ -1678,7 +1725,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       (await readMcpJson<{ result: { isError?: boolean } }>(unpaidChat)).data
         .result.isError,
     ).toBe(true);
-    expect(h.sendCmoMcpChatMessage).not.toHaveBeenCalled();
+    expect(h.postCusoMemberMessage).not.toHaveBeenCalled();
 
     // 7. Paid project sends chat returning waitable mentionId and connects channels with signed callback
     h.sokoBotStatus = "IDLE";

@@ -155,15 +155,16 @@ describe("chatOpenLoopKind", () => {
 
 describe("sqlChatSignalHasTag", () => {
   it("reads the newest correction before the probability", () => {
-    const sql = sqlChatSignalHasTag("s", "decisionMade");
-    expect(sql).toContain(`correction.tag = 'decisionMade'`);
-    expect(sql).toContain(`ORDER BY correction."updatedAt" DESC`);
-    expect(sql).toContain(`(s.probabilities->>'decisionMade')::float`);
+    const { text, values } = sqlChatSignalHasTag("decisionMade");
+    expect(text).toContain("correction.tag = $1");
+    expect(text).toContain(`ORDER BY correction."updatedAt" DESC`);
+    expect(text).toContain("(s.probabilities->>$2)::float");
+    expect(values.slice(0, 2)).toEqual(["decisionMade", "decisionMade"]);
   });
 
   it("refuses a tag outside the vocabulary", () => {
     expect(() =>
-      sqlChatSignalHasTag("s", "x' OR 1=1 --" as ChatSignalTag),
+      sqlChatSignalHasTag("x' OR 1=1 --" as ChatSignalTag),
     ).toThrow();
   });
 });

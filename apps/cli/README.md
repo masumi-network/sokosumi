@@ -104,6 +104,8 @@ The optional `runtime run` command starts one Task with the operator's existing 
 It keeps that profile's model and tools, unless the operator supplies model or provider overrides.
 See the [Hermes pilot](docs/hermes-preprod-pilot.md). Live Hermes execution remains unverified.
 
+[VERIFIED: `src/cli/commands/coworkers-setup.ts`, `src/coworker/agent-sandbox.ts`] A chat Coworker can answer from your own computer with Codex or Claude Code: `sokosumi coworkers setup` asks which (`--agent codex|claude-code` without a terminal), installs its pinned ACP adapter and saves the choices for `sokosumi runtime serve`, which runs the agent in a macOS sandbox with no shell, file or network access beyond its model host. Claude Code needs a model credential made only for this Coworker (an Anthropic Console API key, or a `claude setup-token` token), never your personal Claude login. Setup stores it in that Coworker's own agent home, and the agent can read it. Whatever the saved choices or flags say, an install that runs Claude Code gets no tools, no owner settings and no working folder. See the [chat runtime pilot](docs/chat-runtime-pilot.md#claude-code).
+
 Install the framework-neutral Skill from the repository:
 
 ```bash
@@ -165,7 +167,7 @@ Or:
 pnpm --filter @masumi_network/sokosumi sokosumi
 ```
 
-In a terminal, bare `sokosumi` and `sokosumi status` open the Ink screen. Without a terminal, bare `sokosumi` prints the help overview, and `sokosumi status` prints the CLI version and sign-in state (`--json` for agents, the `auth status` fields plus `version`). Choose a sign-in method with Up and Down, then press Enter. Use Esc to go back and q to quit. Choose browser OAuth or a user API key. Signed-in home lists Vendors, Workspaces, and Sign out. Use the headless commands below to register or connect a Coworker. OAuth opens Core `/signin`. Stored OAuth credentials and user API keys use the OS vault. Linux persistent auth needs Secret Service. If no vault is available, use `SOKOSUMI_API_KEY` or stdin for the current run.
+In a terminal, bare `sokosumi` and `sokosumi status` open the Ink screen. Without a terminal, bare `sokosumi` prints the help overview, and `sokosumi status` prints the CLI version and sign-in state (`--json` for agents, the `auth status` fields plus `version`). Choose a sign-in method with Up and Down, then press Enter. Use Esc to go back and q to quit. Choose browser OAuth or a user API key. Signed-in home lists Vendors, Workspaces, and Sign out. Use the headless commands below to register or connect a Coworker. OAuth opens Core `/signin`. Stored OAuth credentials and user API keys use the OS vault. Linux persistent auth needs Secret Service. If no vault is available, use `SOKOSUMI_API_KEY` or stdin for the current run. Agents and scripts read credentials only through CLI commands: never read the vault directly (`security find-generic-password`, `secret-tool lookup`) or call Core with a copied token. Each vault read can open an OS prompt, and a copied token skips the CLI's refresh.
 
 Headless:
 
@@ -174,6 +176,7 @@ pnpm --filter @masumi_network/sokosumi sokosumi -- discover --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents input-schema AGENT_ID
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents hire AGENT_ID --input-json '{"query":"hello"}' --json
+pnpm --filter @masumi_network/sokosumi sokosumi -- agents x402-hire AGENT_ID --resource https://api.example.com/search --input-json '{"query":"hello"}' --max-credits 20 --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- coworkers list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- tasks list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- jobs list --json
@@ -236,10 +239,13 @@ pnpm --filter @masumi_network/sokosumi sokosumi -- --preprod tasks events TASK_I
 
 [VERIFIED: `src/cli/commands/tasks.ts`]
 Task ids accept a UUID or a short identifier such as `SOK-12`; the CLI resolves identifiers through `GET /v1/tasks/:id` before other calls.
-`tasks create` and `tasks update` take `--name`, `--description` or `--description-file`, `--priority`, `--project-id`, and one assignee: `--coworker-id` or `--assignee-user-id`. `tasks update --unassign` and `--clear-project` remove the assignee or project. `--due YYYY-MM-DD` sets the due day on either.
+`tasks create` and `tasks update` take `--name`, `--description` or `--description-file`, `--priority`, `--project-id`, and one assignee: `--coworker-id` or `--assignee-user-id`. `tasks update --unassign` and `--clear-project` remove the assignee or project. `--due YYYY-MM-DD` sets the due day on either. `--label NAME` (repeatable) adds a Workspace tag on either and creates a name the Workspace lacks; `tasks update --remove-label NAME` removes one. An update sends the Task's current tags as `expectedWorkspaceTagIds`, so a concurrent tag change fails with `409` instead of being lost.
 `tasks link TASK_ID --relation RELATION --to OTHER_TASK_ID [--note TEXT]` links Tasks; `tasks links TASK_ID` lists them.
 `tasks unlink` removes a link and `tasks relink` replaces one by deleting it and creating the new link, because Core's link PATCH cannot reverse direction. `tasks archive TASK_ID` archives a Task; Core then returns `404` for its detail, events, Jobs, and links (only `GET /v1/history?types=task&status=archived` still lists it), so finish normal work with `COMPLETED` or `CANCELED` instead.
-`tasks list` follows Core's cursor pages, reading all of them unless `--limit` is set. `--sort updatedAt` and `--sort priority` require `--limit`. It filters by `--project-id`, `--assignee-user-id`, and `--sort createdAt|updatedAt|priority`.
+Use `sokosumi --agent-name "Claude Code" tasks comment TASK_ID --comment "Reviewed"` to label one call, or set `SOKOSUMI_AGENT_NAME` for the process. The flag wins. The CLI sends `X-Sokosumi-Agent-Name` on Core writes. Task events show `andreas, via Claude Code`, including on shared Tasks. Use a public display name (1–80 characters after trimming and NFC normalization, no controls or line breaks). The name grants no permissions. API callers can send printable ASCII directly or prefix percent-encoded UTF-8 with `UTF-8''`.
+
+`tasks wait [--task TASK_ID] [--timeout 10m] [--cursor CURSOR]` blocks until something changes, polling every 10 seconds; it needs no server push. With `--task` it reads the Task's whole event list once as the baseline (one request, so no event slips in between pages; Core has no newest-first event read), then reads every page of events after the cursor (the last event id, or `start` for a Task with none) and returns on any new one. Without `--task` it reads the caller's notifications newest first down to a watermark (`createdAt_id` of the newest seen, which holds when that row is deleted) and every page of `GET /v1/tasks?unansweredMention=true&scope=workspace`, and returns on a new notification or a newly mentioned Task. Its JSON names only what an agent acts on (event id, time, status, comment, author, agentName; notification id, kind, message key, reference). Every read and sleep shares one deadline, so on timeout it always exits 8, and the error (and its `--json` form) carries the cursor and a resume command with the same target, Workspace and timeout. Any author counts. To skip your own updates, filter each returned event by `agentName` and resume with the returned cursor even when every event matched. Names are self-reported and may collide. The notification feed alone cannot drive a Task wait: Core writes no notification for comments or for changes the Task owner makes.
+`tasks list` follows Core's cursor pages, reading all of them unless `--limit` is set. `--sort updatedAt` and `--sort priority` require `--limit`. It filters by `--project-id`, `--assignee-user-id`, `--label NAME` (one), and `--sort createdAt|updatedAt|priority`.
 
 [VERIFIED: `src/cli/index.ts`]
 Task commands reject `--organization-id` and `--workspace-id` before authentication. Use the Workspace slug instead.
@@ -262,7 +268,7 @@ and `tasks comment` also accept command options for JSON fields. Use
 one-time token only in JSON mode. `coworkers list-api-keys COWORKER_ID` lists a
 Coworker's keys (without tokens), and `coworkers revoke-api-key COWORKER_ID KEY_ID`
 revokes one at once. To replace a key, create the new one, switch the agent to it,
-then revoke the old one.
+then revoke the old one. There is no rotate command and no grace period.
 
 Use `jobs input JOB_ID --event-id EVENT_ID` with `--input-json` or `--input-file` to submit a pending job input request; the command also supports `--json`.
 
@@ -270,7 +276,7 @@ Use `jobs input JOB_ID --event-id EVENT_ID` with `--input-json` or `--input-file
 After login, run `auth whoami` on the selected target to confirm the account email and platform role with Core.
 `auth status` reports authentication state. Before switching browser accounts, clear `SOKOSUMI_API_KEY` and `SOKOSUMI_AUTH_TOKEN` from the shell.
 These environment credentials override saved OAuth credentials. Sign in as the intended account in the browser.
-Then run CLI `auth login` and `auth whoami`. CLI `auth logout` clears local credentials; it does not switch the browser account.
+Then run CLI `auth login` and `auth whoami`. CLI `auth logout` clears local credentials and revokes the saved OAuth session on the server (offline, it clears them and says the server did not confirm); it does not switch the browser account.
 
 Target-coded user API keys select mainnet or preprod locally. Legacy keys need `--preprod` or `--api-url`. API keys never go in command arguments.
 
@@ -338,7 +344,7 @@ The CLI reads non-secret preferences from `~/.sokosumi/config.json`:
 
 Do not put API keys, OAuth tokens, refresh tokens, or client secrets in this file. The CLI ignores those fields. The file is optional.
 
-Configuration precedence is flags, process environment, home preferences, local `.env`, then built-in defaults. The CLI reads `.env` from the current directory and `apps/cli/.env` when present. Hosted targets have built-in registered public IDs: mainnet `GxmewjdHVAaqUEglxWdyCqVFvnTASycj`, preprod `lqhckIfBGmFhBMyCkbhvUkXHiatZVXwR`; hosted OAuth uses Core auth at `<selected-api-url>/auth` (custom `authUrl` remains an override). Local `.env`, home config, and environment values remain optional overrides. Set `SOKOSUMI_MAINNET_OAUTH_CLIENT_ID`, `SOKOSUMI_PREPROD_OAUTH_CLIENT_ID`, generic `SOKOSUMI_OAUTH_CLIENT_ID`, or pass `--client-id` only when you need a different registered client. A custom `--api-url` has no built-in client: pass `--client-id` once at `auth login`; the CLI remembers it with that host's session, so later calls need only `--api-url`.
+Configuration precedence is flags, process environment, home preferences, local `.env`, then built-in defaults. The CLI reads `.env` from the current directory and `apps/cli/.env` when present. A `.env` in the current directory cannot choose a host: `SOKOSUMI_API_URL`, `SOKOSUMI_AUTH_URL` and `SOKOSUMI_WEB_URL` are ignored there, with a notice on stderr. Set them with flags, the environment or home preferences. Hosted targets have built-in registered public IDs: mainnet `GxmewjdHVAaqUEglxWdyCqVFvnTASycj`, preprod `lqhckIfBGmFhBMyCkbhvUkXHiatZVXwR`; hosted OAuth uses Core auth at `<selected-api-url>/auth` (custom `authUrl` remains an override). Local `.env`, home config, and environment values remain optional overrides. Set `SOKOSUMI_MAINNET_OAUTH_CLIENT_ID`, `SOKOSUMI_PREPROD_OAUTH_CLIENT_ID`, generic `SOKOSUMI_OAUTH_CLIENT_ID`, or pass `--client-id` only when you need a different registered client. A custom `--api-url` has no built-in client: pass `--client-id` once at `auth login`; the CLI remembers it with that host's session, so later calls need only `--api-url`.
 
 ## Release
 

@@ -5,13 +5,13 @@ import type {
   CmoTikTokCreator,
   TikTokPostSettings,
 } from "@sokosumi/core-client";
-import { Clock } from "lucide-react";
-import { useId, useState, useTransition } from "react";
-import { useTikTokCreator } from "../../hooks/effects/use-tiktok-creator";
+import { ChevronDown, Clock, Maximize2, Minimize2 } from "lucide-react";
+import { useCallback, useId, useState, useTransition } from "react";
+import { useLoaded } from "../../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel } from "../../lib/calendar";
 import { ChannelIcon } from "../channel-icon";
-import { cusoArt } from "../cuso";
+import { CusoPicture } from "../cuso";
 import { LocalStamp } from "../local-day";
 import { StatusDisc } from "../status";
 
@@ -66,22 +66,77 @@ export function MadeMedia({ media }: { media: MediaItem }) {
   );
 }
 
+function DraftTime({
+  at,
+  timeZone,
+}: {
+  at: string;
+  timeZone: string | undefined;
+}) {
+  if (!timeZone) return <LocalStamp at={at} />;
+  return (
+    <time dateTime={at}>
+      {new Date(at).toLocaleString("en-US", {
+        timeZone,
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      })}
+    </time>
+  );
+}
+
+const SENT = new Set(["PUBLISHING", "PUBLISHED", "CANCELED", "FAILED"]);
+
+/** Alexa checks a post she sent back or a video no review passed: nothing to press until she has. */
+function HeldForAlexa() {
+  return (
+    <p className="cf note alexa-held-note" role="status">
+      <span className="alexa-badge-face" aria-hidden="true">
+        <img src="/images/alexa.jpg" alt="" loading="lazy" />
+      </span>
+      <span>
+        Alexa, our human CMO, is checking this post before it goes out.
+      </span>
+    </p>
+  );
+}
+
 /** Where the post stands, in words beside a small mark. */
-function DraftState({ draft }: { draft: Draft }) {
+function DraftState({
+  draft,
+  canApprove,
+  timeZone,
+}: {
+  draft: Draft;
+  canApprove: boolean;
+  timeZone: string | undefined;
+}) {
   const at = draft.scheduledAt ? new Date(draft.scheduledAt) : null;
+  if (draft.heldForReview && !SENT.has(draft.status)) {
+    return <span className="state">With Alexa</span>;
+  }
   switch (draft.status) {
     case "NEEDS_APPROVAL":
       return (
         <span className="state">
           <StatusDisc status="warn" decorative />
-          Waiting for you
+          {canApprove ? "Waiting for you" : "Needs approval"}
         </span>
       );
     case "SCHEDULED":
       return (
         <span className="state">
           <Clock size={13} aria-hidden="true" />
-          Goes out {at ? <LocalStamp at={at.toISOString()} /> : "soon"}
+          Goes out{" "}
+          {at ? (
+            <DraftTime at={at.toISOString()} timeZone={timeZone} />
+          ) : (
+            "soon"
+          )}
         </span>
       );
     case "PUBLISHING":
@@ -109,21 +164,63 @@ function DraftState({ draft }: { draft: Draft }) {
 const TIKTOK_MUSIC_URL =
   "https://www.tiktok.com/legal/page/global/music-usage-confirmation/en";
 
+/** The day a TikTok video is planned for, in the owner's time zone. */
+interface PlannedDay {
+  /** "Wednesday, Dec 23" */
+  label: string;
+  /** The planned day is after today, so pressing Post would send it early. */
+  later: boolean;
+}
+
+function plannedDay(
+  at: Date | string | null,
+  timeZone: string | undefined,
+): PlannedDay | null {
+  if (!at) return null;
+  const zone = timeZone ? { timeZone } : {};
+  const date = new Date(at);
+  const day = (value: Date) => value.toLocaleDateString("en-CA", zone);
+  return {
+    label: date.toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+      ...zone,
+    }),
+    later: day(date) > day(new Date()),
+  };
+}
+
+/** A TikTok video goes out when the owner presses Post, never by itself. */
+function TikTokTiming({ planned }: { planned: PlannedDay | null }) {
+  return (
+    <span className="note">
+      Goes out the moment you press Post.
+      {planned ? ` Planned for ${planned.label}.` : ""}
+    </span>
+  );
+}
+
 /**
  * TikTok asks its creator to confirm each video, so this is the only way a
  * TikTok video goes out: the owner sees who it posts as and who can see it,
  * chooses what viewers may do, and confirms this video. Nothing is ticked
- * for them.
+ * for them. Before its planned day, Post asks once more: an owner who read
+ * Post as "approve for that day" sent eleven videos at once (December 2026).
  */
 function TikTokConfirm({
   draft,
   actions,
+  compact,
   pending,
+  planned,
   post,
 }: {
   draft: Draft;
   actions: DraftActions;
+  compact: boolean;
   pending: boolean;
+  planned: PlannedDay | null;
   post: (settings: TikTokSettings) => void;
 }) {
   const [allow, setAllow] = useState({
@@ -132,14 +229,35 @@ function TikTokConfirm({
     stitch: false,
   });
   const [confirmed, setConfirmed] = useState(false);
+  const [early, setEarly] = useState(false);
   const readCreator = actions.tikTokCreator;
-  const { creator, error } = useTikTokCreator(draft.id, readCreator);
+  const loadCreator = useCallback(
+    () =>
+      readCreator(draft.id).catch(() => ({
+        creator: null,
+        error: "TikTok could not be read. Try again.",
+      })),
+    [draft.id, readCreator],
+  );
+  const { value: creatorRead, loading, reload } = useLoaded(loadCreator);
+  const creator = creatorRead?.creator ?? null;
+  const error = creatorRead?.error ?? null;
 
   if (error) {
     return (
-      <p className="note" role="alert">
-        {error}
-      </p>
+      <div>
+        <p className="note" role="alert">
+          {error}
+        </p>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={loading}
+          onClick={reload}
+        >
+          {loading ? "Checking…" : "Try again"}
+        </button>
+      </div>
     );
   }
   if (!creator) {
@@ -163,7 +281,17 @@ function TikTokConfirm({
     ["duet", "Allow Duet", creator.duet_disabled],
     ["stitch", "Allow Stitch", creator.stitch_disabled],
   ] as const;
-  return (
+  const send = () =>
+    post({
+      privacyLevel: "PUBLIC_TO_EVERYONE",
+      allowComment: allow.comment && !creator.comment_disabled,
+      allowDuet: allow.duet && !creator.duet_disabled,
+      allowStitch: allow.stitch && !creator.stitch_disabled,
+      promotesOwnBrand: true,
+      acceptedMusicUsage: true,
+      previewConsent: true,
+    });
+  const confirmation = (
     <fieldset className="tiktok-confirm" disabled={pending}>
       <legend>Post to TikTok</legend>
       <p>
@@ -206,29 +334,50 @@ function TikTokConfirm({
         </a>
         .
       </label>
-      <button
-        type="button"
-        className="button button-small"
-        disabled={pending || !confirmed}
-        onClick={() =>
-          post({
-            privacyLevel: "PUBLIC_TO_EVERYONE",
-            allowComment: allow.comment && !creator.comment_disabled,
-            allowDuet: allow.duet && !creator.duet_disabled,
-            allowStitch: allow.stitch && !creator.stitch_disabled,
-            promotesOwnBrand: true,
-            acceptedMusicUsage: true,
-            previewConsent: true,
-          })
-        }
-      >
-        {pending ? "Posting…" : "Post to TikTok"}
-      </button>
-      <span className="note">
-        It goes out as soon as you post it. TikTok can take a few minutes to
-        show it.
-      </span>
+      <TikTokTiming planned={planned} />
+      {early && planned ? (
+        <div className="crow-confirm" role="group" aria-label="Post early">
+          <p>Post this now instead of on {planned.label}?</p>
+          <div className="crow-confirm-actions">
+            <button
+              type="button"
+              className="button button-small"
+              disabled={pending || !confirmed}
+              onClick={send}
+            >
+              {pending ? "Posting…" : "Post now"}
+            </button>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              disabled={pending}
+              onClick={() => setEarly(false)}
+            >
+              Wait until {planned.label}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="button button-small"
+          disabled={pending || !confirmed}
+          onClick={() => (planned?.later ? setEarly(true) : send())}
+        >
+          {pending ? "Posting…" : "Post to TikTok"}
+        </button>
+      )}
+      <span className="note">TikTok can take a few minutes to show it.</span>
     </fieldset>
+  );
+  if (!compact) return confirmation;
+  return (
+    <details className="draft-review">
+      <summary className="button button-small">
+        Review <ChevronDown size={14} aria-hidden="true" />
+      </summary>
+      {confirmation}
+    </details>
   );
 }
 
@@ -240,13 +389,22 @@ function TikTokConfirm({
 export function DraftPost({
   draft,
   actions,
+  compact = false,
+  canApprove = true,
+  timeZone,
 }: {
+  compact?: boolean;
+  canApprove?: boolean;
+  timeZone?: string;
   draft: Draft;
   actions: DraftActions;
 }) {
   const [pending, startTransition] = useTransition();
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editRevision, setEditRevision] = useState<number | null>(null);
+  const editing = editRevision !== null;
+  const changed = editing && draft.revision !== editRevision;
   // The owner's yes gets its moment: Cuso's check mark until the card moves on.
   const [approved, setApproved] = useState(false);
   const [text, setText] = useState(draft.text);
@@ -258,6 +416,7 @@ export function DraftPost({
     draft.scheduledAt && new Date(draft.scheduledAt).getTime() > Date.now()
       ? new Date(draft.scheduledAt).toISOString()
       : null;
+  const tikTokDay = tikTok ? plannedDay(draft.scheduledAt, timeZone) : null;
 
   const run = (change: () => Promise<string | null>, done?: () => void) =>
     startTransition(async () => {
@@ -274,14 +433,41 @@ export function DraftPost({
         <ChannelIcon channel={draft.provider} size={14} />
         <b>Post for {network}</b>
         <span className="sp" />
-        <DraftState draft={draft} />
+        <DraftState draft={draft} canApprove={canApprove} timeZone={timeZone} />
       </div>
       <div className="cb">
-        {draft.media.map((media) => (
-          <MadeMedia key={media.url} media={media} />
-        ))}
+        {draft.media.map((media) => {
+          if (!compact || media.kind === "video") {
+            return <MadeMedia key={media.url} media={media} />;
+          }
+          const large = expanded === media.url;
+          const Icon = large ? Minimize2 : Maximize2;
+          return (
+            <button
+              key={media.url}
+              type="button"
+              className="draft-picture"
+              aria-label={`${large ? "Shrink" : "Enlarge"} ${media.name}`}
+              aria-expanded={large}
+              onClick={() => setExpanded(large ? null : media.url)}
+            >
+              <MadeMedia media={media} />
+              <Icon size={16} aria-hidden="true" />
+            </button>
+          );
+        })}
         {editing ? (
           <div className="field">
+            {changed ? (
+              <div role="alert">
+                This post changed while you were editing. Copy your changes
+                before reloading.
+                <details>
+                  <summary>Show latest text</summary>
+                  <p className="txt">{draft.text}</p>
+                </details>
+              </div>
+            ) : null}
             <label htmlFor={textId}>Post text</label>
             <textarea
               id={textId}
@@ -297,35 +483,35 @@ export function DraftPost({
       </div>
       {approved ? (
         <div className="cf draft-done" role="status">
-          <img
-            className="draft-done-cuso"
-            src={cusoArt("correct")}
-            alt=""
-            width={48}
-            height={48}
-          />
-          <span>
-            <b>Approved.</b>{" "}
-            {draft.scheduledAt ? (
-              <>
-                It goes out on {network}{" "}
-                <LocalStamp at={new Date(draft.scheduledAt).toISOString()} />.
-              </>
-            ) : (
-              `It goes out on ${network} in about two minutes.`
-            )}
-          </span>
+          <CusoPicture className="draft-done-cuso" art="correct" size={48} />
+          {tikTok ? (
+            <span>
+              <b>Posted.</b> TikTok can take a few minutes to show it.
+            </span>
+          ) : (
+            <span>
+              <b>Approved.</b>{" "}
+              {planned ? (
+                <>
+                  It goes out on {network}{" "}
+                  <DraftTime at={planned} timeZone={timeZone} />.
+                </>
+              ) : (
+                `It goes out on ${network} in about two minutes.`
+              )}
+            </span>
+          )}
         </div>
       ) : editing ? (
         <div className="cf">
           <button
             type="button"
             className="button button-small"
-            disabled={pending || !text.trim() || text === draft.text}
+            disabled={pending || changed || !text.trim() || text === draft.text}
             onClick={() =>
               run(
-                () => actions.edit(draft.id, draft.revision, text.trim()),
-                () => setEditing(false),
+                () => actions.edit(draft.id, editRevision, text.trim()),
+                () => setEditRevision(null),
               )
             }
           >
@@ -338,19 +524,25 @@ export function DraftPost({
             onClick={() => {
               setText(draft.text);
               setRefusal(null);
-              setEditing(false);
+              setEditRevision(null);
             }}
           >
-            Cancel
+            {changed ? "Discard and reload" : "Cancel"}
           </button>
         </div>
+      ) : draft.heldForReview && !SENT.has(draft.status) ? (
+        <HeldForAlexa />
+      ) : waiting && !canApprove ? (
+        <p className="cf note">An owner or admin must approve this post.</p>
       ) : waiting ? (
         <div className="cf">
           {tikTok ? (
             <TikTokConfirm
+              compact={compact}
               draft={draft}
               actions={actions}
               pending={pending}
+              planned={tikTokDay}
               post={(settings) =>
                 run(
                   () => actions.approve(draft.id, draft.revision, settings),
@@ -379,7 +571,7 @@ export function DraftPost({
             disabled={pending}
             onClick={() => {
               setText(draft.text);
-              setEditing(true);
+              setEditRevision(draft.revision);
             }}
           >
             Edit
@@ -392,12 +584,19 @@ export function DraftPost({
           >
             Decline
           </button>
-          {tikTok ? null : (
+          {draft.askedIfPosted ? (
+            <span className="note">
+              Did you already post this? Decline it if you did. Approve and{" "}
+              {AGENT_NAME} posts it.
+            </span>
+          ) : tikTok ? (
+            compact && <TikTokTiming planned={tikTokDay} />
+          ) : (
             <span className="note">
               {planned ? (
                 <>
                   Once you approve, it goes out on {network}{" "}
-                  <LocalStamp at={planned} />.
+                  <DraftTime at={planned} timeZone={timeZone} />.
                 </>
               ) : (
                 `It goes out on ${network} two minutes after you approve.`

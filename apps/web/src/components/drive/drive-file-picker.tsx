@@ -1,19 +1,19 @@
 "use client";
 
-import type { DriveFile } from "@sokosumi/core-client";
-import { isDriveFolderMarkerName } from "@sokosumi/utils";
+import type { DriveFileItem } from "@sokosumi/core-client";
 import {
-  Building2,
-  ChevronRight,
-  FileIcon,
-  Folder,
-  Home,
-  Search,
-} from "lucide-react";
+  isDriveFolderMarkerName,
+  isStudioLogoMime,
+  resolveUserUploadContentType,
+} from "@sokosumi/utils";
+import { Building2, ChevronRight, FileIcon, Folder, Home } from "lucide-react";
+import Image from "next/image";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
-import { buttonVariants } from "@/components/ui/button";
+import { useDriveOrganizationName } from "@/components/drive/use-drive-organization-name";
+import { SearchFieldIcon } from "@/components/search-field-icon";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -24,8 +24,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { getEnvPublicConfig } from "@/config/env.public";
-import { useDriveOrganizationName } from "@/hooks/effects/use-drive-organization-name";
+import { canUseNextImageSrc } from "@/config/next-image";
 import { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
 import {
@@ -40,7 +41,13 @@ import { useScopedQuery } from "@/queries/scoped-queries";
 interface DriveFilePickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSelect: (file: DriveFile) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+  imageOptions?: {
+    description: string;
+    emptyMessage: string;
+    disabledReason: (file: DriveFileItem) => string | undefined;
+  };
+  onSelect: (file: DriveFileItem) => void;
 }
 
 export function DriveFilePicker(props: DriveFilePickerProps) {
@@ -54,14 +61,36 @@ function DriveFilePickerWorkspace({
   open,
   onOpenChange,
   onSelect,
+  onCloseAutoFocus,
+  imageOptions,
 }: DriveFilePickerProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [currentFolder, setCurrentFolder] = useState("");
+  const [prevOpen, setPrevOpen] = useState(open);
 
   const debouncedSetSearchQuery = useDebouncedCallback((value: string) => {
     setDebouncedSearchQuery(value);
   }, getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME);
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    if (!open) {
+      setSearchQuery("");
+      setDebouncedSearchQuery("");
+      setCurrentFolder("");
+    }
+  }
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      debouncedSetSearchQuery.cancel();
+      setSearchQuery("");
+      setDebouncedSearchQuery("");
+      setCurrentFolder("");
+    }
+    onOpenChange(nextOpen);
+  }
 
   function handleSearchChange(value: string) {
     setSearchQuery(value);
@@ -69,12 +98,16 @@ function DriveFilePickerWorkspace({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl min-w-0 overflow-hidden">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="max-h-[90dvh] max-w-2xl min-w-0 overflow-hidden"
+      >
         <DriveFilePickerContent
           open={open}
-          onOpenChange={onOpenChange}
+          onOpenChange={handleOpenChange}
           onSelect={onSelect}
+          imageOptions={imageOptions}
           searchQuery={searchQuery}
           debouncedSearchQuery={debouncedSearchQuery}
           currentFolder={currentFolder}
@@ -98,6 +131,7 @@ function DriveFilePickerContent({
   open,
   onOpenChange,
   onSelect,
+  imageOptions,
   searchQuery,
   debouncedSearchQuery,
   currentFolder,
@@ -105,6 +139,7 @@ function DriveFilePickerContent({
   onFolderChange,
 }: DriveFilePickerContentProps) {
   const t = useTranslations("App.Drive");
+  const tUi = useUiMessages();
   const formatter = useFormatter();
   const { data: session } = useSession();
   const activeOrganizationId = session?.session.activeOrganizationId ?? null;
@@ -123,6 +158,7 @@ function DriveFilePickerContent({
   const itemsQuery = useScopedQuery({
     ...splitDriveQueryKey(
       driveQueryKeys.picker(driveStore, {
+        includeCatalogMetadata: imageOptions ? true : undefined,
         folder: currentFolder,
         q: trimmedQuery,
       }),
@@ -130,6 +166,7 @@ function DriveFilePickerContent({
     queryFn: ({ signal }) =>
       listDriveItems({
         ...driveStore,
+        includeCatalogMetadata: imageOptions ? true : undefined,
         ...(currentFolder ? { folder: currentFolder } : {}),
         ...(trimmedQuery ? { q: trimmedQuery } : {}),
         signal,
@@ -146,13 +183,24 @@ function DriveFilePickerContent({
   const loading =
     itemsQuery.isPending || (itemsQuery.isError && itemsQuery.isFetching);
 
+  const searching =
+    searchQuery.trim() !== trimmedQuery ||
+    (itemsQuery.isPending && trimmedQuery !== "");
+
   // A picked file is linked into a message, a post or an ad. A data room's
   // files never leave it that way, so the picker does not offer them.
   const pickableItems = (itemsQuery.data ?? []).filter(
-    (item) => !isDriveFolderMarkerName(item.name) && !item.dataRoom,
+    (item) =>
+      !isDriveFolderMarkerName(item.name) &&
+      !item.dataRoom &&
+      (!imageOptions ||
+        item.type === "folder" ||
+        isStudioLogoMime(
+          resolveUserUploadContentType(item.name, item.mimeType ?? "") ?? "",
+        )),
   );
 
-  function handleFileClick(file: DriveFile) {
+  function handleFileClick(file: DriveFileItem) {
     onSelect(file);
     onOpenChange(false);
   }
@@ -185,7 +233,9 @@ function DriveFilePickerContent({
     <>
       <DialogHeader>
         <DialogTitle>{t("selectTitle")}</DialogTitle>
-        <DialogDescription>{t("selectDescription")}</DialogDescription>
+        <DialogDescription>
+          {imageOptions?.description ?? t("selectDescription")}
+        </DialogDescription>
       </DialogHeader>
 
       <div className="min-w-0 w-full">
@@ -234,11 +284,16 @@ function DriveFilePickerContent({
           </div>
 
           <div className="relative min-w-0">
-            <Search className="text-muted-foreground absolute left-2.5 top-1/2 size-4 -translate-y-1/2" />
+            <SearchFieldIcon
+              loading={searching}
+              className="text-muted-foreground absolute left-2.5 top-1/2 size-4 -translate-y-1/2"
+            />
             <Input
               type="text"
+              aria-label={t("searchPlaceholder")}
               placeholder={t("searchPlaceholder")}
               value={searchQuery}
+              aria-busy={searching}
               onChange={(e) => onSearchChange(e.target.value)}
               className="pl-8"
             />
@@ -247,11 +302,19 @@ function DriveFilePickerContent({
 
         <div className="mt-4 min-w-0 w-full">
           {error ? (
-            <div className="text-destructive text-center py-8 text-sm">
-              {error}
+            <div className="flex min-h-[min(400px,50dvh)] flex-col items-center justify-center gap-3 py-8 text-center">
+              <p className="text-destructive text-sm">{error}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void itemsQuery.refetch()}
+              >
+                {tUi("retry")}
+              </Button>
             </div>
           ) : loading ? (
-            <div className="min-h-[400px]">
+            <div className="min-h-[min(400px,50dvh)]">
               <div className="space-y-1">
                 {Array.from({ length: 5 }).map((_, i) => (
                   <div
@@ -268,11 +331,16 @@ function DriveFilePickerContent({
               </div>
             </div>
           ) : pickableItems.length === 0 ? (
-            <div className="text-muted-foreground flex min-h-[400px] items-center justify-center text-center text-sm">
-              {searchQuery ? t("noMatchTitle") : t("pickerEmptyMessage")}
+            <div className="text-muted-foreground flex min-h-[min(400px,50dvh)] items-center justify-center text-center text-sm">
+              {searchQuery
+                ? t("noMatchTitle")
+                : (imageOptions?.emptyMessage ?? t("pickerEmptyMessage"))}
             </div>
           ) : (
-            <ScrollArea className="h-[400px] pr-4 min-w-0 w-full" shrinkContent>
+            <ScrollArea
+              className="h-[min(400px,50dvh)] pr-4 min-w-0 w-full"
+              shrinkContent
+            >
               <div className="space-y-1">
                 {pickableItems.map((item) => {
                   const itemKey =
@@ -308,18 +376,31 @@ function DriveFilePickerContent({
                     );
                   }
 
+                  const reason = imageOptions?.disabledReason(item);
                   return (
                     <button
                       key={itemKey}
                       type="button"
-                      disabled={itemsQuery.isFetching}
+                      disabled={itemsQuery.isFetching || !!reason}
                       className={cn(
                         buttonVariants({ variant: "ghost" }),
                         "h-auto whitespace-normal flex w-full min-w-0 max-w-full items-start gap-3 overflow-hidden rounded-md p-3 text-left",
                       )}
                       onClick={() => handleFileClick(item)}
                     >
-                      <FileIcon className="text-muted-foreground size-5 shrink-0" />
+                      {imageOptions ? (
+                        <Image
+                          width={40}
+                          height={40}
+                          unoptimized={!canUseNextImageSrc(item.fileUrl)}
+                          src={item.fileUrl}
+                          alt=""
+                          loading="lazy"
+                          className="size-10 shrink-0 rounded object-contain"
+                        />
+                      ) : (
+                        <FileIcon className="text-muted-foreground size-5 shrink-0" />
+                      )}
                       <span className="flex min-w-0 w-0 flex-1 flex-col overflow-hidden">
                         <span
                           className="block min-w-0 truncate font-medium"
@@ -328,6 +409,7 @@ function DriveFilePickerContent({
                           {item.name}
                         </span>
                         <span className="text-muted-foreground flex gap-2 text-xs">
+                          {reason ? <span>{reason}</span> : null}
                           {item.size ? (
                             <span>{formatBytes(item.size)}</span>
                           ) : null}

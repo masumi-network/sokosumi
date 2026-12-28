@@ -579,7 +579,7 @@
     "count": 2,
     "transactions": [],
     "outsideTransactions": {
-      "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"apiBaseUrl\" FROM \"public\".\"Agent\" WHERE (\"public\".\"Agent\".\"id\" = $1 AND \"public\".\"Agent\".\"isShown\" = $2) LIMIT $3 OFFSET $4": 1,
+      "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"apiBaseUrl\" FROM \"public\".\"Agent\" WHERE (\"public\".\"Agent\".\"id\" = $1 AND \"public\".\"Agent\".\"isShown\" = $2) LIMIT $3 OFFSET $4": 1,
       "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"agentId\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2": 1
     },
     "outsideValues": [
@@ -597,7 +597,7 @@
     "count": 2,
     "transactions": [],
     "outsideTransactions": {
-      "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"apiBaseUrl\" FROM \"public\".\"Agent\" WHERE (\"public\".\"Agent\".\"id\" = $1 AND \"public\".\"Agent\".\"isShown\" = $2) LIMIT $3 OFFSET $4": 1,
+      "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"apiBaseUrl\" FROM \"public\".\"Agent\" WHERE (\"public\".\"Agent\".\"id\" = $1 AND \"public\".\"Agent\".\"isShown\" = $2) LIMIT $3 OFFSET $4": 1,
       "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"agentId\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN (NULL) OFFSET $1": 1
     },
     "outsideValues": ["[\"0\"]", "[\"bot-catalog-hidden\",true,\"1\",\"0\"]"]
@@ -612,7 +612,7 @@
     "count": 2,
     "transactions": [],
     "outsideTransactions": {
-      "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"apiBaseUrl\" FROM \"public\".\"Agent\" WHERE (\"public\".\"Agent\".\"id\" = $1 AND \"public\".\"Agent\".\"isShown\" = $2) LIMIT $3 OFFSET $4": 1,
+      "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"apiBaseUrl\" FROM \"public\".\"Agent\" WHERE (\"public\".\"Agent\".\"id\" = $1 AND \"public\".\"Agent\".\"isShown\" = $2) LIMIT $3 OFFSET $4": 1,
       "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"agentId\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2": 1
     },
     "outsideValues": [

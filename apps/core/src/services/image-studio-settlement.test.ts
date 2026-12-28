@@ -63,12 +63,13 @@ vi.mock("@/config/env", () => ({
   getBetterAuthPublicBaseUrl: () => "https://core.example.com",
 }));
 vi.mock("@vercel/blob", () => ({ put: putMock }));
-vi.mock("@/lib/db/prisma", () => {
+vi.mock("@/lib/db/prisma", async () => {
+  const { withSubmitLeaseFilter } = await import("@/test/reservation-sweep");
   const client = {
     projectImageJob: {
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: vi.fn(),
-      findMany: jobFindManyMock,
+      findMany: withSubmitLeaseFilter(jobFindManyMock),
       // No shape of a delivered video waits to be cut.
       findFirst: vi.fn().mockResolvedValue(null),
       update: jobUpdateMock,
@@ -393,6 +394,10 @@ describe("automatic ad eval enqueue", () => {
   });
 
   it("does not enqueue a job that already has an asset", async () => {
+    expectCoreLog(
+      "warn",
+      "Repaired a live image job that already had an asset",
+    );
     jobFindUniqueMock.mockResolvedValue({
       ...JOB,
       asset: { id: "existing-asset" },
@@ -457,6 +462,7 @@ describe("ad eval placement", () => {
     jobUpdateManyMock.mockResolvedValue({ count: 1 });
     // Reservation recovery finds nothing; then the project's one live job.
     jobFindManyMock
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: "job-1", idempotencyKey: "studio-key-1" }]);
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });

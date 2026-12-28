@@ -15,8 +15,6 @@ export interface CalendarCell {
 }
 
 const LEVELS = 4;
-const SPARKLINE_DAILY_LIMIT = 16;
-const SPARKLINE_BUCKET_DAYS = 7;
 
 export function fillActivityRange(days: ActivityDay[]): ActivityDay[] {
   if (days.length === 0) return [];
@@ -136,36 +134,6 @@ export function activityMax(days: ActivityDay[], mode: ActivityMode): number {
     if (value != null && value > max) max = value;
   }
   return max;
-}
-
-/**
- * Drop leading and trailing gaps so a partial series fills the sparkline.
- * Gaps in the middle stay, so a missing week still reads as a break.
- */
-export function sparklineSpan(values: (number | null)[]): (number | null)[] {
-  let start = 0;
-  let end = values.length;
-  while (start < end && values[start] == null) start += 1;
-  while (end > start && values[end - 1] == null) end -= 1;
-  return values.slice(start, end);
-}
-
-/** Daily points when the range is short; weekly sums when it is long. */
-export function sparklineSeries(values: (number | null)[]): (number | null)[] {
-  if (values.length <= SPARKLINE_DAILY_LIMIT) return values;
-  const buckets: (number | null)[] = [];
-  for (let index = 0; index < values.length; index += SPARKLINE_BUCKET_DAYS) {
-    const slice = values.slice(index, index + SPARKLINE_BUCKET_DAYS);
-    let sum = 0;
-    let measured = false;
-    for (const value of slice) {
-      if (value == null) continue;
-      measured = true;
-      sum += value;
-    }
-    buckets.push(measured ? sum : null);
-  }
-  return buckets;
 }
 
 function utcDate(day: string): Date {

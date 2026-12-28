@@ -8,7 +8,6 @@ import { normalizeFetchFailure } from "./normalize.js";
 import { ScrapeCreatorsTrendProvider } from "./scrapecreators.provider.js";
 import {
   isProviderFailureError,
-  TREND_PLATFORMS,
   type TrendDataProvider,
   type TrendFetchPostsInput,
   type TrendFetchResult,
@@ -140,18 +139,6 @@ export class TrendProviderRegistry {
     }
 
     return resolved;
-  }
-
-  isPlatformConfigured(platform: TrendPlatform): boolean {
-    return this.getProvidersForPlatform(platform).some((provider) =>
-      provider.isConfigured(),
-    );
-  }
-
-  getConfiguredPlatforms(): TrendPlatform[] {
-    return TREND_PLATFORMS.filter((platform) =>
-      this.isPlatformConfigured(platform),
-    );
   }
 
   async fetchAccountPosts(

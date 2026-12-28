@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/node";
-import type { Prisma } from "@sokosumi/database";
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { buildChatMessagePreview, readChatMentionKeys } from "@sokosumi/utils";
 import { generateText } from "ai";
@@ -276,23 +276,21 @@ async function unreadTaggedMessages(
   since: Date = new Date(0),
 ): Promise<SummaryMessage[]> {
   if (roomIds.length === 0) return [];
-  const user = `$${roomIds.length + 1}`;
-  const after = `$${roomIds.length + 2}`;
-  const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
-    `SELECT m.id
-    FROM ${sharedTable("chat_message_signal").sql} s
-    INNER JOIN ${sharedTable("chat_room_message").sql} m ON m.id = s."messageId"
-    LEFT JOIN ${sharedTable("chat_room_read_state").sql} room_read
-      ON room_read."roomId" = m."roomId" AND room_read."userId" = ${user}
-    LEFT JOIN ${sharedTable("chat_room_thread_read_state").sql} thread_read
-      ON thread_read."parentMessageId" = m."parentMessageId" AND thread_read."userId" = ${user}
-    WHERE s."roomId" IN (${roomIds.map((_, i) => `$${i + 1}::uuid`).join(", ")})
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>(
+    Prisma.sql`SELECT m.id
+    FROM ${sharedTable("chat_message_signal")} s
+    INNER JOIN ${sharedTable("chat_room_message")} m ON m.id = s."messageId"
+    LEFT JOIN ${sharedTable("chat_room_read_state")} room_read
+      ON room_read."roomId" = m."roomId" AND room_read."userId" = ${userId}
+    LEFT JOIN ${sharedTable("chat_room_thread_read_state")} thread_read
+      ON thread_read."parentMessageId" = m."parentMessageId" AND thread_read."userId" = ${userId}
+    WHERE s."roomId" = ANY(${roomIds}::uuid[])
       AND s.state = 'tagged'
       AND s."loopClosedAt" IS NULL
       AND m."deletedAt" IS NULL
-      AND m."createdAt" >= ${after}
-      AND (m."senderUserId" IS NULL OR m."senderUserId" <> ${user})
-      AND NOT ${sqlChatSignalHasTag("s", "chitChat")}
+      AND m."createdAt" >= ${since}
+      AND (m."senderUserId" IS NULL OR m."senderUserId" <> ${userId})
+      AND NOT ${sqlChatSignalHasTag("chitChat")}
       AND (
         (m."parentMessageId" IS NULL
           AND m."createdAt" > COALESCE(room_read."lastReadAt", '-infinity'::timestamp))
@@ -301,9 +299,6 @@ async function unreadTaggedMessages(
       )
     ORDER BY m."createdAt" DESC
     LIMIT ${MAX_MESSAGES}`,
-    ...roomIds,
-    userId,
-    since,
   );
   const messages = await prisma.chatRoomMessage.findMany({
     where: { id: { in: rows.map((row) => row.id) } },
@@ -564,19 +559,18 @@ async function unreadMentions(
   userId: string,
 ): Promise<Map<string, SummaryMessage>> {
   if (roomIds.length === 0) return new Map();
-  const user = `$${roomIds.length + 1}`;
-  const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
-    `SELECT DISTINCT ON (m."roomId") m.id
-    FROM ${sharedTable("chat_room_user_mention").sql} um
-    INNER JOIN ${sharedTable("chat_room_message").sql} m ON m.id = um."messageId"
-    LEFT JOIN ${sharedTable("chat_room_read_state").sql} room_read
-      ON room_read."roomId" = m."roomId" AND room_read."userId" = ${user}
-    LEFT JOIN ${sharedTable("chat_room_thread_read_state").sql} thread_read
-      ON thread_read."parentMessageId" = m."parentMessageId" AND thread_read."userId" = ${user}
-    WHERE um."userId" = ${user}
-      AND m."roomId" IN (${roomIds.map((_, i) => `$${i + 1}::uuid`).join(", ")})
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>(
+    Prisma.sql`SELECT DISTINCT ON (m."roomId") m.id
+    FROM ${sharedTable("chat_room_user_mention")} um
+    INNER JOIN ${sharedTable("chat_room_message")} m ON m.id = um."messageId"
+    LEFT JOIN ${sharedTable("chat_room_read_state")} room_read
+      ON room_read."roomId" = m."roomId" AND room_read."userId" = ${userId}
+    LEFT JOIN ${sharedTable("chat_room_thread_read_state")} thread_read
+      ON thread_read."parentMessageId" = m."parentMessageId" AND thread_read."userId" = ${userId}
+    WHERE um."userId" = ${userId}
+      AND m."roomId" = ANY(${roomIds}::uuid[])
       AND m."deletedAt" IS NULL
-      AND (m."senderUserId" IS NULL OR m."senderUserId" <> ${user})
+      AND (m."senderUserId" IS NULL OR m."senderUserId" <> ${userId})
       AND (
         (m."parentMessageId" IS NULL
           AND m."createdAt" > COALESCE(room_read."lastReadAt", '-infinity'::timestamp))
@@ -584,8 +578,6 @@ async function unreadMentions(
           AND m."createdAt" > COALESCE(thread_read."lastReadAt", room_read."createdAt", '-infinity'::timestamp))
       )
     ORDER BY m."roomId", m."createdAt" DESC`,
-    ...roomIds,
-    userId,
   );
   const messages = await prisma.chatRoomMessage.findMany({
     where: { id: { in: rows.map((row) => row.id) } },

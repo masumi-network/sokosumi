@@ -76,6 +76,23 @@ export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
     description: "List connected social and ad channels",
   },
   {
+    name: "/connect",
+    usage: "/connect [provider]",
+    description:
+      "Connect a social channel in your browser (x, linkedin, instagram, facebook, youtube, tiktok)",
+  },
+  {
+    name: "/approve",
+    usage: "/approve [strategyId]",
+    description: "Approve the current marketing strategy draft",
+  },
+  {
+    name: "/subscribe",
+    usage: "/subscribe [tier] [month|year]",
+    description:
+      "Open Polar checkout in your browser to subscribe or upgrade your CMO.XYZ plan",
+  },
+  {
     name: "/seo",
     usage: "/seo",
     description: "Read weekly SEO audit and suggestions",
@@ -153,7 +170,7 @@ export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   },
 ];
 
-export interface HarnessTurnResult {
+interface HarnessTurnResult {
   kind: "cuso" | "tool" | "system" | "clear" | "exit" | "init";
   title?: string;
   text: string;
@@ -162,14 +179,14 @@ export interface HarnessTurnResult {
   toolName?: string;
 }
 
-export interface HarnessCallbacks {
+interface HarnessCallbacks {
   onStatus?: (message: string) => void;
   onToolStart?: (toolName: string, args: Record<string, unknown>) => void;
   onProgress?: (event: McpProgressEvent) => void;
   openUrl?: (url: string) => void;
 }
 
-export interface CmoHarnessOptions {
+interface CmoHarnessOptions {
   mcpUrl?: string;
   token?: string;
   projectId?: string;
@@ -177,6 +194,23 @@ export interface CmoHarnessOptions {
   configStore?: CmoConfigStoreOptions;
   fetchImpl?: typeof fetch;
   maxChatWaitRounds?: number;
+}
+
+/** The one split of a slash command line, shared by dispatch and masking. */
+function parseSlashCommand(line: string): { cmd: string; rest: string } | null {
+  const match = /^(\/\S*)(?:\s+([\s\S]*))?$/.exec(line.trim());
+  if (!match?.[1]) return null;
+  return { cmd: match[1].toLowerCase(), rest: match[2]?.trim() ?? "" };
+}
+
+/**
+ * The line as the TUI shows it, live and in the transcript. Every argument of
+ * a command that takes a secret is masked, whatever its form; such a line is
+ * never kept in input history.
+ */
+export function redactInput(line: string): string {
+  const command = parseSlashCommand(line);
+  return command?.cmd === "/login" && command.rest ? "/login [redacted]" : line;
 }
 
 export function formatHelpText(): string {
@@ -197,7 +231,6 @@ export function formatHelpText(): string {
 
 export class CmoHarness {
   private config: CmoConfig;
-  private readonly mcpUrlOverride?: string;
   private readonly tokenOverride?: string;
   private readonly projectIdOverride?: string;
   private readonly cwd: string;
@@ -209,7 +242,6 @@ export class CmoHarness {
 
   private constructor(config: CmoConfig, options: CmoHarnessOptions) {
     this.config = config;
-    this.mcpUrlOverride = options.mcpUrl;
     this.tokenOverride = options.token;
     this.projectIdOverride = options.projectId;
     this.cwd = options.cwd ?? process.cwd();
@@ -511,29 +543,14 @@ export class CmoHarness {
           errorMessage?: string | null;
         };
       };
-      let waited: { data?: WaitData | null } | null = null;
-      try {
-        waited = await this.client.callTool<WaitData>("cuso_wait", waitArgs, {
+      const waited = await this.client
+        .callTool<WaitData>("cuso_wait", waitArgs, {
           onProgress: (event) => {
             callbacks.onProgress?.(event);
             if (event.message) callbacks.onStatus?.(event.message);
           },
-        });
-      } catch {
-        // Fallback when chat_reply wait is unavailable: wait on turn completion
-        waited = await this.client
-          .callTool<WaitData>(
-            "cuso_wait",
-            { projectId, target: "turn", timeoutSeconds: 20 },
-            {
-              onProgress: (event) => {
-                callbacks.onProgress?.(event);
-                if (event.message) callbacks.onStatus?.(event.message);
-              },
-            },
-          )
-          .catch(() => null);
-      }
+        })
+        .catch(() => null);
 
       if (waited?.data?.reply) {
         return {
@@ -602,11 +619,7 @@ export class CmoHarness {
     line: string,
     callbacks: HarnessCallbacks,
   ): Promise<HarnessTurnResult> {
-    const spaceIdx = line.indexOf(" ");
-    const cmd = (
-      spaceIdx === -1 ? line : line.slice(0, spaceIdx)
-    ).toLowerCase();
-    const rest = spaceIdx === -1 ? "" : line.slice(spaceIdx + 1).trim();
+    const { cmd, rest } = parseSlashCommand(line) ?? { cmd: "", rest: "" };
 
     if (cmd === "/help" || cmd === "/?") {
       return { kind: "system", title: "Help", text: formatHelpText() };
@@ -644,7 +657,9 @@ export class CmoHarness {
       };
     }
     if (cmd === "/login") {
-      const tokenMatch = /^--token\s+(.+)$/.exec(rest);
+      const tokenMatch = /^--token(?:\s+|=)(.+)$/s.exec(rest);
+      if (rest && !tokenMatch?.[1])
+        throw new Error("Usage: /login [--token <token>]");
       const cusos = tokenMatch?.[1]
         ? await this.loginWithToken(tokenMatch[1])
         : await this.loginWithBrowser(callbacks);
@@ -819,6 +834,203 @@ export class CmoHarness {
         toolName: "cuso_get_status",
         title: `Status · ${section}`,
         text: formatStatusSummary(section, res.data ?? res.text),
+        data: res.data,
+      };
+    }
+
+    if (cmd === "/connect") {
+      const projectId = await this.ensureActiveProjectId(callbacks);
+      const rawProvider = rest.split(/\s+/)[0]?.toLowerCase() ?? "";
+      const providerAliases: Record<string, string> = {
+        x: "x",
+        twitter: "x",
+        linkedin: "linkedin",
+        li: "linkedin",
+        instagram: "instagram",
+        ig: "instagram",
+        facebook: "facebook",
+        fb: "facebook",
+        youtube: "youtube",
+        yt: "youtube",
+        tiktok: "tiktok",
+        tt: "tiktok",
+      };
+      const provider = providerAliases[rawProvider];
+      if (!provider) {
+        callbacks.onToolStart?.("cuso_get_status", {
+          projectId,
+          section: "channels",
+        });
+        const statusRes = await this.client.callTool("cuso_get_status", {
+          projectId,
+          section: "channels",
+        });
+        return {
+          kind: "tool",
+          toolName: "cuso_get_status",
+          title: "Connect a Channel",
+          text: [
+            "Usage: /connect <x|linkedin|instagram|facebook|youtube|tiktok>",
+            "",
+            formatStatusSummary("channels", statusRes.data ?? statusRes.text),
+          ].join("\n"),
+          data: statusRes.data,
+        };
+      }
+      callbacks.onToolStart?.("cuso_connect_channel", {
+        projectId,
+        provider,
+        action: "connect",
+      });
+      const res = await this.client.callTool<{
+        connectUrl?: string;
+        provider?: string;
+        instructions?: string;
+      }>("cuso_connect_channel", {
+        projectId,
+        provider,
+        action: "connect",
+      });
+      const connectUrl = res.data?.connectUrl;
+      if (connectUrl) {
+        callbacks.openUrl?.(connectUrl);
+      }
+      return {
+        kind: "tool",
+        toolName: "cuso_connect_channel",
+        title: `Connect ${provider}`,
+        text: connectUrl
+          ? [
+              `Connect ${provider} in your browser:`,
+              connectUrl,
+              "",
+              "Once authorized, run /channels to verify.",
+            ].join("\n")
+          : formatJsonCompact(res.data ?? res.text),
+        data: res.data,
+      };
+    }
+
+    if (cmd === "/approve") {
+      const projectId = await this.ensureActiveProjectId(callbacks);
+      let strategyId = rest.split(/\s+/)[0] || "";
+      if (!strategyId) {
+        callbacks.onToolStart?.("cuso_get_status", {
+          projectId,
+          section: "strategy",
+        });
+        const statusRes = await this.client.callTool<{
+          strategy?: { id?: string; approvedAt?: string | null } | null;
+        }>("cuso_get_status", {
+          projectId,
+          section: "strategy",
+        });
+        const strategy = statusRes.data?.strategy;
+        if (!strategy?.id) {
+          return {
+            kind: "system",
+            title: "Strategy Approval",
+            text: "No marketing strategy draft found yet. Run /plan to check status.",
+          };
+        }
+        if (strategy.approvedAt) {
+          return {
+            kind: "system",
+            title: "Strategy Approval",
+            text: `Current strategy (${strategy.id}) is already approved.`,
+            data: strategy,
+          };
+        }
+        strategyId = strategy.id;
+      }
+      callbacks.onToolStart?.("cuso_strategy_approve", {
+        projectId,
+        strategyId,
+        confirmDirect: true,
+      });
+      const res = await this.client.callTool<{
+        status?: string;
+        strategyId?: string;
+        approvalUrl?: string;
+        nextAction?: string;
+      }>("cuso_strategy_approve", {
+        projectId,
+        strategyId,
+        confirmDirect: true,
+      });
+      if (res.data?.status === "approved") {
+        return {
+          kind: "tool",
+          toolName: "cuso_strategy_approve",
+          title: "Strategy Approved",
+          text:
+            res.data.nextAction ??
+            `Strategy ${strategyId} approved. Production starts automatically once subscribed.`,
+          data: res.data,
+        };
+      }
+      const approvalUrl = res.data?.approvalUrl;
+      if (approvalUrl) {
+        callbacks.openUrl?.(approvalUrl);
+      }
+      return {
+        kind: "tool",
+        toolName: "cuso_strategy_approve",
+        title: "Approve Strategy",
+        text: approvalUrl
+          ? [
+              "Review and approve your strategy in your browser:",
+              approvalUrl,
+            ].join("\n")
+          : formatJsonCompact(res.data ?? res.text),
+        data: res.data,
+      };
+    }
+
+    if (cmd === "/subscribe") {
+      const projectId = await this.ensureActiveProjectId(callbacks);
+      const tokens = rest
+        .split(/\s+/)
+        .map((token) => token.trim().toLowerCase())
+        .filter(Boolean);
+      let billingInterval: "month" | "year" = "month";
+      let planTier: string | undefined;
+      for (const token of tokens) {
+        if (token === "year" || token === "yearly" || token === "annual") {
+          billingInterval = "year";
+        } else if (token === "month" || token === "monthly") {
+          billingInterval = "month";
+        } else if (!planTier) {
+          planTier = token;
+        }
+      }
+      const args: Record<string, unknown> = {
+        projectId,
+        billingInterval,
+        ...(planTier ? { planTier } : {}),
+      };
+      callbacks.onToolStart?.("cuso_get_checkout_link", args);
+      const res = await this.client.callTool<{
+        checkoutUrl?: string;
+        planTier?: string | null;
+        billingInterval?: string;
+      }>("cuso_get_checkout_link", args);
+      const checkoutUrl = res.data?.checkoutUrl;
+      if (checkoutUrl) {
+        callbacks.openUrl?.(checkoutUrl);
+      }
+      return {
+        kind: "tool",
+        toolName: "cuso_get_checkout_link",
+        title: "Subscribe",
+        text: checkoutUrl
+          ? [
+              `Complete your CMO.XYZ subscription (${planTier ?? "choose plan"}, ${billingInterval}ly) in your browser:`,
+              checkoutUrl,
+              "",
+              "After checkout finishes, run /status billing to confirm activation.",
+            ].join("\n")
+          : formatJsonCompact(res.data ?? res.text),
         data: res.data,
       };
     }

@@ -7,7 +7,7 @@ import { AGENT_NAME } from "../../lib/agent";
 import { BRAND_SECTIONS } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { hostOf } from "../brand-profile";
-import { CusoVideo } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 import { SubmitButton } from "../submit-button";
 import type { SkipSubscription, StartTopUp } from "../top-up";
 import {
@@ -17,7 +17,7 @@ import {
   workChecklist,
   workNow,
 } from "./checklist";
-import { CusoScene } from "./cuso-scene";
+import { CusoScene, ONBOARDING_CUSO_SIZE } from "./cuso-scene";
 import {
   type Answer,
   QuestionCard,
@@ -25,7 +25,7 @@ import {
   useAnswers,
 } from "./questions";
 import { Refusal } from "./refusal";
-import type { SitePhase } from "./step";
+import { onboardingOutOfCredits, type SitePhase } from "./step";
 
 interface SiteStepProps {
   overview: CmoOverview;
@@ -89,7 +89,7 @@ export function SiteStep({
     : undefined;
   const failed = phase === "failed" && !asked;
   const running = phase === "reading" && !finished;
-  const noCredits = failed && overview.billing.availableCredits <= 0;
+  const noCredits = failed && onboardingOutOfCredits(overview);
 
   const [questions, answer] = useAnswers(brain?.questions ?? [], onAnswer);
   const answered = questions.map((question) => question.answer !== undefined);
@@ -112,11 +112,11 @@ export function SiteStep({
       ? "I have a question."
       : running
         ? questions.length > 0
-          ? `Reading ${site}. Answer a few while you wait.`
+          ? `Reading ${site}. Answer a few questions while you wait.`
           : `Reading ${site}.`
         : finished
           ? `I read ${site}.`
-          : `I read ${site}. Answer a few before I show you.`;
+          : `I read ${site}. Answer a few questions before I show you.`;
 
   const found = work
     ? {
@@ -164,10 +164,10 @@ export function SiteStep({
       <div className="ob-lead">
         {failed || asked ? (
           <CusoVideo
-            clip="point"
-            fallback="pointing"
-            alt={`${AGENT_NAME} pointing`}
-            size={176}
+            clip={failed ? "confused" : "point"}
+            fallback={failed ? "confused" : "pointing"}
+            alt={failed ? `${AGENT_NAME} hit a snag` : `${AGENT_NAME} pointing`}
+            size={ONBOARDING_CUSO_SIZE}
           />
         ) : (
           <CusoScene
@@ -217,6 +217,7 @@ export function SiteStep({
           question={question}
           index={index}
           answered={answered}
+          sizeTo={questions.map((item) => item.question)}
           onAnswer={async (value, note) => {
             // The next question shows at once; a failed save comes back to this one.
             setAt(questions[index + 1]?.id ?? null);
@@ -269,7 +270,7 @@ export function SiteStep({
             ? "Thanks. I'm finishing the read."
             : composing !== null
               ? `Now I'm putting your ${composing} sections together: your promise, your voice and the questions I still have.`
-              : "My questions come when the read lands."}
+              : "This usually takes about 7 minutes. You can close this page, I keep reading. Come back to app.cmo.xyz and sign in with the same account."}
         </p>
       )}
     </section>

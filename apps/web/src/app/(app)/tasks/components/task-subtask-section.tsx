@@ -1,4 +1,5 @@
 import type { Task } from "@sokosumi/core-client";
+import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 
 import {
@@ -27,6 +28,7 @@ export async function TaskSubtaskSection({
   hasAssignedSeatPromise: Promise<boolean>;
   assigneeOptionsPromise: Promise<CoworkerOption[]>;
 }) {
+  await connection();
   const [listed, hasAssignedSeat, assigneeOptions, tTasks] = await Promise.all([
     taskService
       .listTasks({ parentTaskId: task.id, limit: SUBTASK_LIST_LIMIT })

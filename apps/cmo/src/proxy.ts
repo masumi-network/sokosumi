@@ -8,6 +8,13 @@ import { type NextRequest, NextResponse } from "next/server";
 import { getAuth, hasSessionCookie, renewSession } from "./lib/auth";
 import { asSignedInPersonInPage } from "./lib/core";
 import { LAST_CUSO_COOKIE, lastCusoCookie } from "./lib/last-cuso";
+import { isLinkPreviewBot, linkPreviewPage } from "./lib/link-preview";
+import {
+  OPEN_POST_COOKIE,
+  openPostCookie,
+  openPostPath,
+  openPostValue,
+} from "./lib/open-post";
 import { CMO_SIGN_IN_ERROR } from "./lib/sign-in-errors";
 import { SIGNED_OUT_COOKIE } from "./lib/signed-out";
 import { viewFromPath } from "./lib/views";
@@ -24,6 +31,17 @@ import {
  * reloads the page with them, so the page always renders the current state.
  */
 export async function proxy(request: NextRequest) {
+  if (
+    request.method === "GET" &&
+    isLinkPreviewBot(request.headers.get("user-agent"))
+  ) {
+    return new NextResponse(linkPreviewPage(request.nextUrl.href), {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
+  }
   const auth = getAuth();
   // A preview's sign in returns to its branch alias, so a flow started on
   // the deployment URL would lose its state cookie. Only on previews: there
@@ -57,6 +75,7 @@ export async function proxy(request: NextRequest) {
     if (signedIn && request.cookies.has(SIGNED_OUT_COOKIE)) {
       response.cookies.delete(SIGNED_OUT_COOKIE);
     }
+    let justInvited = false;
     const vipToken = parseVipToken(
       request.cookies.get(VIP_INVITE_COOKIE)?.value,
     );
@@ -69,6 +88,7 @@ export async function proxy(request: NextRequest) {
             redeemCmoVipInvite({ ...person, body: { token: vipToken } }),
           )
           .catch(() => undefined);
+        justInvited = redeemed?.data?.data.alreadyClaimed === false;
         const status = redeemed?.response?.status;
         if (
           status !== undefined &&
@@ -117,6 +137,39 @@ export async function proxy(request: NextRequest) {
     // Validate a new choice before replacing the last opened Cuso.
     const { pathname, searchParams } = request.nextUrl;
     const project = searchParams.get("project");
+    // Claiming an invite opens the hire form, also for a person who already
+    // works with a Cuso. Only the first claim: a reopened invite link opens
+    // the Cuso they hired with it.
+    if (justInvited && pathname === "/" && !project) {
+      const target = request.nextUrl.clone();
+      target.searchParams.set("hire", "1");
+      target.searchParams.set("invited", "1");
+      const toHire = NextResponse.redirect(target, { headers });
+      for (const cookie of response.cookies.getAll())
+        toHire.cookies.set(cookie);
+      return toHire;
+    }
+    // A post link opened signed out opens its post after sign in, which
+    // starts over at `/`.
+    if (pathname === "/") {
+      const keep = signedIn ? null : openPostValue(searchParams);
+      if (keep) response.cookies.set(...openPostCookie(keep));
+      if (signedIn && request.cookies.has(OPEN_POST_COOKIE)) {
+        response.cookies.delete(OPEN_POST_COOKIE);
+        const kept = searchParams.has("post")
+          ? null
+          : openPostPath(request.cookies.get(OPEN_POST_COOKIE)?.value);
+        if (kept) {
+          const target = new URL(kept, request.nextUrl);
+          if (searchParams.has("signed_in"))
+            target.searchParams.set("signed_in", "1");
+          const toPost = NextResponse.redirect(target, { headers });
+          for (const cookie of response.cookies.getAll())
+            toPost.cookies.set(cookie);
+          return toPost;
+        }
+      }
+    }
     if (
       signedIn &&
       project &&
@@ -146,8 +199,9 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      // Files in public/ (icons, logo, mascot) are static; skip renewal.
-      source: "/((?!api/|_next/|.*\\.[a-z0-9]+$).*)",
+      // Files in public/ (icons, logo, mascot), public /share/ links and the
+      // signed-out unsubscribe page skip renewal.
+      source: "/((?!api/|_next/|share/|unsubscribe(?:/|$)|.*\\.[a-z0-9]+$).*)",
       // Server actions sign in and out themselves. Prefetch must not rotate
       // the refresh token. Next strips these headers before proxy() runs, so
       // only the matcher can see them. Next reads the matcher as a literal,

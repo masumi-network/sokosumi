@@ -50,7 +50,7 @@ export function Analytics({ consent, signedIn, readUser }: AnalyticsProps) {
       className="cookie-panel"
       aria-label="Your privacy choices"
     >
-      <div className="cookie-copy">
+      <div className="notice-copy">
         <h2>Your privacy choices</h2>
         <p>
           Google Analytics helps us see which pages people visit. Allow it or

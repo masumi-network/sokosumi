@@ -42,7 +42,7 @@ import SwiftUI
       return scope + [searching ? query : "", String(retry), String(searching)]
     }
 
-    /// The title bar's room name (row 31c): its mark, name and topic, and what clicking the name opens. The role is
+    /// The title bar's room name: its mark, name and topic, and what clicking the name opens. The role is
     /// the workspace's (`isOrganizationOwnerOrAdmin`), false until it is read, so the name opens Members until then.
     private var header: RoomHeaderIdentity? {
       room.map {
@@ -69,7 +69,7 @@ import SwiftUI
         .task(id: scope + [String(destination == .threads)]) {
           await workspaces.refreshChatDisplayPreferences()
         }
-        // The sidebar's "N more unread threads" (row 24g2): the room's thread overview takes the inspector.
+        // The sidebar's "N more unread threads": the room's thread overview takes the inspector.
         // A task, so it runs after a room switch has reset the destination.
         .task(id: workspaces.openRoom.threadOverviewRequest) {
           guard let request = workspaces.openRoom.threadOverviewRequest, request.roomId == roomId else { return }

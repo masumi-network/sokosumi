@@ -1,11 +1,10 @@
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   SEO_VITAL_LIMITS,
   SEO_VITALS,
   type SeoSpeedHistory,
+  type SeoTrendDirection,
+  type SeoVital,
   seoHistoryGap,
   seoSpeedValue,
   seoVitalTrend,
@@ -25,9 +24,17 @@ const y = (share: number) => PAD + share * (HEIGHT - 2 * PAD);
  * caption gives the direction, and a hidden list gives each week, with its value or "no data", so a week over the
  * limit or a gap is not lost. The list comes before the caption: a figcaption is the first or last child.
  */
-export function SeoSpeedTrend({ history }: { history: SeoSpeedHistory }) {
-  const t = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+export function SeoSpeedTrend({
+  history,
+  directions,
+}: {
+  history: SeoSpeedHistory;
+  /** The SEO bot's direction of each vital; absent in a report from before it. */
+  directions?: Partial<Record<SeoVital, SeoTrendDirection>>;
+}) {
+  const locale = useLocale();
+  const t = useTranslations("App.Seo");
+  const format = useFormatter();
   const gap = seoHistoryGap(history);
   // The title names the weeks that the gap text speaks of.
   if (gap)
@@ -87,7 +94,7 @@ export function SeoSpeedTrend({ history }: { history: SeoSpeedHistory }) {
                   x2={WIDTH}
                   y1={limit}
                   y2={limit}
-                  className="stroke-border"
+                  className="stroke-muted-foreground"
                   strokeDasharray="4 3"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -118,24 +125,34 @@ export function SeoSpeedTrend({ history }: { history: SeoSpeedHistory }) {
                       ? t("siteSpeed.trendWeekNone", { date: day(point.week) })
                       : t("siteSpeed.trendWeek", {
                           date: day(point.week),
-                          value: seoSpeedValue(metric, point.value),
+                          value: seoSpeedValue(metric, point.value, locale),
                         })}
                   </li>
                 ))}
               </ul>
               <figcaption className="text-muted-foreground mt-1 text-xs tabular-nums">
                 <span className="text-foreground font-medium">
-                  {t(`siteSpeed.trend.${trend.direction}`)}
+                  {t(
+                    `siteSpeed.trend.${
+                      directions?.[metric] ??
+                      // Legacy: reports from before seo-bot trend (masumi-network/seo-bot#676). Remove when no shown report predates it.
+                      trend.direction
+                    }`,
+                  )}
                 </span>{" "}
                 {t("siteSpeed.trendText", {
                   metric: name,
-                  first: seoSpeedValue(metric, trend.first.value),
+                  first: seoSpeedValue(metric, trend.first.value, locale),
                   firstDate: day(trend.first.week),
-                  last: seoSpeedValue(metric, trend.last.value),
+                  last: seoSpeedValue(metric, trend.last.value, locale),
                   lastDate: day(trend.last.week),
                 })}{" "}
                 {t("siteSpeed.trendLimit", {
-                  good: seoSpeedValue(metric, SEO_VITAL_LIMITS[metric].good),
+                  good: seoSpeedValue(
+                    metric,
+                    SEO_VITAL_LIMITS[metric].good,
+                    locale,
+                  ),
                 })}
               </figcaption>
             </figure>

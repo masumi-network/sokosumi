@@ -5,9 +5,9 @@ import {
   CMO_SOKO_BOT_VERSION_IDS,
   getSokoBotVersion,
   isSokoBotAnnouncementCapability,
+  isSokoBotGuestCapability,
   isSokoBotNewsletterCapability,
   SOKO_BOT_ANNOUNCEMENT_CAPABILITIES,
-  SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
   SOKO_BOT_NEWSLETTER_CAPABILITIES,
   SOKO_BOT_ROUTE_CAPABILITIES,
@@ -33,7 +33,7 @@ import { assessSokoBotIntentOutcome } from "@/services/soko-bot-outcome.service"
 import * as proactive from "@/services/soko-bot-proactive.service";
 import * as versionService from "@/services/soko-bot-version.service";
 import { prepareTurnActionResultPreviews } from "@/services/turn-action-result-previews.service";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { inRequest } from "@/test/in-request";
 import { jevRoute } from "@/test/jev-routes";
 
@@ -85,6 +85,7 @@ const {
   recordUsageMock,
   notifyOutOfCreditsMock,
   requireFundingMock,
+  checkoutReplyLeftMock,
   scheduleRunFindFirstMock,
   scheduleRunFindUniqueMock,
   scheduleRunUpdateMock,
@@ -155,6 +156,7 @@ const {
   recordUsageMock: vi.fn(),
   notifyOutOfCreditsMock: vi.fn(),
   requireFundingMock: vi.fn(),
+  checkoutReplyLeftMock: vi.fn(),
   scheduleRunFindFirstMock: vi.fn(),
   scheduleRunFindUniqueMock: vi.fn(),
   scheduleRunUpdateMock: vi.fn(),
@@ -275,6 +277,7 @@ vi.mock("@/services/soko-bot-availability.service", () => ({
 vi.mock("@/lib/db/database-now", () => ({
   databaseNow: async () => new Date(),
 }));
+const watchUpdateManyMock = vi.hoisted(() => vi.fn(async () => ({ count: 0 })));
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({
     agent: { findMany: agentFindManyMock },
@@ -286,6 +289,7 @@ vi.mock("@/lib/db/prisma", () => ({
     // bots the tests set up with botFindManyMock.
     $queryRaw: fleetSelectionMock,
     sokoBotModelCall: { create: async () => ({}) },
+    sokoBotWatch: { updateMany: watchUpdateManyMock },
     sokoBotIntent: { findMany: intentFindManyMock },
     chatRoomMention: {
       findUnique: async () => ({ message: { roomId: "room-1" } }),
@@ -336,7 +340,15 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: turnFindManyMock,
       findUnique: async (...args: unknown[]) => {
         const row = await turnFindUniqueMock(...args);
-        return row && { network: "mainnet", preprodGeneration: null, ...row };
+        return (
+          row && {
+            network: "mainnet",
+            preprodGeneration: null,
+            sokoBot: { userId: "owner" },
+            contextSnapshot: { packet: builtContext().packet },
+            ...row,
+          }
+        );
       },
       updateMany: turnUpdateManyMock,
     },
@@ -386,6 +398,7 @@ vi.mock("@/services/soko-bot-billing.service", () => ({
   notifySokoBotOutOfCredits: notifyOutOfCreditsMock,
   recordSokoBotTurnUsage: recordUsageMock,
   requireSokoBotTurnFunding: requireFundingMock,
+  requireCmoCheckoutReplyLeft: checkoutReplyLeftMock,
   sokoBotIdsOutOfCredits: async () => new Set(["bot_2"]),
 }));
 
@@ -530,7 +543,15 @@ function transactionClient() {
       findFirst: turnFindFirstMock,
       findUnique: async (...args: unknown[]) => {
         const row = await turnFindUniqueMock(...args);
-        return row && { network: "mainnet", preprodGeneration: null, ...row };
+        return (
+          row && {
+            network: "mainnet",
+            preprodGeneration: null,
+            sokoBot: { userId: "owner" },
+            contextSnapshot: { packet: builtContext().packet },
+            ...row,
+          }
+        );
       },
       updateMany: turnUpdateManyMock,
     },
@@ -696,6 +717,96 @@ describe("SokoBotControlPlane lifecycle", () => {
       }
       // Unrelated reads stay either way.
       expect(granted).toContain("list_social_posts");
+    },
+  );
+
+  it.each([true, false])(
+    "gives write_owner_email to Core's recovery email turn only, alone and on the email channel: %s",
+    async (recovery) => {
+      const bot = adminBot({
+        userId: null,
+        projectId: "project_1",
+        sharedRoomId: "room-shared",
+        versionId: "cmo-v40",
+        workspace: { organizationId: "org_1" },
+      });
+      botFindFirstMock.mockResolvedValue(bot);
+      botFindUniqueMock.mockResolvedValue(bot);
+      turnFindUniqueMock.mockResolvedValue(null);
+      turnFindFirstMock.mockResolvedValue(null);
+      turnCreateMock.mockResolvedValue({
+        id: "recovery-turn",
+        leaseToken: "recovery-lease",
+      });
+      // A chat reply admitted as a free answer on email D names its thread.
+      requireFundingMock.mockResolvedValue(
+        recovery ? {} : { checkoutReplyThreadId: "thread-d" },
+      );
+      const runtime = runtimeWithReset(vi.fn());
+      runtime.createSession = vi.fn().mockResolvedValue({
+        sessionId: "recovery-session",
+        runtimeVersion: "test",
+        acceptedAt: new Date().toISOString(),
+      });
+      chatRoomFindFirstMock.mockResolvedValue({ id: "room-shared" });
+      const build = vi.fn().mockResolvedValue(builtContext());
+      const versionSpy = vi
+        .spyOn(versionService, "resolveRunnableSokoBotVersion")
+        .mockResolvedValue(getSokoBotVersion("cmo-v40"));
+      try {
+        await new SokoBotControlPlane(
+          runtime,
+          { build } as ContextPacketBuilder,
+          new JevTurnClassifier(),
+        ).startTurn({
+          network: "mainnet",
+          // Cuso acting on his own; the runner's member is not under test.
+          userId: null,
+          workspaceId: "workspace_1",
+          sokoBotId: BOT_ID,
+          clientTurnId: recovery ? "cmo:recovery:thread-1" : "chat-client",
+          message: recovery ? "Write recovery email 1 of 3." : "Hi Cuso",
+          source: recovery ? "EVENT" : "CHAT",
+          ...(recovery
+            ? {
+                cmoRecoveryEmail: true,
+                presetRoute: {
+                  route: "DIRECT_RESPONSE" as const,
+                  reason: "CMO recovery email",
+                  sandbox: false,
+                  capabilities: ["write_owner_email" as const],
+                },
+              }
+            : { chat: { mentionId: "mention-1" } }),
+        });
+      } finally {
+        versionSpy.mockRestore();
+      }
+      const granted = turnCreateMock.mock.calls[0]?.[0]?.data
+        ?.capabilityNames as string[];
+      if (recovery) {
+        expect(granted).toEqual(["write_owner_email"]);
+        expect(build).toHaveBeenCalledWith(
+          expect.objectContaining({ viaEmail: true }),
+        );
+      } else {
+        expect(granted).not.toContain("write_owner_email");
+        expect(granted.length).toBeGreaterThan(0);
+      }
+      // A chat turn names its mention: a reply on email D may run free.
+      expect(requireFundingMock).toHaveBeenCalledWith(null, BOT_ID, {
+        cmoRecoveryEmail: recovery,
+        ...(recovery ? {} : { chatMentionId: "mention-1" }),
+      });
+      // That thread is recounted under the bot lock, before the turn runs.
+      if (recovery) expect(checkoutReplyLeftMock).not.toHaveBeenCalled();
+      else
+        expect(checkoutReplyLeftMock).toHaveBeenCalledWith(
+          expect.anything(),
+          BOT_ID,
+          "thread-d",
+          undefined,
+        );
     },
   );
 
@@ -2257,6 +2368,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       version: typeof baseSoko,
       overrides: Partial<Parameters<SokoBotControlPlane["startTurn"]>[0]>,
       classifyResult: {
+        creativeOrMultiStepProbability?: number;
         complexity?: {
           label: "SIMPLE" | "NORMAL" | "COMPLEX";
           probabilities: Partial<
@@ -2276,10 +2388,11 @@ describe("SokoBotControlPlane lifecycle", () => {
       turnFindUniqueMock.mockResolvedValue(null);
       turnFindFirstMock.mockResolvedValue(null);
       turnCountMock.mockResolvedValue(0);
-      turnCreateMock.mockResolvedValue({
+      turnCreateMock.mockImplementation(async ({ data }) => ({
+        ...data,
         id: "selective-turn",
         leaseToken: "selective-lease",
-      });
+      }));
       const runtime = runtimeWithReset(vi.fn());
       runtime.createSession = vi.fn().mockResolvedValue({
         sessionId: "selective-session",
@@ -2289,6 +2402,8 @@ describe("SokoBotControlPlane lifecycle", () => {
       const builder = new ContextPacketBuilder();
       vi.spyOn(builder, "build").mockResolvedValue(builtContext());
       const classifyMock = vi.fn().mockResolvedValue({
+        creativeOrMultiStepProbability:
+          classifyResult.creativeOrMultiStepProbability,
         classification: {
           schemaVersion: 1,
           route: "DIRECT_RESPONSE",
@@ -2346,6 +2461,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       delegationRequiresWakeModel: true,
     });
     expect(completedEvent.data).toMatchObject({
+      classification: { reasoningEffort: "medium" },
       modelId: "openai/gpt-6.1-terra",
       modelReason: "owner_followup",
     });
@@ -2360,6 +2476,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       delegationRequiresWakeModel: false,
     });
     expect(routineEvent.data).toMatchObject({
+      classification: { reasoningEffort: "low" },
       modelId: selectiveSoko.model,
       modelReason: "default",
     });
@@ -2374,10 +2491,19 @@ describe("SokoBotControlPlane lifecycle", () => {
       delegationRequiresWakeModel: true,
     });
     expect(nonOwnerEvent.data).toMatchObject({
+      classification: { reasoningEffort: "low" },
       modelId: selectiveSoko.model,
       modelReason: "default",
     });
     expect(nonOwnerEvent.classifyCalls).toBe(0);
+
+    const button = await startWithClassifier(selectiveSoko, {
+      source: "EVENT",
+      clientTurnId: "cmo:button:1",
+      personStarted: true,
+      presetRoute: SYSTEM_TURN_ROUTES.events,
+    });
+    expect(button.data.classification.reasoningEffort).toBe("medium");
 
     // 3. COMPLEX owner SCHEDULE -> probes Jev once, preserves presetRoute, upgrades to wakeModel.
     const complexSchedule = await startWithClassifier(
@@ -2393,6 +2519,32 @@ describe("SokoBotControlPlane lifecycle", () => {
       modelId: "openai/gpt-6.1-terra",
       modelReason: "owner_schedule",
     });
+
+    const creativeSchedule = await startWithClassifier(
+      selectiveSoko,
+      ownerScheduleOverrides,
+      {
+        creativeOrMultiStepProbability: 0.91,
+        complexity: { label: "NORMAL", probabilities: { NORMAL: 0.85 } },
+      },
+    );
+    expect(creativeSchedule.classifyCalls).toBe(1);
+    expect(creativeSchedule.data).toMatchObject({
+      route: "DELEGATE_TASK",
+      modelId: selectiveSoko.strongModel,
+      modelReason: "creative_or_multi_step",
+      classification: { reasoningEffort: "high" },
+    });
+    expect(coreLogEvents()).toContainEqual(
+      expect.objectContaining({
+        operation: "soko_bot_turn_start",
+        turn: expect.objectContaining({
+          modelReason: "creative_or_multi_step",
+          modelId: selectiveSoko.strongModel,
+          reasoningEffort: "high",
+        }),
+      }),
+    );
 
     // 4. SIMPLE owner SCHEDULE -> probes Jev once, stays on default model.
     const simpleSchedule = await startWithClassifier(
@@ -3969,9 +4121,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(trace).toEqual(["tick 1", "caller settled", "tick 2", "tick 3"]);
   });
 
-  it("grants a teammate mention the route's tools, not a read-only ceiling", async () => {
-    // The turn runs as the owner, on the owner's accounts and credits; the
-    // packet still records who asked.
+  it("grants a teammate mention only the guest allowlist", async () => {
     botFindFirstMock.mockResolvedValue(adminBot());
     botFindUniqueMock.mockResolvedValue(adminBot());
     turnFindUniqueMock.mockResolvedValue(null);
@@ -4009,8 +4159,10 @@ describe("SokoBotControlPlane lifecycle", () => {
 
     const granted = turnCreateMock.mock.calls[0]?.[0]?.data
       ?.capabilityNames as string[];
-    expect(granted).toEqual(
-      expect.arrayContaining(["search_inbox", "list_files"]),
+    expect(granted).toContain("list_calendar_events");
+    // Everything else of the owner's stays the owner's.
+    expect(granted.filter((name) => !isSokoBotGuestCapability(name))).toEqual(
+      [],
     );
     // The packet's `actor` is the owner on every turn, so the asker's id has
     // to travel with the audience or the bot cannot tell who it is answering.
@@ -4592,6 +4744,45 @@ describe("SokoBotControlPlane lifecycle", () => {
     );
   });
 
+  it("does not block personStarted EVENT turns on proactive daily limits or proactive pause", async () => {
+    const maxedBot = {
+      ...adminBot(),
+      proactivePaused: true,
+      proactiveDailyLimit: 5,
+    };
+    botFindFirstMock.mockResolvedValue(maxedBot);
+    botFindUniqueMock.mockResolvedValue(maxedBot);
+    turnFindUniqueMock.mockResolvedValue(null);
+    turnFindFirstMock.mockResolvedValue(null);
+    // Simulate a bot that already exceeded proactiveDailyLimit today.
+    turnCountMock.mockResolvedValue(99);
+    turnCreateMock.mockResolvedValue({ id: "strategy-turn", leaseToken: "l" });
+    const runtime = runtimeWithReset(vi.fn());
+    runtime.createSession = vi.fn().mockResolvedValue({
+      sessionId: "strategy-session",
+      runtimeVersion: "test",
+      acceptedAt: new Date().toISOString(),
+    });
+    const builder = {
+      build: vi.fn().mockResolvedValue(builtContext()),
+    } as ContextPacketBuilder;
+    const started = await new SokoBotControlPlane(
+      runtime,
+      builder,
+      new JevTurnClassifier(),
+    ).startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "cmo-strategy:bot_1:1",
+      message: "Write a fresh marketing strategy.",
+      source: "EVENT",
+      presetRoute: { route: "MANAGE_WORK", writeScope: "WORK", reason: "CMO" },
+      personStarted: true,
+    });
+    expect(started.turnId).toBe("strategy-turn");
+  });
+
   it("starts a background run beside a busy chat without taking its session", async () => {
     botFindFirstMock.mockResolvedValue(adminBot());
     botFindUniqueMock.mockResolvedValue(adminBot());
@@ -4893,6 +5084,8 @@ describe("SokoBotControlPlane lifecycle", () => {
         (capability) =>
           !isSokoBotNewsletterCapability(capability) &&
           !isSokoBotAnnouncementCapability(capability) &&
+          // The default v42 predates the opt-in edited video tool.
+          capability !== "generate_edited_video" &&
           // v40 replaces legacy chat tools with send_message + list_recipients.
           capability !== "post_chat" &&
           capability !== "open_direct_chat" &&
@@ -4942,7 +5135,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(turnCreateMock).not.toHaveBeenCalled();
   });
 
-  it("grants a bot-asked turn the ability to answer and nothing more", async () => {
+  it("grants another assistant asking a personal bot only the guest tools", async () => {
     botFindFirstMock.mockResolvedValue(adminBot());
     botFindUniqueMock.mockResolvedValue(adminBot());
     botFindUniqueOrThrowMock.mockResolvedValue({
@@ -4987,10 +5180,10 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
 
     const data = turnCreateMock.mock.calls[0]?.[0]?.data;
-    // Without messaging tools it could be summoned but never reply, so a chain
-    // could never reach its second hop; v40's read_skill is read-only.
+    // Another assistant asking a personal bot is a guest, as a teammate is.
     expect(data?.capabilityNames).toEqual([
-      ...SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
+      "list_calendar_events",
+      "refresh_context",
       "read_skill",
     ]);
     expect(data?.chainDepth).toBe(1);
@@ -5684,6 +5877,8 @@ describe("SokoBotControlPlane lifecycle", () => {
       eveSessionId: "session_1",
       eveTurnId: "eve_turn_1",
       requestedByUserId: "user_1",
+      source: "CHAT",
+      chainDepth: 0,
       sokoBotId: BOT_ID,
       workspaceId: "workspace_1",
       sokoBot: { userId: "user_1", workspaceId: "workspace_1" },
@@ -5776,6 +5971,92 @@ describe("SokoBotControlPlane lifecycle", () => {
     );
   });
 
+  it("cancels a member's chat with Cuso but not a run CMO assigned to a member (ADR 0066)", async () => {
+    const cusoTurn = (source: string) => ({
+      id: "turn_1",
+      status: "RUNNING",
+      eveSessionId: "session_1",
+      eveTurnId: "eve_turn_1",
+      requestedByUserId: "user_1",
+      source,
+      chainDepth: 0,
+      sokoBotId: BOT_ID,
+      workspaceId: "workspace_1",
+      sokoBot: { userId: "user_1", workspaceId: "cuso_workspace" },
+    });
+    turnUpdateManyMock.mockResolvedValue({ count: 1 });
+    const runtime = runtimeWithReset(vi.fn());
+    runtime.cancelTurn = vi.fn<SokoBotRuntime["cancelTurn"]>();
+    const plane = new SokoBotControlPlane(runtime);
+
+    turnFindFirstMock.mockResolvedValue(cusoTurn("CHAT"));
+    await plane.cancelTurn("user_1", "turn_1");
+    expect(turnUpdateManyMock).toHaveBeenCalledTimes(1);
+
+    turnFindFirstMock.mockResolvedValue(cusoTurn("SCHEDULE"));
+    botFindFirstMock.mockResolvedValueOnce({ id: BOT_ID });
+    await expect(plane.cancelTurn("user_1", "turn_1")).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(botFindFirstMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: BOT_ID,
+          workspaceId: "cuso_workspace",
+        }),
+      }),
+    );
+    expect(turnUpdateManyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops a paused month's production runs, cancelling only those whose claim lands", async () => {
+    const run = (id: string) => ({
+      id,
+      requestedByUserId: "user_1",
+      sokoBotId: BOT_ID,
+      workspaceId: "workspace_1",
+      eveSessionId: "session_1",
+      eveTurnId: `eve_${id}`,
+    });
+    turnFindManyMock.mockResolvedValue([run("run_1"), run("run_2")]);
+    // Another pass already claimed run_2.
+    turnUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    const runtime = runtimeWithReset(vi.fn());
+    const cancelTurn = vi.fn<SokoBotRuntime["cancelTurn"]>();
+    runtime.cancelTurn = cancelTurn;
+    const plane = new SokoBotControlPlane(runtime);
+
+    expect(await plane.cancelCmoProductionTurns(BOT_ID)).toBe(1);
+    expect(turnFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: BOT_ID,
+          OR: [
+            { clientTurnId: { startsWith: `cmo:production:${BOT_ID}:` } },
+            { clientTurnId: { startsWith: "watch:" }, source: { not: "CHAT" } },
+          ],
+          status: { in: ["STARTING", "RUNNING"] },
+        }),
+      }),
+    );
+    // The runs' waiting follow-ups never fire; the owner's own chat ones do.
+    expect(watchUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        sokoBotId: BOT_ID,
+        status: "WAITING",
+        turn: { source: { not: "CHAT" } },
+      },
+      data: { status: "EXPIRED", outcome: "the owner paused the month" },
+    });
+    expect(cancelTurn).toHaveBeenCalledTimes(1);
+    expect(cancelTurn).toHaveBeenCalledWith({
+      sessionId: "session_1",
+      eveTurnId: "eve_run_1",
+    });
+  });
+
   it("never sends a session-wide cancellation before Eve turn binding", async () => {
     turnFindFirstMock.mockResolvedValue({
       id: "turn_1",
@@ -5783,6 +6064,8 @@ describe("SokoBotControlPlane lifecycle", () => {
       eveSessionId: "session_1",
       eveTurnId: null,
       requestedByUserId: "user_1",
+      source: "CHAT",
+      chainDepth: 0,
       sokoBotId: BOT_ID,
       workspaceId: "workspace_1",
       sokoBot: { userId: "user_1", workspaceId: "workspace_1" },
@@ -8022,6 +8305,42 @@ describe("SET_VERSION and fleet migration", () => {
     expect(audit.after).toMatchObject({ versionId: "v16" });
   });
 
+  it("keeps a note for a Cuso's members on the audit row and changes nothing", async () => {
+    botFindUniqueMock.mockResolvedValue(
+      adminBot({ userId: null, versionId: CMO_SOKO_BOT_VERSION_ID }),
+    );
+    const notice = { title: "We updated your plan", lines: ["One line."] };
+
+    await new SokoBotControlPlane().performAdminAction({
+      sokoBotId: BOT_ID,
+      operatorId: "admin_1",
+      action: "NOTIFY_OWNER",
+      notice,
+      reason: "Tell the owner",
+      operationId: "note-1",
+    });
+
+    const audit = adminActionCreateMock.mock.calls.at(-1)?.[0]?.data;
+    expect(audit).toMatchObject({ status: "SUCCEEDED", after: { notice } });
+    expect(botUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a note for a bot that is not a Cuso", async () => {
+    botFindUniqueMock.mockResolvedValue(adminBot({ versionId: "v16" }));
+    await expect(
+      new SokoBotControlPlane().performAdminAction({
+        sokoBotId: BOT_ID,
+        operatorId: "admin_1",
+        action: "NOTIFY_OWNER",
+        notice: { title: "Hi", lines: ["One line."] },
+        reason: "Tell the owner",
+        operationId: "note-2",
+      }),
+    ).rejects.toThrow("Only a Cuso can show a notice");
+    const audit = adminActionCreateMock.mock.calls.at(-1)?.[0]?.data;
+    expect(audit).toMatchObject({ status: "FAILED" });
+  });
+
   it("writes off Cuso's Project credits when he moves to a version outside CMO", async () => {
     botFindUniqueMock.mockResolvedValue(
       adminBot({ userId: null, versionId: CMO_SOKO_BOT_VERSION_ID }),
@@ -8268,6 +8587,26 @@ describe("SET_VERSION and fleet migration", () => {
       { sokoBotId: "bot-a", errorName: "Error" },
       { sokoBotId: "bot-b", errorName: "Error" },
     ]);
+  });
+
+  it("rejects bulk migrations across CMO and Soko Bot profiles", async () => {
+    await expect(
+      new SokoBotControlPlane().migrateVersions({
+        operatorId: "admin_1",
+        fromVersionId: "cmo-v30",
+        toVersionId: "v40",
+        reason: "Should fail cross-profile guard",
+      }),
+    ).rejects.toThrow(/across CMO and Soko Bot profiles/);
+
+    await expect(
+      new SokoBotControlPlane().migrateVersions({
+        operatorId: "admin_1",
+        fromVersionId: "v40",
+        toVersionId: "cmo-v32",
+        reason: "Should fail cross-profile guard",
+      }),
+    ).rejects.toThrow(/across CMO and Soko Bot profiles/);
   });
 
   it("posts nothing unless asked to", async () => {

@@ -4,8 +4,8 @@ import { TasksLoadingView } from "@/app/tasks/components/tasks-loading-view";
 import {
   TASKS_BOARD_EDGE_ROW_CLASS,
   TASKS_BOARD_MIN_HEIGHT_CLASS,
-  TASKS_TOOLBAR_ROW_CLASS,
 } from "@/app/tasks/constants";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 
 const TASKS_LOADING_DEFAULT_LABELS = {
   columns: {
@@ -25,18 +25,22 @@ describe("TasksLoadingView", () => {
     expect(screen.getByText("Todo")).toBeInTheDocument();
   });
 
-  it("draws the toolbar it gets in the board's toolbar row", () => {
-    render(
-      <TasksLoadingView
-        labels={TASKS_LOADING_DEFAULT_LABELS}
-        toolbar={<button type="button">View options</button>}
-      />,
-    );
+  it.each(["board", "list"] as const)(
+    "draws the page's own toolbar above the %s",
+    (viewMode) => {
+      const { container } = render(
+        <TasksLoadingView
+          viewMode={viewMode}
+          labels={TASKS_LOADING_DEFAULT_LABELS}
+          toolbar={<button type="button">View options</button>}
+        />,
+      );
 
-    expect(
-      screen.getByRole("button", { name: "View options" }).parentElement,
-    ).toHaveClass(TASKS_TOOLBAR_ROW_CLASS);
-  });
+      expect(container.firstElementChild?.firstElementChild).toBe(
+        screen.getByRole("button", { name: "View options" }),
+      );
+    },
+  );
 
   it("shows no column counts before the board has loaded", () => {
     render(<TasksLoadingView labels={TASKS_LOADING_DEFAULT_LABELS} />);
@@ -66,7 +70,7 @@ describe("TasksLoadingView", () => {
     expect(boardScrollport?.className).toContain("md:pb-2");
   });
 
-  it("renders a rounded list shell matching TaskListView: tinted below md, one bordered surface from md up", () => {
+  it("draws the list's own box, with no board behind it", () => {
     const { container } = render(
       <TasksLoadingView
         viewMode="list"
@@ -74,13 +78,11 @@ describe("TasksLoadingView", () => {
       />,
     );
 
-    const listShell = container.querySelector(
-      ".bg-card-background.overflow-hidden",
-    );
-    expect(listShell).toBeTruthy();
-    expect(listShell).toHaveClass("rounded-xl", "p-2", "md:border", "md:p-0");
-    expect(listShell).not.toHaveClass("border");
-    expect(listShell).not.toHaveClass("-mx-4");
+    const box = container.querySelector(".rounded-xl");
+    expect(box).toHaveClass(...LIST_BOX_CLASS.split(" "));
+    expect(box?.className).not.toContain("bg-card-background");
+    expect(screen.queryByText("Backlog")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("task-card-skeleton")).not.toBeInTheDocument();
   });
 
   it("gives the board the height it has once loaded", () => {
@@ -98,20 +100,26 @@ describe("TasksLoadingView", () => {
     );
   });
 
-  it("renders card and row placeholders for every list item, like TaskListView", () => {
-    render(
-      <TasksLoadingView
-        viewMode="list"
-        labels={TASKS_LOADING_DEFAULT_LABELS}
-      />,
-    );
+  it.each([
+    [false, "h-12"],
+    [true, "h-9"],
+  ])(
+    "gives the list rows their loaded height (compact: %s)",
+    (compact, rowHeight) => {
+      const { container } = render(
+        <TasksLoadingView
+          viewMode="list"
+          compact={compact}
+          labels={TASKS_LOADING_DEFAULT_LABELS}
+        />,
+      );
 
-    const cards = screen.getAllByTestId("task-card-skeleton");
-    const rows = screen.getAllByTestId("task-row-skeleton");
-    expect(cards.length).toBeGreaterThan(0);
-    expect(rows).toHaveLength(cards.length);
-    for (const card of cards) {
-      expect(card.parentElement).toHaveClass("md:hidden");
-    }
-  });
+      const [head, ...rows] = Array.from(
+        container.querySelector(".rounded-xl")?.children ?? [],
+      );
+      expect(head).toHaveClass("h-8");
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) expect(row).toHaveClass(rowHeight);
+    },
+  );
 });

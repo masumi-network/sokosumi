@@ -41,6 +41,7 @@ vi.mock("@/components/analytics/cookie-banner", () => ({
 
 import type { MemberWithOrganization } from "@sokosumi/core-client";
 import { YouPageClient } from "@/app/you/components/you-page.client";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 
 const sessionUser: SessionUser = {
   id: "user_1",
@@ -501,5 +502,36 @@ describe("YouPageClient", () => {
     expect(screen.queryByText("extraCredits")).not.toBeInTheDocument();
     expect(screen.queryByText("totalBalanceLabel")).not.toBeInTheDocument();
     expect(screen.queryByText("totalAvailableLabel")).not.toBeInTheDocument();
+  });
+
+  it("hides credit balance overview on Preprod", () => {
+    render(
+      <CoreNetworkProvider network="preprod">
+        <YouPageClient
+          sessionUser={sessionUser}
+          planName="Pro"
+          totalCredits={42}
+          extraCredits={51_162}
+          creditUsage={{
+            percentageUsed: 25,
+            remaining: 750,
+            total: 1_000,
+            used: 250,
+          }}
+          subscriptionPeriodEndMs={null}
+          currentTimestampMs={1_700_000_000_000}
+          lowCreditsThreshold={100}
+          buyCreditsLabel="getMoreCredits"
+          buyCreditsPath="/billing?tab=credits"
+          adminSettingsChrome={defaultAdminSettingsChrome}
+        />
+      </CoreNetworkProvider>,
+    );
+
+    expect(
+      screen.queryByTestId("credits-cycle-overview"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/51162/)).not.toBeInTheDocument();
+    expect(screen.queryByText("monthlyUsageLimit")).not.toBeInTheDocument();
   });
 });

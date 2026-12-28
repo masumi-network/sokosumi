@@ -26,7 +26,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 22a: a card renders when Core gave it an image URL or a description, and a card whose
+    /// A card renders when Core gave it an image URL or a description, and a card whose
     /// image then fails to load drops to its text (site name, title, description) as on web.
     @MainActor struct MessageUnfurlFallbackTests {
       private static let cardWidth: CGFloat = 400

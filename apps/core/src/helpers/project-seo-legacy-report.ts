@@ -1,11 +1,21 @@
 import { z } from "@hono/zod-openapi";
 import {
-  seoDeviceSchema,
+  seoCompetitorRelevanceSchema,
   seoEditorialKeywordSchema,
-  seoSeveritySchema,
 } from "@/schemas/project-seo.schema";
-import { seoBodyDraftSchema } from "@/schemas/project-seo-action.schema";
-import { seoRuleKeySchema } from "@/schemas/seo-audit-coverage.schema";
+import {
+  importedSeoActionRatings,
+  seoBodyDraftSchema,
+} from "@/schemas/project-seo-action.schema";
+import { seoSeveritySchema } from "@/schemas/seo-analysis-enums.schema";
+import {
+  seoDeviceSchema,
+  seoRuleKeySchema,
+} from "@/schemas/seo-audit-coverage.schema";
+import {
+  seoContentPlanSchema,
+  seoIdeaRecommendationSchema,
+} from "@/schemas/seo-idea-decision.schema";
 import { seoAuditFinalUrls, seoUrlSchema } from "@/schemas/seo-page.schema";
 import { difficulty, estimate } from "./project-seo-report-keywords";
 
@@ -13,7 +23,9 @@ const text = z.string().max(20_000);
 const nullableNumber = z.number().finite().nullable();
 const observedAt = z.string().datetime();
 // Two seasonal reviewers can each propose five searches. History can supply three further terms.
-const MAX_SEASONAL_IDEAS = 13;
+export const MAX_SEASONAL_IDEAS = 13;
+// The SEO bot's decision on an idea (masumi-network/seo-bot#677). One Core cannot read is dropped, not the Report.
+const recommendation = seoIdeaRecommendationSchema.optional().catch(undefined);
 export const legacySeoReportSchema = z.object({
   seasonalReview: z
     .object({ insights: z.array(z.unknown()).max(MAX_SEASONAL_IDEAS) })
@@ -71,6 +83,7 @@ export const legacySeoReportSchema = z.object({
           .optional(),
         // A draft Core cannot read is dropped, not the report.
         bodyDraft: seoBodyDraftSchema.optional().catch(undefined),
+        ...importedSeoActionRatings,
       }),
     )
     .max(100),
@@ -81,7 +94,12 @@ export const legacySeoReportSchema = z.object({
           .object({
             url: seoUrlSchema,
             source: text,
+            relevance: seoCompetitorRelevanceSchema.optional().catch(undefined),
             rank: nullableNumber,
+            keywords: z
+              .array(z.object({ keyword: text, position: nullableNumber }))
+              .optional()
+              .catch(undefined),
             referringDomains: nullableNumber.optional(),
           })
           .passthrough(),
@@ -115,7 +133,12 @@ export const legacySeoReportSchema = z.object({
         .optional(),
       gaps: z
         .array(
-          z.object({ keyword: text, bestVolume: nullableNumber, ...estimate }),
+          z.object({
+            keyword: text,
+            bestVolume: nullableNumber,
+            ...estimate,
+            recommendation,
+          }),
         )
         .nullable()
         .optional(),
@@ -153,6 +176,8 @@ export const legacySeoReportSchema = z.object({
           intent: text.nullable(),
           editorial: seoEditorialKeywordSchema.optional().catch(undefined),
           ...estimate,
+          recommendation,
+          contentPlan: seoContentPlanSchema.optional().catch(undefined),
         }),
       ),
     })

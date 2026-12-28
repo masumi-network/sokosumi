@@ -1,6 +1,8 @@
 import { CreditBucketReferenceType } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createNetworkScope } from "@/lib/db/network-scope";
+
 const {
   paymentUpdateManyMock,
   paymentFindUniqueMock,
@@ -208,6 +210,7 @@ describe("refundRefusedTaskX402Payment", () => {
     );
 
     const result = await refundRefusedTaskX402Payment(
+      createNetworkScope("mainnet"),
       PAYMENT_ID,
       TASK_X402_FAILURE_REASONS.NODE_REFUSED_OPERATIONAL,
     );
@@ -277,6 +280,7 @@ describe("refundRefusedTaskX402Payment", () => {
       });
 
       const result = await refundRefusedTaskX402Payment(
+        createNetworkScope("mainnet"),
         PAYMENT_ID,
         TASK_X402_FAILURE_REASONS.NODE_REFUSED_OPERATIONAL,
       );
@@ -299,6 +303,7 @@ describe("refundRefusedTaskX402Payment", () => {
 
     await expect(
       refundRefusedTaskX402Payment(
+        createNetworkScope("mainnet"),
         PAYMENT_ID,
         TASK_X402_FAILURE_REASONS.NODE_REFUSED_OPERATIONAL,
       ),
@@ -320,6 +325,7 @@ describe("refundRefusedTaskX402Payment", () => {
 
     await expect(
       refundRefusedTaskX402Payment(
+        createNetworkScope("mainnet"),
         PAYMENT_ID,
         TASK_X402_FAILURE_REASONS.NODE_REFUSED_OPERATIONAL,
       ),
@@ -332,6 +338,7 @@ describe("refundRefusedTaskX402Payment", () => {
 
     await expect(
       refundRefusedTaskX402Payment(
+        createNetworkScope("mainnet"),
         PAYMENT_ID,
         TASK_X402_FAILURE_REASONS.NODE_REFUSED_OPERATIONAL,
       ),
@@ -368,11 +375,14 @@ describe("refundVerifiedTaskX402Payment", () => {
       }),
     );
 
-    const result = await refundVerifiedTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "agent_output_quality",
-    });
+    const result = await refundVerifiedTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "agent_output_quality",
+      },
+    );
 
     expect(result).toMatchObject({ status: "refunded", compensated: true });
     // The goodwill lever ONLY claims a VERIFIED row (the "paid but bad result"
@@ -447,7 +457,7 @@ describe("refundVerifiedTaskX402Payment", () => {
     );
 
     await expect(
-      refundVerifiedTaskX402Payment({
+      refundVerifiedTaskX402Payment(createNetworkScope("mainnet"), {
         paymentId: PAYMENT_ID,
         operatorId: OPERATOR_ID,
         reason: "agent_output_quality",
@@ -467,11 +477,14 @@ describe("refundVerifiedTaskX402Payment", () => {
         transaction: transaction(),
       });
 
-      const result = await refundVerifiedTaskX402Payment({
-        paymentId: PAYMENT_ID,
-        operatorId: OPERATOR_ID,
-        reason: "duplicate_charge",
-      });
+      const result = await refundVerifiedTaskX402Payment(
+        createNetworkScope("mainnet"),
+        {
+          paymentId: PAYMENT_ID,
+          operatorId: OPERATOR_ID,
+          reason: "duplicate_charge",
+        },
+      );
 
       expect(result).toEqual({ status: "already_refunded" });
       expect(paymentUpdateMock).not.toHaveBeenCalled();
@@ -491,11 +504,14 @@ describe("refundVerifiedTaskX402Payment", () => {
       refundTransactionId: "refund_existing",
     });
 
-    const result = await refundVerifiedTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "agent_output_quality",
-    });
+    const result = await refundVerifiedTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "agent_output_quality",
+      },
+    );
 
     expect(result).toMatchObject({ status: "not_refundable" });
     expect((result as { reason: string }).reason).toMatch(
@@ -515,11 +531,14 @@ describe("refundVerifiedTaskX402Payment", () => {
     // to the honest "cannot be refunded in status REFUNDED" instead.
     installRow({ status: "REFUNDED", refundTransactionId: null });
 
-    const result = await refundVerifiedTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "support_adjustment",
-    });
+    const result = await refundVerifiedTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "support_adjustment",
+      },
+    );
 
     expect(result).not.toEqual({ status: "already_refunded" });
     expect(result).toEqual({
@@ -539,11 +558,14 @@ describe("refundVerifiedTaskX402Payment", () => {
       transaction: transaction(),
     });
 
-    const result = await refundVerifiedTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "support_adjustment",
-    });
+    const result = await refundVerifiedTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "support_adjustment",
+      },
+    );
 
     expect(result).toMatchObject({ status: "not_refundable" });
     expect(paymentUpdateMock).not.toHaveBeenCalled();
@@ -554,11 +576,14 @@ describe("refundVerifiedTaskX402Payment", () => {
     paymentUpdateManyMock.mockResolvedValue({ count: 0 });
     paymentFindUniqueMock.mockResolvedValue(null);
 
-    const result = await refundVerifiedTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "support_adjustment",
-    });
+    const result = await refundVerifiedTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "support_adjustment",
+      },
+    );
 
     expect(result).toEqual({ status: "not_found" });
     expect(paymentUpdateMock).not.toHaveBeenCalled();
@@ -625,11 +650,14 @@ describe("resolvePendingTaskX402Payment", () => {
       transaction: transaction({ organizationId: ORGANIZATION_ID }),
     });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "unsettleable_authorization",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "unsettleable_authorization",
+      },
+    );
 
     expect(result).toMatchObject({
       status: "resolved",
@@ -684,16 +712,22 @@ describe("resolvePendingTaskX402Payment", () => {
   it("is idempotent: a second call on the row it just resolved mints no second refund", async () => {
     installRow();
 
-    const first = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "unsettleable_authorization",
-    });
-    const second = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "unsettleable_authorization",
-    });
+    const first = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "unsettleable_authorization",
+      },
+    );
+    const second = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "unsettleable_authorization",
+      },
+    );
 
     expect(first).toMatchObject({ status: "resolved" });
     expect(second).toEqual({ status: "already_resolved" });
@@ -708,11 +742,14 @@ describe("resolvePendingTaskX402Payment", () => {
     // against an authorization the coworker is holding.
     const row = installRow({ status: "VERIFIED" });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "unsettleable_authorization",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "unsettleable_authorization",
+      },
+    );
 
     expect(result).toMatchObject({ status: "not_resolvable" });
     expect((result as { reason: string }).reason).toMatch(/goodwill refund/i);
@@ -730,11 +767,14 @@ describe("resolvePendingTaskX402Payment", () => {
     const heldAt = new Date(Date.now() - 5_000);
     const row = installRow({ processingAt: heldAt });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "sign_attempts_exhausted",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "sign_attempts_exhausted",
+      },
+    );
 
     expect(result).toMatchObject({ status: "sign_in_flight" });
     const leaseResult = result as {
@@ -764,11 +804,14 @@ describe("resolvePendingTaskX402Payment", () => {
       signRiskExpiresAt: null,
     });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "sign_attempts_exhausted",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "sign_attempts_exhausted",
+      },
+    );
 
     expect(result).toMatchObject({ status: "sign_outcome_unresolved" });
     expect(row.status).toBe("PENDING");
@@ -785,11 +828,14 @@ describe("resolvePendingTaskX402Payment", () => {
       signRiskExpiresAt,
     });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "node_unreachable",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "node_unreachable",
+      },
+    );
 
     expect(result).toMatchObject({
       status: "sign_outcome_unresolved",
@@ -809,11 +855,14 @@ describe("resolvePendingTaskX402Payment", () => {
       signRiskExpiresAt: new Date(Date.now() - 1_000),
     });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "node_unreachable",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "node_unreachable",
+      },
+    );
 
     expect(result).toMatchObject({ status: "resolved" });
     expect(row.status).toBe("REFUNDED");
@@ -825,11 +874,14 @@ describe("resolvePendingTaskX402Payment", () => {
       signRiskExpiresAt: new Date(Date.now() - 1_000),
     });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "node_unreachable",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "node_unreachable",
+      },
+    );
 
     expect(result).toMatchObject({ status: "sign_outcome_unresolved" });
     expect(row.status).toBe("PENDING");
@@ -840,11 +892,14 @@ describe("resolvePendingTaskX402Payment", () => {
   it("fails closed when a PENDING row has neither processing nor risk timing", async () => {
     const row = installRow({ processingAt: null, signRiskExpiresAt: null });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "node_unreachable",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "node_unreachable",
+      },
+    );
 
     expect(result).toMatchObject({ status: "not_resolvable" });
     expect((result as { reason: string }).reason).toMatch(
@@ -863,11 +918,14 @@ describe("resolvePendingTaskX402Payment", () => {
     // saying the operator compensated the user once.
     const row = installRow({ refundTransactionId: "refund_existing" });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "unsettleable_authorization",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "unsettleable_authorization",
+      },
+    );
 
     expect(result).toMatchObject({ status: "not_resolvable" });
     expect((result as { reason: string }).reason).toMatch(
@@ -886,11 +944,14 @@ describe("resolvePendingTaskX402Payment", () => {
     // the ticket while the user's credits are still gone.
     installRow({ status: "FAILED", refundTransactionId: null });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "node_unreachable",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "node_unreachable",
+      },
+    );
 
     expect(result).not.toEqual({ status: "already_resolved" });
     expect(result).toEqual({
@@ -904,11 +965,14 @@ describe("resolvePendingTaskX402Payment", () => {
   it("treats a FAILED record as already compensated by the automated refusal refund", async () => {
     installRow({ status: "FAILED", refundTransactionId: "refund_automated" });
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "sign_attempts_exhausted",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "sign_attempts_exhausted",
+      },
+    );
 
     expect(result).toEqual({ status: "already_resolved" });
     expect(paymentUpdateMock).not.toHaveBeenCalled();
@@ -919,11 +983,14 @@ describe("resolvePendingTaskX402Payment", () => {
     paymentUpdateManyMock.mockResolvedValue({ count: 0 });
     paymentFindUniqueMock.mockResolvedValue(null);
 
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: PAYMENT_ID,
-      operatorId: OPERATOR_ID,
-      reason: "node_unreachable",
-    });
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: PAYMENT_ID,
+        operatorId: OPERATOR_ID,
+        reason: "node_unreachable",
+      },
+    );
 
     expect(result).toEqual({ status: "not_found" });
     expect(paymentUpdateMock).not.toHaveBeenCalled();
@@ -934,7 +1001,7 @@ describe("resolvePendingTaskX402Payment", () => {
     installRow({ transaction: transaction({ amount: 500n }) });
 
     await expect(
-      resolvePendingTaskX402Payment({
+      resolvePendingTaskX402Payment(createNetworkScope("mainnet"), {
         paymentId: PAYMENT_ID,
         operatorId: OPERATOR_ID,
         reason: "unsettleable_authorization",

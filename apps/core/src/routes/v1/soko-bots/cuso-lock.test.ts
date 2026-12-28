@@ -27,13 +27,16 @@ vi.mock("@/lib/db/prisma", () => ({
 
 const sokoBotsRouter = (await import("./index")).default;
 
-/** Every by-id write route of the Soko Bots router, as `METHOD /path`. */
+/**
+ * Every by-id write route of the Soko Bots router, as `METHOD /path`: any
+ * route whose first segment is a parameter, whatever it is named.
+ */
 const byIdWrites = [
   ...new Set(
     sokoBotsRouter.routes
       .filter(
         ({ method, path }) =>
-          !["GET", "ALL"].includes(method) && path.startsWith("/:sokoBotId"),
+          !["GET", "ALL"].includes(method) && path.startsWith("/:"),
       )
       .map(({ method, path }) => `${method} ${path}`),
   ),
@@ -41,37 +44,71 @@ const byIdWrites = [
 
 function lockedRoute(route: string) {
   const [method = "", path = ""] = route.split(" ");
-  const concrete = path.replace(":sokoBotId", CUSO);
+  const concrete = path.replace(/^\/:[^/]+/, `/${CUSO}`);
   return cusoLockedBotId(method, `/v1/soko-bots${concrete}`) !== null;
 }
 
+/**
+ * Every by-id write is listed in exactly one of these, so a new write route
+ * fails here until someone decides whether it changes Cuso (ADR 0066).
+ */
+const LOCKED = [
+  "DELETE /:sokoBotId",
+  "POST /:sokoBotId",
+  "PUT /:sokoBotId/name",
+  "PUT /:sokoBotId/avatar-code",
+  "PUT /:sokoBotId/version",
+  "POST /:sokoBotId/integrations/:provider/connect",
+  "DELETE /:sokoBotId/integrations/:provider",
+  "POST /:sokoBotId/memory/reset",
+  "DELETE /:sokoBotId/permanent",
+  "PUT /:sokoBotId/proactive",
+  "PUT /:sokoBotId/board-following",
+  "PUT /:sokoBotId/team-standup",
+  "POST /:sokoBotId/schedules",
+  "PATCH /:sokoBotId/schedules/:scheduleId",
+  "DELETE /:sokoBotId/schedules/:scheduleId",
+];
+
+/**
+ * Writes the path lock leaves open on Cuso: chat, decisions and integration
+ * completion. `sokoBotControlPlane.cancelTurn` locks Cuso's runs that are not member chat.
+ */
+const OPEN = [
+  "POST /:sokoBotId/integrations/complete-auth",
+  "POST /:sokoBotId/turns",
+  "POST /:sokoBotId/turns/:turnId/cancel",
+  "POST /:sokoBotId/decisions/:decisionId",
+];
+
+/**
+ * Writes the path lock leaves to the route: API keys call `requireNotCuso`
+ * (listed in `DIRECT_LOCKED`), and keys, setup and MCP servers refuse every
+ * shared bot through `requireOwnedPersonalSokoBot`.
+ */
+const GUARDED_IN_ROUTE = [
+  "POST /:id/api-keys",
+  "PATCH /:id/api-keys/:keyId",
+  "DELETE /:id/api-keys/:keyId",
+  "PUT /:id/secrets/:name",
+  "DELETE /:id/secrets/:name",
+  "PUT /:id/sandbox-setup",
+  "POST /:id/mcp-servers",
+  "POST /:id/mcp-servers/:serverId/refresh",
+  "POST /:id/mcp-servers/:serverId/sign-in",
+  "PATCH /:id/mcp-servers/:serverId/tools",
+  "DELETE /:id/mcp-servers/:serverId",
+];
+
 describe("cusoLockedBotId on the Soko Bots router", () => {
   it("locks the writes that change Cuso", () => {
-    expect(byIdWrites.filter(lockedRoute).sort()).toEqual(
-      [
-        "DELETE /:sokoBotId",
-        "POST /:sokoBotId",
-        "PUT /:sokoBotId/name",
-        "PUT /:sokoBotId/version",
-        "POST /:sokoBotId/integrations/:provider/connect",
-        "DELETE /:sokoBotId/integrations/:provider",
-        "POST /:sokoBotId/memory/reset",
-        "DELETE /:sokoBotId/permanent",
-        "PUT /:sokoBotId/proactive",
-        "PUT /:sokoBotId/board-following",
-        "PUT /:sokoBotId/team-standup",
-        "POST /:sokoBotId/schedules",
-        "PATCH /:sokoBotId/schedules/:scheduleId",
-        "DELETE /:sokoBotId/schedules/:scheduleId",
-      ].sort(),
-    );
+    expect(byIdWrites.filter(lockedRoute).sort()).toEqual([...LOCKED].sort());
   });
 
-  it("leaves chat, decisions and integration completion open", () => {
-    const open = byIdWrites.filter((route) => !lockedRoute(route));
-    expect(open).toContain("POST /:sokoBotId/integrations/complete-auth");
-    expect(open).toContain("POST /:sokoBotId/turns");
-    expect(open).toContain("POST /:sokoBotId/decisions/:decisionId");
+  it("leaves chat, decisions, integration completion and route-guarded writes to the route", () => {
+    expect(byIdWrites.filter((route) => !lockedRoute(route)).sort()).toEqual(
+      [...OPEN, ...GUARDED_IN_ROUTE].sort(),
+    );
   });
 });
 

@@ -10,13 +10,13 @@ vi.mock("@sentry/node", () => ({
   captureException: (...args: unknown[]) => captureExceptionMock(...args),
 }));
 
+import type { X402ReadySource } from "@/lib/agent-catalog/x402";
 import { internalServerError, unprocessableEntity } from "./error";
 import type {
   X402AgentPaymentSourceRow,
   X402ListingGateContext,
 } from "./x402-agent-listing";
 import * as x402AgentListing from "./x402-agent-listing";
-import type { X402ReadySource } from "./x402-readiness";
 
 let buildX402AgentPaymentSources =
   x402AgentListing.buildX402AgentPaymentSources;

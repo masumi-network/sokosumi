@@ -1,6 +1,13 @@
+import { MemberRole } from "@sokosumi/database";
+import {
+  readPageContextFromMetadata,
+  withPageNote,
+} from "@/helpers/chat-message-page-context";
+import { chatMessageSource } from "@/helpers/chat-message-source";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
 import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
+import { organizationRoleInWorkspace } from "@/helpers/soko-bot-management";
 import prisma from "@/lib/db/prisma";
 import { emitCoreError } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -141,19 +148,21 @@ async function settleEndedTurn(
     return;
   }
   const reply = await prisma.$transaction(async (tx) => {
-    await persistSokoBotChatTurn(turnId, tx);
-    return tx.sokoBotTurn.findUnique({
+    const event = await persistSokoBotChatTurn(turnId, tx);
+    if (event === "skip") return null;
+    const turn = await tx.sokoBotTurn.findUnique({
       where: { id: turnId },
       select: {
         chatResponseMessageId: true,
         chatMention: { select: { messageId: true } },
       },
     });
+    return turn && { ...turn, event: event ?? ("update" as const) };
   });
   if (reply?.chatResponseMessageId)
     await publishChatRoomMessageRealtimeById(
       reply.chatResponseMessageId,
-      "update",
+      reply.event,
     );
   if (reply?.chatMention)
     await publishChatRoomMessageRealtimeById(
@@ -193,6 +202,38 @@ export async function acceptOnceIdle<T>(
     }
   }
 }
+/**
+ * How a turn names who asked, when it is not the bot's owner. A shared bot's
+ * asker is named by the organization role Core checks: an owner or admin
+ * commits for the business (ADR 0061), so the bot must not read them as a
+ * teammate who needs someone else's say.
+ */
+async function askerQualifier(input: {
+  source: string | null;
+  personalBot: boolean;
+  askedByBot: boolean;
+  userId: string;
+  workspaceId: string;
+}): Promise<string> {
+  if (input.source === "mcp")
+    return "via an external MCP agent, not directly from the owner";
+  if (input.personalBot) return "a teammate, not your owner";
+  const role = input.askedByBot
+    ? null
+    : await organizationRoleInWorkspace(
+        input.userId,
+        input.workspaceId,
+        prisma,
+      );
+  const asker =
+    role === MemberRole.OWNER
+      ? "an owner of the organization"
+      : role === MemberRole.ADMIN
+        ? "an admin of the organization"
+        : "a member of the team";
+  return input.source === "email" ? `${asker}, by email` : asker;
+}
+
 /**
  * A mention of the owner's Soko Bot starts a Soko Bot turn instead of a
  * remote coworker stream. The Thought placeholder is opened here; the
@@ -251,11 +292,9 @@ export async function runSokoBotMentionDispatch(params: {
   // included; the turn runs as the owner (their bot, their credits, their
   // tools), and the console shows who asked. Personal rooms stay owner-only.
   // A shared bot has no owner: its turn runs as the member who asked.
-  const delegatedByMcp =
-    typeof mention.message.metadata === "object" &&
-    mention.message.metadata !== null &&
-    !Array.isArray(mention.message.metadata) &&
-    (mention.message.metadata as Record<string, unknown>).source === "mcp";
+  // An email is its verified sender's own message, not delegated (ADR 0093).
+  const source = chatMessageSource(mention.message.metadata);
+  const delegatedByMcp = source === "mcp";
   const isOwner =
     isPersonalSokoBot(bot) && bot.userId === userId && !askedByBot;
   const isOwnerViaMcp =
@@ -408,12 +447,15 @@ export async function runSokoBotMentionDispatch(params: {
     // Inside the guard: this reads the room, and a read that throws once left
     // the placeholder above streaming for ever while the mention was marked
     // failed somewhere the reader could not see.
-    const said = withAttachmentNote(
-      roomMessagePromptText(
+    const said = withPageNote(
+      withAttachmentNote(
+        roomMessagePromptText(
+          mention.message.content,
+          readQuoteFromMetadata(mention.message.metadata),
+        ),
         mention.message.content,
-        readQuoteFromMetadata(mention.message.metadata),
       ),
-      mention.message.content,
+      readPageContextFromMetadata(mention.message.metadata),
     );
     const contextMessages = await loadRoomContextMessages({
       roomId: mention.message.roomId,
@@ -432,11 +474,13 @@ export async function runSokoBotMentionDispatch(params: {
             contextMessages,
           });
 
-    const senderQualifier = delegatedByMcp
-      ? "via an external MCP agent, not directly from the owner"
-      : isPersonalSokoBot(bot)
-        ? "a teammate, not your owner"
-        : "a member of the team";
+    const senderQualifier = await askerQualifier({
+      source,
+      personalBot: isPersonalSokoBot(bot),
+      askedByBot,
+      userId,
+      workspaceId: bot.workspaceId,
+    });
 
     const accept = async () => {
       const accepted = sokoBotControlPlane.startTurn({
@@ -461,6 +505,7 @@ export async function runSokoBotMentionDispatch(params: {
           askedByUserId: isOwner && !askedByBot ? null : userId,
           askedByBot,
           chainDepth,
+          ...(source === "email" ? { viaEmail: true } : {}),
         },
       });
       let acceptTimer: ReturnType<typeof setTimeout> | undefined;

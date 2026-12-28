@@ -19,13 +19,13 @@ const {
   roomFindFirstMock,
   organizationFindUniqueMock,
   memberFindUniqueMock,
-  queryRawUnsafeMock,
+  queryRawMock,
   messageFindManyMock,
 } = vi.hoisted(() => ({
   roomFindFirstMock: vi.fn(),
   organizationFindUniqueMock: vi.fn(),
   memberFindUniqueMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
   messageFindManyMock: vi.fn(),
 }));
 
@@ -40,7 +40,7 @@ vi.mock("@/lib/db/prisma", () => ({
     member: {
       findUnique: memberFindUniqueMock,
     },
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
     chatRoomMessage: {
       findMany: messageFindManyMock,
     },
@@ -128,7 +128,7 @@ beforeEach(() => {
   roomFindFirstMock.mockResolvedValue(room());
   organizationFindUniqueMock.mockResolvedValue({ id: ORG_ID });
   memberFindUniqueMock.mockResolvedValue({ role: MemberRole.MEMBER });
-  queryRawUnsafeMock.mockResolvedValue([
+  queryRawMock.mockResolvedValue([
     aggregateRow("11111111-1111-4111-8111-111111111111", 3),
     aggregateRow("22222222-2222-4222-8222-222222222222", 1),
   ]);
@@ -156,12 +156,12 @@ describe("GET /chats/rooms/{id}/threads/unread-count", () => {
         },
       ],
     });
-    expect(queryRawUnsafeMock).toHaveBeenCalledOnce();
+    expect(queryRawMock).toHaveBeenCalledOnce();
     expect(messageFindManyMock).not.toHaveBeenCalled();
   });
 
   it("answers an empty list when no thread is unread", async () => {
-    queryRawUnsafeMock.mockResolvedValue([]);
+    queryRawMock.mockResolvedValue([]);
 
     const response = await createApp(userAuthContext).request(
       `/${ROOM_ID}/threads/unread-count`,
@@ -182,7 +182,7 @@ describe("GET /chats/rooms/{id}/threads/unread-count", () => {
     expect(body.error).toBeDefined();
     expect(body.message).toBeDefined();
     expect(roomFindFirstMock).not.toHaveBeenCalled();
-    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
   });
 
   it("rejects coworker auth with 403", async () => {
@@ -192,7 +192,7 @@ describe("GET /chats/rooms/{id}/threads/unread-count", () => {
 
     expect(response.status).toBe(403);
     expect(roomFindFirstMock).not.toHaveBeenCalled();
-    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
     expect(messageFindManyMock).not.toHaveBeenCalled();
   });
 });

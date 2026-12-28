@@ -1,12 +1,14 @@
 import type { Prisma } from "@sokosumi/database";
 import { MAX_PROJECT_TREND_SOURCES } from "@sokosumi/soko-bot";
+import { sanitizeErrorDetail } from "@/clients/trend-providers/normalize";
 import {
   createDefaultTrendProviderRegistry,
-  sanitizeErrorDetail,
-  TrendProviderError,
   type TrendProviderRegistry,
+} from "@/clients/trend-providers/registry";
+import {
+  TrendProviderError,
   type TrendTranscriptPlatform,
-} from "@/clients/trend-providers";
+} from "@/clients/trend-providers/types";
 import { getEnv } from "@/config/env";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
@@ -17,6 +19,10 @@ import {
   type ExtractTrendPatternResult,
   extractTrendPattern,
 } from "@/lib/trends/extractor";
+import {
+  GLOBAL_TREND_GTM_MODEL,
+  GLOBAL_TREND_NICHE_KEY,
+} from "@/lib/trends/global-seeds";
 import {
   BASELINE_WINDOW_DAYS,
   computeAccountBaseline,
@@ -606,9 +612,23 @@ async function pollSingleAccount(
     const activeWatchers = await prisma.projectTrendSource.count({
       where: { trendAccountId: account.id, removedAt: null },
     });
+    const isGlobalSeed =
+      activeWatchers === 0
+        ? Boolean(
+            await prisma.trendAccountNiche.findFirst({
+              where: {
+                trendAccountId: account.id,
+                gtmModel: GLOBAL_TREND_GTM_MODEL,
+                nicheKey: GLOBAL_TREND_NICHE_KEY,
+                isCuratedSeed: true,
+              },
+              select: { id: true },
+            }),
+          )
+        : false;
     const nextPollAt = new Date(
       nowMs +
-        (activeWatchers > 0
+        (activeWatchers > 0 || isGlobalSeed
           ? WATCHED_POLL_INTERVAL_MS
           : UNREFERENCED_POLL_INTERVAL_MS),
     );

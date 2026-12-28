@@ -181,7 +181,7 @@ refused consent or a blocked tag still claims it. The hand-back pushes
 This is at-most-once claiming, not exactly-once analytics delivery: a lost
 claim response, a closed page, or a blocked tag can lose the browser event.
 
-When X sign-up needs a Sokosumi email code, Web counts it with `provider: "twitter"` after the code is accepted.
+When X sign-up needs a Sokosumi email code, Web counts it with `provider: "twitter"` after the code is accepted. A Sign in with Claude sign-up from CMO.xyz's MCP connector is counted by the OAuth hand-back with `provider: "claude"`.
 
 ### Vercel Analytics events
 
@@ -192,7 +192,7 @@ Custom events sent with `track` from `@vercel/analytics`. They record intent
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | `Sign In`         | `provider` (`google`, `microsoft`, `twitter`, `passkey`, `credential`, `email-otp`); `direct_signup_link: false` on provider buttons                                  | a sign-in method is chosen on `/signin`                                  | `signin/components/form.tsx`, `components/social-buttons.tsx`                                                |
 | `Sign Up`         | `provider` (`google`, `microsoft`, `twitter`, `credential`, `email-otp`); `direct_signup_link` on provider sign-ups (`true` for `/auth/google` and `/auth/microsoft`) | a sign-up method is chosen on `/signup`, or a direct sign-up link starts | `signup/components/form.tsx`, `components/social-buttons.tsx`, `components/social-signup-auto-initiator.tsx` |
-| `Project created` | `source`, `variant`                                                                                                                                                   | a project is created                                                     | `projects/components/create-project-wizard.tsx`, `projects/components/project-form.tsx`                      |
+| `Project created` | `source`, `variant`                                                                                                                                                   | a project is created                                                     | `projects/components/create-project-wizard.tsx`                                                              |
 
 Before Oct 2026 the provider buttons on `/signup` and the direct sign-up links
 sent `Sign In`, so earlier `Sign Up` counts lack social sign-ups.
@@ -265,14 +265,14 @@ dedupes on `transaction_id`.
 
 ### Event parameters worth registering as GA4 custom dimensions
 
-| Parameter                                      | On event                                                                                    | Registered?                                                                                                 |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `provider`                                     | `sign_up`, `login` (`google`, `microsoft`, `twitter`, `credential`, `email-otp`, `passkey`) | yes                                                                                                         |
-| `agent_name`, `agent_price`                    | `view_agent`                                                                                | yes                                                                                                         |
-| `plan`, `seats`                                | `begin_checkout` (subscriptions)                                                            | yes — but the GTM `GA4 - begin_checkout` tag must forward them                                              |
-| `room_id`                                      | `message_start`                                                                             | no — high cardinality; only register if you want per-coworker DM reports. GTM tag does not forward it today |
-| `transaction_id`, `value`, `currency`, `items` | `purchase`                                                                                  | standard ecommerce — no dimension needed                                                                    |
-| `consent_analytics`, `consent_marketing`       | `consent_status`                                                                            | no GA4 tag; not needed                                                                                      |
+| Parameter                                      | On event                                                                                              | Registered?                                                                                                 |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `provider`                                     | `sign_up`, `login` (`google`, `microsoft`, `twitter`, `claude`, `credential`, `email-otp`, `passkey`) | yes                                                                                                         |
+| `agent_name`, `agent_price`                    | `view_agent`                                                                                          | yes                                                                                                         |
+| `plan`, `seats`                                | `begin_checkout` (subscriptions)                                                                      | yes — but the GTM `GA4 - begin_checkout` tag must forward them                                              |
+| `room_id`                                      | `message_start`                                                                                       | no — high cardinality; only register if you want per-coworker DM reports. GTM tag does not forward it today |
+| `transaction_id`, `value`, `currency`, `items` | `purchase`                                                                                            | standard ecommerce — no dimension needed                                                                    |
+| `consent_analytics`, `consent_marketing`       | `consent_status`                                                                                      | no GA4 tag; not needed                                                                                      |
 
 ## Internal traffic
 
@@ -347,6 +347,14 @@ It contains, at minimum:
   one document (then Back): neither blocked path fires the trigger, and a
   normal route still does. **Not yet applied in GTM
   (2026-11-20).**
+- **Mailbox searches stay out of Google.** The words are in the page address
+  (`/mailboxes/<id>?words=`). Before the first tag loads and before each later
+  navigation, `src/lib/analytics/mailbox-search.ts` calls
+  `gtag("set", { page_location, page_referrer })` with the clean address. A tag
+  that sets `page_location` itself, or reads GTM's `Page URL`, `Page Query` or
+  `Referrer`, would bypass that. In Tag Assistant Preview, search in a Mailbox,
+  open a thread and leave: no GA4 or Ads hit may carry `words`. **Not yet
+  checked in GTM (2026-12-25).**
 
 Test changes with **Tag Assistant** (Preview) before publishing, and confirm
 storage-gated tags do not write analytics/ads cookies until consent is granted.

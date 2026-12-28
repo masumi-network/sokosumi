@@ -7,6 +7,7 @@ import {
   useComposioOAuthPopupCleanup,
 } from "@/hooks/effects/use-composio-oauth-popup-cleanup";
 import {
+  COMPOSIO_HANDOFF_STORAGE_KEY,
   COMPOSIO_OAUTH_ACK_TYPE,
   COMPOSIO_OAUTH_NONCE_STORAGE_KEY,
   type ComposioOAuthCallbackPayload,
@@ -170,6 +171,13 @@ export function useComposioOAuthPopup() {
       try {
         // Store in the same-origin blank popup before the provider can sever its opener.
         popup.sessionStorage.setItem(COMPOSIO_OAUTH_NONCE_STORAGE_KEY, nonce);
+        // Clear any abandoned cross-app mobile handoff so a popup callback that
+        // returns in a fresh tab cannot be routed to another first-party app.
+        try {
+          window.localStorage?.removeItem(COMPOSIO_HANDOFF_STORAGE_KEY);
+        } catch {
+          // Ignore storage access errors in restricted contexts.
+        }
         const value = await action({
           nonce,
           navigate: (redirectUrl) => {

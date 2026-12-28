@@ -2,15 +2,6 @@
 
 > **Status:** implemented by SOKD-588. Substrate:
 > [ADR 0001](../../adr/0001-x402-evm-payment-rail.md).
->
-> **Correction.** The 2026-08-11 version of this spec planned
-> `Job.paymentRail`, a `JobX402Payment` table with a sign lease, charge before
-> sign, and synchronous refunds for a documented node refusal. SOKD-588
-> replaced that design. Core now signs first and debits only after a verified
-> signature, so a failure before the debit charges nothing and no refund path
-> is needed. The rail is `Job.jobType = X402`, not a new `paymentRail` column.
-> The earlier plan was correct for charge-then-sign. Signing first removes the
-> state that needed a lease, a fence and a refund lever.
 
 ## 1. Scope
 

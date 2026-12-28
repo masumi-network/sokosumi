@@ -8,14 +8,21 @@ import {
   ArchiveRestore,
   ChevronRight,
   Ellipsis,
+  Loader2,
   Plus,
   SearchCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { useNow, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
-import { PageSearchActions } from "@/components/page-search-actions";
+import { useQueryState } from "nuqs";
+import { useMemo, useRef, useState, useTransition } from "react";
+import { PageEmpty } from "@/components/common/page-empty";
+import { PageHeader } from "@/components/page-header";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { StatusBadge } from "@/components/soko-bot/status-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,19 +45,18 @@ import {
 } from "@/components/ui/holder-surface";
 import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived";
 import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 import { seoAuditHref, seoIndexHref, seoProjectHref } from "../seo-href";
 import { SeoAuditForm } from "./seo-audit-form";
-import {
-  SEO_ONBOARDING_TITLE_ID,
-  SeoAuditOnboarding,
-} from "./seo-audit-onboarding";
+import { SeoAuditOnboarding } from "./seo-audit-onboarding";
 import { seoAuditRowState } from "./seo-audit-status";
-import { SeoDate } from "./seo-shared";
+import { SeoDate } from "./seo-date";
+import { seoStarting } from "./seo-setup-model";
+import { SeoTooltip } from "./seo-shared";
 import { loadSeoWorkspace } from "./seo-workspace-entry";
 import { useCreateSeoAudit } from "./use-create-seo-audit";
 import { useSeoAuditList } from "./use-seo-audit-list";
 
-const SAVED_AUDITS_TITLE_ID = "seo-saved-audits";
 const AUDIT_ROW_CLASS = "flex min-w-0 items-center gap-3 p-4";
 /** Enlarged text: a long label wraps inside the card instead of running past it. */
 const AUDIT_WRAP_CLASS =
@@ -77,6 +83,7 @@ export function SeoAuditIndex({
   addOpen = false,
   archived = false,
   searching = false,
+  query = "",
   truncated = false,
   searchField,
 }: {
@@ -89,6 +96,8 @@ export function SeoAuditIndex({
   addOpen?: boolean;
   archived?: boolean;
   searching?: boolean;
+  /** The search term the server list was built for. */
+  query?: string;
   /** The search found more matches than the list shows. */
   truncated?: boolean;
   searchField?: React.ReactNode;
@@ -97,15 +106,34 @@ export function SeoAuditIndex({
   const tSearch = useTranslations("App.PageSearch");
   // An Audit opens the workspace next: its chunk loads while the list is idle.
   usePreloadWhenIdle(loadSeoWorkspace);
-  const { audits, nextCursor } = useSeoAuditList(
+  const { audits: listed, nextCursor } = useSeoAuditList(
     { audits: serverAudits, nextCursor: serverNextCursor },
     { projectId, archived, cursor, searching },
   );
-  const hasAudits = audits.length > 0 || Boolean(nextCursor);
-  // The first run has one heading, beside the list menu; the card explains what to enter.
+  // The typed text leads the URL by the debounce; narrow the rows already loaded until the server list lands.
+  const [typed, setTyped] = useQueryState("q", {
+    defaultValue: "",
+    shallow: false,
+  });
+  const stale = typed.trim() !== query.trim();
+  const audits = useMemo(
+    () =>
+      previewSearchHits(listed, typed, stale, (audit) => ({
+        primary: [audit.name],
+      })),
+    [listed, typed, stale],
+  );
+  // Not the preview: an empty preview must not read as a first run.
+  const hasAudits = listed.length > 0 || Boolean(nextCursor);
+  // The first run has nothing to search or open: its card holds the only form.
   const onboarding = !archived && !hasAudits && !searching && !cursor;
-  const form = useCreateSeoAudit(projectId, !archived && addOpen && hasAudits);
+  const form = useCreateSeoAudit(
+    projectId,
+    !archived && addOpen && hasAudits,
+    onboarding,
+  );
   const [pending, startRestore] = useTransition();
+  const createTrigger = useRef<HTMLButtonElement>(null);
   const [restoreId, setRestoreId] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<
     "restoreFailed" | "restoreTaskScopeConflict" | null
@@ -137,25 +165,11 @@ export function SeoAuditIndex({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-3">
-        <h2
-          id={onboarding ? SEO_ONBOARDING_TITLE_ID : SAVED_AUDITS_TITLE_ID}
-          className="text-xl font-semibold sm:flex-1"
-        >
-          {onboarding
-            ? t(
-                projectId
-                  ? "audits.onboarding.titleProject"
-                  : "audits.onboarding.title",
-              )
-            : t(archived ? "audits.archived" : "audits.saved")}
-        </h2>
-        {/* On a phone the buttons sit beside the heading when they fit; the full-width group
-            left the heading alone on a row of its own above them. */}
-        <PageSearchActions className="@max-md/page-toolbar:w-auto">
-          {searchField}
-          {!archived && hasAudits ? (
+    <div>
+      <PageHeader
+        title={t(archived ? "audits.archived" : "title")}
+        actions={
+          !archived && hasAudits ? (
             <>
               {projectId ? (
                 <Button variant="outline" asChild>
@@ -167,18 +181,21 @@ export function SeoAuditIndex({
                   </Link>
                 </Button>
               ) : null}
-              <Button onClick={() => form.setOpen(true)}>
+              <Button ref={createTrigger} onClick={() => form.setOpen(true)}>
                 <Plus className="size-4" />
                 {t("audits.create")}
               </Button>
             </>
-          ) : null}
+          ) : null
+        }
+        search={hasAudits || searching ? searchField : null}
+        menu={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
                 size="icon"
-                variant="outline"
+                variant="ghost"
                 aria-label={t("audits.listOptions")}
               >
                 <Ellipsis aria-hidden />
@@ -197,24 +214,28 @@ export function SeoAuditIndex({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        </PageSearchActions>
-        {/* Above the list, where the reader refines the search. The region stays mounted so a new note is read out.
+        }
+      />
+      {/* Above the list, where the reader refines the search. The region stays mounted so a new note is read out.
             The count is the server's page: a row the refresh drops does not change what the search left out. */}
-        <p
-          role="status"
-          className="text-muted-foreground basis-full text-xs empty:sr-only"
-        >
-          {truncated && hasAudits
-            ? t("audits.searchTruncated", { count: serverAudits.length })
-            : null}
-        </p>
-      </div>
+      <p
+        role="status"
+        className="text-muted-foreground pb-3 text-xs empty:sr-only"
+      >
+        {truncated && hasAudits
+          ? t("audits.searchTruncated", { count: serverAudits.length })
+          : null}
+      </p>
       {hasAudits ? (
         <section
-          aria-labelledby={SAVED_AUDITS_TITLE_ID}
-          className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}
+          aria-label={t(archived ? "audits.archived" : "audits.saved")}
+          className={cn(
+            "relative min-w-0 space-y-3",
+            searchResultsClass(stale),
+          )}
         >
-          <ul className="space-y-2" hidden={!audits.length}>
+          <SearchResultsLoadingBar loading={stale} />
+          <ul className={HOLDER_CLASS} hidden={!audits.length}>
             {audits.map((audit) => {
               const description = (
                 // The icon and the text move as one: an archived row keeps room for them, and only Restore goes
@@ -227,10 +248,10 @@ export function SeoAuditIndex({
                 >
                   <SearchCheck className="size-5 shrink-0" aria-hidden />
                   <div className="min-w-0 flex-1 space-y-2">
-                    <h3 className="font-medium break-words">{audit.name}</h3>
+                    <h2 className="font-medium break-words">{audit.name}</h2>
                     {/* The newest check leads: it is why the reader comes back to an audit. */}
                     {audit.lastCheck || audit.hasActiveCheck ? (
-                      <SeoAuditCheckStatus audit={audit} />
+                      <SeoAuditCheckStatus audit={audit} nested={!archived} />
                     ) : null}
                     {/* Each part leads with its dot, and the line starts one dot before the clip: the dot of a
                         part that opens a line, the first or a wrapped one, falls outside it and never dangles. */}
@@ -308,8 +329,22 @@ export function SeoAuditIndex({
               );
             })}
           </ul>
+          {listed.length > 0 && audits.length === 0 ? (
+            <PageEmpty
+              kind="none"
+              title={tSearch("noMatches")}
+              description={tSearch("noMatchesDescription", {
+                query: typed.trim() || query,
+              })}
+              action={
+                <Button variant="outline" onClick={() => void setTyped(null)}>
+                  {tSearch("clear")}
+                </Button>
+              }
+            />
+          ) : null}
           {nextCursor ? (
-            <div className="px-2">
+            <div>
               <Button variant="outline" asChild>
                 <Link
                   href={seoIndexHref(projectId, {
@@ -324,19 +359,45 @@ export function SeoAuditIndex({
           ) : null}
         </section>
       ) : searching ? (
-        <p role="status" className="text-muted-foreground text-sm">
-          {tSearch("noMatches")}
-        </p>
+        <PageEmpty
+          kind="none"
+          title={tSearch("noMatches")}
+          description={tSearch("noMatchesDescription", {
+            query: typed.trim() || query,
+          })}
+          action={
+            <Button variant="outline" onClick={() => void setTyped(null)}>
+              {tSearch("clear")}
+            </Button>
+          }
+        />
       ) : cursor ? (
-        <Button asChild variant="outline">
-          <Link href={seoIndexHref(projectId, { archived })}>
-            {t(archived ? "audits.archived" : "audits.all")}
-          </Link>
-        </Button>
+        <PageEmpty
+          kind="none"
+          title={t("audits.emptyCursorTitle")}
+          description={t("audits.emptyCursorBody")}
+          action={
+            <Button asChild variant="outline">
+              <Link href={seoIndexHref(projectId, { archived })}>
+                {t(archived ? "audits.archived" : "audits.all")}
+              </Link>
+            </Button>
+          }
+        />
       ) : archived ? (
-        <p className="text-muted-foreground text-sm">
-          {t("audits.archivedEmpty")}
-        </p>
+        <PageEmpty
+          kind="first"
+          icon={Archive}
+          title={t("audits.archivedEmpty")}
+          description={t("audits.archivedEmptyHelp")}
+          action={
+            <Button asChild variant="outline">
+              <Link href={seoIndexHref(projectId, { archived: false })}>
+                {t("audits.showActive")}
+              </Link>
+            </Button>
+          }
+        />
       ) : (
         <SeoAuditOnboarding form={form} projectId={projectId} />
       )}
@@ -346,8 +407,15 @@ export function SeoAuditIndex({
           if (!form.pending) form.setOpen(open);
         }}
       >
-        <DialogContent>
-          <DialogHeader>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            if (!createTrigger.current?.isConnected) return;
+            event.preventDefault();
+            createTrigger.current.focus();
+          }}
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain"
+        >
+          <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
             <DialogTitle>{t("audits.create")}</DialogTitle>
             <DialogDescription>{t("audits.createHelp")}</DialogDescription>
           </DialogHeader>
@@ -361,40 +429,80 @@ export function SeoAuditIndex({
 /** The newest check of an audit: whether it runs, failed or when it last finished. */
 const CHECK_CLOCK_TICK_MS = 60_000;
 
-function SeoAuditCheckStatus({ audit }: { audit: SeoAuditSummary }) {
+function SeoAuditCheckStatus({
+  audit,
+  nested = false,
+}: {
+  audit: SeoAuditSummary;
+  nested?: boolean;
+}) {
   const t = useTranslations("App.Seo");
   // A running check turns late after its time limit, so the hydration-safe clock ticks each minute.
-  const state = seoAuditRowState(
-    audit,
-    useNow({ updateInterval: CHECK_CLOCK_TICK_MS }),
-  );
+  const now = useNow({ updateInterval: CHECK_CLOCK_TICK_MS });
+  const state = seoAuditRowState(audit, now);
   const check = audit.lastCheck;
   // Waits for the reader: a still badge, not the pulse of work.
   if (state === "attention")
     return (
-      <StatusBadge tone="warning" className={AUDIT_BADGE_CLASS}>
-        {t("setup.checkAttentionBadge")}
-      </StatusBadge>
+      <SeoTooltip content={t("tooltips.auditAttention")} nested={nested}>
+        <span className="inline-flex">
+          <StatusBadge tone="warning" className={AUDIT_BADGE_CLASS}>
+            {t("setup.checkAttentionBadge")}
+          </StatusBadge>
+        </span>
+      </SeoTooltip>
     );
   if (state === "queued" || state === "running") {
     return (
-      <StatusBadge
-        tone={state === "queued" ? "neutral" : "working"}
-        live={state === "running"}
-        className={AUDIT_BADGE_CLASS}
+      <SeoTooltip
+        content={t(
+          state === "queued"
+            ? "tooltips.auditWaiting"
+            : "tooltips.auditRunning",
+        )}
+        nested={nested}
       >
-        {t(state === "queued" ? "runs.queued" : "setup.checkRunningBadge")}
-      </StatusBadge>
+        <span className="inline-flex">
+          {state === "queued" && seoStarting(check, now) ? (
+            <span className="inline-flex items-center gap-1.5 text-sm">
+              <Loader2
+                aria-hidden
+                className="size-4 animate-spin motion-reduce:animate-none"
+              />
+              {t("analysis.starting")}
+            </span>
+          ) : (
+            <StatusBadge
+              tone={state === "queued" ? "neutral" : "working"}
+              live={state === "running"}
+              className={AUDIT_BADGE_CLASS}
+            >
+              {t(
+                state === "queued" ? "runs.queued" : "setup.checkRunningBadge",
+              )}
+            </StatusBadge>
+          )}
+        </span>
+      </SeoTooltip>
     );
   }
   if (state === "failed" || state === "late") {
     return (
-      <StatusBadge
-        tone={state === "failed" ? "danger" : "warning"}
-        className={AUDIT_BADGE_CLASS}
+      <SeoTooltip
+        content={t(
+          state === "failed" ? "tooltips.auditFailed" : "tooltips.auditLate",
+        )}
+        nested={nested}
       >
-        {t(state === "failed" ? "audits.checkFailed" : "audits.checkLate")}
-      </StatusBadge>
+        <span className="inline-flex">
+          <StatusBadge
+            tone={state === "failed" ? "danger" : "warning"}
+            className={AUDIT_BADGE_CLASS}
+          >
+            {t(state === "failed" ? "audits.checkFailed" : "audits.checkLate")}
+          </StatusBadge>
+        </span>
+      </SeoTooltip>
     );
   }
   if (!check) return null;

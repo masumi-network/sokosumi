@@ -32,7 +32,8 @@ export default function JobDetails({
     : null;
 
   function handleStatusUpdate() {
-    queryClient.invalidateQueries({
+    // React Query records refetch failures in the job query state.
+    void queryClient.invalidateQueries({
       queryKey: getJobQueryKey(initialJob.id, network),
     });
   }

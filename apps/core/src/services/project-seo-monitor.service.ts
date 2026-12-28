@@ -11,6 +11,7 @@ import {
   requireSeoAnalysisBalance,
   requireSeoFullAuditPriceApproval,
   seoAnalysisAdmissionCredits,
+  seoApprovedMinimumCredits,
 } from "@/lib/seo/analysis-price";
 import {
   parseSeoMonitorPlan,
@@ -36,10 +37,14 @@ import {
   requestProjectSeoAnalysisInTransaction,
 } from "./project-seo-operations.service";
 import { requireSeoOwner, resolveSeoScope } from "./project-seo-store";
+import {
+  checkAuditGoogleAnalytics,
+  verifyRequestedAnalytics,
+} from "./seo-audit-google-analytics";
 import { checkAuditSearchConsole } from "./seo-audit-search-console";
 import {
   type ManualSeoRunApproval,
-  readMonitorSearchConsoleApproval,
+  readMonitorApproval,
   saveMonitorSearchConsoleApproval,
 } from "./seo-monitor-search-console";
 import { createTaskSchedule } from "./task-schedule.service";
@@ -63,6 +68,8 @@ export async function createProjectSeoMonitor(
 ) {
   if (actor.sokoBotId)
     throw forbidden("A person must approve recurring public SEO work");
+  if (input.analysis.fullAuditPrice?.version === 2)
+    throw badRequest("Extra markets are available on one-off audits only");
   if (input.analysis.sharedBrief || input.analysis.setupGoal)
     throw badRequest("Choose page goals in a one-off check");
   requireSeoAnalysisDispatch();
@@ -83,8 +90,6 @@ export async function createProjectSeoMonitor(
     );
   const pageUrls = scope.pages.map((page) => page.url);
   validateSeoAnalysis(preparedAnalysis, pageUrls);
-  // Each Run sends this packet with its own Analysis id, a UUID of the same length: refuse it now, not at every Run.
-  seoTaskPacket(preparedAnalysis, pageUrls, crypto.randomUUID());
   // A retry of a monitor already made replays it in createTaskSchedule: only a new monitor needs the credits.
   const made = await prisma.taskScheduleCreateOperation.findUnique({
     where: {
@@ -95,6 +100,17 @@ export async function createProjectSeoMonitor(
     },
     select: { schedule: { select: { description: true } } },
   });
+  const saved = made ? parsePacket(made.schedule.description) : undefined;
+  // Each Run sends this packet with its own Analysis id, a UUID of the same length: refuse it now, not at every Run.
+  const packet = seoTaskPacket(
+    preparedAnalysis,
+    pageUrls,
+    crypto.randomUUID(),
+    undefined,
+    saved ?? undefined,
+  );
+  // Replays must reproduce the original description, including an omitted allowance.
+  const autoPages = made ? saved?.autoPages : packet.autoPages;
   if (!made)
     requireSeoFullAuditPriceApproval(
       preparedAnalysis,
@@ -112,6 +128,8 @@ export async function createProjectSeoMonitor(
     );
   const {
     searchConsolePropertyId,
+    analyticsPropertyId,
+    requireAnalytics,
     allowLimitedAudit,
     includeSitemaps,
     includePropertyTotals,
@@ -121,8 +139,7 @@ export async function createProjectSeoMonitor(
   const approveCoverage =
     origin === "interactive" &&
     publicAnalysis.kind === "audit_full" &&
-    (!made ||
-      parsePacket(made.schedule.description)?.requiresApprovalRecord === true);
+    (!made || saved?.requiresApprovalRecord === true);
   const access =
     approveCoverage && !made && !allowLimitedAudit
       ? await checkAuditSearchConsole(
@@ -134,6 +151,13 @@ export async function createProjectSeoMonitor(
   if (access && includePageDiscovery) access.includePageDiscovery = true;
   if (access && includePropertyTotals) access.includePropertyTotals = true;
   if (access && includeSitemaps) access.includeSitemaps = true;
+  const analyticsAccess = access
+    ? await verifyRequestedAnalytics(
+        actor,
+        analyticsPropertyId,
+        requireAnalytics,
+      )
+    : undefined;
   const analysis = requestSeoAnalysisSchema.parse({
     ...publicAnalysis,
     coworkerId: executor.coworkerId,
@@ -150,6 +174,8 @@ export async function createProjectSeoMonitor(
     rule: input.rule,
     scopeVersion: scope.version,
     analysis,
+    ...(analysis.fullAuditPrice &&
+      typeof autoPages === "number" && { autoPages }),
     ...(analysis.lightAudit && {
       lightAuditPrice: SEO_LIGHT_AUDIT_PRICE,
     }),
@@ -174,6 +200,8 @@ export async function createProjectSeoMonitor(
         requestIdentity: {
           searchConsolePropertyId,
           allowLimitedAudit,
+          ...(analyticsPropertyId && { analyticsPropertyId }),
+          ...(requireAnalytics && { requireAnalytics }),
           ...(includePageDiscovery && { includePageDiscovery }),
           ...(includePropertyTotals && { includePropertyTotals }),
           ...(includeSitemaps && { includeSitemaps }),
@@ -197,6 +225,7 @@ export async function createProjectSeoMonitor(
             scope.pageIds,
             scope.version,
             access,
+            analyticsAccess,
           );
         },
       }),
@@ -246,7 +275,11 @@ function monitorRunActor(
 /** A person approves only this extra Run. Background releases retain their existing plan. */
 export async function approveManualSeoRun(
   schedule: TaskSchedule,
-  { searchConsolePropertyId, allowLimitedAudit }: CreateTaskScheduleRunRequest,
+  {
+    searchConsolePropertyId,
+    analyticsPropertyId,
+    allowLimitedAudit,
+  }: CreateTaskScheduleRunRequest,
   origin: "interactive" | "cmo-subscription",
 ): Promise<ManualSeoRunApproval | undefined> {
   const packet = parsePacket(schedule.description);
@@ -264,12 +297,13 @@ export async function approveManualSeoRun(
   if (owner.projectId !== schedule.projectId)
     throw forbidden("The SEO monitor no longer matches its approved context");
   const { pages } = await resolveSeoScope(actor, packet.analysis);
-  const saved =
+  const approval =
     packet.requiresApprovalRecord &&
     !allowLimitedAudit &&
     !searchConsolePropertyId
-      ? await readMonitorSearchConsoleApproval(prisma, actor, schedule.id)
+      ? await readMonitorApproval(prisma, actor, schedule.id)
       : undefined;
+  const saved = approval?.searchConsoleAccess;
   // A fresh manual Run can verify the saved property on a new owner-authorized account. Its proof belongs to this Run only.
   const access =
     allowLimitedAudit || saved === null
@@ -289,7 +323,18 @@ export async function approveManualSeoRun(
     if (saved.includePageDiscovery) access.includePageDiscovery = true;
     if (saved.includePropertyTotals) access.includePropertyTotals = true;
   }
-  return { pages: pages.map(({ id, url }) => ({ id, url })), access };
+  // GA4 is optional: a failed check leaves this Run without Google Analytics reads.
+  const analyticsAccess = access
+    ? await checkAuditGoogleAnalytics(
+        actor,
+        analyticsPropertyId ?? approval?.analyticsAccess?.propertyId,
+      )
+    : undefined;
+  return {
+    pages: pages.map(({ id, url }) => ({ id, url })),
+    access,
+    ...(analyticsAccess && { analyticsAccess }),
+  };
 }
 
 /**
@@ -341,6 +386,19 @@ export async function releaseSeoMonitorRun(
     idempotencyKey: `seo-monitor:${schedule.id}:${runId}`,
   });
   const manualApproval = typeof approval === "object" ? approval : undefined;
+  const saved =
+    !manualApproval && packet.requiresApprovalRecord
+      ? await readMonitorApproval(tx, actor, schedule.id)
+      : !manualApproval &&
+          packet.analysis.kind === "audit_full" &&
+          actor.owner.kind === "project"
+        ? await (await import("./cmo-audit-access")).cmoMonitorApproval(
+            tx,
+            actor,
+            schedule.id,
+            input.pageIds ?? [],
+          )
+        : undefined;
   const analysis = await requestProjectSeoAnalysisInTransaction(
     actor,
     input,
@@ -348,17 +406,17 @@ export async function releaseSeoMonitorRun(
     {},
     {
       frozenScopeVersion: packet.scopeVersion,
-      requireScheduledExecutor: true,
-      lightAuditPrice: packet.lightAuditPrice,
+      monitor: packet,
       plannedMonitorRun: manual
         ? undefined
         : { scheduleId: schedule.id, runId },
       pages: manualApproval?.pages,
       searchConsoleAccess: manualApproval
         ? manualApproval.access
-        : packet.requiresApprovalRecord
-          ? await readMonitorSearchConsoleApproval(tx, actor, schedule.id)
-          : undefined,
+        : saved?.searchConsoleAccess,
+      analyticsAccess: manualApproval
+        ? manualApproval.analyticsAccess
+        : saved?.analyticsAccess,
     },
   );
   if (!analysis.taskId)
@@ -419,6 +477,7 @@ export async function listProjectSeoMonitors(
                   devices: packet.analysis.devices,
                   kind: packet.analysis.kind,
                   maxProviderCalls: packet.analysis.maxProviderCalls,
+                  minimumCredits: seoApprovedMinimumCredits(packet.analysis),
                   isOwner: row.ownerId === actor.userId,
                 },
               ]

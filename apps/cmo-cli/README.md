@@ -15,7 +15,7 @@ pnpm --filter @cmo-xyz/cli dev init --status --json
 # Run in interactive terminal harness mode (Ink TUI)
 pnpm --filter @cmo-xyz/cli dev
 
-# Sign in via browser OAuth 2.1 (PKCE against https://mcp.cmo.xyz)
+# Sign in via browser OAuth 2.1 (PKCE against https://api.sokosumi.com/mcp/cmo)
 pnpm --filter @cmo-xyz/cli dev login
 
 # Or authenticate with a cmo_agent_... bearer token

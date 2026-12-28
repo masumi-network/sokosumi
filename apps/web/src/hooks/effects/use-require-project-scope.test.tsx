@@ -43,18 +43,30 @@ describe("useRequireProjectScope", () => {
     expect(cancelFirst).not.toHaveBeenCalled();
 
     rerender(
+      <Activity mode="visible">
+        <RequireScopeProbe reason="Pick a project for Studio" />
+      </Activity>,
+    );
+    expect(openProjectScopeMock).toHaveBeenCalledTimes(1);
+    expect(cancelFirst).not.toHaveBeenCalled();
+
+    rerender(
       <Activity mode="hidden">
-        <RequireScopeProbe reason="Pick a project" />
+        <RequireScopeProbe reason="Pick a project for Studio" />
       </Activity>,
     );
     expect(cancelFirst).toHaveBeenCalledTimes(1);
 
     rerender(
       <Activity mode="visible">
-        <RequireScopeProbe reason="Pick a project" />
+        <RequireScopeProbe reason="Pick a project for Studio" />
       </Activity>,
     );
     expect(openProjectScopeMock).toHaveBeenCalledTimes(2);
+    expect(openProjectScopeMock).toHaveBeenLastCalledWith({
+      reason: "Pick a project for Studio",
+      required: true,
+    });
 
     unmount();
     expect(cancelSecond).toHaveBeenCalledTimes(1);

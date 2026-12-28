@@ -27,7 +27,6 @@ import messages from "../../../../../messages/en.json";
 import { SeoSetupCard } from "./seo-setup";
 import { seoSetup } from "./seo-setup-model";
 import {
-  openStatisticsSetup,
   SEO_TEST_AUDIT,
   seoTestCheckedAudit,
   seoTestMetric,
@@ -45,6 +44,9 @@ const { setupViewer } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/actions/seo/action", () => ({ mutateSeo: vi.fn() }));
+vi.mock("@/lib/actions/competitors/action", () => ({
+  addCompetitor: vi.fn(),
+}));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
     data: {
@@ -57,7 +59,11 @@ vi.mock("@/lib/auth/auth.client", () => ({
 const copy = messages.App.Seo;
 const clients: QueryClient[] = [];
 
-function page(content: React.ReactNode, searchParams = "") {
+function page(
+  content: React.ReactNode,
+  searchParams = "",
+  onUrlUpdate?: (event: { searchParams: URLSearchParams }) => void,
+) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
@@ -73,7 +79,11 @@ function page(content: React.ReactNode, searchParams = "") {
         formats={createFormats()}
         messages={messages}
       >
-        <NuqsTestingAdapter searchParams={searchParams} hasMemory>
+        <NuqsTestingAdapter
+          searchParams={searchParams}
+          onUrlUpdate={onUrlUpdate}
+          hasMemory
+        >
           {content}
         </NuqsTestingAdapter>
       </NextIntlClientProvider>
@@ -120,6 +130,8 @@ function network(
   routes: {
     connection?: (provider: string) => object;
     properties?: { id: string; name: string }[] | (() => Reply);
+    suggestion?: object | (() => Reply);
+    brief?: object;
     chat?: (init?: RequestInit) => Reply;
     unfiltered?: ProjectSeoWorkspace | (() => Reply);
   } = {},
@@ -131,10 +143,11 @@ function network(
       const connection = pathname.match(/\/api\/seo\/connections\/(\w+)$/);
       if (connection)
         return Response.json(
-          routes.connection?.(connection[1]) ?? {
+          (await routes.connection?.(connection[1])) ?? {
             provider: connection[1],
             name: connection[1],
-            status: "connected",
+            // The properties below are those of Search Console.
+            status: connection[1] === "ga4" ? "not_connected" : "connected",
             source: "personal_assistant",
           },
         );
@@ -147,6 +160,12 @@ function network(
           properties: routes.properties ?? [],
         });
       }
+      if (pathname.endsWith("/brief") && routes.brief)
+        return Response.json(routes.brief);
+      if (pathname.endsWith("/brief/suggestion") && routes.suggestion)
+        return typeof routes.suggestion === "function"
+          ? routes.suggestion()
+          : Response.json(routes.suggestion);
       if (pathname.endsWith("/chat"))
         return (
           routes.chat?.(init) ??
@@ -323,6 +342,265 @@ describe("SEO audit first run", () => {
     expect(bodies[2]).not.toHaveProperty("allowLimitedAudit");
   });
 
+  it("keeps Continue disabled until both Google sources and the page read settle, including retries", async () => {
+    const workspace = seoTestWorkspace();
+    const ga = Promise.withResolvers<void>();
+    const first = Promise.withResolvers<Response>();
+    const retry = Promise.withResolvers<Response>();
+    let reads = 0;
+    network(workspace, {
+      connection: async (provider) => {
+        if (provider === "ga4") await ga.promise;
+        return {
+          provider,
+          name: provider,
+          status: "not_connected",
+          source: "none",
+        };
+      },
+      suggestion: () => (++reads === 1 ? first.promise : retry.promise),
+    });
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    const skip = () =>
+      setup.getByRole("button", { name: copy.setup.skipGoogle });
+    expect(skip()).toBeDisabled();
+    expect(
+      setup.getByRole("progressbar", { name: copy.connections.checking }),
+    ).toBeVisible();
+    ga.resolve();
+    expect(
+      await setup.findByRole("progressbar", {
+        name: copy.analysis.checkingPage,
+      }),
+    ).toBeVisible();
+    expect(skip()).toBeDisabled();
+    first.resolve(new Response(null, { status: 503 }));
+    const again = await setup.findByRole("button", {
+      name: copy.analysis.retryDetection,
+    });
+    expect(skip()).toBeEnabled();
+    await userEvent.setup().click(again);
+    await waitFor(() => expect(skip()).toBeDisabled());
+    retry.resolve(Response.json({ action: null, primaryLocale: "de-AT" }));
+    expect(await setup.findByText("Austria · German")).toBeVisible();
+    expect(setup.queryByRole("progressbar")).toBeNull();
+    expect(skip()).toBeEnabled();
+  });
+
+  it("allows another page read after a failed check without starting the audit", async () => {
+    const workspace = seoTestWorkspace();
+    let attempts = 0;
+    network(workspace, {
+      connection: (provider) => ({
+        provider,
+        name: provider,
+        status: "not_connected",
+        source: "none",
+      }),
+      suggestion: () =>
+        ++attempts === 1
+          ? new Response(null, { status: 503 })
+          : Response.json({ action: null, primaryLocale: "de-AT" }),
+    });
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    await userEvent.setup().click(
+      await setup.findByRole("button", {
+        name: copy.analysis.retryDetection,
+      }),
+    );
+    expect(await setup.findByText("Austria · German")).toBeVisible();
+    expect(attempts).toBe(2);
+    expect(setup.queryByRole("button", { name: "Run full audit" })).toBeNull();
+  });
+
+  it("shows page signals at the connection step without a Google account or an audit", async () => {
+    const workspace = seoTestWorkspace();
+    network(workspace, {
+      connection: (provider) => ({
+        provider,
+        name: provider,
+        status: "not_connected",
+        source: "none",
+      }),
+      suggestion: {
+        primaryLocale: "de",
+        locales: ["de", "fr", "it", "en", "es", "nl", "ja", "pt", "pl", "sv"],
+        alternatePages: [{ locale: "fr", url: "https://example.com/fr/" }],
+        shippingCountries: ["AT", "FR"],
+        marketAdvice: [
+          { countryCode: "FR", languageCode: "fr", reason: "shipping" },
+        ],
+        action: "buy",
+        sitemapUrl: "https://example.com/sitemap.xml",
+      },
+    });
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    expect(await setup.findByText("Austria · German")).toBeVisible();
+    expect(setup.getByText(copy.analysis.marketSuggested)).toBeVisible();
+    expect(
+      setup.getByText(/Optional ranking checks for France.*French.*500/),
+    ).toBeVisible();
+    expect(setup.getByText("Suggested goal · Buy")).toBeVisible();
+    await userEvent
+      .setup()
+      .click(setup.getByText("This page has 9 other language versions"));
+    const french = setup.getByRole("link", { name: "French" });
+    expect(french).toHaveAttribute("href", "https://example.com/fr/");
+    expect(french).toHaveAttribute("target", "_blank");
+    expect(setup.queryByRole("link", { name: "Spanish" })).toBeNull();
+    expect(setup.getByText("Spanish")).toBeVisible();
+    expect(setup.getByText("Sitemap detected")).toBeVisible();
+    expect(setup.getByRole("button", { name: "Connect Google" })).toBeVisible();
+    expect(setup.queryByRole("button", { name: "Run full audit" })).toBeNull();
+  });
+
+  it("carries the goal, market and sitemap to review without adding paid markets", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const action = vi.mocked(mutateSeo);
+    action.mockReset().mockResolvedValue({ ok: true, value: null });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    network(workspace, {
+      connection: (provider) => ({
+        provider,
+        name: provider,
+        status: "not_connected",
+        source: "none",
+      }),
+      brief: { revision: 0, pages: [], followUps: [], priorities: [] },
+      suggestion: {
+        primaryLocale: "de",
+        locales: ["de", "fr"],
+        action: "buy",
+        sitemapUrl: "https://example.com/sitemap.xml",
+      },
+    });
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    await user.click(
+      await setup.findByRole("button", { name: "Suggested goal · Buy" }),
+    );
+    await user.click(
+      setup.getByRole("combobox", { name: copy.setup.goal.question }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Read" }));
+    await user.click(
+      setup.getByRole("button", { name: /Search market.*Germany/ }),
+    );
+    await user.click(setup.getByRole("combobox", { name: "Search country" }));
+    await user.click(screen.getByRole("option", { name: "France" }));
+    await user.click(setup.getByRole("combobox", { name: "Search language" }));
+    await user.click(screen.getByRole("option", { name: "French" }));
+    await user.click(
+      setup.getByRole("button", { name: copy.setup.skipGoogle }),
+    );
+    expect(await setup.findByText("Page goal: Read")).toBeVisible();
+    expect(
+      setup.queryByRole("checkbox", { name: "Share this goal" }),
+    ).toBeNull();
+    expect(setup.getByText("France · French")).toBeVisible();
+    await user.click(setup.getByRole("button", { name: "Run full audit" }));
+    const review = within(await screen.findByRole("dialog"));
+    expect(action).not.toHaveBeenCalled();
+    await user.click(review.getByRole("button", { name: "Run full audit" }));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+    const { command } = action.mock.calls[0][0];
+    if (command.kind !== "request_analysis") throw new Error(command.kind);
+    const { body } = command;
+    expect(body).toMatchObject({
+      countryCode: "FR",
+      languageCode: "fr",
+      setupGoal: { action: "read" },
+    });
+    expect(body.sharedBrief).toEqual({
+      revision: 0,
+      pageIds: [workspace.scope.pageIds[0]],
+    });
+    expect(body.publicSitemapUrl).toBe("https://example.com/sitemap.xml");
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) =>
+          String(url).includes("/brief/suggestion"),
+        ),
+    ).toHaveLength(1);
+    expect(body).not.toHaveProperty("fullAuditPrice.markets");
+  });
+
+  it("keeps newsletter signup separate from purchases through setup, review and launch", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const action = vi.mocked(mutateSeo);
+    action.mockReset().mockResolvedValue({ ok: true, value: null });
+    network(workspace, {
+      connection: (provider) => ({
+        provider,
+        name: provider,
+        status: "not_connected",
+        source: "none",
+      }),
+      brief: { revision: 0, pages: [], followUps: [], priorities: [] },
+      suggestion: { primaryLocale: "de", action: "buy", role: "product" },
+    });
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    await user.click(
+      await setup.findByRole("button", { name: /Suggested goal.*Buy/ }),
+    );
+    const picker = (name = copy.brief.secondaryAction) =>
+      setup.getByRole("combobox", { name });
+    await user.click(picker());
+    expect(screen.queryByRole("option", { name: "Buy" })).toBeNull();
+    await user.click(await screen.findByRole("option", { name: "Read" }));
+    await user.click(picker(copy.setup.goal.question));
+    await user.click(await screen.findByRole("option", { name: "Read" }));
+    expect(picker()).toHaveTextContent(copy.brief.unset);
+    await user.click(picker(copy.setup.goal.question));
+    await user.click(await screen.findByRole("option", { name: "Buy" }));
+    await user.click(picker());
+    await user.click(
+      await screen.findByRole("option", { name: "Newsletter signup" }),
+    );
+    expect(
+      setup.getByRole("button", { name: /Buy.*Newsletter signup/ }),
+    ).toBeVisible();
+    await user.click(picker());
+    await user.click(
+      await screen.findByRole("option", { name: copy.brief.unset }),
+    );
+    await user.click(picker());
+    await user.click(
+      await screen.findByRole("option", { name: "Newsletter signup" }),
+    );
+    await user.click(
+      setup.getByRole("button", { name: copy.setup.skipGoogle }),
+    );
+    await user.click(
+      await setup.findByRole("button", { name: copy.setup.goal.reviewBrief }),
+    );
+    const editor = within(await screen.findByRole("dialog"));
+    expect(
+      editor.getByRole("combobox", { name: "Secondary goal" }),
+    ).toHaveTextContent("Newsletter signup");
+    await user.click(editor.getByRole("button", { name: copy.cancel }));
+    await user.click(
+      await setup.findByRole("button", { name: "Run full audit" }),
+    );
+    const review = within(await screen.findByRole("dialog"));
+    expect(review.getByText("Secondary · Newsletter signup")).toBeVisible();
+    await user.click(review.getByRole("button", { name: "Run full audit" }));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+    expect(action.mock.calls[0][0].command).toMatchObject({
+      kind: "request_analysis",
+      body: { setupGoal: { action: "buy", secondaryAction: "newsletter" } },
+    });
+  });
+
   it("asks for Google before offering the first audit, then permits an explicit skip", async () => {
     const workspace = seoTestWorkspace();
     network(workspace, {
@@ -361,7 +639,7 @@ describe("SEO audit first run", () => {
     ).toBeVisible();
     expect(
       within(setup).getByRole("heading", {
-        name: `${copy.statistics.title} (${copy.setup.done})`,
+        name: copy.statistics.title,
       }),
     ).toBeVisible();
     expect(within(setup).queryByText(copy.setup.googleBody)).toBeNull();
@@ -727,6 +1005,11 @@ describe("SEO audit first run", () => {
     ).toBeVisible();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: copy.runMenu.label }),
+      ).toHaveFocus(),
+    );
     await user.click(headerRun as HTMLElement);
     expect(await screen.findByRole("dialog")).toBeVisible();
   });
@@ -757,27 +1040,73 @@ describe("SEO audit first run", () => {
     ).toHaveLength(1);
   });
 
-  it("offers Google settings in the agent's next step once the account is connected", async () => {
-    const workspace = seoTestWorkspace();
-    // A finished check: the setup card is gone and the agent lists its next steps.
-    workspace.observations = [
-      {
-        id: "962a86bb-5702-4d64-a6c4-15be5bf8ed80",
-        kind: "page_check",
-        source: "seo_coworker",
-        observedAt: new Date("2026-10-01T10:00:00Z"),
-        pageIds: workspace.scope.pageIds,
-        scopeVersion: 2,
-        sourceTaskId: null,
-        countryCode: "US",
-        languageCode: "en",
-        devices: ["desktop"],
-        rulebookVersion: "html-v1",
-        artifactHash: "checked-html",
-        issues: 0,
-        coverage: { checked: 2, skipped: 0, failed: 0 },
+  it.each([1, 9])(
+    "keeps Google connected without an exact metrics snapshot for %i pages",
+    async (count) => {
+      const workspace = seoTestCheckedAudit();
+      for (let i = 1; i < count; i++) {
+        const id = crypto.randomUUID();
+        workspace.pages.push({
+          ...workspace.pages[0],
+          id,
+          url: "https://example.com/" + i,
+        });
+        workspace.scope.pageIds.push(id);
+      }
+      network(workspace, {
+        connection: (provider) => ({
+          provider,
+          name: provider,
+          status: "connected",
+          source: "native",
+        }),
+      });
+      const pageId = workspace.pages[0].id;
+      await renderWorkspace(workspace, count === 1 ? "?pageId=" + pageId : "");
+      const verdict = await screen.findByTestId("seo-agent-verdict");
+      if (count === 1)
+        expect(
+          await screen.findByTestId("seo-plan-inline-chat"),
+        ).toContainElement(verdict);
+      expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
+      expect(screen.queryByTestId("seo-agent-statistics")).toBeNull();
+    },
+  );
+  it("keeps the click trend inside a single scoped conversation", async () => {
+    const workspace = seoTestCheckedAudit();
+    const metric = seoTestMetric();
+    metric.points.unshift({ date: "2026-01-01", value: 1 });
+    workspace.metrics = [metric];
+    network(workspace);
+    await renderWorkspace(workspace, "?pageId=" + workspace.pages[0].id);
+    expect(await screen.findByTestId("seo-plan-inline-chat")).toContainElement(
+      screen.getByTestId("seo-agent-graphics"),
+    );
+  });
+  it("does not offer a transient single-provider approval while Analytics is loading", async () => {
+    const workspace = seoTestCheckedAudit();
+    const waiting = Promise.withResolvers<void>();
+    network(workspace, {
+      connection: async (provider) => {
+        if (provider === "ga4") await waiting.promise;
+        return {
+          provider,
+          name: provider,
+          status: "not_connected",
+          source: "none",
+        };
       },
-    ];
+    });
+    await renderWorkspace(workspace);
+    await screen.findByTestId("seo-agent-verdict");
+    expect(screen.queryByTestId("seo-agent-statistics")).toBeNull();
+    waiting.resolve();
+    expect(
+      await screen.findByText(copy.agent.analyticsNotice.titleBoth),
+    ).toBeVisible();
+  });
+  it("only names the missing connection when no metrics match the selection", async () => {
+    const workspace = seoTestCheckedAudit();
     network(workspace, {
       connection: (provider) => ({
         provider,
@@ -787,47 +1116,10 @@ describe("SEO audit first run", () => {
       }),
     });
     await renderWorkspace(workspace);
-    const text = await screen.findByText(copy.agent.steps.sync.search_console);
     expect(
-      screen.queryByText(copy.agent.steps.connect.search_console),
-    ).toBeNull();
-    // One action: the account's menu is in the sync dialog. The step is the banner, not a row of the list.
-    const row = text.closest<HTMLElement>(
-      '[data-testid="seo-statistics-banner"]',
-    );
-    if (!row) throw new Error("no statistics banner");
-    expect(
-      within(row).getByRole("heading", { name: copy.agent.connectedSearch }),
+      await screen.findByText(copy.agent.analyticsNotice.title),
     ).toBeVisible();
-    // The banner is the first thing on the tab: it stands over the result.
-    expect(
-      row.compareDocumentPosition(screen.getByTestId("seo-agent-verdict")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      within(row)
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(["Google connections"]);
-    // The dialog marks this banner's source.
-    await userEvent.click(within(row).getByRole("button"));
-    const dialog = await screen.findByRole("dialog", {
-      name: "Google connections",
-    });
-    expect(
-      within(dialog).getByRole("region", { name: "Search Console" }),
-    ).toHaveAttribute("aria-current", "true");
-    // Without a source no connected source is marked.
-    await userEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
-    await openStatisticsSetup(userEvent);
-    const reopened = await screen.findByRole("dialog", {
-      name: "Google connections",
-    });
-    expect(
-      await within(reopened).findByRole("region", { name: "Search Console" }),
-    ).toBeVisible();
-    for (const region of within(reopened).getAllByRole("region"))
-      expect(region).not.toHaveAttribute("aria-current");
+    expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
   });
 
   it("asks for the account on the Traffic tab while no account is connected", async () => {
@@ -1039,7 +1331,7 @@ describe("SEO audit first run", () => {
     expect(
       within(screen.getByRole("group", { name: "Checks" })).getByRole(
         "button",
-        { name: "Nov 12" },
+        { name: "Nov 12 5 rule issues" },
       ),
     ).toHaveAttribute("aria-pressed", "true");
     expect(
@@ -1061,18 +1353,14 @@ describe("SEO audit first run", () => {
     const latestView = render(page(<SeoWorkspace workspace={workspace} />));
     const runs = within(screen.getByRole("group", { name: "Checks" }));
     const newest = runs.getByRole("button", {
-      name: "Nov 12 5 issues in this check",
+      name: /Nov 12 5 rule issues/,
     });
     const older = runs.getByRole("button", {
-      name: "Nov 10 6 issues in this check",
+      name: "Nov 10 6 rule issues",
     });
     expect(newest).toHaveAttribute("aria-pressed", "true");
     expect(older).toHaveAttribute("aria-pressed", "false");
     await user.click(older);
-    expect(older).toHaveAttribute("aria-pressed", "false");
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
-    );
     await waitFor(() => expect(older).toHaveAttribute("aria-pressed", "true"));
     expect(newest).toHaveAttribute("aria-pressed", "false");
     // The row shows the pick: the date fields stay closed.
@@ -1084,25 +1372,18 @@ describe("SEO audit first run", () => {
     expect(screen.queryByText(/Earlier check/)).toBeNull();
     // The way back leaves with its line: focus stays in the row.
     expect(newest).toHaveFocus();
-    // A press on an entry picks it too.
+    // A direct press picks an entry and returns to the newest without a second popup click.
     await user.click(older);
-    expect(older).toHaveAttribute("aria-pressed", "false");
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
-    );
     await waitFor(() => expect(older).toHaveAttribute("aria-pressed", "true"));
     await user.click(newest);
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 12" }),
-    );
     await waitFor(() => expect(newest).toHaveAttribute("aria-pressed", "true"));
     latestView.unmount();
     await renderWorkspace(workspace, "?to=2026-11-11");
     await user.click(
-      screen.getByRole("button", { name: /Nov 10 6 issues/, pressed: true }),
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
+      screen.getByRole("button", {
+        name: /Nov 10 6 rule issues/,
+        pressed: true,
+      }),
     );
     expect(await screen.findByText(/Earlier check \(Nov 10\)/)).toBeVisible();
   });
@@ -1137,6 +1418,7 @@ describe("SEO audit first run", () => {
     });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(setup.queryByRole("link", { name: pricing.url })).toBeNull();
+    expect(setup.queryByRole("button", { name: copy.addPage })).toBeNull();
     const requests = vi.mocked(fetch).mock.calls.length;
     toggle.focus();
     await user.keyboard("{Enter}");
@@ -1283,7 +1565,7 @@ describe("SEO audit first run", () => {
       screen.getByText((text) => text.startsWith(copy.setup.checkRequestedNow)),
     ).toBeVisible();
     expect(screen.queryByText(copy.setup.checkStartedNow)).toBeNull();
-    expect(screen.getByText(copy.setup.checkQueued)).toBeVisible();
+    expect(screen.getByText(copy.analysis.confirmed)).toBeVisible();
     // Neither the step, a badge, nor the status region says that it runs.
     expect(screen.queryByText(copy.setup.checkRunning)).toBeNull();
     expect(screen.queryByText(copy.setup.checkRunningBadge)).toBeNull();
@@ -1357,12 +1639,11 @@ describe("SEO audit first run", () => {
       network(workspace);
       await renderWorkspace(workspace, "?tab=rankings");
       expect(screen.getByText(keywords)).toBeVisible();
-      await userEvent.click(
-        screen.getByRole("button", { name: "Competitors" }),
+      await userEvent.click(screen.getByRole("tab", { name: "Competitors" }));
+      expect(screen.getByRole("tab", { name: "Competitors" })).toHaveAttribute(
+        "aria-selected",
+        "true",
       );
-      expect(
-        screen.getByRole("button", { name: "Competitors" }),
-      ).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByText(competitors)).toBeVisible();
     },
   );
@@ -1429,7 +1710,18 @@ describe("SEO audit first run", () => {
       },
     ];
     network(workspace);
-    await renderWorkspace(workspace, `?pageId=${workspace.scope.pageIds[0]}`);
+    const user = userEvent.setup();
+    let params = new URLSearchParams();
+    render(
+      page(
+        <SeoWorkspace workspace={workspace} />,
+        `?pageId=${workspace.scope.pageIds[0]}&trafficScope=site&to=2026-01-03`,
+        (event) => {
+          params = event.searchParams;
+        },
+      ),
+    );
+    await screen.findByTestId("seo-agent-traffic");
     // No check can run: the headline is what is known, and the figure under it names the period only.
     expect(screen.getByTestId("seo-agent-verdict")).toHaveTextContent(
       /^Google search on this page: 2 clicks, 35 impressions$/,
@@ -1441,6 +1733,25 @@ describe("SEO audit first run", () => {
     // One notice above the tabs; no second line about schedules under the chat.
     expect(screen.getByText(copy.dispatchPaused)).toBeVisible();
     expect(screen.queryByTestId("seo-automation")).toBeNull();
+    await user.click(screen.getByTestId("seo-agent-traffic"));
+    await waitFor(() => {
+      expect(
+        vi.mocked(fetch).mock.calls.some(([url]) => {
+          const params = new URL(String(url), "https://web.test").searchParams;
+          return (
+            params.get("pageId") === workspace.scope.pageIds[0] &&
+            params.get("from") === "2026-01-01" &&
+            params.get("to") === "2026-01-02"
+          );
+        }),
+      ).toBe(true);
+    });
+    expect(params.get("trafficScope")).toBe("audit");
+    await user.click(screen.getByRole("tab", { name: "Agent" }));
+    await waitFor(() => expect(params.has("trafficTo")).toBe(false));
+    expect(params.has("trafficScope")).toBe(false);
+    expect(params.get("from")).toBeNull();
+    expect(params.get("to")).toBe("2026-01-03");
   });
 
   it("offers the first check in a filtered view, which has no setup card", async () => {
@@ -1727,6 +2038,44 @@ describe("SEO agent chat", () => {
     expect(
       within(sheet).queryByRole("button", { name: copy.agent.prompts.howToDo }),
     ).toBeNull();
+  });
+
+  it("asks a failed question of the reader again from the turn, and leaves a teammate's failed question alone", async () => {
+    const user = userEvent.setup();
+    const workspace = chatWorkspace();
+    const failed = (question: string, authorId: string) => ({
+      ...turn(question, ""),
+      response: null,
+      status: "failed",
+      author: { id: authorId, name: authorId },
+    });
+    const turns: object[] = [
+      failed("Why did clicks fall?", setupViewer.id),
+      failed("Which page is slow?", "teammate"),
+    ];
+    const posts: string[] = [];
+    network(workspace, {
+      chat: (init) => {
+        if (init?.method !== "POST")
+          return Response.json({ sharing: "shared", turns });
+        posts.push(JSON.parse(String(init.body)).question);
+        const answered = turn(posts[0], "Clicks fell on the home page.");
+        turns.push(answered);
+        return Response.json(answered);
+      },
+    });
+    await renderWorkspace(workspace);
+    const sheet = await openChat(user);
+    expect(await within(sheet).findAllByText(copy.chat.failed)).toHaveLength(2);
+    // One button: a re-ask of the teammate's question would carry the reader's name.
+    const again = within(sheet).getByRole("button", {
+      name: copy.chat.askAgain,
+    });
+    await user.click(again);
+    expect(
+      await within(sheet).findByText("Clicks fell on the home page."),
+    ).toBeVisible();
+    expect(posts).toEqual(["Why did clicks fall?"]);
   });
 
   it("opens the sheet on a touch screen with focus on the thread, so no keyboard covers the answer", async () => {

@@ -9,20 +9,48 @@ export const AD_RANGES = ["LAST_7_DAYS", "LAST_30_DAYS"] as const;
 export type AdRange = (typeof AD_RANGES)[number];
 
 /** Inclusive UTC calendar window of the last N complete days, excluding today. */
-export function completeDaysRange(
-  range: AdRange,
+export function completeRecentDaysRange(
+  days: number,
   now: Date = new Date(),
 ): { since: string; until: string } {
-  const days = range === "LAST_7_DAYS" ? 7 : 30;
+  const safeDays = Math.max(1, Math.trunc(days));
   const until = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1),
   );
   const since = new Date(until);
-  since.setUTCDate(since.getUTCDate() - (days - 1));
+  since.setUTCDate(since.getUTCDate() - (safeDays - 1));
   return {
     since: since.toISOString().slice(0, 10),
     until: until.toISOString().slice(0, 10),
   };
+}
+
+/** Inclusive UTC calendar window of the last N complete days, excluding today. */
+export function completeDaysRange(
+  range: AdRange,
+  now: Date = new Date(),
+): { since: string; until: string } {
+  return completeRecentDaysRange(range === "LAST_7_DAYS" ? 7 : 30, now);
+}
+
+export interface AdCampaignDailyMetrics {
+  conversionsMissing?: boolean;
+  incomplete?: boolean;
+  /** UTC calendar date (`YYYY-MM-DD`). */
+  date: string;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  conversions: number;
+}
+
+export interface AdCampaignDailySeries {
+  campaignId: string;
+  campaignName: string;
+  status: AdCampaignStatus;
+  /** Decimal in the account currency; null when not set at campaign level. */
+  dailyBudget: number | null;
+  days: AdCampaignDailyMetrics[];
 }
 
 export const AD_CAMPAIGN_STATUSES = [
@@ -238,11 +266,6 @@ export function currencyFractionDigits(currency: string): number {
       currency,
     }).resolvedOptions().maximumFractionDigits ?? 2
   );
-}
-
-/** An amount in a currency's smallest unit as a decimal (JPY has none, USD has 100 per unit). */
-export function fromMinorUnits(amount: number, currency: string): number {
-  return amount / 10 ** currencyFractionDigits(currency);
 }
 
 /** Totals metrics rows per campaign id. */

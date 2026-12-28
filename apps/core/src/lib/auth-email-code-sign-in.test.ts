@@ -1,12 +1,13 @@
 import {
   betterAuthUserAdditionalFields,
+  EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
   EMAIL_CODE_SIGN_IN_METHODS_REMOVED,
 } from "@sokosumi/utils";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
 import { emailOTP } from "better-auth/plugins/email-otp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { emailCodeSignIn } from "./auth-email-code-sign-in.js";
 
@@ -146,6 +147,8 @@ async function createTestAuth(
     return codes.get(email) ?? "";
   }
   return {
+    codes,
+    context,
     db,
     post,
     sendCode,
@@ -162,6 +165,30 @@ const SIGN_UP = {
   marketingOptIn: false,
 };
 
+it("sends the same sign-in response without looking up either address", async () => {
+  const existing = "ada@example.com";
+  const newAddress = "grace@example.com";
+  const auth = await createTestAuth({
+    user: [userRow("ada", existing, true)],
+  });
+  using findUserByEmail = vi.spyOn(
+    auth.context.internalAdapter,
+    "findUserByEmail",
+  );
+
+  for (const email of [existing, newAddress]) {
+    const response = await auth.post("/email-otp/send-verification-otp", {
+      email,
+      type: "sign-in",
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true });
+    expect(auth.codes.get(email)).toMatch(/^\d{6}$/);
+  }
+  expect(findUserByEmail).not.toHaveBeenCalled();
+});
+
 describe("password sign-up through an email code", () => {
   it("creates a verified account that then signs in with the password", async () => {
     const auth = await createTestAuth();
@@ -175,6 +202,9 @@ describe("password sign-up through an email code", () => {
     });
 
     expect(signUp.status).toBe(200);
+    expect(await signUp.json()).toMatchObject({
+      [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true,
+    });
     expect(auth.db.user).toEqual([
       expect.objectContaining({
         email: "ada@example.com",
@@ -480,5 +510,65 @@ describe("code sign-in to a verified account", () => {
         )
       ).status,
     ).toBe(200);
+  });
+});
+
+describe("code sign-in that creates the account", () => {
+  it("says the account was created", async () => {
+    const auth = await createTestAuth();
+    const otp = await auth.sendCode("ada@example.com");
+
+    const signIn = await auth.signInWithCode({
+      email: "ada@example.com",
+      otp,
+      firstName: "Ada",
+      lastName: "Lovelace",
+    });
+
+    expect(signIn.status).toBe(200);
+    expect(await signIn.json()).toMatchObject({
+      [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true,
+    });
+  });
+
+  it("says nothing when the address already has an account", async () => {
+    const auth = await createTestAuth({
+      user: [userRow("user-1", "ada@example.com", true)],
+    });
+    const otp = await auth.sendCode("ada@example.com");
+
+    // Register's passwordless form, for an address that got an account
+    // after its email check: an ordinary sign-in, not a new account.
+    const signIn = await auth.signInWithCode({
+      email: "ada@example.com",
+      otp,
+      firstName: "Ada",
+      lastName: "Lovelace",
+    });
+
+    expect(signIn.status).toBe(200);
+    expect(await signIn.json()).not.toHaveProperty(
+      EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
+    );
+  });
+
+  it("says nothing when an account appeared after the check", async () => {
+    const auth = await createTestAuth({}, (db) => {
+      db.user?.push(userRow("user-1", "ada@example.com", true));
+    });
+    const otp = await auth.sendCode("ada@example.com");
+
+    const signIn = await auth.signInWithCode({
+      email: "ada@example.com",
+      otp,
+      firstName: "Ada",
+      lastName: "Lovelace",
+    });
+
+    expect(signIn.status).toBe(200);
+    expect(await signIn.json()).not.toHaveProperty(
+      EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
+    );
+    expect(auth.db.user).toHaveLength(1);
   });
 });

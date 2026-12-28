@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import {
+  applyVersionCapabilities,
   CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
   CMO_MARKETING_COUNCIL_CASE_ID,
   CMO_PLAYBOOKS_SKILL,
@@ -15,6 +17,7 @@ import {
   isSokoBotSandboxCapability,
   isWritingSkillEnabled,
   type ScenarioCheck,
+  SOKO_BOT_CAPABILITIES,
   SOKO_BOT_PLAYBOOKS_SKILL,
   type SokoBotJudgeVerdict,
   type SokoBotScenario,
@@ -84,6 +87,7 @@ import {
   reportHeadlineChecks,
 } from "./eval-cmo-report-headline";
 import { startCusoRhythmTurn } from "./eval-cmo-rhythm";
+import { startCusoRoomMention } from "./eval-cmo-room-mention";
 import {
   commentChecks,
   pollCmoCase,
@@ -117,6 +121,11 @@ import {
   prepareContextOnDemandCase,
 } from "./eval-context-on-demand";
 import {
+  dreamCaseNeedsRuleEvidence,
+  isDreamCase,
+  prepareDreamCase,
+} from "./eval-dream";
+import {
   type EvalInfrastructureFailure,
   infrastructureCaseOutcome,
   judgeUnlessExcluded,
@@ -124,6 +133,7 @@ import {
 import {
   type EvalLaneRecord,
   resetEvalLaneForSokoBot,
+  seedEvalSlack,
   seedEvalXDms,
 } from "./eval-lanes.service";
 import { isSchedulesCase, prepareSchedulesCase } from "./eval-schedules";
@@ -141,6 +151,8 @@ export interface CaseOutcome {
   output: Record<string, unknown>;
   error?: string | null;
   turnIds: string[];
+  /** Writer and check spend for a case with no bot turns. */
+  directCostUsd?: number | null;
 }
 
 export type CaseStart =
@@ -253,6 +265,39 @@ async function startFollowUp(
   return started.turnId;
 }
 
+/**
+ * Core's recovery email turn on the lane's Cuso, from the case's brief, as
+ * the recovery pass starts one. No thread row exists, so nothing is sent.
+ */
+async function startRecoveryEmail(
+  trigger: Extract<SokoBotScenario["trigger"], { kind: "recovery_email" }>,
+  lane: EvalLaneRecord,
+  clientTurnId: string,
+): Promise<string> {
+  const { cmoRecoveryTurn } = await import(
+    "@/services/cuso-email-asks.service"
+  );
+  const started = await sokoBotControlPlane.startTurn({
+    network: "mainnet",
+    userId: lane.userId,
+    workspaceId: lane.workspaceId,
+    sokoBotId: lane.cusoBotId,
+    clientTurnId,
+    ...cmoRecoveryTurn(
+      {
+        threadId: randomUUID(),
+        userId: lane.userId,
+        stage: trigger.stage,
+        number: trigger.number,
+        stepStartId: `eval:${clientTurnId}`,
+        facts: trigger.facts,
+      },
+      trigger.earlierSubjects ?? [],
+    ),
+  });
+  return started.turnId;
+}
+
 /** Pure check for whether `version` lacks any playbook required by `readsSkills`. */
 export function versionLacksPlaybooks(
   readsSkills: readonly string[] | undefined,
@@ -292,6 +337,35 @@ export function versionLacksPlaybooks(
 }
 
 /** A case that reads a playbook the lane's Cuso version does not list. */
+/** A case that needs a skill the bot's version does not have. */
+export function missingScenarioRequirement(
+  scenario: Pick<SokoBotScenario, "needsSkill" | "needsCapability">,
+  version: SokoBotVersion,
+): string | null {
+  if (scenario.needsSkill && !version.skills.includes(scenario.needsSkill))
+    return `Needs a version with the ${scenario.needsSkill} skill`;
+  if (
+    scenario.needsCapability &&
+    !applyVersionCapabilities(version, SOKO_BOT_CAPABILITIES).includes(
+      scenario.needsCapability,
+    )
+  )
+    return `Needs a version with the ${scenario.needsCapability} tool`;
+  return null;
+}
+
+async function missingLaneRequirement(
+  scenario: SokoBotScenario,
+  sokoBotId: string,
+): Promise<string | null> {
+  if (!scenario.needsSkill && !scenario.needsCapability) return null;
+  const bot = await prisma.sokoBot.findUniqueOrThrow({
+    where: { id: sokoBotId },
+    select: { versionId: true },
+  });
+  return missingScenarioRequirement(scenario, getSokoBotVersion(bot.versionId));
+}
+
 async function lacksPlaybooks(
   scenario: SokoBotScenario,
   sokoBotId: string,
@@ -347,6 +421,8 @@ async function startScenario(
     }
   }
   if (await botIsBusy(sokoBotId)) return { kind: "busy" };
+  const missing = await missingLaneRequirement(scenario, sokoBotId);
+  if (missing) return { kind: "done", outcome: skipped(missing) };
   if (await lacksPlaybooks(scenario, sokoBotId))
     return {
       kind: "done",
@@ -356,12 +432,24 @@ async function startScenario(
           : `Needs a Soko Bot version with the playbooks (${SOKO_BOT_PLAYBOOKS_SKILL})`,
       ),
     };
+  if (dreamCaseNeedsRuleEvidence(scenario.id)) {
+    const { versionId } = await prisma.sokoBot.findUniqueOrThrow({
+      where: { id: sokoBotId },
+      select: { versionId: true },
+    });
+    if (!getSokoBotVersion(versionId).dreamChecks)
+      return {
+        kind: "done",
+        outcome: skipped("Needs a version whose dreams keep rule evidence"),
+      };
+  }
   let state: Record<string, unknown> = prepare
     ? await prepareCmoChatCase(lane, prepare)
     : {};
   if (bot === "soko-bot" && (context.firstOfSuite || scenario.setup))
     await resetEvalLaneForSokoBot(lane);
   if (scenario.setup?.xDms) await seedEvalXDms(lane, scenario.setup.xDms);
+  if (scenario.setup?.slack) await seedEvalSlack(lane, scenario.setup.slack);
   for (const schedule of scenario.setup?.schedules ?? [])
     await createSokoBotSchedule({
       network: "mainnet",
@@ -375,6 +463,7 @@ async function startScenario(
     await prepareSokoBotCompetitorCase(lane);
   if (bot === "soko-bot" && isSchedulesCase(scenario.id))
     await prepareSchedulesCase(lane, scenario.id);
+  if (isDreamCase(scenario.id)) await prepareDreamCase(lane, scenario.id);
   if (bot === "soko-bot" && isContextOnDemandCase(scenario.id))
     await prepareContextOnDemandCase(lane, scenario.id);
   if (bot === "soko-bot" && isA2aScenario(scenario))
@@ -388,18 +477,27 @@ async function startScenario(
     bot === "cuso"
       ? scenario.trigger?.kind === "follow_up"
         ? await startFollowUp(scenario.trigger, lane, clientTurnId)
-        : scenario.cusoRhythm
-          ? await startCusoRhythmTurn(lane, scenario.cusoRhythm)
-          : (
-              await sokoBotControlPlane.startTurn({
-                network: "mainnet",
-                userId: lane.userId,
-                workspaceId: lane.workspaceId,
-                sokoBotId,
-                clientTurnId,
-                message: scenario.prompt,
-              })
-            ).turnId
+        : scenario.trigger?.kind === "recovery_email"
+          ? await startRecoveryEmail(scenario.trigger, lane, clientTurnId)
+          : scenario.cusoRhythm
+            ? await startCusoRhythmTurn(lane, scenario.cusoRhythm)
+            : scenario.askedInRoomBy
+              ? await startCusoRoomMention(lane, {
+                  asker: scenario.askedInRoomBy,
+                  content: scenario.prompt,
+                  clientMessageId: clientTurnId,
+                  ...(scenario.viaEmail ? { viaEmail: true } : {}),
+                })
+              : (
+                  await sokoBotControlPlane.startTurn({
+                    network: "mainnet",
+                    userId: lane.userId,
+                    workspaceId: lane.workspaceId,
+                    sokoBotId,
+                    clientTurnId,
+                    message: scenario.prompt,
+                  })
+                ).turnId
       : await startLabScenarioTurn(
           scenario,
           {
@@ -805,10 +903,14 @@ export async function startEvalCase(
   lane: EvalLaneRecord,
   context: CaseContext,
 ): Promise<CaseStart> {
-  if (evalCase.requires === "mailbox")
+  if (evalCase.requires)
     return {
       kind: "done",
-      outcome: skipped("Needs a connected mailbox and calendar"),
+      outcome: skipped(
+        evalCase.requires === "mailbox"
+          ? "Needs a connected mailbox and calendar"
+          : "Meta ads are not offered",
+      ),
     };
   if (evalCase.kind === "scenario")
     return startScenario(

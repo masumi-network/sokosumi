@@ -3,7 +3,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// Fixed ids for the project picker (row 38h1).
+/// Fixed ids for the project picker.
 enum SelectionFixture {
   static let preview = "7d1f0c2a-0000-4000-8000-000000000007"
   static let books = "0b5e0e7a-0000-4000-8000-0000000000a1"

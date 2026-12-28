@@ -18,6 +18,8 @@ import {
   SokoBotScope,
   type SokoBotSkillBrowse,
   type SokoBotSkillSearchResult,
+  type SokoBotUncertainAction,
+  SokoBotUncertainActionOutcome,
   type StartSokoBotTurnResponse,
 } from "@sokosumi/core-client";
 import { avatarCodeSchema } from "@sokosumi/soko-bot";
@@ -382,6 +384,50 @@ export const resolveSokoBotDecisionAction = withSession<
   }
 });
 
+/** The MCP writes the caller's own bot sent that no server confirmed. */
+export const listMySokoBotUncertainActionsAction = withSession<
+  AuthenticatedRequest & { turnId?: unknown },
+  ActionResultDto<SokoBotUncertainAction[], ActionError>
+>(async ({ turnId }) => {
+  const parsed = z.string().uuid().optional().safeParse(turnId);
+  if (!parsed.success) return toActionResult(err(invalidInput()));
+  try {
+    return toActionResult(
+      ok(await sokoBotService.listUncertainActions(parsed.data)),
+    );
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+});
+
+interface ResolveUncertainActionParams extends AuthenticatedRequest {
+  actionId: unknown;
+  outcome: unknown;
+}
+
+const uncertainOutcomeSchema = z.enum(SokoBotUncertainActionOutcome);
+
+export const resolveMySokoBotUncertainActionAction = withSession<
+  ResolveUncertainActionParams,
+  ActionResultDto<SokoBotUncertainAction, ActionError>
+>(async ({ actionId, outcome }) => {
+  const parsedId = idSchema.safeParse(actionId);
+  const parsedOutcome = uncertainOutcomeSchema.safeParse(outcome);
+  if (!parsedId.success || !parsedOutcome.success)
+    return toActionResult(err(invalidInput()));
+  try {
+    return toActionResult(
+      ok(
+        await sokoBotService.resolveUncertainAction(parsedId.data, {
+          outcome: parsedOutcome.data,
+        }),
+      ),
+    );
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+});
+
 interface SetVersionParams extends AuthenticatedRequest {
   versionId: unknown;
 }
@@ -390,8 +436,14 @@ const proactiveSchema = z
   .object({
     paused: z.boolean().optional(),
     dailyLimit: z.number().int().min(1).max(200).optional(),
+    dailyCreditCap: z.number().int().min(10).max(100000).nullable().optional(),
     timezone: z.string().trim().min(1).max(64).optional(),
     mailAutoRead: z.boolean().optional(),
+    meetingPrepInBrief: z.boolean().optional(),
+    meetingGuestResearch: z.boolean().optional(),
+    meetingResearchCredits: z
+      .union([z.literal(20), z.literal(50), z.literal(100)])
+      .optional(),
   })
   .strict();
 

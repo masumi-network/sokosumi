@@ -41,7 +41,7 @@ export default async function CreateSokoBotVersionPage({
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-2">
+      <div className="w-full space-y-6 py-2">
         <header className="space-y-1">
           <Button asChild variant="ghost" size="sm" className="-ml-2">
             <Link href={ADMIN_SOKO_BOT_VERSIONS_ROUTE}>

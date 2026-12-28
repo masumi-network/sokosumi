@@ -16,5 +16,5 @@ export function useMarkdownEditorBlurTimeoutCleanup(
         clearTimeout(blurTimeoutRef.current);
       }
     };
-  }, []);
+  }, [blurTimeoutRef]);
 }

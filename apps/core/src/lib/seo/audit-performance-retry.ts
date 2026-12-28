@@ -1,6 +1,17 @@
 import type { NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.schema";
 
-import { auditPageDiscoveryComplete } from "@/schemas/seo-page-discovery.schema";
+import {
+  auditPageDiscoveryComplete,
+  type SeoPageDiscovery,
+} from "@/schemas/seo-page-discovery.schema";
+
+/** A complete stored discovery wins over an incomplete new one. */
+export function keptAuditPageDiscovery(
+  previous?: SeoPageDiscovery,
+  next?: SeoPageDiscovery,
+) {
+  return auditPageDiscoveryComplete(previous) ? previous : (next ?? previous);
+}
 
 /** A retry may recover individual Google reads. Never combine measurements for different page selections. */
 export function preserveAuditPerformance(
@@ -16,11 +27,10 @@ export function preserveAuditPerformance(
     return next;
   const auditPropertyTotals =
     previous.auditPropertyTotals ?? next.auditPropertyTotals;
-  const auditPageDiscovery = auditPageDiscoveryComplete(
+  const auditPageDiscovery = keptAuditPageDiscovery(
     previous.auditPageDiscovery,
-  )
-    ? previous.auditPageDiscovery
-    : (next.auditPageDiscovery ?? previous.auditPageDiscovery);
+    next.auditPageDiscovery,
+  );
   const property = {
     ...(auditPropertyTotals && { auditPropertyTotals }),
     ...(auditPageDiscovery && { auditPageDiscovery }),

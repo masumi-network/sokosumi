@@ -1,23 +1,21 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoChecklistDetails } from "./seo-audit-coverage";
+import { SeoDate } from "./seo-date";
 import { seoRunsDateCheck } from "./seo-runs-model";
-import { SEO_SEVERITY_MARK_CLASS, SeoDate, SeoSource } from "./seo-shared";
+import { SeoSource } from "./seo-shared";
 import { seoSummary } from "./seo-summary-model";
 
 /**
- * Says if a time is of the day the tests tile shows. A row under the tile repeats no date of that day.
+ * Says if a time is of the day the tests tile shows. A row that dates a check repeats no date of that day.
  * The day is the text of a date line, so two checks compare the way their dates read.
  */
 export function useSeoTileDay(workspace: ProjectSeoWorkspace) {
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
   const day = (value: Date | string | null | undefined) =>
     value ? format.dateTime(new Date(value), { dateStyle: "medium" }) : null;
   const tile = day(seoSummary(workspace).tests?.observedAt);
@@ -46,10 +44,7 @@ function Tile({
 }) {
   return (
     <div className="bg-background min-w-0 space-y-1 rounded-lg border p-2.5 sm:space-y-1.5 sm:p-3">
-      <dt
-        lang="en"
-        className="text-muted-foreground flex items-start justify-between gap-2 text-xs"
-      >
+      <dt className="text-muted-foreground flex items-start justify-between gap-2 text-xs">
         {label}
       </dt>
       <dd className="flex flex-col gap-1.5" data-testid={testId}>
@@ -85,8 +80,8 @@ function Tile({
 }
 
 /**
- * The page check as two numbers with their parts: issues and tests, on the Actions tab. The Agent tab names
- * its keyword numbers in the figures under its verdict.
+ * The checklist verdicts of the page check: the tests that ran and their parts, on the Pages sub tab of Advanced.
+ * The issue counts are on the Agent tab and in the Actions headline, so no tile repeats them here.
  */
 export function SeoSummaryTiles({
   workspace,
@@ -96,55 +91,26 @@ export function SeoSummaryTiles({
   /** The time the page shows: where the runs row names the day of the tests, the tile does not. */
   filters?: { from: string | null; to: string | null };
 }) {
-  const result = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const result = useTranslations("App.Seo");
+  const format = useFormatter();
   const summary = seoSummary(workspace);
-  const { issues, tests } = summary;
+  const { tests } = summary;
   const testsDated = !(
     tests &&
     filters &&
     seoRunsDateCheck(workspace, filters, tests.observationId)
   );
-  if (!issues && !tests) return null;
+  if (!tests) return null;
   const check =
     tests &&
     workspace.observations.find((row) => row.id === tests.observationId);
   const breakdown = check?.checklistBreakdown;
   return (
     <dl
-      className="stagger grid grid-cols-2 gap-2"
+      // One tile: it takes the width of the sections under it, not half of it beside an empty column.
+      className="stagger grid gap-2"
       data-testid="seo-summary-tiles"
     >
-      {issues ? (
-        <Tile
-          label={result("summary.issues")}
-          value={format.number(issues.total)}
-          testId="seo-summary-issues"
-        >
-          {/* No bar: the two counts under the number and the issue rows of the tab already show the split. */}
-          {issues.parts.length ? (
-            <ul className="flex flex-wrap gap-x-3 gap-y-0.5">
-              {issues.parts.map((part) => (
-                <li
-                  key={part.severity}
-                  className="inline-flex items-center gap-1.5"
-                >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "size-2 rounded-full",
-                      SEO_SEVERITY_MARK_CLASS[part.severity],
-                    )}
-                  />
-                  {result("summary.severityCount", part)}
-                </li>
-              ))}
-            </ul>
-          ) : issues.total === 0 ? (
-            result("summary.issuesNone")
-          ) : null}
-        </Tile>
-      ) : null}
       {tests ? (
         <Tile
           label={result("summary.tests")}
@@ -156,7 +122,6 @@ export function SeoSummaryTiles({
               ? result("summary.testsNoResult", { count: tests.undecided })
               : undefined
           }
-          // The issue count beside it is the message of the tab; this count asks for no action.
           quiet
           testId="seo-summary-tests"
         >
@@ -180,14 +145,14 @@ export function SeoSummaryTiles({
             {tests.undecided + tests.unavailable ? null : (
               <span>{result("summary.testsAll")}</span>
             )}
-            {/* The issues can come from older checks too; the tests are of this one. The date opens its results:
-                a page row of this check, under the tile, repeats no link to them. Where the runs row over the
+            {/* The issues can come from older checks too; the tests are of this one. The date opens its results.
+                Where the runs row over the
                 tabs names the day, the link names the results alone. */}
             {breakdown || check?.kind === "audit_full" ? (
               testsDated && (
                 <span>
                   {result("agent.lastCheckOn")}{" "}
-                  <SeoDate report day value={tests.observedAt} />
+                  <SeoDate day value={tests.observedAt} />
                 </span>
               )
             ) : testsDated ? (
@@ -200,7 +165,7 @@ export function SeoSummaryTiles({
                     observationId={tests.observationId}
                     workspace={workspace}
                   >
-                    <SeoDate report day value={tests.observedAt} />
+                    <SeoDate day value={tests.observedAt} />
                   </SeoSource>
                 </span>
               </span>

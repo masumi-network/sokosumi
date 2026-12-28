@@ -7,7 +7,7 @@ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
  * The Soko Bot writes that change Cuso himself, after `/soko-bots/{id}`:
- * archive and reactivate (the bare path), rename, version, memory, delete,
+ * archive and reactivate (the bare path), rename, avatar, version, memory, delete,
  * proactivity, board following and schedules. Turns, decisions and
  * integration completion stay open: members chat with him (ADR 0061) and CMO connects
  * his measurement through `/integrations/complete-auth`.
@@ -15,6 +15,7 @@ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const CUSO_WRITE_PATTERNS = [
   /^$/,
   /^\/name$/,
+  /^\/avatar-code$/,
   /^\/version$/,
   /^\/memory\/reset$/,
   /^\/permanent$/,

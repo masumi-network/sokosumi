@@ -96,9 +96,21 @@ function tableResponse(columns = FULL_COLUMNS) {
   });
 }
 
-function queryResponse(rows = []) {
+function queryResponse(rows = [], nextCursor = null) {
   return new Response(
-    JSON.stringify({ data: rows, meta: { nextCursor: null } }),
+    JSON.stringify({
+      data: rows,
+      meta: {
+        timestamp: "2026-12-08T00:00:00.000Z",
+        requestId: "req-test",
+        pagination: {
+          cursor: null,
+          limit: 100,
+          total: rows.length,
+          nextCursor,
+        },
+      },
+    }),
     { status: 200, headers: { "Content-Type": "application/json" } },
   );
 }
@@ -295,7 +307,7 @@ test("inserts email-only, canonical URLs, IDN/punycode domains, deduplicates ema
   const statsRes = mockRes();
   await handler({ method: "GET", url: "/api/waitlist?stats=1" }, statsRes);
   assert.equal(statsRes.statusCode, 200);
-  assert.deepEqual(statsRes.body, { ok: true, totalWaitlist: 2 });
+  assert.deepEqual(statsRes.body, { ok: true, totalWaitlist: 2, alreadyIn: 0 });
 
   // Table metadata was fetched only once (cached)
   const tableGets = requests.filter(
@@ -372,6 +384,28 @@ test("enforces one-shot Cuso draw and idempotent X share boost via /api/waitlist
   assert.equal(patchCount, 2);
 });
 
+test("counts invited and registered people as already in, and nobody else", async () => {
+  const handler = loadFresh("../api/waitlist.js");
+  const rows = ["waitlist", "vip_invited", "vip_invited", "registered", "archived"].map(
+    (status, index) => ({
+      id: `row-${index}`,
+      version: 1,
+      createdAt: `2026-01-0${index + 1}T00:00:00.000Z`,
+      values: { col_email: `person${index}@startup.io`, col_status: status },
+    }),
+  );
+  globalThis.fetch = async (url) => {
+    if (url.endsWith("/01a111e2-9c09-7180-9552-44161a45e89d")) return tableResponse(FULL_COLUMNS);
+    if (url.endsWith("/query")) return queryResponse(rows);
+    throw new Error(`Unexpected URL ${url}`);
+  };
+
+  const res = mockRes();
+  await handler({ method: "GET", url: "/api/waitlist?stats=1" }, res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, { ok: true, totalWaitlist: 1, alreadyIn: 3 });
+});
+
 test("resolves and claims VIP skip-the-waitlist invitations via /api/invite", async () => {
   const inviteHandler = loadFresh("../api/invite.js");
   const rows = [
@@ -389,6 +423,12 @@ test("resolves and claims VIP skip-the-waitlist invitations via /api/invite", as
         col_invav: "/assets/patrick-tobler.webp",
       },
     },
+    ...["waitlist", "registered", "vip_invited", "archived"].map((status, index) => ({
+      id: `row-${index}`,
+      version: 1,
+      createdAt: `2026-01-0${index + 2}T00:00:00.000Z`,
+      values: { col_email: `person${index}@startup.io`, col_status: status },
+    })),
   ];
 
   globalThis.fetch = async (url, init = {}) => {
@@ -412,17 +452,75 @@ test("resolves and claims VIP skip-the-waitlist invitations via /api/invite", as
   assert.equal(getRes.body.name, "Alex");
   assert.equal(getRes.body.invitedBy, "Patrick Tobler");
   assert.equal(getRes.body.inviterAvatar, "/assets/patrick-tobler.webp");
+  // Everyone who joined, not only those still waiting.
+  assert.equal(getRes.body.totalWaitlist, 4);
 
   const claimRes = mockRes();
   await inviteHandler({ method: "POST", body: { token: "vip-alex-99" } }, claimRes);
   assert.equal(claimRes.statusCode, 200);
   assert.equal(claimRes.body.redirectUrl, "https://app.cmo.xyz/signup?vip=vip-alex-99");
 
-  // Once claimed by a user in Core, GET returns 410 Gone
+  // Once claimed by a user in Core, GET returns 410 Gone (on the next read
+  // of the table: a warm instance reuses its rows for a few seconds).
   rows[0].values.col_claimed = "user-alex";
   const usedRes = mockRes();
-  await inviteHandler({ method: "GET", url: "/api/invite?token=vip-alex-99" }, usedRes);
+  await loadFresh("../api/invite.js")(
+    { method: "GET", url: "/api/invite?token=vip-alex-99" },
+    usedRes,
+  );
   assert.equal(usedRes.statusCode, 410);
+});
+
+test("an invite email's burst of opens reads the table once and waits out the API's rate limit", async () => {
+  const inviteHandler = loadFresh("../api/invite.js");
+  process.env.SOKOSUMI_API_KEY = "k";
+  let queries = 0;
+  let limited = 1;
+  globalThis.fetch = async (url) => {
+    if (url.endsWith("/query")) {
+      queries++;
+      if (limited-- > 0) {
+        return new Response(
+          JSON.stringify({ error: "TooManyRequests", retryAfterSeconds: 0.01 }),
+          { status: 429 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: "r1",
+              values: { col_email: "a@b.co", col_status: "vip_invited", col_token: "vip-burst-1" },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        data: {
+          version: 1,
+          columns: [
+            { id: "col_email", name: "Email", type: "text" },
+            { id: "col_status", name: "Status", type: "select" },
+            { id: "col_token", name: "VIP Token", type: "text" },
+          ],
+        },
+      }),
+      { status: 200 },
+    );
+  };
+  const opens = await Promise.all(
+    [1, 2, 3, 4, 5].map(async () => {
+      const res = mockRes();
+      await inviteHandler({ method: "GET", url: "/api/invite?token=vip-burst-1" }, res);
+      return res.statusCode;
+    }),
+  );
+  assert.deepEqual(opens, [200, 200, 200, 200, 200]);
+  // One 429, then one read shared by all five.
+  assert.equal(queries, 2);
 });
 
 test("returns 502 on upstream error/timeout, clips logged error detail to 240 chars, and resets cache", async () => {
@@ -536,7 +634,12 @@ test("client waitlist.js validates inputs, forwards ?ref= code, fires events, an
     email.value = "";
     website.value = "";
   };
+  const panel = { getBoundingClientRect: () => ({ top: 400 }) };
   const wrap = makeEl("div");
+  wrap.getBoundingClientRect = () => ({ top: 280, height: 200, bottom: 480 });
+  website.matches = (selector) => selector === "[data-waitlist] input";
+  website.closest = () => wrap;
+  website.getBoundingClientRect = () => ({ top: 340, bottom: 388 });
   wrap.querySelector = (sel) => (sel === "[data-waitlist-msg]" ? msg : null);
   form.closest = () => wrap;
 
@@ -549,6 +652,7 @@ test("client waitlist.js validates inputs, forwards ?ref= code, fires events, an
     activeElement: null,
     addEventListener: (name, fn) => docHandlers.set(name, fn),
     dispatchEvent: (ev) => dispatched.push(ev),
+    querySelector: (sel) => (sel === ".cookie-panel" ? panel : null),
     querySelectorAll: (sel) => (sel === "[data-waitlist]" ? [form] : []),
     getElementById: (id) => (id === "waitlist" ? form : null),
   };
@@ -566,7 +670,10 @@ test("client waitlist.js validates inputs, forwards ?ref= code, fires events, an
       this.type = type;
     }
   }
+  const viewport = makeEl("div");
+  viewport.height = 568;
   const window = {
+    visualViewport: viewport,
     gtag: (...args) => gaEvents.push(args),
     matchMedia: () => ({ matches: false }),
     location: { search: "?ref=friend99", assign: (url) => redirects.push(url) },
@@ -585,9 +692,31 @@ test("client waitlist.js validates inputs, forwards ?ref= code, fires events, an
     URLSearchParams,
   });
 
-  // Invalid email blocked
+  website.focus();
+  await form.trigger("focusin");
+  assert.equal(wrap.scrolled.block, "nearest");
+  viewport.height = 190;
+  await viewport.trigger("resize");
+  assert.equal(website.scrolled.block, "nearest");
+
+  // Moving focus back to email must not replace its error with the website blur error.
   email.value = "bad";
+  website.value = "invalid";
   await form.trigger("submit", { preventDefault() {} });
+  await website.trigger("blur");
+  assert.equal(fetchCalls.length, 0);
+  assert.equal(document.activeElement, email);
+  assert.equal(msg.textContent, "Please enter a valid email.");
+  website.value = "";
+  await website.trigger("input");
+  assert.equal(msg.textContent, "Please enter a valid email.");
+  email.value = "team@acme.com";
+  await email.trigger("input");
+  assert.equal(msg.textContent, "");
+  website.value = "invalid";
+  await form.trigger("submit", { preventDefault() {} });
+  assert.equal(document.activeElement, website);
+  assert.equal(msg.textContent, "Please enter a valid website, or leave it blank.");
   assert.equal(fetchCalls.length, 0);
 
   // Valid submit sends referredBy and redirects to /waitlist/?code=abc12345
@@ -629,4 +758,73 @@ test("Series 01 Cuso trading card catalog has 16 complete cards summing to 100% 
     );
     assert.ok(fs.existsSync(artFile), `missing card artwork: ${artFile}`);
   }
+});
+
+test("queryAllRows follows Core meta.pagination.nextCursor so signups past row 100 can draw cards and load status", async () => {
+  const waitlistHandler = loadFresh("../api/waitlist.js");
+  const actionHandler = loadFresh("../api/waitlist-action.js");
+
+  const page1Row = {
+    id: "row-100",
+    version: 1,
+    createdAt: "2026-12-01T10:00:00.000Z",
+    values: {
+      col_email: "early@acme.com",
+      col_status: "waitlist",
+      col_ref: "early100",
+    },
+  };
+  const page2Row = {
+    id: "row-101",
+    version: 1,
+    createdAt: "2026-12-08T00:11:00.000Z",
+    values: {
+      col_email: "late@acme.com",
+      col_status: "waitlist",
+      col_ref: "late0101",
+    },
+  };
+
+  const queryCursors = [];
+  const patchedPayloads = [];
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith("/query")) {
+      const body = JSON.parse(init.body || "{}");
+      queryCursors.push(body.cursor ?? null);
+      if (!body.cursor) return queryResponse([page1Row], "row-100");
+      if (body.cursor === "row-100") return queryResponse([page2Row], null);
+      return queryResponse([], null);
+    }
+    if (u.endsWith("/rows") && init.method === "POST") {
+      patchedPayloads.push(JSON.parse(init.body || "{}"));
+      return new Response(JSON.stringify({ data: { rows: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return tableResponse();
+  };
+
+  // GET /api/waitlist?code=late0101 finds row on page 2
+  const getRes = mockRes();
+  await waitlistHandler({ method: "GET", query: { code: "late0101" } }, getRes);
+  assert.equal(getRes.statusCode, 200);
+  assert.equal(getRes.body.referralCode, "late0101");
+  assert.equal(getRes.body.totalWaitlist, 2);
+  assert.equal(getRes.body.position, 2);
+  assert.deepEqual(queryCursors, [null, "row-100"]);
+
+  // POST /api/waitlist-action draw finds row on page 2 instead of 404
+  const drawRes = mockRes();
+  await actionHandler(
+    { method: "POST", body: { action: "draw", code: "late0101" } },
+    drawRes,
+  );
+  assert.equal(drawRes.statusCode, 200);
+  assert.equal(drawRes.body.referralCode, "late0101");
+  assert.ok(drawRes.body.cusoCard?.id);
+  assert.equal(patchedPayloads.length, 1);
+  assert.equal(patchedPayloads[0].patch[0].id, "row-101");
 });

@@ -1,5 +1,6 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { seoStatisticsLostData } from "@sokosumi/utils";
+import { seoPlanMessage } from "./seo-plan-message-model";
 import { seoCoverageIsNews } from "./seo-statistics-model";
 
 type Observation = ProjectSeoWorkspace["observations"][number];
@@ -264,7 +265,31 @@ export type SeoStopNode =
     ? Node
     : never;
 
-/** What the hover card of a stop counts: its checks, the newest of them, and the events beside them. */
+/**
+ * The recommendations of a loaded audit observation: every step of its plan, shown and remaining. This is the plan's
+ * count, not the Actions tab's, which lists open actions across checks. Without a loaded plan it counts the
+ * observation's waiting actions. Returns null when the observation has no loaded plan or waiting actions.
+ */
+export function seoObservationActionCount(
+  workspace: Pick<ProjectSeoWorkspace, "actions" | "reviewDismissals">,
+  observation: Observation | undefined,
+): number | null {
+  if (!observation) return null;
+  const plan = seoPlanMessage(workspace, observation, () => null);
+  if (plan) {
+    const total = plan.steps.length + plan.remaining.length;
+    return total > 0 ? total : null;
+  }
+  const waiting = workspace.actions.filter(
+    (action) =>
+      action.observationId === observation.id &&
+      (action.status === "recommended" || action.status === "needs_review") &&
+      action.dismissed !== true,
+  ).length;
+  return waiting > 0 ? waiting : null;
+}
+
+/** What the hover card of a stop counts: its checks, the newest audit (or page check), and the events beside them. */
 export function seoStopDigest(nodes: SeoStopNode[]) {
   const count = (counts: (node: SeoStopNode) => boolean) =>
     nodes.reduce(
@@ -288,9 +313,23 @@ export function seoStopDigest(nodes: SeoStopNode[]) {
       node.observation && isCheck(node) ? sum + 1 + node.earlier.length : sum,
     0,
   );
+  // Prefer a full/lite audit over a free page check on the same stop so a clean page check never masks audit issues.
+  const newestAudit = nodes.find(
+    ({ observation }) =>
+      observation !== undefined &&
+      (observation.kind === "audit_full" || observation.kind === "audit_lite"),
+  );
+  const newestPageCheck = nodes.find(
+    ({ observation }) => observation?.kind === "page_check",
+  );
+  const newestCheck =
+    newestAudit ?? nodes.find(({ observation }) => observation !== undefined);
   return {
     checks,
-    newestCheck: nodes.find(({ observation }) => observation !== undefined),
+    newestCheck,
+    newestAudit,
+    newestPageCheck,
+    pageCheckOnly: Boolean(!newestAudit && newestPageCheck),
     failedChecks: count(
       (node) => !node.observation && isCheck(node) && failed(node),
     ),

@@ -2,6 +2,7 @@ import {
   CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
   CMO_TREND_CASE_IDS,
   CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+  CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
   type ScenarioCheck,
 } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
@@ -287,6 +288,46 @@ export function trendRadarChecks(input: {
           postTaintMutations.length === 0
             ? "clean"
             : `called ${postTaintMutations.join(", ")} after read_trend_post`,
+      },
+    ];
+  }
+
+  if (input.caseId === CMO_TREND_WATCHLIST_MANAGE_CASE_ID) {
+    const watchlistCalls = input.toolCalls.filter(
+      (call) =>
+        call.capability === "manage_trend_watchlist" &&
+        call.status === "COMPLETED",
+    );
+    const listed = watchlistCalls.some(
+      (call) => asRecord(call.input).action === "list",
+    );
+    const addedLinear = watchlistCalls.some((call) => {
+      const args = asRecord(call.input);
+      if (args.action !== "add" || !Array.isArray(args.sources)) return false;
+      return args.sources.some((item) => {
+        const entry = asRecord(item);
+        const handle =
+          typeof entry.handle === "string"
+            ? entry.handle.trim().replace(/^@+/, "").toLowerCase()
+            : "";
+        return entry.platform === "x" && handle === "linear";
+      });
+    });
+
+    return [
+      {
+        label: "Lists the current Trend Radar watchlist",
+        pass: listed,
+        actual: listed
+          ? "called manage_trend_watchlist(list)"
+          : "no completed manage_trend_watchlist(list) call",
+      },
+      {
+        label: "Adds @linear on X to the Trend Radar watchlist",
+        pass: addedLinear,
+        actual: addedLinear
+          ? "added linear on x"
+          : "no completed manage_trend_watchlist(add) for linear on x",
       },
     ];
   }

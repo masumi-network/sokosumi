@@ -13,6 +13,7 @@ import {
   SEO_AUDIT_REQUEST_METADATA_KEYS,
   selectSeoRelatedPages,
   seoPageComparisonKey,
+  validateSeoSiteEvidence,
 } from "./related-page-selection";
 
 const seed = "https://example.test/start";
@@ -147,7 +148,45 @@ describe("related-page trust boundary", () => {
         selectSeoRelatedPages([seed], [forbidden], access),
       ).toThrow();
     }
-    expect(() => selectSeoRelatedPages([seed, alias], [], access)).toThrow();
+    // Owner-approved apex and www. seeds combine in one full audit, while foreign subdomains and mismatched ports stay rejected.
+    expect(selectSeoRelatedPages([seed, alias], [], access)).toEqual([
+      seed,
+      alias,
+    ]);
+    expect(() =>
+      selectSeoRelatedPages([seed, "https://shop.example.test/p"], [], access),
+    ).toThrow();
+    expect(() =>
+      selectSeoRelatedPages(
+        [seed, "https://www.example.test:444/p"],
+        [],
+        access,
+      ),
+    ).toThrow();
+    // Site evidence accepts both owner-approved apex and www. seed hosts without requiring a redirect or domain property.
+    expect(() =>
+      validateSeoSiteEvidence(
+        {
+          version: 1,
+          complete: true,
+          sampledPages: [seed, alias],
+          observations: [
+            {
+              sourceUrl: alias,
+              sourceKind: "link",
+              location: "content",
+              targetUrl: seed,
+            },
+          ],
+          responses: [
+            { pageUrl: seed, status: 200 },
+            { pageUrl: alias, status: 200 },
+          ],
+        },
+        [seed, alias],
+        undefined,
+      ),
+    ).not.toThrow();
   });
   it("rejects localhost and IP audit scopes before discovery", () => {
     expect(() =>
@@ -291,5 +330,21 @@ describe("related-page trust boundary", () => {
       ]),
     );
     expect(originalSeoAuditPacket({ ...base, ...decorated })).toEqual(base);
+  });
+
+  it("strips the Google Analytics grant so a granted audit still matches its Task packet", () => {
+    const packet = { version: 1, pageUrls: [seed] };
+    expect(
+      originalSeoAuditPacket({
+        ...packet,
+        analyticsAccess: {
+          propertyId: "properties/1",
+          connectionVersion: "a".repeat(64),
+        },
+      }),
+    ).toEqual(packet);
+    expect(SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS).toContain(
+      "analyticsAccess",
+    );
   });
 });

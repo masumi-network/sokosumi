@@ -19,7 +19,7 @@ private func authorize(_ scope: inout TypingScope, capability: String?, failed: 
   return scope.finishAuthorization(id, capability: capability, failed: failed)
 }
 
-/// Row 36a: the typing channel is attached only under a token that grants it (web `useRoomTyping`'s
+/// The typing channel is attached only under a token that grants it (web `useRoomTyping`'s
 /// `runSyncOnce` and its coalescing `sync`), and what it publishes is web's ephemeral message.
 struct GatedScopeTests {
   @Test func withoutAnOpenRoomNothingAuthorizes() {

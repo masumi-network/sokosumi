@@ -6,7 +6,7 @@ public extension WorkspaceState {
   @discardableResult
   func openRoomLink(roomId: String, messageId: String?) async throws -> MessageNavigationResult {
     guard rooms.contains(where: { $0.id == roomId }) else { return .unavailable }
-    // A link, a notification or a Threads row shows its room in place of the Threads view (row 24f1).
+    // A link, a notification or a Threads row shows its room in place of the Threads view.
     sidebar.showsThreadsView = false
     // An explicit target comes before the Unread divider.
     selectRoom(roomId, atUnreadDivider: messageId == nil)

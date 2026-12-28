@@ -1,75 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { useState, useTransition } from "react";
 
-import { StatusDisc } from "../status";
 import type { SkipSubscription, StartTopUp } from "../top-up";
 import { Refusal } from "./refusal";
-
-/**
- * An assumption Cuso made, sitting on the line it changes: the question, a
- * small Yes and a text alternative.
- */
-interface AssumptionChipProps {
-  question: string;
-  yes: { label?: string; pressed?: boolean; onClick: () => void };
-  other: { label?: string; pressed?: boolean; onClick: () => void };
-  /** A third answer. */
-  unsure?: { pressed?: boolean; onClick: () => void };
-  /** Below the chip: a note field after a No. */
-  children?: ReactNode;
-}
-
-export function AssumptionChip({
-  question,
-  yes,
-  other,
-  unsure,
-  children,
-}: AssumptionChipProps) {
-  return (
-    <div className="ob-chip">
-      <div className="ob-chip-row">
-        <StatusDisc
-          status={
-            yes.pressed || other.pressed || unsure?.pressed ? "ok" : "warn"
-          }
-        />
-        <p className="ob-chip-question">{question}</p>
-        <div className="ob-chip-actions">
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            aria-pressed={yes.pressed ?? false}
-            onClick={yes.onClick}
-          >
-            {yes.label ?? "Yes"}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            aria-pressed={other.pressed ?? false}
-            onClick={other.onClick}
-          >
-            {other.label ?? "No"}
-          </button>
-          {unsure ? (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              aria-pressed={unsure.pressed ?? false}
-              onClick={unsure.onClick}
-            >
-              Not sure
-            </button>
-          ) : null}
-        </div>
-      </div>
-      {children}
-    </div>
-  );
-}
 
 export type Answer = "yes" | "no" | "unsure";
 type AnswerSaver = (
@@ -132,6 +66,8 @@ interface QuestionCardProps {
   index: number;
   /** Whether each question has an answer, for the progress segments. */
   answered: boolean[];
+  /** Every question in the set: the card keeps the tallest one's height, so it does not jump between questions. */
+  sizeTo?: string[];
   onAnswer: (answer: Answer, note?: string) => Promise<void>;
   onSkip?: () => void;
 }
@@ -141,6 +77,7 @@ export function QuestionCard({
   question,
   index,
   answered,
+  sizeTo = [],
   onAnswer,
   onSkip,
 }: QuestionCardProps) {
@@ -183,7 +120,20 @@ export function QuestionCard({
         ))}
       </ol>
       <p className="ob-question-topic">{topic}</p>
-      <p className="ob-question-text">{question.question}</p>
+      <div className="ob-question-stack">
+        <p className="ob-question-text">{question.question}</p>
+        {sizeTo.map((text, at) => (
+          <span
+            // Fixed for the read, like the progress segments.
+            key={at}
+            className="ob-question-text ob-question-ghost"
+            // Drawn from the attribute: holds the height, but is no text to
+            // read, find or select.
+            data-text={text}
+            aria-hidden="true"
+          />
+        ))}
+      </div>
       <div className="ob-answers" role="group" aria-label="Your answer">
         {ANSWERS.map(({ value, label }) => (
           <button

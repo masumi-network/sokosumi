@@ -38,10 +38,7 @@ export function NewsletterTabs({
   return (
     <nav
       aria-label={ariaLabel}
-      className={cn(
-        SEGMENTED_TABS_LIST_CLASS_NAME,
-        "app-scrollbar h-9 w-fit min-w-0 max-w-full overflow-x-auto",
-      )}
+      className={cn(SEGMENTED_TABS_LIST_CLASS_NAME, "h-10 w-max md:h-8")}
     >
       {tabs.map((tab) => {
         const isActive = tab.id === activeId;

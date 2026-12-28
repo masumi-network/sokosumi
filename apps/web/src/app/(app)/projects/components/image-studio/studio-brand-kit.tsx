@@ -1,4 +1,5 @@
 import type {
+  DriveFileItem,
   SaveStudioBrandLook,
   StudioBrandCopy,
   StudioBrandKit,
@@ -13,14 +14,7 @@ import {
   resolveUserUploadContentType,
   STUDIO_LOGO_MIME_TYPES,
 } from "@sokosumi/utils";
-import {
-  ExternalLink,
-  Globe,
-  ImageIcon,
-  ImagePlus,
-  Palette,
-  Pipette,
-} from "lucide-react";
+import { ExternalLink, Globe, ImageIcon, Palette, Pipette } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -56,8 +50,12 @@ import {
   updateStudioBrandAssets,
   uploadStudioProjectLogo,
 } from "@/lib/actions/image-studio/brand-kit";
+import { StudioBrandImageSource } from "./studio-brand-image-source";
 import { StudioLogoPositionSelect } from "./studio-logo-position-select";
-import { StudioProductPhotoControl } from "./studio-product-photo";
+import {
+  MAX_PHOTO_MIB,
+  StudioProductPhotoControl,
+} from "./studio-product-photo";
 import {
   STUDIO_TOOLBAR_LABEL_CLASS,
   StudioToolbarTip,
@@ -108,11 +106,13 @@ function BrandKitSection({
  * users find it without hovering. The label is its accessible name.
  */
 function LogoTileButton({
+  disabled,
   icon,
   label,
   loading,
   onClick,
 }: {
+  disabled?: boolean;
   icon: ReactNode;
   label: string;
   loading?: boolean;
@@ -123,6 +123,7 @@ function LogoTileButton({
       <TooltipTrigger asChild>
         <Button
           aria-label={label}
+          disabled={disabled}
           loading={loading}
           onClick={onClick}
           size="icon"
@@ -186,13 +187,16 @@ export function StudioBrandKitDialog({
   >(null);
   const [assetUploading, setAssetUploading] = useState(false);
   const [assetPending, startAssetTransition] = useTransition();
-  const [failedAssetChange, setFailedAssetChange] =
-    useState<UpdateStudioBrandAssets | null>(null);
+  const [failedAssetChange, setFailedAssetChange] = useState<{
+    message: "assetError" | "assetRejected" | "fileUnavailable";
+    retry?: UpdateStudioBrandAssets;
+  } | null>(null);
   const [brandPending, startTransition] = useTransition();
   const [logoPending, startLogoTransition] = useTransition();
   const [websiteLogoPending, startWebsiteLogoTransition] = useTransition();
   const [websitePending, startWebsiteTransition] = useTransition();
   const [lookPending, startLookTransition] = useTransition();
+  // Save handlers return early on this, so their buttons must be disabled by it.
   const pending =
     assetUploading ||
     assetPending ||
@@ -213,6 +217,7 @@ export function StudioBrandKitDialog({
     | "logoPositionSaved"
     | "logoPositionError"
     | "logoUploadError"
+    | "fileUnavailable"
     | "logoFileInvalid"
     | "websiteLogoMissing"
     | "websiteLogoError"
@@ -321,21 +326,25 @@ export function StudioBrandKitDialog({
       setFailedAssetChange(null);
       try {
         const assets = await updateStudioBrandAssets({ projectId, change });
-        setKit((current) => current && { ...current, assets });
+        if ("error" in assets) setFailedAssetChange({ message: assets.error });
+        else setKit((current) => current && { ...current, assets });
       } catch {
-        setFailedAssetChange(change);
+        setFailedAssetChange({ message: "assetError", retry: change });
       }
     });
   }
 
-  function uploadLogo(file: File) {
+  function uploadLogo(source: File | DriveFileItem) {
     if (pending || !kit) return;
-    const type = resolveUserUploadContentType(file.name, file.type);
+    const mime = resolveUserUploadContentType(
+      source.name,
+      "pathname" in source ? (source.mimeType ?? "") : source.type,
+    );
     if (
-      !file.size ||
-      file.size > ENTITY_IMAGE_MAX_SIZE_BYTES ||
-      !type ||
-      !isStudioLogoMime(type)
+      !source.size ||
+      source.size > ENTITY_IMAGE_MAX_SIZE_BYTES ||
+      !mime ||
+      !isStudioLogoMime(mime)
     ) {
       setLogoMessage("logoFileInvalid");
       return;
@@ -343,8 +352,21 @@ export function StudioBrandKitDialog({
     startLogoTransition(async () => {
       setLogoMessage(null);
       try {
-        const { logo } = await uploadStudioProjectLogo({ projectId, file });
-        applyLogo(logo);
+        let result;
+        if ("pathname" in source) {
+          if (!source.resourceId) {
+            setLogoMessage("fileUnavailable");
+            return;
+          }
+          result = await uploadStudioProjectLogo({
+            projectId,
+            resourceId: source.resourceId,
+          });
+        } else {
+          result = await uploadStudioProjectLogo({ projectId, file: source });
+        }
+        if ("error" in result) setLogoMessage(result.error);
+        else applyLogo(result.logo);
       } catch {
         setLogoMessage("logoUploadError");
       }
@@ -587,7 +609,8 @@ export function StudioBrandKitDialog({
           {kit ? (
             <fieldset
               className="divide-border min-w-0 divide-y"
-              disabled={pending}
+              disabled={brandPending || assetPending}
+              aria-busy={pending || undefined}
             >
               <BrandKitSection title={t("BrandKit.logo")}>
                 <div className="flex items-start gap-4">
@@ -611,18 +634,29 @@ export function StudioBrandKitDialog({
                       </div>
                     )}
                     <div className="absolute inset-x-0 bottom-0 flex justify-center gap-1.5 p-1.5">
-                      <LogoTileButton
-                        icon={<ImagePlus aria-hidden />}
+                      <StudioBrandImageSource
+                        logo
                         label={t(
                           kit.logo
                             ? "BrandKit.replaceLogo"
                             : "BrandKit.uploadLogo",
                         )}
                         loading={logoPending}
-                        onClick={() => logoInput.current?.click()}
+                        onUpload={() => logoInput.current?.click()}
+                        onSelect={uploadLogo}
+                        disabledReason={(file) => {
+                          if (!file.resourceId)
+                            return t("BrandKit.fileUnavailable");
+                          if (
+                            !file.size ||
+                            file.size > ENTITY_IMAGE_MAX_SIZE_BYTES
+                          )
+                            return t("BrandKit.logoFileInvalid");
+                        }}
                       />
                       {websiteUrl && !logoCandidate ? (
                         <LogoTileButton
+                          disabled={pending}
                           icon={<Globe aria-hidden />}
                           label={t("BrandKit.findWebsiteLogo")}
                           loading={websiteLogoPending}
@@ -656,6 +690,7 @@ export function StudioBrandKitDialog({
                         {logoPositionChanged ? (
                           <>
                             <Button
+                              disabled={pending}
                               loading={logoPending}
                               onClick={saveLogoPosition}
                               size="sm"
@@ -688,6 +723,7 @@ export function StudioBrandKitDialog({
                     />
                     <div className="ml-auto flex flex-wrap gap-2">
                       <Button
+                        disabled={pending}
                         loading={websiteLogoPending}
                         onClick={approveWebsiteLogo}
                         size="sm"
@@ -726,6 +762,34 @@ export function StudioBrandKitDialog({
                       uploading={assetUploading}
                       onUploadingChange={setAssetUploading}
                       addLabel={t("BrandKit.addAsset")}
+                      renderAddButton={(onUpload) => (
+                        <StudioBrandImageSource
+                          label={t("BrandKit.addAsset")}
+                          loading={assetUploading}
+                          onUpload={onUpload}
+                          disabledReason={(file) => {
+                            if (!file.resourceId)
+                              return t("BrandKit.fileUnavailable");
+                            if (
+                              kit.assets?.some(
+                                (asset) => asset.id === file.resourceId,
+                              )
+                            )
+                              return t("BrandKit.alreadyAdded");
+                            if (
+                              !file.size ||
+                              file.size > MAX_PHOTO_MIB * 1024 * 1024
+                            )
+                              return t("BrandKit.brandFileTypes");
+                          }}
+                          onSelect={(file) => {
+                            if (file.resourceId)
+                              updateAssets({
+                                add: { id: file.resourceId, name: file.name },
+                              });
+                          }}
+                        />
+                      )}
                       onPhotoChange={(photo) => {
                         if (photo) updateAssets({ add: photo });
                       }}
@@ -765,16 +829,21 @@ export function StudioBrandKitDialog({
                 {failedAssetChange && (
                   <div className="flex flex-wrap items-center gap-2">
                     <span role="status" className="text-sm">
-                      {t("BrandKit.assetError")}
+                      {t(`BrandKit.${failedAssetChange.message}`)}
                     </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => updateAssets(failedAssetChange)}
-                    >
-                      {t("BrandKit.retryAsset")}
-                    </Button>
+                    {failedAssetChange.retry && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          failedAssetChange.retry &&
+                          updateAssets(failedAssetChange.retry)
+                        }
+                      >
+                        {t("BrandKit.retryAsset")}
+                      </Button>
+                    )}
                   </div>
                 )}
               </BrandKitSection>
@@ -813,7 +882,7 @@ export function StudioBrandKitDialog({
                     {!lookDraft && kit.hasCustomLook ? (
                       <Button
                         loading={lookPending}
-                        disabled={lookMessage === "lookConflict"}
+                        disabled={pending || lookMessage === "lookConflict"}
                         onClick={() => updateLook(null)}
                         size="sm"
                         type="button"
@@ -939,7 +1008,11 @@ export function StudioBrandKitDialog({
                     </div>
                     <div className="flex justify-end">
                       <Button
-                        disabled={invalidLook || lookMessage === "lookConflict"}
+                        disabled={
+                          pending ||
+                          invalidLook ||
+                          lookMessage === "lookConflict"
+                        }
                         loading={lookPending}
                         onClick={() => updateLook(look)}
                         size="sm"
@@ -985,6 +1058,7 @@ export function StudioBrandKitDialog({
                 action={
                   websiteUrl ? (
                     <Button
+                      disabled={pending}
                       loading={websitePending}
                       onClick={addWebsiteCopy}
                       size="sm"
@@ -1119,7 +1193,7 @@ export function StudioBrandKitDialog({
             <Button
               className="max-sm:flex-1"
               disabled={
-                pending ||
+                (pending && !brandPending) ||
                 !dirty ||
                 !copy.summary ||
                 !copy.tone ||

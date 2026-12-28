@@ -34,6 +34,13 @@
   color: var(--fg);
   background: var(--hover);
 }
+.legal-nav a:active {
+  background: var(--press);
+}
+.legal-nav a:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
 .legal-nav a[aria-current="page"] {
   color: var(--fg);
   font-weight: 600;

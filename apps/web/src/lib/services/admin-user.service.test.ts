@@ -27,7 +27,7 @@ describe("adminUserService", () => {
 
     const result = await adminUserService.searchUsers("ada");
 
-    expect(searchAdminUsersMock).toHaveBeenCalledWith("ada");
+    expect(searchAdminUsersMock).toHaveBeenCalledWith("ada", undefined);
     expect(result).toEqual([
       { id: "u1", name: "Ada", email: "ada@example.com" },
     ]);

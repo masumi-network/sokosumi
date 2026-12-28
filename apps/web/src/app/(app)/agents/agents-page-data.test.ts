@@ -6,6 +6,7 @@ const connectionMock = vi.fn(async () => undefined);
 const listCoworkersMock = vi.fn();
 const getAllCoreAgentsMock = vi.fn();
 const getRequestNetworkMock = vi.fn();
+const loadSokoBotsManagementMock = vi.fn();
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
@@ -19,16 +20,19 @@ vi.mock("@/lib/agents/core-loaders", () => ({
 vi.mock("@/lib/network/request-network.server", () => ({
   getRequestNetwork: () => getRequestNetworkMock(),
 }));
+vi.mock("@/app/soko-bots/managed-bots", () => ({
+  loadSokoBotsManagement: () => loadSokoBotsManagementMock(),
+}));
 
-const { loadAgentsCatalog, loadAgentsCoworkers } = await import(
-  "./agents-page-data"
-);
+const { loadAgentsBotManagement, loadAgentsCatalog, loadAgentsCoworkers } =
+  await import("./agents-page-data");
 
 describe("agents page data", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     listCoworkersMock.mockReset();
     getAllCoreAgentsMock.mockReset();
+    loadSokoBotsManagementMock.mockReset();
     getRequestNetworkMock.mockResolvedValue({ network: "mainnet" });
   });
 
@@ -100,5 +104,26 @@ describe("agents page data", () => {
 
     await expect(loadAgentsCoworkers()).rejects.toThrow("NEXT_REDIRECT");
     expect(connectionMock).not.toHaveBeenCalled();
+  });
+
+  it("loads Soko Bots management through private cache without deferring to connection", async () => {
+    const management = { team: null, bots: [{ id: "bot-1" }], projects: [] };
+    loadSokoBotsManagementMock.mockResolvedValue(management);
+
+    await expect(loadAgentsBotManagement()).resolves.toEqual(management);
+    expect(connectionMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a fresh Soko Bots management read after a cached failure", async () => {
+    loadSokoBotsManagementMock.mockRejectedValue(
+      new Error("Core answered 503"),
+    );
+
+    await expect(loadAgentsBotManagement()).resolves.toEqual({
+      team: null,
+      bots: [],
+      projects: null,
+    });
+    expect(connectionMock).toHaveBeenCalledOnce();
   });
 });

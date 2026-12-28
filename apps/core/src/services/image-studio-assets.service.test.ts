@@ -27,7 +27,11 @@ const {
 }));
 
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
-vi.mock("@vercel/blob", () => ({ get: getMock }));
+vi.mock("@vercel/blob", async (importOriginal) => ({
+  BlobNotFoundError: (await importOriginal<typeof import("@vercel/blob")>())
+    .BlobNotFoundError,
+  get: getMock,
+}));
 vi.mock("@/lib/image-studio/access", () => ({
   requireProjectAccess: requireProjectAccessMock,
   requireWorkspaceAccess: requireWorkspaceAccessMock,
@@ -48,12 +52,14 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
+import { BlobNotFoundError } from "@vercel/blob";
 import {
   listJobs,
   listRecentStudioProjects,
   listStudioBatchAssets,
   openAssetStream,
   readAssetBytes,
+  readStoredAssetBytes,
   toJobView,
 } from "@/services/image-studio-assets.service";
 
@@ -94,6 +100,29 @@ describe("image studio versions", () => {
       { status: 422 },
     );
     expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("reads a missing object as null and lets any other failure through", async () => {
+    getMock.mockResolvedValueOnce(null);
+    expect(await readStoredAssetBytes("job-piece.json")).toBeNull();
+    getMock.mockRejectedValueOnce(new BlobNotFoundError());
+    expect(await readStoredAssetBytes("job-piece.json")).toBeNull();
+    getMock.mockRejectedValueOnce(new Error("fetch failed"));
+    await expect(readStoredAssetBytes("job-piece.json")).rejects.toThrow(
+      "fetch failed",
+    );
+    getMock.mockResolvedValueOnce({
+      statusCode: 200,
+      stream: new Response("{}").body,
+    });
+    expect(await readStoredAssetBytes("job-piece.json")).toEqual(
+      new TextEncoder().encode("{}"),
+    );
+    // The strict read still refuses a missing object.
+    getMock.mockResolvedValueOnce(null);
+    await expect(readAssetBytes("job-piece.json")).rejects.toMatchObject({
+      status: 500,
+    });
   });
 
   it("streams bytes only after re-authorizing, and never exposes a storage path", async () => {

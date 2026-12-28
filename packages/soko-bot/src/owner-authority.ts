@@ -16,7 +16,6 @@ export const OWNER_AUTHORITY_ORIGINS = [
   "owner_ui",
   "system",
 ] as const;
-export type OwnerAuthorityOrigin = (typeof OWNER_AUTHORITY_ORIGINS)[number];
 
 export const OWNER_AUTHORITY_SCOPES = [
   "read_only",

@@ -1,5 +1,5 @@
-import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   MotionHighlight,
@@ -64,5 +64,47 @@ describe("MotionHighlight", () => {
         '[data-slot="motion-highlight"]',
       ),
     ).not.toBeNull();
+  });
+
+  it("invokes the child onClick handler only once per click", () => {
+    const onChildClick = vi.fn();
+    render(
+      <MotionHighlight controlledItems defaultValue="details">
+        <MotionHighlightItem value="details">
+          <button type="button" onClick={onChildClick}>
+            Details
+          </button>
+        </MotionHighlightItem>
+      </MotionHighlight>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(onChildClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates disabled from MotionHighlight to items", () => {
+    const onValueChange = vi.fn();
+    const { container } = render(
+      <MotionHighlight
+        controlledItems
+        disabled
+        defaultValue="details"
+        onValueChange={onValueChange}
+      >
+        <MotionHighlightItem value="details">
+          <button type="button">Details</button>
+        </MotionHighlightItem>
+        <MotionHighlightItem value="budget">
+          <button type="button">Budget</button>
+        </MotionHighlightItem>
+      </MotionHighlight>,
+    );
+
+    expect(activeItem(container, "budget")).toHaveAttribute(
+      "data-disabled",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Budget" }));
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 });

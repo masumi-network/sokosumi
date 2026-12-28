@@ -1,8 +1,14 @@
-import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import type {
+  CmoBrandMedia,
+  CmoOverview,
+  CmoSubscriptionPlan,
+} from "@sokosumi/core-client";
 
 import type { BrandSectionKey } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { AdActions } from "../ads";
+import type { SetChannelMode, SetPostingMode } from "../channel-review";
+import type { WatchActions } from "../competitor-watch";
 import type { StartTopUp } from "../top-up";
 import type { Answer } from "./questions";
 
@@ -29,6 +35,8 @@ export interface OnboardingResearchActions {
 /** Confirm and correct the Brand Brain. */
 export interface OnboardingBrandActions {
   approveBrandBrain: () => Promise<CmoOverview>;
+  /** On-demand brand research gallery when revisiting Brand after confirmation. */
+  loadBrandMedia?: () => Promise<CmoBrandMedia | null>;
   answerBrandQuestion: (answer: AnswerInput) => Promise<CmoOverview>;
   skipBrandQuestions: () => Promise<CmoOverview>;
   saveBrandBrain: (
@@ -39,6 +47,8 @@ export interface OnboardingBrandActions {
     section: BrandSectionKey,
     note: string,
   ) => Promise<string | null>;
+  /** Who Cuso watches: the owner adds and removes competitors on the Brand step. */
+  competitors: WatchActions;
 }
 
 /** Ask for, check, and approve the plan. */
@@ -51,17 +61,24 @@ export interface OnboardingPlanActions {
   /** The owner's own monthly ad budget; Cuso re-plans around it. */
   setAdBudget: (
     monthly: number,
-    currency: string,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   answerPlanQuestion: (answer: AnswerInput) => Promise<CmoOverview>;
   applyPlanAnswers: () => Promise<{
     overview: CmoOverview | null;
     error: string | null;
   }>;
+  /** Returns a public read-only link for sharing the current strategy. */
+  shareStrategy?: () => Promise<{
+    shareUrl: string | null;
+    error: string | null;
+  }>;
 }
 
 /** Connect accounts and leave hiring for the app. */
 export interface OnboardingConnectActions {
+  setChannelMode?: SetChannelMode;
+  /** Launch's choice: Cuso posts, or the owner posts the first week himself. */
+  setPostingMode?: SetPostingMode;
   /** Records that the founder launched, so the checkout or the chat opens next. */
   finishAccounts: () => Promise<never>;
   connectChannel: (
@@ -75,12 +92,11 @@ export interface OnboardingConnectActions {
   ) => Promise<{ url: string | null; error: string | null }>;
   connectMeasurement: (
     provider: CmoOverview["measurement"][number]["provider"],
-    from: "launch",
+    from: "research" | "launch",
+    alsoSearchConsole?: boolean,
+    audit?: "both" | "search_console",
   ) => Promise<{ url: string | null; error: string | null }>;
   connectAds: AdActions["connectAds"];
-  /** The owner's photo for talking videos, base64 JPEG, with their consent. */
-  setPresenter: (photo: string) => Promise<{ error: string | null }>;
-  clearPresenter: () => Promise<{ error: string | null }>;
 }
 
 /** Pay for a CMO plan, the last step of hiring. */
@@ -138,6 +154,7 @@ export function inertOnboardingActions(
     approveStrategy: same,
     setAdBudget: result,
     approveBrandBrain: same,
+    loadBrandMedia: async () => null,
     answerBrandQuestion: same,
     skipBrandQuestions: same,
     saveBrandBrain: same,
@@ -148,12 +165,16 @@ export function inertOnboardingActions(
     connectChannel: unavailable,
     connectMeasurement: unavailable,
     connectAds: unavailable,
-    setPresenter: async () => ({ error: null }),
-    clearPresenter: async () => ({ error: null }),
     startPlanCheckout: unavailable,
     startOver: async () => null,
     startTopUp: unavailable,
     skipSubscription: async () => ({ error: null }),
     signOut: async () => {},
+    competitors: {
+      loadCompetitors: async () => null,
+      addCompetitor: async () => ({ competitors: null, error: null }),
+      updateCompetitor: async () => ({ competitors: null, error: null }),
+      removeCompetitor: async () => ({ competitors: null, error: null }),
+    },
   };
 }

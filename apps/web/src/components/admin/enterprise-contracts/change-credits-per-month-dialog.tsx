@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { MIN_CREDITS_PER_MONTH } from "@/components/admin/enterprise-contracts/contract-form";
@@ -32,22 +32,37 @@ export function ChangeCreditsPerMonthDialog({
   const t = useTranslations("App.Admin.EnterpriseContracts.ChangeCredits");
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState(creditsPerMonth);
+  const [value, setValue] = useState(() => String(creditsPerMonth));
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   function handleOpenChange(nextOpen: boolean) {
-    if (isSubmitting) return;
-    if (nextOpen) setValue(creditsPerMonth);
+    if (submittingRef.current || isSubmitting) return;
+    if (nextOpen) setValue(String(creditsPerMonth));
     setOpen(nextOpen);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current || isSubmitting) return;
+
+    const trimmed = value.trim();
+    const parsed = Number(trimmed);
+    if (
+      !trimmed ||
+      !Number.isInteger(parsed) ||
+      parsed < MIN_CREDITS_PER_MONTH
+    ) {
+      toast.error(t("min", { min: MIN_CREDITS_PER_MONTH }));
+      return;
+    }
+
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const result = await updateEnterpriseContractAction({
         id: contractId,
-        body: { creditsPerMonth: value },
+        body: { creditsPerMonth: parsed },
       });
       if (!result.ok) {
         toast.error(result.error.message ?? t("error"));
@@ -60,6 +75,7 @@ export function ChangeCreditsPerMonthDialog({
     } catch {
       toast.error(t("error"));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -83,9 +99,7 @@ export function ChangeCreditsPerMonthDialog({
               min={MIN_CREDITS_PER_MONTH}
               step={1}
               value={value}
-              onChange={(event) =>
-                setValue(Number(event.target.value) || MIN_CREDITS_PER_MONTH)
-              }
+              onChange={(event) => setValue(event.target.value)}
               required
               disabled={isSubmitting}
             />
@@ -102,7 +116,7 @@ export function ChangeCreditsPerMonthDialog({
             >
               {t("cancel")}
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" loading={isSubmitting}>
               {t("submit")}
             </Button>
           </DialogFooter>

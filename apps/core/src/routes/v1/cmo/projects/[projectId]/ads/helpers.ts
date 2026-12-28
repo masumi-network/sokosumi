@@ -1,22 +1,31 @@
 import { z } from "@hono/zod-openapi";
 
+import { ZernioApiError, ZernioJobFailedError } from "@/clients/zernio.client";
+import { badGateway } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { AD_RANGES, type AdRange } from "@/lib/ads/campaigns";
-import { requireOverview, rethrow } from "@/routes/v1/cmo/helpers";
+import {
+  type OverviewViewerOptions,
+  requireOverview,
+  rethrow,
+} from "@/routes/v1/cmo/helpers";
 import { mapAdsServiceError } from "@/routes/v1/projects/[id]/ads/route-helpers";
 import { cmoOverviewSchema } from "@/schemas/cmo.schema";
 import {
   adCampaignSchema,
   availableAdAccountSchema,
 } from "@/schemas/project-ad-account.schema";
+import { weeklyReviewSchema } from "@/services/cmo-ad-tuning.service";
 import {
   chooseCmoAdAccount,
   connectCmoAds,
+  createCmoMetaCampaign,
   finalizeCmoAds,
   launchCmoSearchAd,
   listCmoAdCampaigns,
   listCmoAdChoices,
   setCmoAdCampaignStatus,
+  setCmoMetaAdBudget,
 } from "@/services/cmo-ads.service";
 import {
   CmoConflictError,
@@ -26,7 +35,7 @@ import {
 } from "@/services/cmo-cuso.service";
 
 /** CMO's refusals as CMO's routes answer them; provider failures as Ads does. */
-function rethrowAds(error: unknown): never {
+export function rethrowAds(error: unknown): never {
   if (
     error instanceof CmoNotFoundError ||
     error instanceof CmoConflictError ||
@@ -34,10 +43,19 @@ function rethrowAds(error: unknown): never {
   ) {
     rethrow(error);
   }
+  if (
+    error instanceof ZernioApiError ||
+    error instanceof ZernioJobFailedError ||
+    error instanceof z.ZodError
+  ) {
+    throw badGateway(
+      "Google Ads could not confirm the change. Check status before trying again.",
+    );
+  }
   mapAdsServiceError(error);
 }
 
-const errors = {
+export const errors = {
   401: jsonErrorResponse("Unauthorized"),
   403: jsonErrorResponse("Not an owner or admin"),
   404: jsonErrorResponse("Cuso is not hired, or the ad is unknown"),
@@ -50,9 +68,9 @@ export const connectConfig = {
   method: "post" as const,
   tags: ["CMO"],
   description:
-    "Starts connecting the owner's Google Ads or Meta Ads account to Cuso's Project; the owner comes back to returnUrl on CMO.xyz.",
+    "Starts connecting the owner's Meta Ads account to Cuso's Project; the owner comes back to returnUrl on CMO.xyz.",
   request: {
-    params: z.object({ provider: z.enum(["google_ads", "meta_ads"]) }),
+    params: z.object({ provider: z.enum(["meta_ads"]) }),
     body: {
       content: {
         "application/json": {
@@ -157,8 +175,17 @@ export const campaignsConfig = {
                 name: z.string(),
                 provider: z.string(),
                 currency: z.string(),
+                monthlyBudget: z.number().optional().openapi({
+                  description:
+                    "Meta only: what the owner lets CMO spend a month in this account, in its currency.",
+                }),
               }),
-              campaigns: z.array(adCampaignSchema),
+              campaigns: z.array(
+                adCampaignSchema.extend({
+                  reviewStatus: z.string().nullable().optional(),
+                  endDate: z.string().nullable().optional(),
+                }),
+              ),
               failed: z.boolean(),
             }),
           ),
@@ -190,6 +217,35 @@ export const launchConfig = {
   },
 };
 
+export const createMetaConfig = {
+  method: "post" as const,
+  tags: ["CMO"],
+  description:
+    "Creates a paused traffic campaign, audience, creative and ad from the reviewed draft. Only a separate owner launch can start spending.",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z
+            .object({
+              entryId: z.string().trim().min(1),
+              pageId: z.string().regex(/^\d+$/),
+              revision: z.string().length(64),
+              dailyBudget: z.number().positive(),
+            })
+            .strict(),
+        },
+      },
+    },
+  },
+  responses: {
+    200: jsonSuccessResponse(cmoOverviewSchema, "Paused Meta campaign created"),
+    422: jsonErrorResponse("Unprocessable Entity"),
+    ...errors,
+  },
+};
+
 export const statusConfig = {
   method: "post" as const,
   tags: ["CMO"],
@@ -214,6 +270,33 @@ export const statusConfig = {
   },
 };
 
+export const metaBudgetConfig = {
+  method: "post" as const,
+  tags: ["CMO"],
+  description:
+    "Sets the monthly budget of the owner's own Meta ad account, in its currency. The owner pays Meta directly; this is apart from the managed (USD) ad budget. Zero stops CMO from starting Meta ads.",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z
+            .object({
+              accountId: z.string().uuid(),
+              monthly: z.number().min(0).max(10_000_000).multipleOf(0.01),
+            })
+            .strict(),
+        },
+      },
+    },
+  },
+  responses: {
+    200: jsonSuccessResponse(cmoOverviewSchema, "Budget set"),
+    422: jsonErrorResponse("Unprocessable Entity"),
+    ...errors,
+  },
+};
+
 /** Each ad route acts on the Cuso a CMO call names. */
 export const adsActions = {
   connect: (
@@ -233,16 +316,42 @@ export const adsActions = {
   choose: async (
     target: CusoTarget,
     body: { adConnectionId: string; externalAccountId: string },
+    options?: OverviewViewerOptions,
   ) => {
     await chooseCmoAdAccount({ ...target, ...body }).catch(rethrowAds);
-    return requireOverview(target);
+    return requireOverview(target, options);
   },
   campaigns: async (target: CusoTarget, range: AdRange) => ({
     accounts: await listCmoAdCampaigns({ ...target, range }).catch(rethrowAds),
   }),
-  launch: async (target: CusoTarget, entryId: string) => {
+  launch: async (
+    target: CusoTarget,
+    entryId: string,
+    options?: OverviewViewerOptions,
+  ) => {
     await launchCmoSearchAd({ ...target, entryId }).catch(rethrowAds);
-    return requireOverview(target);
+    return requireOverview(target, options);
+  },
+  createMeta: async (
+    target: CusoTarget,
+    body: {
+      pageId: string;
+      revision: string;
+      dailyBudget: number;
+      entryId: string;
+    },
+    options?: OverviewViewerOptions,
+  ) => {
+    await createCmoMetaCampaign({ ...target, ...body }).catch(rethrowAds);
+    return requireOverview(target, options);
+  },
+  metaBudget: async (
+    target: CusoTarget,
+    body: { accountId: string; monthly: number },
+    options?: OverviewViewerOptions,
+  ) => {
+    await setCmoMetaAdBudget({ ...target, ...body }).catch(rethrowAds);
+    return requireOverview(target, options);
   },
   status: async (
     target: CusoTarget,
@@ -251,8 +360,24 @@ export const adsActions = {
       campaignId: string;
       status: "ACTIVE" | "PAUSED";
     },
+    options?: OverviewViewerOptions,
   ) => {
     await setCmoAdCampaignStatus({ ...target, ...body }).catch(rethrowAds);
-    return requireOverview(target);
+    return requireOverview(target, options);
   },
 };
+
+export const adReviewsResult = z
+  .object({
+    reviews: z.array(
+      weeklyReviewSchema.omit({ decisions: true }).extend({
+        decisions: z.array(
+          z.object({
+            index: z.number(),
+            decision: z.enum(["apply", "dismiss"]),
+          }),
+        ),
+      }),
+    ),
+  })
+  .openapi("CmoAdReviews");

@@ -77,7 +77,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       await clearDismissedCmoChannel(projectId, connection.provider).catch(
         () => undefined,
       );
-      kickCmoProduction(sokoBotId);
+      await kickCmoProduction(sokoBotId);
       return created(c, { state: "connected" as const, choices: [] });
     } catch (error) {
       if (error instanceof SocialAccountChoiceRequiredError) {

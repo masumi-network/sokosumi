@@ -94,7 +94,8 @@
     "src/services/competitor-check-spend.base.json"
   ],
   "src/services/seo-chat-spend.postgres.test.ts": [
-    "src/services/seo-chat-spend.base.json"
+    "src/services/seo-chat-spend.base.json",
+    "src/services/seo-chat-spend-split.base.json"
   ],
   "src/services/soko-bot-network-reads.postgres.test.ts": [
     "src/services/soko-bot-network-reads.base.json"

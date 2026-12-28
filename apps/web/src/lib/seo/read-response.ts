@@ -3,16 +3,12 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { SEO_AUDIT_LIST_PAGE_MAX } from "@/app/seo/components/seo-audit-status";
-import { canImportSeoTask } from "@/app/seo/seo-import-model";
 import { seoFilterQuerySchema } from "@/app/seo/seo-query";
 import {
   coreSessionUnavailableJson,
   readRouteSession,
 } from "@/lib/auth/route-session";
-import {
-  CoreApiRequestError,
-  coreClientNoRedirect,
-} from "@/lib/clients/core.client";
+import { CoreApiRequestError } from "@/lib/clients/core.client";
 import {
   SEO_ORGANIZATION_HEADER,
   SEO_VIEWER_HEADER,
@@ -21,13 +17,6 @@ import {
 } from "@/lib/seo/owner";
 import { seoServiceNoRedirect } from "@/lib/services/seo.service";
 import { seoBriefService } from "@/lib/services/seo-brief.service";
-
-const CANDIDATE_PAGE_SIZE = 30;
-const importsQuerySchema = z.object({
-  taskId: z.string().min(1).max(128).optional(),
-  q: z.string().max(200).optional(),
-  cursor: z.string().max(200).optional(),
-});
 
 /** Client context only rejects stale requests; the authenticated session still grants all access. */
 export function requireMatchingSeoViewer(
@@ -134,37 +123,5 @@ export function readSeoBriefSuggestionResponse(
       .uuid()
       .parse(new URL(request.url).searchParams.get("pageId"));
     return seoBriefService.suggestAction(owner, pageId);
-  });
-}
-
-export function readSeoImportsResponse(request: Request, owner: SeoOwner) {
-  return readSeoResponse(request, owner, async (userId) => {
-    const query = importsQuerySchema.parse(
-      Object.fromEntries(new URL(request.url).searchParams),
-    );
-    // Check selected Project authority before returning any import candidates.
-    // Native audits perform the same authority check against their own workspace owner.
-    const workspace = await seoServiceNoRedirect.getWorkspace(owner);
-    if (query.taskId) {
-      const { data: task } = await coreClientNoRedirect.getTaskById(
-        query.taskId,
-      );
-      if (!canImportSeoTask(task, workspace.projectId, userId))
-        throw new CoreApiRequestError("Task unavailable", { status: 404 });
-      return { task };
-    }
-    const page = await coreClientNoRedirect.getTasks({
-      scope: "owned",
-      visibility: "PUBLIC",
-      status: ["COMPLETED"],
-      limit: CANDIDATE_PAGE_SIZE,
-      ...query,
-    });
-    return {
-      tasks: page.data.filter((task) =>
-        canImportSeoTask(task, workspace.projectId, userId),
-      ),
-      nextCursor: page.meta?.pagination?.nextCursor ?? null,
-    };
   });
 }

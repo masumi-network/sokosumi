@@ -16,8 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { copyTextWithToast } from "@/hooks/effects/use-clipboard";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
+import { copyTextWithToast } from "@/hooks/use-clipboard";
 
 import { shareProjectAction, stopProjectShareAction } from "../actions";
 import { type ShareLink, toShareLink } from "./project-share-link";

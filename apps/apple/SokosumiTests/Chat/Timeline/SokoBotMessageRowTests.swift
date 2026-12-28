@@ -10,7 +10,7 @@
   import Testing
 
   /// Soko Bot rows in the transcript: the settled reply's footer (approvals and
-  /// Tasks; the rating is in the hover toolbar, row 38b) and the assistant-to-assistant hop badge.
+  /// Tasks; the rating is in the hover toolbar) and the assistant-to-assistant hop badge.
   @MainActor struct SokoBotMessageRowTests {
     private func botMessage(id: String, content: String, metadata: [String: any Sendable]) throws -> Components.Schemas.ChatRoomMessage {
       try .init(
@@ -72,7 +72,7 @@
       ])
       #expect(SokoBotChainMetadata(message: hop) == .init(depth: 2, maxDepth: 3, roomMessagesThisHour: 4, roomMessagesPerHour: 20))
       #expect(SokoBotTurnMetadata(message: hop) == nil)
-      // A shell without its answer stays in the transcript and draws its live Thinking (web #5617, row 38d).
+      // A shell without its answer stays in the transcript and draws its live Thinking (web #5617).
       let shell = try botMessage(id: "shell", content: "", metadata: ["streaming": true, "mention_id": "mention_1", "soko_bot": ["turn_id": "turn_1"] as [String: String]])
       #expect(shouldKeepPersistedMessage(shell))
       #expect(displayedTranscript(messages: [shell, settled], shells: []).map(\.id) == ["shell", "settled"])

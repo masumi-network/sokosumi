@@ -1,7 +1,4 @@
-import type {
-  TrendPlatform as PrismaTrendPlatform,
-  TrendSourceRole as PrismaTrendSourceRole,
-} from "@sokosumi/database";
+import type { TrendPlatform as PrismaTrendPlatform } from "@sokosumi/database";
 import {
   type CmoGtmModel,
   type StoredBrandBrainBody,
@@ -201,5 +198,3 @@ export function selectMatchingNicheKeysForBrandText(
     .filter((entry) => entry.score === top.score)
     .map((entry) => entry.nicheKey);
 }
-
-export type TrendSourceRoleValue = PrismaTrendSourceRole;

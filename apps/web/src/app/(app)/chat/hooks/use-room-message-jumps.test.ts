@@ -5,12 +5,13 @@ import {
   listRoomMessagesAction,
   listThreadMessagesAction,
 } from "@/app/chat/actions";
+import {
+  readThenMerge,
+  TRANSCRIPT_SNAPSHOT_RETRIES,
+} from "@/app/chat/utils/room-transcript-cache";
 import { ROOM_HISTORY_WINDOW_LIMIT } from "@/app/chat/utils/room-transcript-ranges";
 
-import {
-  TRANSCRIPT_SNAPSHOT_RETRIES,
-  useRoomMessageJumps,
-} from "./use-room-message-jumps";
+import { useRoomMessageJumps } from "./use-room-message-jumps";
 
 vi.mock("@/app/chat/actions", () => ({
   getRoomThreadAction: vi.fn(),
@@ -28,6 +29,7 @@ type Params = Parameters<typeof useRoomMessageJumps>[0];
 function params(): Params {
   return {
     roomId: "room-1",
+    readThenMerge,
     topLevelRoomMessages: [],
     threadParentMessage: null,
     isStillSelectedRoom: vi.fn(() => true),
@@ -130,15 +132,16 @@ describe("useRoomMessageJumps", () => {
       messages: [{ ...message(), content: "edited" }],
       nextCursor: "older",
     };
+    let revision = 0;
     vi.mocked(listRoomMessagesAction)
-      .mockResolvedValueOnce({ ok: true, value: stale })
+      .mockImplementationOnce(async () => {
+        revision += 1;
+        return { ok: true, value: stale };
+      })
       .mockResolvedValueOnce({ ok: true, value: fresh });
     landOnRoomMessage.mockReturnValueOnce(false).mockReturnValueOnce(true);
     const options = params();
-    options.captureSnapshot = vi
-      .fn()
-      .mockReturnValueOnce(() => false)
-      .mockReturnValueOnce(() => true);
+    options.readThenMerge = (request) => readThenMerge(request, () => revision);
     const { result } = renderHook(() => useRoomMessageJumps(options));
     await expect(result.current.handleJumpToMessage("message-1")).resolves.toBe(
       true,
@@ -148,12 +151,16 @@ describe("useRoomMessageJumps", () => {
   });
 
   it("stops retrying an explicit target after a bounded number of stale snapshots", async () => {
-    vi.mocked(listRoomMessagesAction).mockResolvedValue({
-      ok: true,
-      value: { messages: [message()], nextCursor: "older" },
+    let revision = 0;
+    vi.mocked(listRoomMessagesAction).mockImplementation(async () => {
+      revision += 1;
+      return {
+        ok: true,
+        value: { messages: [message()], nextCursor: "older" },
+      };
     });
     const options = params();
-    options.captureSnapshot = vi.fn(() => () => false);
+    options.readThenMerge = (request) => readThenMerge(request, () => revision);
     const { result } = renderHook(() => useRoomMessageJumps(options));
     await expect(result.current.handleJumpToMessage("message-1")).resolves.toBe(
       false,

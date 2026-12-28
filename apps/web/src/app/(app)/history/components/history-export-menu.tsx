@@ -14,6 +14,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { POPOVER_ROW_CLASS } from "@/components/ui/popover-row-classes";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { PREPROD } from "@/lib/network/network-choice";
 import { cn } from "@/lib/utils";
 import {
   buildExportHref,
@@ -30,6 +32,9 @@ import {
  */
 export function HistoryExportMenu({ filters }: { filters: HistoryFilters }) {
   const t = useTranslations("App.TransactionHistory.Export");
+  const network = useCoreNetwork();
+  const hrefFor = (range: ExportRange) =>
+    buildExportHref(range, filters, network === PREPROD ? network : undefined);
   const titleId = useId();
   const [custom, setCustom] = useState<ExportRange>({ from: "", to: "" });
   const now = new Date();
@@ -44,9 +49,15 @@ export function HistoryExportMenu({ filters }: { filters: HistoryFilters }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm">
+        {/* On a phone it is an icon, like Filters beside it, so the search
+            keeps room for its placeholder; both are 40px tap targets there. */}
+        <Button
+          variant="outline"
+          size="sm"
+          className="max-sm:h-10 max-sm:min-w-10"
+        >
           <Download className="size-4" aria-hidden />
-          {t("button")}
+          <span className="max-sm:sr-only">{t("button")}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -66,7 +77,7 @@ export function HistoryExportMenu({ filters }: { filters: HistoryFilters }) {
               size="sm"
               className={cn(POPOVER_ROW_CLASS, "justify-start")}
             >
-              <a href={buildExportHref(preset.range, filters)} download>
+              <a href={hrefFor(preset.range)} download>
                 {preset.label}
               </a>
             </Button>
@@ -112,7 +123,7 @@ export function HistoryExportMenu({ filters }: { filters: HistoryFilters }) {
             className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
           >
             <a
-              href={customValid ? buildExportHref(custom, filters) : undefined}
+              href={customValid ? hrefFor(custom) : undefined}
               download
               aria-disabled={!customValid}
             >

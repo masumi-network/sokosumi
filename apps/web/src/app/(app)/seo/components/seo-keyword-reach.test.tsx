@@ -128,14 +128,14 @@ describe("SEO keyword reach sections", () => {
     const rivals = screen.getByTestId("seo-rival-keywords");
     expect(
       within(rivals).getByText(
-        "Keywords with a word of your topic (\u201cmacbook\u201d or \u201cbattery\u201d):",
+        "Keywords that include a term from your topic (\u201cmacbook\u201d or \u201cbattery\u201d)",
       ),
     ).toBeTruthy();
     expect(within(rivals).getByText("battery health mac")).toBeTruthy();
     // The other products' rows stay apart, under their count.
     expect(
       within(rivals).getByText(
-        "1 keyword has none of these words: other products of the site, or product names",
+        "1 keyword contains none of these terms. These searches may refer to other products or brand names.",
       ),
     ).toBeTruthy();
     expect(
@@ -161,14 +161,14 @@ describe("SEO keyword reach sections", () => {
     const rivals = screen.getByTestId("seo-rival-keywords");
     expect(
       within(rivals).getByText(
-        "No keyword has a word of your topic (\u201cbattery\u201d).",
+        "None of these keywords include a term from your topic (\u201cbattery\u201d).",
       ),
     ).toBeTruthy();
     expect(within(rivals).getByText("aldente")).toBeTruthy();
     // One topic word: the other rows' line names "this word", as the site report does (SEO bot B211).
     expect(
       within(rivals).getByText(
-        "1 keyword does not have this word: other products of the site, or product names",
+        "1 keyword doesn’t include this term. These searches may refer to other products or brand names.",
       ),
     ).toBeTruthy();
   });

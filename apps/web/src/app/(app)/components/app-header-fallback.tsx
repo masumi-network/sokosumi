@@ -11,11 +11,15 @@ import { SidebarToggle } from "./header/sidebar-toggle.client";
 
 interface AppHeaderFallbackProps {
   className?: string;
+  isPreprod?: boolean;
 }
 
-export function AppHeaderFallback({ className }: AppHeaderFallbackProps) {
+export function AppHeaderFallback({
+  className,
+  isPreprod = false,
+}: AppHeaderFallbackProps) {
   return (
-    <HeaderChrome className={className}>
+    <HeaderChrome className={className} isPreprod={isPreprod}>
       <div className="flex h-8 min-w-8 shrink-0 items-center justify-center md:hidden">
         <Suspense fallback={<HeaderLeadingBrandFallback />}>
           <HeaderLeadingControl />

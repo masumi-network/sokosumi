@@ -423,12 +423,15 @@ export async function driveList(options: {
   cursor?: string;
   limit?: number;
   mode?: "expanded" | "folded";
+  rooms?: readonly DriveRoomRef[];
+  abortSignal?: AbortSignal;
 }): Promise<DriveListResult> {
   const publicStore = publicDriveStore();
   const owner = driveOwnerOf(options.prefix);
   const privateStore = privateDriveStore();
   if (!owner || !privateStore) return listStore(publicStore, options);
-  const rooms = await driveRoomsOf(owner.sourceScope, owner.ownerId);
+  const rooms =
+    options.rooms ?? (await driveRoomsOf(owner.sourceScope, owner.ownerId));
   const relevant = rooms.filter(
     (room) =>
       `${room.folderPath}/`.startsWith(owner.path) ||
@@ -452,6 +455,7 @@ async function listStore(
     cursor?: string;
     limit?: number;
     mode?: "expanded" | "folded";
+    abortSignal?: AbortSignal;
   },
 ): Promise<DriveListResult> {
   const page = await list({
@@ -460,6 +464,7 @@ async function listStore(
     limit: options.limit,
     mode: options.mode,
     token: store.token,
+    abortSignal: options.abortSignal,
   });
   return {
     blobs: page.blobs.map((blob) => ({ ...blob, access: store.access })),
@@ -477,6 +482,7 @@ async function listChained(
     cursor?: string;
     limit?: number;
     mode?: "expanded" | "folded";
+    abortSignal?: AbortSignal;
   },
 ): Promise<DriveListResult> {
   const onPrivate = options.cursor?.startsWith(CHAIN_PRIVATE_PREFIX) ?? false;
@@ -515,6 +521,7 @@ async function listMerged(
     cursor?: string;
     limit?: number;
     mode?: "expanded" | "folded";
+    abortSignal?: AbortSignal;
   },
 ): Promise<DriveListResult> {
   const blobs = new Map<string, DriveListedBlob>();
@@ -527,6 +534,7 @@ async function listMerged(
         mode: options.mode,
         cursor,
         limit: 1_000,
+        abortSignal: options.abortSignal,
       });
       for (const blob of page.blobs)
         if (!blobs.has(blob.pathname)) blobs.set(blob.pathname, blob);

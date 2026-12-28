@@ -204,4 +204,44 @@ describe("OrganizationChatList Pinned section", () => {
       expect(rowLabels()).toEqual(["launch", "design", "general"]),
     );
   });
+
+  it("holds a dropped list read's retry until Core answers the reorder", async () => {
+    let landList: (value: ReturnType<typeof emptyListResult>) => void =
+      () => {};
+    listRoomsMock.mockReset();
+    listRoomsMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          landList = resolve;
+        }),
+    );
+    listRoomsMock.mockResolvedValue(emptyListResult(rooms));
+    let answerReorder: (value: { ok: true; value: [] }) => void = () => {};
+    reorderPinnedMock.mockReturnValue(
+      new Promise((resolve) => {
+        answerReorder = resolve;
+      }),
+    );
+    renderOrganizationChatList({ organizationId: "org-1", rooms });
+    await waitFor(() => expect(listRoomsMock).toHaveBeenCalledTimes(1));
+    await enterReorderMode();
+
+    handleOf("launch").focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(reorderPinnedMock).toHaveBeenCalledTimes(1);
+
+    // The read started before the reorder, so it lands dropped.
+    await act(async () => landList(emptyListResult(rooms)));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(listRoomsMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => answerReorder({ ok: true, value: [] }));
+    await waitFor(() => expect(listRoomsMock).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(listRoomsMock).toHaveBeenCalledTimes(2);
+  });
 });

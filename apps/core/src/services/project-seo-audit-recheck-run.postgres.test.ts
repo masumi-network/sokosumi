@@ -5,11 +5,14 @@
  *     pnpm --filter core test src/services/project-seo-audit-recheck-run.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
+import { seoFullAuditPrice } from "@sokosumi/utils";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-
 import { getEnv } from "@/config/env";
 import type { PublicSeoPayload } from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
+import { planExperiment } from "@/lib/seo/experiment";
+import { originalSeoAuditPacket } from "@/lib/seo/related-page-selection";
+import { listAdminSeoAlerts } from "./admin-seo-alerts";
 
 import { listAdminSeoImpactVerdicts } from "./admin-seo-impact";
 import { recheckSeoAudit } from "./project-seo-audit-recheck-run";
@@ -145,6 +148,102 @@ describe.skipIf(!enabled)("SEO audit recheck against PostgreSQL", () => {
     await prisma.organization.deleteMany({ where: { id: organizationId } });
   });
 
+  it("keeps a frozen assignment and one verified outcome across rechecks and traffic ramps", async () => {
+    const original = {
+      key: env.EXPERIMENT_ASSIGNMENT_KEY,
+      rollouts: env.EXPERIMENT_ROLLOUTS,
+    };
+    const test = randomUUID(),
+      indexId = randomUUID(),
+      taskId = randomUUID();
+    const settings = (epoch: number, candidateBps: number) =>
+      JSON.stringify({
+        "seo.full.plan.v1": {
+          test,
+          epoch,
+          candidateBps,
+          enrollmentBps: 10000,
+          candidate: "candidate",
+        },
+      });
+    try {
+      env.EXPERIMENT_ASSIGNMENT_KEY = randomUUID();
+      env.EXPERIMENT_ROLLOUTS = settings(1, 10000);
+      const packet = {
+        price: seoFullAuditPrice(),
+        requestId: indexId,
+        pageUrls: [PAGE],
+      };
+      const decision = await prisma.$transaction((tx) =>
+        planExperiment(tx, workspaceId, indexId, packet),
+      );
+      if (!decision) throw new Error("Missing test decision");
+      await prisma.projectSeoAnalysis.create({
+        data: {
+          id: indexId,
+          projectId,
+          taskId,
+          requestedBy: randomUUID(),
+          idempotencyKey: randomUUID(),
+          kind: "audit_full",
+          requestHash: randomUUID(),
+          pageIds: [],
+          createdAt: new Date("2020-01-01T00:00:00Z"),
+          request: {
+            ...decision.packet,
+            fullAuditBillingContext: { workspaceId },
+            experimentAssignment: decision.assignment,
+          },
+        },
+      });
+      env.EXPERIMENT_ROLLOUTS = settings(2, 0);
+      const repeat = await prisma.$transaction((tx) =>
+        planExperiment(tx, workspaceId, randomUUID(), packet),
+      );
+      expect(repeat?.assignment).toEqual(decision.assignment);
+
+      const first = await audit(new Date("2020-01-01T00:01:00Z"), "fired");
+      await prisma.projectSeoObservation.update({
+        where: { id: first.id },
+        data: {
+          sourceTaskId: taskId,
+          createdAt: new Date("2020-01-01T00:02:00Z"),
+        },
+      });
+      const next = await audit(new Date("2020-01-04T00:01:00Z"), "pass");
+      await recheckSeoAudit(next.id);
+      await recheckSeoAudit(next.id);
+      const stored = await prisma.projectSeoAnalysis.findUniqueOrThrow({
+        where: { id: indexId },
+      });
+      expect(originalSeoAuditPacket(stored.request)).toEqual(decision.packet);
+      expect(stored.request).toMatchObject({
+        experimentVerified: {
+          baseline: first.id,
+          check: next.id,
+          row: "title",
+        },
+      });
+      const report = await listAdminSeoAlerts({
+        period: "7",
+        page: 1,
+        view: "billing",
+      });
+      const cohort = report.experiments?.find((item) => item.test === test);
+      expect(cohort?.arms[1]).toMatchObject({
+        assigned: 1,
+        mature: 1,
+        verified: 1,
+        observed: 1,
+        p95Ms: 120000,
+        meanCostMicroUsd: null,
+      });
+    } finally {
+      env.EXPERIMENT_ASSIGNMENT_KEY = original.key;
+      env.EXPERIMENT_ROLLOUTS = original.rollouts;
+    }
+  });
+
   it("shows the audit observation dates for the rule that closed", async () => {
     await audit(BEFORE, "fired");
     const next = await audit(AFTER, "pass");
@@ -245,6 +344,95 @@ describe.skipIf(!enabled)("SEO audit recheck against PostgreSQL", () => {
         ],
       },
     ]);
+  });
+
+  it("stores the comparison even with no action to update, preserving other summary fields", async () => {
+    const earlier = await audit(BEFORE, "fired", { action: false });
+    const next = await audit(AFTER, "pass");
+    await prisma.projectSeoObservation.update({
+      where: { id: next.id },
+      data: { checkSummary: { issues: 0, scopeUrls: [PAGE] } },
+    });
+
+    await recheckSeoAudit(next.id);
+
+    expect(await statuses()).toEqual([]);
+    const observations = await prisma.projectSeoObservation.findMany({
+      where: { projectId },
+      orderBy: { observedAt: "asc" },
+      select: { checkSummary: true, needsAuditRecheck: true },
+    });
+    expect(observations).toMatchObject([
+      {
+        needsAuditRecheck: false,
+        checkSummary: null,
+      },
+      {
+        needsAuditRecheck: false,
+        checkSummary: {
+          issues: 0,
+          scopeUrls: [PAGE],
+          recheck: {
+            baselineId: earlier.id,
+            findings: { passed: 1, stillOpen: 0, unverified: 0 },
+            findingIndices: { passed: [0] },
+          },
+        },
+      },
+    ]);
+  });
+
+  it("keeps the previous full comparison after 50 unrelated page checks", async () => {
+    const earlier = await audit(BEFORE, "fired", { needsAuditRecheck: false });
+    const page = "https://battery-sensei.app/contact";
+    await prisma.projectSeoObservation.createMany({
+      data: Array.from({ length: 50 }, (_, index) => {
+        const observedAt = new Date(+BEFORE + index + 1);
+        return {
+          projectId,
+          kind: "page_check",
+          source: "seo_coworker",
+          sourceKey: `test:${randomUUID()}`,
+          artifactHash: randomUUID(),
+          observedAt,
+          payload: {
+            version: 1,
+            kind: "page_check",
+            requestId: null,
+            pageUrls: [page],
+            observedAt: observedAt.toISOString(),
+            countryCode: "US",
+            languageCode: "en",
+            rulebookVersion: "r1",
+            checks: [],
+            keywords: [],
+            competitors: [],
+            findings: [],
+            actions: [],
+            coverage: { checked: 0, skipped: 0, failed: 0 },
+            notes: [],
+          },
+        };
+      }),
+    });
+    const next = await audit(AFTER, "pass");
+
+    await recheckSeoAudit(next.id);
+
+    expect(
+      await prisma.projectSeoObservation.findUniqueOrThrow({
+        where: { id: next.id },
+        select: { checkSummary: true },
+      }),
+    ).toMatchObject({
+      checkSummary: {
+        recheck: {
+          baselineId: earlier.id,
+          findings: { passed: 1 },
+          actions: { passed: 1 },
+        },
+      },
+    });
   });
 
   it("changes nothing for an older audit that was not accepted for recheck", async () => {

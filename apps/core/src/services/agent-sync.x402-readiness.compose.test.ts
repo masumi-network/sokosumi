@@ -4,7 +4,7 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 import { LIMITS } from "@/config/constants";
 import { calculateCentsFromX402Amount } from "@/helpers/x402-pricing";
-import { getAllowedX402Caip2Networks } from "@/helpers/x402-readiness";
+import { getAllowedX402Caip2Networks } from "@/lib/agent-catalog/x402";
 import { expectCoreLog } from "@/test/core-log";
 import {
   availableNetwork,

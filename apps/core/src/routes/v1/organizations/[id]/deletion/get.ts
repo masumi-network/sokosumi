@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
 
 import { evaluateOrganizationDeletion } from "@/helpers/deletion-evaluate";
@@ -9,14 +9,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { organizationDeletionEvaluationSchema } from "@/schemas/deletion.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "get",
@@ -25,7 +18,7 @@ const route = createRoute({
     "Return current Organization-deletion blockers for an organization owner acting on that organization. Empty `blockers` means the existing wipe may proceed. Session owner only.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(

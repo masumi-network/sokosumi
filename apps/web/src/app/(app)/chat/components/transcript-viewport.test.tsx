@@ -939,10 +939,13 @@ describe("TranscriptViewport", () => {
       scrollToTopOffset(scroller, scroller.scrollHeight - viewportHeight - 100);
     });
     await settle(container);
+    const viewport = handle.current;
+    expect(viewport).not.toBeNull();
 
     rerender(<Harness rows={rows(101)} handle={handle} />);
     await settle(container);
 
+    expect(handle.current).toBe(viewport);
     expect(distanceFromEnd(scroller)).toBeLessThan(1);
   });
 

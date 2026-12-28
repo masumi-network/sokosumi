@@ -1,2 +1,0 @@
--- AlterEnum
-ALTER TYPE "TaskStatus" ADD VALUE 'QUEUED' BEFORE 'READY';

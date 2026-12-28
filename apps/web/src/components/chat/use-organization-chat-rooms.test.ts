@@ -9,6 +9,7 @@ import {
 import {
   emptyListResult,
   getRoomMock,
+  listArchivedMock,
   listPendingMock,
   listRoomsMock,
   makeRoom,
@@ -709,7 +710,9 @@ describe("authoritative sidebar refresh", () => {
   it("keeps the joined room when an invitation refresh overtakes a pending poll", async () => {
     const pendingPoll =
       Promise.withResolvers<ReturnType<typeof emptyListResult>>();
-    listRoomsMock.mockReturnValue(pendingPoll.promise);
+    listRoomsMock
+      .mockReturnValueOnce(pendingPoll.promise)
+      .mockReturnValueOnce(new Promise(() => {}));
     const { result } = mount();
     const joined = channel("joined");
     act(() => {
@@ -718,6 +721,8 @@ describe("authoritative sidebar refresh", () => {
 
     await act(async () => pendingPoll.resolve(emptyListResult()));
     expect(result.current.roomRows.map((room) => room.id)).toEqual(["joined"]);
+    // The dropped poll reads again once; its answer is the server's later state.
+    expect(listRoomsMock).toHaveBeenCalledTimes(2);
   });
 
   it.each(["joined", "updated"])(
@@ -727,9 +732,12 @@ describe("authoritative sidebar refresh", () => {
       const staleRooms = change === "joined" ? [] : [original];
       const pendingPoll =
         Promise.withResolvers<ReturnType<typeof emptyListResult>>();
-      listRoomsMock.mockReturnValueOnce(pendingPoll.promise);
-      const { result } = mount({ rooms: staleRooms });
       const updated = { ...original, name: "New room name" };
+      // The dropped poll reads again once and gets the server's later state.
+      listRoomsMock
+        .mockReturnValueOnce(pendingPoll.promise)
+        .mockResolvedValueOnce(emptyListResult([updated]));
+      const { result } = mount({ rooms: staleRooms });
 
       act(() => {
         window.dispatchEvent(
@@ -917,6 +925,7 @@ describe("a message event that names its room", () => {
     const { result } = await mountListed("room-a");
     const pending = Promise.withResolvers<ChatRoom>();
     getRoomMock.mockReturnValue(pending.promise);
+    listRoomsMock.mockReturnValueOnce(new Promise(() => {}));
 
     await act(async () => messageIn("room-a"));
     act(() =>
@@ -925,6 +934,7 @@ describe("a message event that names its room", () => {
     await act(async () => pending.resolve(channel("room-a", { name: "Old" })));
 
     expect(result.current.roomRows[0]?.name).toBe("Renamed");
+    expect(listRoomsMock).toHaveBeenCalledTimes(1);
   });
 
   it("reads as many stale rooms singly as the limit allows, in one pass", async () => {
@@ -1077,18 +1087,26 @@ describe("a message event that names its room", () => {
     expect(listRoomsMock).toHaveBeenCalledTimes(2);
   });
 
-  it("reads the whole list after a room read was dropped", async () => {
+  it("reads the whole list at once after a room read was dropped", async () => {
     const { result } = await mountListed("room-a");
     const pending = Promise.withResolvers<ChatRoom>();
     getRoomMock.mockReturnValueOnce(pending.promise);
+    listRoomsMock.mockResolvedValueOnce(
+      emptyListResult([
+        channel("room-c"),
+        channel("room-a", { unreadCount: 2 }),
+      ]),
+    );
 
     await act(async () => messageIn("room-a"));
     act(() => result.current.upsertRoomToTop(channel("room-c")));
     await act(async () => pending.resolve(channel("room-a")));
-    await act(async () => messageIn("room-c"));
 
     expect(getRoomMock).toHaveBeenCalledTimes(1);
     expect(listRoomsMock).toHaveBeenCalledTimes(1);
+    expect(
+      result.current.roomRows.find((room) => room.id === "room-a")?.unreadCount,
+    ).toBe(2);
   });
 
   it("does not follow a failed room read with a list read that would fail too", async () => {
@@ -1155,20 +1173,82 @@ describe("a message event that names its room", () => {
     expect(listRoomsMock).toHaveBeenCalledTimes(1);
   });
 
-  it("still owes the whole list when its answer was dropped", async () => {
+  it("reads the whole list again at once when its answer was dropped", async () => {
     const { result } = await mountListed("room-a");
     const pending = Promise.withResolvers<ReturnType<typeof emptyListResult>>();
-    listRoomsMock.mockReturnValueOnce(pending.promise);
+    listRoomsMock
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(
+        emptyListResult([
+          channel("room-c"),
+          channel("room-a", { unreadCount: 3 }),
+        ]),
+      );
 
     await act(async () => messageIn("room-unlisted"));
     act(() => result.current.upsertRoomToTop(channel("room-c")));
     await act(async () =>
-      pending.resolve(emptyListResult([channel("room-a")])),
+      pending.resolve(emptyListResult([channel("room-a", { unreadCount: 1 })])),
     );
-    await act(async () => messageIn("room-a"));
 
-    expect(getRoomMock).not.toHaveBeenCalled();
     expect(listRoomsMock).toHaveBeenCalledTimes(2);
+    expect(
+      result.current.roomRows.map((room) => [room.id, room.unreadCount]),
+    ).toEqual([
+      ["room-c", 0],
+      ["room-a", 3],
+    ]);
+  });
+
+  it("reads again only once when local changes keep overtaking the list", async () => {
+    const { result } = await mountListed("room-a");
+    const first = Promise.withResolvers<ReturnType<typeof emptyListResult>>();
+    const second = Promise.withResolvers<ReturnType<typeof emptyListResult>>();
+    listRoomsMock
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    await act(async () => messageIn("room-unlisted"));
+    act(() => result.current.upsertRoomToTop(channel("room-c")));
+    await act(async () => first.resolve(emptyListResult([channel("room-a")])));
+    act(() => result.current.upsertRoomToTop(channel("room-d")));
+    await act(async () => second.resolve(emptyListResult([channel("room-a")])));
+
+    expect(listRoomsMock).toHaveBeenCalledTimes(2);
+    expect(result.current.roomRows.map((room) => room.id)).toEqual([
+      "room-d",
+      "room-c",
+      "room-a",
+    ]);
+    // Still owed, so the next event reads the whole list, not the room.
+    await act(async () => messageIn("room-a"));
+    expect(getRoomMock).not.toHaveBeenCalled();
+    expect(listRoomsMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads archived rooms again at once when a room move overtook the read", async () => {
+    const { result } = await mountListed("room-a");
+    const pending = Promise.withResolvers<ReturnType<typeof emptyListResult>>();
+    listArchivedMock
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(emptyListResult([channel("room-old")]));
+
+    await act(async () =>
+      window.dispatchEvent(
+        new CustomEvent(ORGANIZATION_CHAT_ROOMS_CHANGED_EVENT, {
+          detail: { collections: ["archived"] },
+        }),
+      ),
+    );
+    act(() => result.current.upsertRoomToTop(channel("room-c")));
+    await act(async () =>
+      pending.resolve(emptyListResult([channel("room-c")])),
+    );
+
+    expect(listArchivedMock).toHaveBeenCalledTimes(2);
+    expect(result.current.archivedRows.map((room) => room.id)).toEqual([
+      "room-old",
+    ]);
   });
 
   it("owes the whole list when the room left the rows during its read", async () => {

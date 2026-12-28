@@ -1,6 +1,6 @@
 import type { CoreHttpClient } from "../../api/http-client.js";
 import { resolveTaskId } from "../../api/services/task-service.js";
-import { type CliOptions, GLOBAL_VALUE_OPTIONS } from "../help.js";
+import { type CliOptions, GLOBAL_VALUE_OPTIONS } from "../option-names.js";
 import type { CliCommandCatalogEntry, CoreMethod } from "./catalog.js";
 import {
   asArray,
@@ -21,7 +21,7 @@ const OPTIONS = new Set<string>([
   "organization-slug",
 ]);
 
-export interface GenericCommandContext {
+interface GenericCommandContext {
   client: CoreHttpClient;
   stdout: CommandOutput;
   row: CliCommandCatalogEntry &

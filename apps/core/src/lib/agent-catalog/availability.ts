@@ -482,9 +482,7 @@ export const x402ReadySources = async (
   }
 };
 
-// The default charge transaction still has Network delegates on today's public layout.
-// After the split SharedDb cannot read these models. Ticket 29 moves the payment
-// rows and decides how to read this catalog on the charge's connection.
+// The charge transaction reads its Network's rates at the same snapshot as the debit.
 type CatalogChargeTransaction = Prisma.TransactionClient;
 
 export async function requireRates(
@@ -516,16 +514,16 @@ export function cardanoV2ReadySources(
  * The listed x402 agent for a payable id, or null. Same environment-aware SQL
  * gates as the listing: type and status everywhere, plus curation on Mainnet.
  * Preprod intentionally permits hidden online entries; offline entries never
- * remain payable through a remembered id. The charge transaction supplies
- * the Agent table until ticket 29 can select it by scope.
+ * remain payable through a remembered id. The caller supplies the catalog
+ * Network's client or a transaction that can read its Agent table.
  */
 export async function findListedX402Agent(
   scope: NetworkScope,
   agentId: string,
-  tx: CatalogChargeTransaction,
+  db: NetworkDb,
 ) {
   const network = scopeRail(scope);
-  const agent = await tx.agent.findFirst({
+  const agent = await db.agent.findFirst({
     where: {
       id: agentId,
       ...getX402AgentCatalogWhere(network),

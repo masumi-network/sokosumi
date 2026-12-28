@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import app from "./index.js";
+
 const { oauthAuthServerMetadataMock } = vi.hoisted(() => ({
   oauthAuthServerMetadataMock: vi.fn(),
 }));
@@ -24,8 +26,6 @@ describe("well-known oauth issuer routes", () => {
   });
 
   it("serves oauth authorization server metadata at the RFC 8414 path", async () => {
-    const { default: app } = await import("./index.js");
-
     const response = await app.request(
       "http://localhost/.well-known/oauth-authorization-server/auth",
     );

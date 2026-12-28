@@ -17,7 +17,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
+import { testSchemaNames } from "@/test/split-layout";
 import {
   CASE_TIMEOUT,
   CREDIT,
@@ -81,8 +81,7 @@ vi.mock("@/lib/redis-rate-limit", async (importOriginal) => ({
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  process.env.DATABASE_URL?.startsWith("postgres") &&
-  !onSplitLayout;
+  process.env.DATABASE_URL?.startsWith("postgres");
 
 const names = testSchemaNames();
 const shared = (table: string) =>

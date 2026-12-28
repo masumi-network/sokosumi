@@ -1,4 +1,3 @@
-import { AGENTS_PAGE_CLASS } from "@/components/agents/directory/agents-page-classes";
 import { getSession } from "@/lib/auth/auth.server";
 import { sokoBotService } from "@/lib/services/soko-bot.service";
 
@@ -13,9 +12,5 @@ export async function ConnectionsPage() {
 
   const connections = await sokoBotService.listConnections().catch(() => null);
 
-  return (
-    <div className={AGENTS_PAGE_CLASS}>
-      <ConnectionsList initial={connections} />
-    </div>
-  );
+  return <ConnectionsList initial={connections} />;
 }

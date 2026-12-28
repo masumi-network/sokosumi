@@ -16,6 +16,12 @@ import { preloadCmoApp } from "../app/cmo-app-entry";
 import { inertOnboardingActions, type OnboardingActions } from "./actions";
 import { OnboardingFlow } from "./flow";
 
+// Meta ads are off (META_ADS_OFFERED); these cover the flow for when it is on.
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  META_ADS_OFFERED: true,
+}));
+
 vi.mock("../app/cmo-app-entry", () => ({ preloadCmoApp: vi.fn() }));
 
 // happy-dom cannot run Web Animations; motion's would reject on unmount.
@@ -53,7 +59,7 @@ const press = (label: string) =>
     found.click();
   });
 const currentStep = () =>
-  container.querySelector('[aria-current="step"]')?.textContent;
+  container.querySelector('.ob-foot [aria-current="step"]')?.textContent;
 
 /** Approved, nobody paid, nothing connected: Core owes the checkout. */
 const unpaid = (patch: Partial<CmoOverview> = {}) =>
@@ -84,6 +90,22 @@ const paid = (patch: Partial<CmoOverview> = {}) =>
     }),
     ...patch,
   });
+
+/** The strategy with a yes to ads: $500 a month. */
+const withAds = (overview: CmoOverview): CmoOverview => ({
+  ...overview,
+  strategy: overview.strategy
+    ? {
+        ...overview.strategy,
+        ads: {
+          monthly: 500,
+          currency: "USD",
+          expect: "More demo requests",
+          without: "Fewer demo requests",
+        },
+      }
+    : null,
+});
 
 function actionsFor(
   overview: CmoOverview,
@@ -132,6 +154,93 @@ it("shows Subscribe as the fourth step, before Launch, and starts Polar's checko
   expect(assign).toHaveBeenCalledWith("https://polar.sh/checkout/c_1");
 });
 
+it("lets the owner hold LinkedIn posts before connecting a profile", async () => {
+  const overview = paid({ viewerCanApprove: true });
+  const setChannelMode = vi.fn(async () => ({
+    overview: { ...overview, channelReviews: { linkedin: "always" as const } },
+    error: null,
+  }));
+  const connectChannel = vi.fn(async () => ({ url: null, error: null }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(overview, { setChannelMode, connectChannel })}
+      />,
+    ),
+  );
+  const auto = container.querySelector<HTMLInputElement>(
+    '[role="switch"][aria-label="Auto-publish on LinkedIn"]',
+  )!;
+  // Auto-publish is on until the owner turns it off.
+  expect(auto.checked).toBe(true);
+  await act(async () => auto.click());
+  expect(setChannelMode).toHaveBeenCalledWith("linkedin", "review");
+  expect(auto.checked).toBe(false);
+  expect(connectChannel).not.toHaveBeenCalled();
+});
+
+it("flips Auto-publish at once and keeps the page usable while it saves, flipping back if the save fails", async () => {
+  const overview = paid({ viewerCanApprove: true });
+  let finish: (value: { overview: null; error: string }) => void = () => {};
+  const setChannelMode = vi.fn(
+    () =>
+      new Promise<{ overview: null; error: string }>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(overview, { setChannelMode })}
+      />,
+    ),
+  );
+  const auto = container.querySelector<HTMLInputElement>(
+    '[role="switch"][aria-label="Auto-publish on LinkedIn"]',
+  )!;
+  await act(async () => auto.click());
+  // Saving: the switch shows the choice, and nothing else is locked.
+  expect(auto.checked).toBe(false);
+  const connects = [...container.querySelectorAll("button")].filter(
+    (button) => button.textContent?.trim() === "Connect",
+  );
+  expect(connects.length).toBeGreaterThan(0);
+  expect(connects.every((button) => !button.disabled)).toBe(true);
+  expect(
+    container.querySelector<HTMLInputElement>(
+      '[role="switch"][aria-label="Auto-publish on X"]',
+    )?.disabled,
+  ).toBe(false);
+  await act(async () => finish({ overview: null, error: "Nope" }));
+  expect(auto.checked).toBe(true);
+  expect(text()).toContain("Nope");
+});
+
+it("says why TikTok has no Auto-publish switch and drops the credits aside", async () => {
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={paid({ viewerCanApprove: true })}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(paid({ viewerCanApprove: true }))}
+      />,
+    ),
+  );
+  expect(text()).not.toContain("no credits spent");
+  expect(
+    container.querySelector(
+      '[role="switch"][aria-label="Auto-publish on TikTok"]',
+    ),
+  ).toBeNull();
+});
+
 it("goes on to Launch once the payment is confirmed", async () => {
   const overview = unpaid();
   let polled: CmoOverview = overview;
@@ -158,7 +267,36 @@ it("goes on to Launch once the payment is confirmed", async () => {
   await act(async () => vi.advanceTimersByTimeAsync(2_500));
   expect(assign).not.toHaveBeenCalled();
   expect(currentStep()).toContain("Launch");
-  expect(text()).toContain("Connect the channels you want active.");
+  expect(text()).toContain("Connect a network and I start posting.");
+});
+
+it("offers a safe recheck after a delay and accepts a late confirmation", async () => {
+  const overview = unpaid();
+  const loadState = vi.fn(async () => ({ overview, messages: [] }));
+  const startPlanCheckout = vi.fn();
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        plans={cmoPlans}
+        returnedFromCheckout
+        actions={actionsFor(overview, { loadState, startPlanCheckout })}
+      />,
+    ),
+  );
+  expect(text()).not.toContain("Check payment");
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(text()).toContain("don't pay again");
+  loadState.mockRejectedValueOnce(new Error("Offline"));
+  await press("Check payment");
+  expect(text()).toContain("couldn't check your payment");
+  await press("Check payment");
+  expect(text()).toContain("still pending");
+  loadState.mockResolvedValueOnce({ overview: paid(), messages: [] });
+  await press("Check payment");
+  expect(currentStep()).toContain("Launch");
+  expect(startPlanCheckout).not.toHaveBeenCalled();
 });
 
 it("opens the chat when the payment lands for a Cuso with an account already connected", async () => {
@@ -346,87 +484,205 @@ it("goes back to the plans for a person who has not paid", async () => {
   expect(text()).toContain("Start Growth");
 });
 
-it("lets a founder skip connecting accounts on Launch and open Today directly", async () => {
+it("lets a founder launch without connecting by posting the first week himself", async () => {
   const overview = paid();
-  const finishAccounts = vi.fn(() => new Promise<never>(() => {}));
+  const setPostingMode = vi.fn(async () => ({
+    overview: { ...overview, postingMode: "self" as const },
+    error: null,
+  }));
   await act(async () =>
     root.render(
       <OnboardingFlow
         overview={overview}
         messages={[]}
-        actions={actionsFor(overview, { finishAccounts })}
+        actions={actionsFor(overview, { setPostingMode })}
       />,
     ),
   );
   expect(currentStep()).toContain("Launch");
-  await press("Skip for now, I'll connect inside");
-  expect(finishAccounts).toHaveBeenCalledTimes(1);
+  expect(text()).not.toContain("Skip for now");
+  await press("Post them yourself");
+  await press("Launch");
+  expect(setPostingMode).toHaveBeenCalledWith("self");
+  expect(text()).toContain("Each day's posts wait on your Today page");
+  expect(text()).not.toContain("posts on your strategy's schedule");
 });
 
-it("clears prior connection errors on Launch skip, surfaces skip failures, and mutually disables Connect and Skip", async () => {
-  const overview = paid();
-  let resolveConnect: (v: {
-    url: string | null;
-    error: string | null;
-  }) => void = () => {};
-  const connectChannel = vi
-    .fn<() => Promise<{ url: string | null; error: string | null }>>()
-    .mockResolvedValueOnce({ url: null, error: "OAuth connection failed." })
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveConnect = resolve;
-        }),
-    );
-  let rejectSkip: (err: Error) => void = () => {};
-  const finishAccounts = vi.fn(
-    () =>
-      new Promise<never>((_, reject) => {
-        rejectSkip = reject;
-      }),
+it("skips checkout and opens Today straight away when approving strategy on an already-subscribed, already-connected restarted project", async () => {
+  const restarting = draft({
+    onboardingStep: "strategy",
+    billing: cmoBilling({
+      tier: "growth",
+      interval: "month",
+      status: "active",
+    }),
+    channels: [linkedin],
+  });
+  const approvedDone = draft({
+    ...cmoStrategyVersion(new Date("2026-11-13T09:00:00Z")),
+    onboardingStep: "done",
+    billing: restarting.billing,
+    channels: [linkedin],
+  });
+  const approveStrategy = vi.fn(async () => approvedDone);
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={restarting}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(restarting, { approveStrategy })}
+      />,
+    ),
   );
+  expect(currentStep()).toContain("Strategy");
 
+  await press("Approve strategy");
+
+  expect(approveStrategy).toHaveBeenCalledOnce();
+  expect(assign).toHaveBeenCalledWith("/?project=project-1");
+  expect(text()).not.toContain("Start Growth");
+});
+
+it("skips checkout and opens Launch when approving strategy on an already-subscribed restarted project with no connected channel", async () => {
+  const restarting = draft({
+    onboardingStep: "strategy",
+    billing: cmoBilling({
+      tier: "growth",
+      interval: "month",
+      status: "active",
+    }),
+    channels: [],
+  });
+  const approvedAccounts = draft({
+    ...cmoStrategyVersion(new Date("2026-11-13T09:00:00Z")),
+    onboardingStep: "accounts",
+    billing: restarting.billing,
+    channels: [],
+  });
+  const approveStrategy = vi.fn(async () => approvedAccounts);
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={restarting}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(restarting, { approveStrategy })}
+      />,
+    ),
+  );
+  expect(currentStep()).toContain("Strategy");
+
+  await press("Approve strategy");
+
+  expect(approveStrategy).toHaveBeenCalledOnce();
+  expect(assign).not.toHaveBeenCalled();
+  expect(currentStep()).toContain("Launch");
+  expect(text()).not.toContain("Start Growth");
+});
+
+it("goes from an approved strategy straight to Subscribe, with no Ad spending step", async () => {
+  const overview = withAds(draft({ onboardingStep: "strategy" }));
+  const startPlanCheckout = vi.fn(async () => ({ url: null, error: null }));
   await act(async () =>
     root.render(
       <OnboardingFlow
         overview={overview}
         messages={[]}
-        actions={actionsFor(overview, { connectChannel, finishAccounts })}
+        plans={cmoPlans}
+        actions={actionsFor(overview, {
+          approveStrategy: async () => withAds(unpaid()),
+          startPlanCheckout,
+        })}
       />,
     ),
   );
+  expect(container.querySelector(".ob-foot")?.textContent).not.toContain(
+    "Ad spending",
+  );
+  await press("Approve strategy");
+  expect(currentStep()).toContain("Subscribe");
+  expect(startPlanCheckout).not.toHaveBeenCalled();
+});
 
-  // Trigger a connection failure first so shownError is populated.
-  const connectButtons = () =>
-    [...container.querySelectorAll<HTMLButtonElement>("button")].filter(
-      (b) => b.textContent?.trim() === "Connect",
-    );
-  const skipButton = () =>
-    [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
-      b.textContent?.includes("Skip for now"),
-    );
+/** The strategy with a no to ads. */
+const noAds = (overview: CmoOverview): CmoOverview => ({
+  ...overview,
+  strategy: overview.strategy
+    ? {
+        ...overview.strategy,
+        ads: { monthly: 0, currency: "USD", expect: "", without: "" },
+      }
+    : null,
+});
 
-  await act(async () => connectButtons()[0]?.click());
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    "OAuth connection failed.",
+const buttonNames = () =>
+  [...container.querySelectorAll("button")].map((button) =>
+    button.textContent?.trim(),
   );
 
-  // Clicking Skip clears the stale connection error and disables Connect buttons while pending.
-  await act(async () => skipButton()?.click());
-  expect(finishAccounts).toHaveBeenCalledTimes(1);
-  expect(container.querySelector('[role="alert"]')).toBeNull();
-  expect(connectButtons().every((b) => b.disabled)).toBe(true);
-
-  // If finishAccounts rejects, openTodayError is shown instead of the old connection error.
-  await act(async () => rejectSkip(new Error("Network error")));
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    "Could not open Today. Try again.",
+it("offers no ad accounts on Launch when the founder said no to ads", async () => {
+  const launch = noAds(paid());
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={launch}
+        messages={[]}
+        actions={actionsFor(launch)}
+      />,
+    ),
   );
-  expect(connectButtons().every((b) => !b.disabled)).toBe(true);
+  expect(currentStep()).toContain("Launch");
+  expect(text()).not.toContain("Google Ads");
+  expect(text()).not.toContain("Facebook & Instagram ads");
+});
 
-  // While a Connect attempt is in flight, Skip is disabled.
-  await act(async () => connectButtons()[0]?.click());
-  expect(skipButton()?.disabled).toBe(true);
-  await act(async () => resolveConnect({ url: null, error: null }));
-  expect(skipButton()?.disabled).toBe(false);
+it("leaves Google Ads to the app after a yes to ads, while Meta still connects on Launch", async () => {
+  const overview = withAds(paid({ viewerCanApprove: true }));
+  const connectAds = vi.fn(async () => ({ url: null, error: null }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={actionsFor(overview, { connectAds })}
+      />,
+    ),
+  );
+  expect(currentStep()).toContain("Launch");
+  expect(buttonNames().some((name) => name?.startsWith("Google Ads"))).toBe(
+    false,
+  );
+  await press("Facebook & Instagram ads");
+  expect(connectAds).toHaveBeenCalledWith("meta_ads", "onboarding");
+});
+
+it("sells only the plan at Subscribe, even after a yes to ads", async () => {
+  const startPlanCheckout = vi.fn(async () => ({
+    url: "https://polar.sh/checkout/plan",
+    error: null,
+  }));
+  const overview = withAds(unpaid({ viewerCanApprove: true }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        plans={cmoPlans.map((plan) =>
+          plan.interval === "month"
+            ? { ...plan, maxAdBudgetCents: 250000 }
+            : plan,
+        )}
+        actions={actionsFor(overview, { startPlanCheckout })}
+      />,
+    ),
+  );
+  expect(currentStep()).toContain("Subscribe");
+  expect(text().toLowerCase()).not.toContain("marketing budget");
+  expect(container.querySelector(".ob-checkout input")).toBeNull();
+  await press("Yearly");
+  expect(text().toLowerCase()).not.toContain("marketing budget");
+  await press("Monthly");
+  await press("Start Growth for $500 a month");
+  expect(startPlanCheckout).toHaveBeenCalledWith("month", "growth");
 });

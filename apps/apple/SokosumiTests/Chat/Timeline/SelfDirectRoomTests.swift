@@ -9,7 +9,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 27c: the real sidebar names the reader's Self Direct "You" beside their own face, and its empty transcript
+    /// The real sidebar names the reader's Self Direct "You" beside their own face, and its empty transcript
     /// says what the room is for (web `getRoomDisplayName`, `DirectRoomAvatarStack`, `rooms-client.tsx`:3219-3230).
     @MainActor struct SelfDirectRoomTests {
       private static let roomId = "550e8400-e29b-41d4-a716-446655440272"

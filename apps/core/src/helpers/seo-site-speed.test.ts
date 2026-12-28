@@ -182,12 +182,40 @@ describe("a site Report's speed table", () => {
     expect(stored).toContain(EXTRA);
     for (const word of ["clicks", "source", "search-console", "Search Console"])
       expect(stored).not.toContain(word);
-    expect(stored).not.toContain("https://example.test/left");
     expect(stored).not.toContain("a".repeat(64));
     expect(JSON.parse(stored).notChecked).toEqual({
       count: 1,
       reason: "other",
+      pages: ["https://example.test/left"],
     });
+  });
+
+  it("names a left-out page by its address only, with the guards of a row", () => {
+    const left = (url: unknown) => ({ url, source: "search-console" });
+    const table = read([extra(EXTRA)], {
+      notChecked: {
+        count: 6,
+        reason: "limit",
+        code: "limit",
+        pages: [
+          left("https://example.test/left"),
+          left("https://example.test/left"),
+          left(EXTRA),
+          left("https://evil.test/left"),
+          left("https://example.test/left?utm=1"),
+          left(7),
+        ],
+      },
+    });
+    expect(table?.notChecked).toEqual({
+      count: 6,
+      reason: "limit",
+      pages: ["https://example.test/left"],
+    });
+    // A report from before the worker named them has no list.
+    expect(
+      read([], { notChecked: { count: 2, code: "limit" } })?.notChecked,
+    ).toEqual({ count: 2, reason: "limit" });
   });
 
   it("keeps how a reduced page was read, with a code for the reason", () => {
@@ -1625,5 +1653,87 @@ describe("the guards of speed data on each path", () => {
       { url: "https://example.test/x", audited: "yes", devices: [] },
     ]);
     expect(table).toMatchObject({ rows: [{ url: EXTRA }], dropped: 2 });
+  });
+});
+
+describe("the SEO worker's verdict of a speed table row", () => {
+  const deviceVerdict = {
+    verdict: "pass",
+    source: "lab",
+    vitals: [],
+    over: [],
+    worst: "good",
+    trend: {},
+  };
+  const rowVerdict = {
+    verdict: "pass",
+    over: [],
+    worst: "good",
+    worstLcp: 2400,
+    source: "lab",
+    passOn: ["mobile"],
+    trend: null,
+  };
+  const judged = (url: string) => {
+    const speed = section(url);
+    return {
+      verdict: rowVerdict,
+      mobile: { ...speed.mobile, verdict: deviceVerdict },
+      desktop: { ...speed.desktop, verdict: deviceVerdict },
+    };
+  };
+  const view = (pages: unknown[]) =>
+    scopedSiteSpeed(
+      parsePublicSeoArtifact(site(pages)),
+      { id: "o1", observedAt: new Date("2026-11-01T00:00:00Z") },
+      new Set([SEO_TEST_PAGE]),
+    );
+
+  it("shows the row verdict when each shown device is the row's own and has the worker's verdict", () => {
+    const table = view([extra(EXTRA, { speed: judged(EXTRA) })]);
+    expect(table?.rows[0]?.verdict).toEqual(rowVerdict);
+    expect(table?.rows[0]?.devices[0]).toMatchObject({
+      verdict: deviceVerdict,
+    });
+  });
+
+  it("shows no row verdict when a shown device has no verdict of its own", () => {
+    const speed = judged(EXTRA);
+    const { verdict: _drop, ...desktop } = speed.desktop;
+    const table = view([extra(EXTRA, { speed: { ...speed, desktop } })]);
+    expect(table?.rows[0]).not.toHaveProperty("verdict");
+    expect(table?.rows[0]?.devices[0]).toMatchObject({
+      verdict: deviceVerdict,
+    });
+  });
+
+  it("shows no row verdict on an audited page, whose devices come from the audit", () => {
+    // The audit's own devices carry the worker's verdicts too: they are still not the row's measurement.
+    const table = scopedSiteSpeed(
+      parsePublicSeoArtifact({
+        ...site([extra(SEO_TEST_PAGE, { speed: judged(SEO_TEST_PAGE) })]),
+        pages: [{ ...legacyReport(), speed: judged(SEO_TEST_PAGE) }],
+      }),
+      { id: "o1", observedAt: new Date("2026-11-01T00:00:00Z") },
+      new Set([SEO_TEST_PAGE]),
+    );
+    expect(table?.rows[0]?.audited).toBe(true);
+    expect(table?.rows[0]?.devices[0]).toMatchObject({
+      verdict: deviceVerdict,
+    });
+    expect(table?.rows[0]).not.toHaveProperty("verdict");
+  });
+
+  it("reads the worker's code for pages it left out, and the sentence in a report from before it", () => {
+    const reason = (notChecked: object) =>
+      read([], { notChecked: { count: 4, pages: [], ...notChecked } })
+        ?.notChecked?.reason;
+    expect(reason({ reason: "time limit reached", code: "limit" })).toBe(
+      "limit",
+    );
+    expect(reason({ reason: "time limit reached", code: "other" })).toBe(
+      "deadline",
+    );
+    expect(reason({ reason: "time limit reached" })).toBe("deadline");
   });
 });

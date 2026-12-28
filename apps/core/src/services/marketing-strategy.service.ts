@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   type MarketingStrategy,
   type Prisma,
@@ -34,7 +35,12 @@ import {
   socialPostProviderLabel,
 } from "@sokosumi/utils";
 import {
+  CMO_MEDIA_HOLD_PREFIX,
+  cleanCmoFormatChange,
   clipText,
+  cmoFormatInvalidatesMedia,
+  cmoPostMediaProblem,
+  cmoSlideLimitProblem,
   placeholderText,
   postWritten,
   spokenChanged,
@@ -48,8 +54,12 @@ import {
 } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
-import { answerNote, changesAfterPlanAnswer } from "@/helpers/question-answers";
+import { changesAfterPlanAnswer } from "@/helpers/question-answers";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
+import {
+  CMO_PLAN_PAUSED_HOLD,
+  YOUTUBE_DAILY_LIMIT_SUMMARY,
+} from "@/helpers/social-post-publish-errors";
 import { organizationRoleInWorkspace } from "@/helpers/soko-bot-management";
 import {
   getLocalTimeParts,
@@ -62,6 +72,7 @@ import {
   sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { postLinkTagger, trackedPostLinks } from "@/lib/social-post-writing";
 import { hasOpenCmoApply } from "@/services/cmo-change-apply.service";
 import { CmoConflictError, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { madeTestCopy } from "@/services/project-test-copy";
@@ -69,6 +80,7 @@ import {
   settledTurnStatus,
   TURN_ROW_SELECT,
 } from "@/services/soko-bot-turn-progress.service";
+import { cmoLinkSite } from "./cmo-link-site";
 
 /**
  * A Project's Marketing strategy (ADR 0062): one row per version. A write
@@ -190,6 +202,101 @@ export async function listMarketingStrategies(
     }),
     prisma.marketingStrategy.count({ where: { projectId } }),
   ]);
+}
+
+interface OverviewStrategyRow extends MarketingStrategyVersion {
+  plan: Prisma.JsonValue | null;
+  monthReview: Prisma.JsonValue | null;
+  isNewest: boolean;
+  inPage: boolean;
+}
+
+/**
+ * Single-snapshot read of the CMO overview's strategy data: the newest `take`
+ * version headers plus the full `plan` and `monthReview` for the newest and
+ * approved versions (transferred once when they are the same row).
+ */
+export async function readOverviewMarketingStrategies(
+  projectId: string,
+  take: number,
+  db: Prisma.TransactionClient = prisma,
+): Promise<{
+  approved: MarketingStrategy | null;
+  newest: MarketingStrategy | null;
+  strategyVersions: MarketingStrategyVersion[];
+}> {
+  const rows = await db.$queryRaw<OverviewStrategyRow[]>`
+    WITH versions AS (
+      SELECT
+        "id",
+        "projectId",
+        "createdAt",
+        "updatedAt",
+        "authorSokoBotId",
+        "authorUserId",
+        "authorTurnId",
+        "approvedAt",
+        "approvedByUserId",
+        ROW_NUMBER() OVER (ORDER BY "createdAt" DESC, "id" DESC) AS rn
+      FROM ${sharedTable("marketing_strategy")}
+      WHERE "projectId" = ${projectId}::uuid
+    )
+    SELECT
+      v."id",
+      v."projectId",
+      v."createdAt",
+      v."updatedAt",
+      v."authorSokoBotId",
+      v."authorUserId",
+      v."authorTurnId",
+      v."approvedAt",
+      v."approvedByUserId",
+      CASE WHEN v.rn = 1 OR v."approvedAt" IS NOT NULL THEN ms."plan" ELSE NULL END AS "plan",
+      CASE WHEN v.rn = 1 OR v."approvedAt" IS NOT NULL THEN ms."monthReview" ELSE NULL END AS "monthReview",
+      (v.rn = 1) AS "isNewest",
+      (v.rn <= ${take}) AS "inPage"
+    FROM versions AS v
+    INNER JOIN ${sharedTable("marketing_strategy")} AS ms ON ms."id" = v."id"
+    WHERE v.rn <= ${take} OR v."approvedAt" IS NOT NULL
+    ORDER BY v.rn ASC
+  `;
+  const toStrategy = (row: OverviewStrategyRow): MarketingStrategy => ({
+    id: row.id,
+    projectId: row.projectId,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    authorSokoBotId: row.authorSokoBotId,
+    authorUserId: row.authorUserId,
+    authorTurnId: row.authorTurnId,
+    approvedAt: row.approvedAt,
+    approvedByUserId: row.approvedByUserId,
+    plan: row.plan,
+    monthReview: row.monthReview,
+  });
+  let approved: MarketingStrategy | null = null;
+  let newest: MarketingStrategy | null = null;
+  const strategyVersions: MarketingStrategyVersion[] = [];
+  for (const row of rows) {
+    if (row.inPage) {
+      strategyVersions.push({
+        id: row.id,
+        projectId: row.projectId,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        authorSokoBotId: row.authorSokoBotId,
+        authorUserId: row.authorUserId,
+        authorTurnId: row.authorTurnId,
+        approvedAt: row.approvedAt,
+        approvedByUserId: row.approvedByUserId,
+      });
+    }
+    if (row.isNewest || row.approvedAt !== null) {
+      const full = toStrategy(row);
+      if (row.isNewest) newest = full;
+      if (row.approvedAt !== null) approved = full;
+    }
+  }
+  return { approved, newest, strategyVersions };
 }
 
 /** A member's own version: unapproved until an owner or admin approves it. */
@@ -337,16 +444,31 @@ export async function approveMarketingStrategy(
       select: { id: true, plan: true },
     });
     const now = new Date();
-    const today = now.toISOString().slice(0, 10);
+    const timeZone = await planTimeZone(input.projectId, tx);
+    const today = toLocalDateKey(now, timeZone);
     const entries = (parseMarketingPlan(version.plan)?.calendar ?? []).filter(
       (entry) =>
         entry.date >= today &&
         entry.status !== "published" &&
         entry.status !== "skipped",
     );
+    const publishedSince = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
+    const alreadyPublished = await tx.socialPost.findMany({
+      where: {
+        projectId: input.projectId,
+        status: { in: ["PUBLISHED", "PUBLISHING"] },
+        OR: [
+          { scheduledAt: { gte: publishedSince } },
+          { publishedAt: { gte: publishedSince } },
+        ],
+      },
+      select: { id: true, provider: true, scheduledAt: true, planning: true },
+    });
     if (replaced) {
       await carryOverMadePieces(tx, {
         from: replaced,
+        projectId: input.projectId,
+        timeZone,
         toId: version.id,
         entries,
       });
@@ -372,13 +494,74 @@ export async function approveMarketingStrategy(
     await planMarketingStrategyPosts(tx, {
       version,
       workspaceId: input.workspaceId,
-      entries,
+      // Approval supplies the full calendar. An omitted list removes the last copy.
+      entries: entries.map((entry) =>
+        !entry.videoOf &&
+        !entry.alsoOn &&
+        (isCmoTalkingFormat(entry.channel, entry.format) ||
+          isCmoShortVideoFormat(entry.channel, entry.format))
+          ? { ...entry, alsoOn: [] }
+          : entry,
+      ),
+      alreadyPublished,
       creator: version.authorSokoBotId
         ? { sokoBotId: version.authorSokoBotId }
         : { userId: input.userId },
     });
     return approved;
   });
+}
+
+function planConnections(db: Prisma.TransactionClient, projectId: string) {
+  return db.projectSocialConnection.findMany({
+    where: { projectId, status: "active" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, provider: true, subscriptionType: true },
+  });
+}
+
+async function draftLinkTagger(
+  db: Prisma.TransactionClient,
+  projectId: string,
+  entries: readonly CmoCalendarEntry[],
+) {
+  const site = entries.some((entry) => entry.draft?.includes("://"))
+    ? await cmoLinkSite(db, projectId)
+    : null;
+  return (text: string, id: string, provider: string, at: Date) =>
+    postLinkTagger(site?.siteUrl, id, provider, at, site?.offers)(text);
+}
+
+const pieceIntent = socialPostPlanningSchema.omit({
+  id: true,
+  title: true,
+  brief: true,
+  format: true,
+  videoOf: true,
+  videoOfTalking: true,
+  alsoOn: true,
+  textAuthored: true,
+  applyOpId: true,
+  applyCreateOpId: true,
+});
+
+function samePieceExceptCopy(
+  previous: CmoCalendarEntry,
+  next: CmoCalendarEntry,
+): boolean {
+  return (
+    previous.channel === next.channel &&
+    previous.videoOf === next.videoOf &&
+    previous.videoOfTalking === next.videoOfTalking &&
+    previous.format === next.format &&
+    sameTitle(previous.title, next.title) &&
+    previous.imageFileId === next.imageFileId &&
+    isDeepStrictEqual(previous.slideFileIds, next.slideFileIds) &&
+    isDeepStrictEqual(
+      withoutUndefined(pieceIntent.parse(previous)),
+      withoutUndefined(pieceIntent.parse(next)),
+    )
+  );
 }
 
 /**
@@ -392,56 +575,175 @@ export async function carryOverMadePieces(
   input: {
     from: Pick<MarketingStrategy, "id" | "plan">;
     toId: string;
-    entries: Pick<CmoCalendarEntry, "id" | "title">[];
+    projectId: string;
+    timeZone: string;
+    entries: CmoCalendarEntry[];
   },
 ): Promise<void> {
   if (input.from.id === input.toId || input.entries.length === 0) return;
-  const titles = new Map(input.entries.map((entry) => [entry.id, entry.title]));
-  const same = (entryId: string, title: string | undefined) => {
-    const kept = titles.get(entryId);
-    return kept !== undefined && title !== undefined && sameTitle(kept, title);
-  };
+  const before = new Map(
+    (parseMarketingPlan(input.from.plan)?.calendar ?? []).map((entry) => [
+      entry.id,
+      entry,
+    ]),
+  );
+  const drafts = new Map<string, CmoCalendarEntry>();
+  const unchanged = new Map<string, CmoCalendarEntry>();
+  for (const entry of input.entries) {
+    const previous = before.get(entry.id);
+    if (previous) {
+      if (!samePieceExceptCopy(previous, entry)) continue;
+      // The planner preserves omitted fields, so removals need a fresh draft.
+      if ((previous.draft && !entry.draft) || (previous.brief && !entry.brief))
+        continue;
+      if (previous.draft === entry.draft && previous.brief === entry.brief)
+        unchanged.set(entry.id, entry);
+    } else if (entry.imageFileId || entry.slideFileIds?.length) {
+      // A Social-only draft has no calendar file IDs to compare.
+      continue;
+    }
+    drafts.set(entry.id, entry);
+  }
+  if (!drafts.size) return;
   const posts = await tx.socialPost.findMany({
     where: {
       marketingStrategyId: input.from.id,
       status: { in: [...UNPUBLISHED_POST_STATUSES] },
     },
-    select: { id: true, planning: true },
+    select: {
+      id: true,
+      planning: true,
+      provider: true,
+      status: true,
+      socialConnectionId: true,
+      scheduledAt: true,
+      text: true,
+      revision: true,
+    },
   });
-  const moved = posts
-    .filter((post) => {
-      const planning = parseSocialPostPlanning(post.planning);
+  const connections = await planConnections(tx, input.projectId);
+  const shapes = input.entries.some((entry) => entry.alsoOn?.length)
+    ? await cusoPostsVideoShapes(input.projectId, tx)
+    : false;
+  const tagDraft = await draftLinkTagger(tx, input.projectId, [
+    ...unchanged.values(),
+  ]);
+  const moved = posts.filter((post) => {
+    const planning = parseSocialPostPlanning(post.planning);
+    if (!planning) return false;
+    // The planner can rewrite a draft's caption and brief in place after transfer.
+    const draft = post.status === "DRAFT";
+    const candidates = draft ? drafts : unchanged;
+    const parent = candidates.get(planning.videoOf ?? planning.id);
+    if (!parent || parent.videoOf) return false;
+    const providerConnections = connections.filter(
+      (item) => item.provider === post.provider,
+    );
+    const boundConnection = providerConnections.find(
+      (item) => item.id === post.socialConnectionId,
+    );
+    if (post.socialConnectionId !== null && !boundConnection) return false;
+    if (
+      post.socialConnectionId === null &&
+      post.status === "SCHEDULED" &&
+      providerConnections.length > 0
+    )
+      return false;
+    let entry = parent;
+    if (planning.videoOf) {
       // A talking video's post on another network moves with its entry.
-      return same(
-        planning?.videoOf ?? planning?.id ?? post.id,
-        planning?.title,
+      const target = cmoVideoCopies(parent, shapes).find(
+        (copy) =>
+          copy.channel === post.provider && copy.format === planning.format,
       );
-    })
-    .map((post) => post.id);
+      if (!target) return false;
+      const explicit = input.entries.find(
+        (item) => item.id === planning.id || item.id === post.id,
+      );
+      if (
+        explicit &&
+        (!candidates.has(explicit.id) ||
+          explicit.channel !== target.channel ||
+          explicit.format !== target.format)
+      )
+        return false;
+      const derived = {
+        ...parent,
+        channel: target.channel,
+        format: target.format,
+        draft: undefined,
+        videoOf: parent.id,
+      };
+      entry = explicit
+        ? mergeDerivedAndExplicitCopy(derived, explicit)
+        : derived;
+    } else if (
+      post.provider !== socialPostProvider(entry.channel) ||
+      planning.format !== planEntryFormat(entry)
+    )
+      return false;
+    const instant = plannedAt(entry, input.timeZone);
+    const entryDraft = entry.draft?.trim();
+    if (
+      !sameTitle(entry.title, planning.title) ||
+      !instant ||
+      post.scheduledAt?.getTime() !== instant.getTime() ||
+      (!draft && entry.brief !== undefined && entry.brief !== planning.brief)
+    )
+      return false;
+    if (!draft && entryDraft) {
+      const clip = (text: string) =>
+        clipText(text, post.provider, boundConnection?.subscriptionType);
+      if (
+        clip(entryDraft) !== post.text &&
+        clip(tagDraft(entryDraft, post.id, post.provider, instant)) !==
+          post.text
+      )
+        return false;
+    }
+    // Production writes finished briefs to the post. Omitted fields on both
+    // plans keep that work, while explicit instructions must still match it.
+    const intended = withoutUndefined(pieceIntent.parse(entry));
+    return isDeepStrictEqual({ ...planning, ...intended }, planning);
+  });
   if (moved.length > 0) {
-    await tx.socialPost.updateMany({
-      where: { id: { in: moved } },
-      data: { marketingStrategyId: input.toId, revision: { increment: 1 } },
-    });
-  }
-  const before = new Map(
-    (parseMarketingPlan(input.from.plan)?.calendar ?? []).map((entry) => [
-      entry.id,
-      entry.title,
-    ]),
-  );
-  const files = (
-    await tx.marketingStrategyFile.findMany({
+    const result = await tx.socialPost.updateMany({
       where: {
         marketingStrategyId: input.from.id,
-        entryId: { in: [...titles.keys()] },
+        status: { in: [...UNPUBLISHED_POST_STATUSES] },
+        OR: moved.map(({ id, revision }) => ({ id, revision })),
       },
-      select: { entryId: true, fileResourceId: true, mediaFileIds: true },
-    })
-  ).filter((file) => same(file.entryId, before.get(file.entryId)));
+      data: { marketingStrategyId: input.toId, revision: { increment: 1 } },
+    });
+    if (result.count !== moved.length)
+      throw conflict("A post changed during approval. Retry approval.");
+  }
+  if (!unchanged.size) return;
+  const files = await tx.marketingStrategyFile.findMany({
+    where: {
+      marketingStrategyId: input.from.id,
+      entryId: { in: [...unchanged.keys()] },
+    },
+    select: {
+      entryId: true,
+      fileResourceId: true,
+      mediaFileIds: true,
+      searchAd: true,
+      adAccountId: true,
+      adCampaignId: true,
+      metaPackage: true,
+      adReview: true,
+    },
+  });
   if (files.length > 0) {
     await tx.marketingStrategyFile.createMany({
-      data: files.map((file) => ({ ...file, marketingStrategyId: input.toId })),
+      data: files.map(({ searchAd, metaPackage, adReview, ...file }) => ({
+        ...file,
+        marketingStrategyId: input.toId,
+        ...(searchAd ? { searchAd } : {}),
+        ...(metaPackage ? { metaPackage } : {}),
+        ...(adReview ? { adReview } : {}),
+      })),
       skipDuplicates: true,
     });
   }
@@ -449,8 +751,13 @@ export async function carryOverMadePieces(
 
 /** Two titles name the same piece when only case, spaces or marks differ. */
 export function sameTitle(left: string, right: string): boolean {
-  const squash = (text: string) => text.toLowerCase().replace(/\W+/g, "");
-  return squash(left) === squash(right);
+  const squash = (text: string) =>
+    text
+      .normalize("NFC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+  const key = squash(left);
+  return key ? key === squash(right) : left.trim() === right.trim();
 }
 
 /** A version's posts a newer approval cancels: planned, not gone out yet. */
@@ -741,10 +1048,16 @@ function buildPlannedPostPlanning(
   });
   const mergedFormat =
     stored?.videoOf && !isDerivedCopy ? stored.format : parsed.format;
-  return {
+  const replacesFeedImage =
+    parsed.imageTreatment !== undefined &&
+    (parsed.imageTreatment !== stored?.imageTreatment ||
+      parsed.visual !== undefined);
+  const merged = {
     ...withoutUndefined({
       ...stored,
       ...withoutUndefined(parsed),
+      // A new image can have no usable lettering after the caption check.
+      ...(replacesFeedImage ? { feedCopy: parsed.feedCopy } : {}),
       // What a copy speaks is its entry's: a save of the copy changes its
       // own caption and plan only.
       ...(stored?.videoOf && !isDerivedCopy
@@ -770,6 +1083,10 @@ function buildPlannedPostPlanning(
     title: parsed.title,
     format: mergedFormat,
   };
+  const planning = cleanCmoFormatChange(stored, merged, provider);
+  const problem = cmoSlideLimitProblem({ ...planning, channel: provider });
+  if (problem) throw unprocessableEntity(problem);
+  return planning;
 }
 
 function mergeDerivedAndExplicitCopy(
@@ -798,6 +1115,41 @@ function mergeDerivedAndExplicitCopy(
   };
 }
 
+export interface PublishedPostRef {
+  id: string;
+  provider: string;
+  scheduledAt: Date | null;
+  planning: unknown;
+}
+
+function isAlreadyPublishedDraft(
+  draftPlanning: SocialPostPlanning,
+  provider: string,
+  entryDate: string,
+  timeZone: string,
+  alreadyPublished: readonly PublishedPostRef[],
+): boolean {
+  for (const post of alreadyPublished) {
+    if (post.provider !== provider) continue;
+    const postPlanning = parseSocialPostPlanning(post.planning);
+    if (!postPlanning) continue;
+    const sameSlot =
+      postPlanning.id === draftPlanning.id ||
+      (Boolean(draftPlanning.videoOf) &&
+        postPlanning.videoOf === draftPlanning.videoOf &&
+        postPlanning.format === draftPlanning.format);
+    if (!sameSlot) continue;
+    if (
+      sameTitle(postPlanning.title, draftPlanning.title) ||
+      (post.scheduledAt !== null &&
+        toLocalDateKey(post.scheduledAt, timeZone) === entryDate)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Writes calendar entries on live social networks as the version's Social
  * posts: a new entry (or one whose post was canceled) becomes a draft with
@@ -815,6 +1167,12 @@ export async function planMarketingStrategyPosts(
     workspaceId: string;
     entries: CmoCalendarEntry[];
     creator: { sokoBotId: string } | { userId: string };
+    /**
+     * Posts already PUBLISHED or PUBLISHING on this project across prior
+     * strategy versions, so approving a revised plan skips re-drafting them
+     * per post without dropping still-scheduled sibling video copies.
+     */
+    alreadyPublished?: readonly PublishedPostRef[];
     /**
      * Expected post revisions captured when production read the approved month
      * (keyed by post id or calendar entry id). Checked atomically before and
@@ -878,11 +1236,7 @@ export async function planMarketingStrategyPosts(
     select: PLAN_POST_SELECT,
   });
   type PlannedPostRow = (typeof posts)[number];
-  const connections = await db.projectSocialConnection.findMany({
-    where: { projectId: version.projectId, status: "active" },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, provider: true, subscriptionType: true },
-  });
+  const connections = await planConnections(db, version.projectId);
   const connectionById = new Map(connections.map((item) => [item.id, item]));
   const timeZone = await planTimeZone(version.projectId, db);
   // Index stored posts by exact SocialPost UUID, by primary (non-copy) planning
@@ -904,6 +1258,25 @@ export async function planMarketingStrategyPosts(
   }
   const now = new Date();
   const drafts: Prisma.SocialPostCreateManyInput[] = [];
+  const tagDraft = await draftLinkTagger(db, version.projectId, input.entries);
+  function trackedDraft(
+    id: string,
+    text: string,
+    provider: string,
+    entry: CmoCalendarEntry,
+    subscription?: string | null,
+  ) {
+    const tagged = tagDraft(
+      text,
+      id,
+      provider,
+      plannedAt(entry, timeZone) ?? now,
+    );
+    const clipped = clipText(tagged, provider, subscription);
+    if (tagged !== text && clipped !== tagged)
+      throw unprocessableEntity("Shorten the post to fit its tracked link.");
+    return clipped;
+  }
   const unpublished = (status: SocialPostStatus) =>
     (UNPUBLISHED_POST_STATUSES as readonly SocialPostStatus[]).includes(status);
 
@@ -1630,15 +2003,36 @@ export async function planMarketingStrategyPosts(
         isDerivedCopy && post?.status === "CANCELED"
           ? { ...draftPlanningBase, id: entry.id }
           : draftPlanningBase;
+      if (
+        input.alreadyPublished?.length &&
+        isAlreadyPublishedDraft(
+          draftPlanning,
+          provider,
+          entry.date,
+          timeZone,
+          input.alreadyPublished,
+        )
+      ) {
+        continue;
+      }
+      const id = entryDraft ? randomUUID() : undefined;
       drafts.push({
+        ...(id ? { id } : {}),
         projectId: version.projectId,
         workspaceId: input.workspaceId,
         marketingStrategyId: version.id,
         provider,
         socialConnectionId: connection?.id ?? null,
-        text: entryDraft
-          ? clipText(entryDraft, provider, connection?.subscriptionType)
-          : placeholderText(entry, provider),
+        text:
+          entryDraft && id
+            ? trackedDraft(
+                id,
+                entryDraft,
+                provider,
+                entry,
+                connection?.subscriptionType,
+              )
+            : placeholderText(entry, provider),
         status: "DRAFT",
         scheduledAt: plannedAt(entry, timeZone),
         timezone: timeZone,
@@ -1679,11 +2073,27 @@ export async function planMarketingStrategyPosts(
       );
       // A talking video made for other words is taken off, so Core makes the
       // new one: a carried-over post kept a video of an older script.
+      const media = parseSocialPostMedia(current.media, current.id);
+      const incomplete = cmoPostMediaProblem(
+        {
+          provider: current.provider,
+          marketingStrategyId: version.id,
+          planning,
+        },
+        media,
+      );
       const remake =
-        spokenChanged(currentStored, planning) &&
-        parseSocialPostMedia(current.media, current.id).length > 0;
+        (spokenChanged(currentStored, planning) && media.length > 0) ||
+        cmoFormatInvalidatesMedia(
+          currentStored,
+          planning,
+          current.provider,
+          media,
+        );
+      const hold =
+        remake || (Boolean(incomplete) && current.status === "SCHEDULED");
       // A scheduled post's words and time change through Social, which checks them.
-      const draft = current.status !== "SCHEDULED" || remake;
+      const draft = current.status !== "SCHEDULED" || hold;
       const existingWritten = postWritten(
         { text: current.text, provider: current.provider },
         currentStored,
@@ -1706,6 +2116,11 @@ export async function planMarketingStrategyPosts(
           !existingWritten,
       );
       const { textAuthored: _ignoredAuthored, ...cleanPlanning } = planning;
+      if (
+        (remake || incomplete) &&
+        cleanPlanning.humanReview?.status === "approved"
+      )
+        delete cleanPlanning.humanReview;
       const updatedPlanning =
         applyEntryDraft || existingWritten
           ? { ...cleanPlanning, textAuthored: true }
@@ -1732,10 +2147,14 @@ export async function planMarketingStrategyPosts(
             ? canceledPost(now)
             : {
                 planning: updatedPlanning,
-                ...(remake
+                ...(hold
                   ? {
-                      media: [],
-                      status: "DRAFT" as const,
+                      ...(remake ? { media: [] } : {}),
+                      nextAttemptAt: null,
+                      status:
+                        current.status === "NEEDS_APPROVAL"
+                          ? ("NEEDS_APPROVAL" as const)
+                          : ("DRAFT" as const),
                       scheduledByUserId: null,
                       scheduledByCoworkerId: null,
                     }
@@ -1745,9 +2164,11 @@ export async function planMarketingStrategyPosts(
                       scheduledAt: plannedAt(entry, timeZone),
                       ...(applyEntryDraft
                         ? {
-                            text: clipText(
+                            text: trackedDraft(
+                              current.id,
                               entryDraft!,
                               current.provider,
+                              entry,
                               postSubscriptionType,
                             ),
                           }
@@ -1882,11 +2303,31 @@ export interface MarketingStrategyPost {
   entryId: string | null;
   /** Non-empty first comment attached to the post, if any. */
   firstComment?: string;
+  firstCommentStatus?: string;
+  publishedUrl?: string;
+  publishedAt?: Date | null;
+  statistics?: unknown;
   media: SocialPostMediaRef[];
+  /** An overdue draft held before any request to the network. */
+  mediaHold?: boolean;
   /** The post's revision, which an edit of its words names. */
   revision: number;
   /** Raw SocialPost status from the same query that built `entry`. */
   status?: SocialPostStatus;
+  /** Human quality approval from SocialPost.planning.humanReview when approved. */
+  humanApproval?: {
+    reviewerName: string;
+    approvedAt: string;
+    /** The reviewer changed the post's words before approving. */
+    edited?: true;
+  };
+  /** The reviewer sent the post back to be made again, and what she asked for. */
+  humanReviewRequest?: CmoHumanReviewRequest;
+}
+
+export interface CmoHumanReviewRequest {
+  reviewerName: string;
+  target: "copy" | "visual" | "both";
 }
 
 const CALENDAR_STATUS: Record<SocialPostStatus, CmoCalendarEntry["status"]> = {
@@ -1924,6 +2365,17 @@ export function socialPostNotSent(post: {
   if (post.status === "SCHEDULED" && PAUSED_ERROR.test(error)) {
     return `${network} paused our posting for now; Cuso will try again.`;
   }
+  // Held by the publisher while the account's sign-in is gone at the network.
+  if (post.status === "SCHEDULED" && /needs reconnecting/i.test(error)) {
+    return `${network} needs reconnecting in Channels. This post goes out after you reconnect.`;
+  }
+  // Held by the publisher until the CMO plan is paid, or YouTube's quota resets.
+  if (
+    post.status === "SCHEDULED" &&
+    (error === CMO_PLAN_PAUSED_HOLD || error === YOUTUBE_DAILY_LIMIT_SUMMARY)
+  ) {
+    return error;
+  }
   if (post.status === "MISSED") return "It missed its time.";
   if (post.status !== "FAILED") return null;
   if (PAUSED_ERROR.test(error)) {
@@ -1943,40 +2395,87 @@ export function socialPostNotSent(post: {
 export async function listMarketingStrategyPosts(
   version: Pick<MarketingStrategy, "id" | "projectId">,
   db: Prisma.TransactionClient = prisma,
+  calendarTimeZone?: Promise<string>,
 ): Promise<MarketingStrategyPost[]> {
-  const posts = await db.socialPost.findMany({
-    where: { marketingStrategyId: version.id },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      provider: true,
-      text: true,
-      firstComment: true,
-      media: true,
-      status: true,
-      lastError: true,
-      revision: true,
-      scheduledAt: true,
-      createdAt: true,
-      planning: true,
-    },
-  });
-  if (posts.length === 0) return [];
-  const timeZone = await planTimeZone(version.projectId, db);
+  // Thread parts and the Project are read beside the posts, not as relations
+  // of them: Prisma loads a relation in a second round trip after the posts
+  // arrive, naming every post id (`docs/agents/read-performance.md`).
+  const [rows, threadParts, project] = await Promise.all([
+    db.socialPost.findMany({
+      where: { marketingStrategyId: version.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        projectId: true,
+        provider: true,
+        text: true,
+        firstComment: true,
+        socialConnectionId: true,
+        firstCommentStatus: true,
+        publishedUrl: true,
+        publishedAt: true,
+        statistics: true,
+        media: true,
+        status: true,
+        lastError: true,
+        revision: true,
+        scheduledAt: true,
+        createdAt: true,
+        planning: true,
+      },
+    }),
+    db.socialPostThreadPart.findMany({
+      where: { post: { marketingStrategyId: version.id } },
+      orderBy: [{ postId: "asc" }, { position: "asc" }],
+      select: { postId: true, text: true },
+    }),
+    db.project.findUnique({
+      where: { id: version.projectId },
+      select: { websiteUrl: true },
+    }),
+  ]);
+  if (rows.length === 0) return [];
+  const websites = new Map([[version.projectId, project?.websiteUrl ?? null]]);
+  // A post is always in its version's Project; read any other one, to be exact.
+  const otherProjectIds = [
+    ...new Set(
+      rows.map((row) => row.projectId).filter((id) => !websites.has(id)),
+    ),
+  ];
+  if (otherProjectIds.length > 0) {
+    for (const other of await db.project.findMany({
+      where: { id: { in: otherProjectIds } },
+      select: { id: true, websiteUrl: true },
+    })) {
+      websites.set(other.id, other.websiteUrl);
+    }
+  }
+  const partsByPost = Map.groupBy(threadParts, (part) => part.postId);
+  const posts = rows.map((row) => ({
+    ...row,
+    project: { websiteUrl: websites.get(row.projectId) ?? null },
+    threadParts: partsByPost.get(row.id) ?? [],
+  }));
+  const timeZone = await (calendarTimeZone ??
+    planTimeZone(version.projectId, db));
   // Entries read under their post's id, so a talking video's copies name
   // its post too: by its plan id they never found it and were never made.
   // Skip `videoOf` copies so a linked copy sharing a planning id never shadows
   // an independent standalone post, and prefer active rows over canceled ones.
+  const parsedPlannings = posts.map((post) =>
+    parseSocialPostPlanning(post.planning),
+  );
   const postIds = new Map<string, string>();
-  for (const post of posts) {
-    const planning = parseSocialPostPlanning(post.planning);
+  for (let i = 0; i < posts.length; i += 1) {
+    const post = posts[i]!;
+    const planning = parsedPlannings[i];
     if (!planning?.id || planning.videoOf) continue;
     if (!postIds.has(planning.id) || post.status !== "CANCELED") {
       postIds.set(planning.id, post.id);
     }
   }
-  return posts.map((post) => {
-    const planning = parseSocialPostPlanning(post.planning);
+  return posts.map((post, index) => {
+    const planning = parsedPlannings[index];
     const videoOf = planning?.videoOf
       ? (postIds.get(planning.videoOf) ?? planning.videoOf)
       : undefined;
@@ -1987,11 +2486,39 @@ export async function listMarketingStrategyPosts(
     const status = CALENDAR_STATUS[post.status];
     const notSent = socialPostNotSent(post);
     const firstComment = post.firstComment?.trim() || undefined;
+    const trackedLinks = trackedPostLinks(post, post.project?.websiteUrl);
+    const humanApproval =
+      planning?.humanReview?.status === "approved"
+        ? {
+            reviewerName: planning.humanReview.reviewerName,
+            approvedAt: planning.humanReview.reviewedAt,
+            ...(planning.humanReview.edited ? { edited: true as const } : {}),
+          }
+        : undefined;
+    const humanReviewRequest: CmoHumanReviewRequest | undefined =
+      planning?.humanReview?.status === "regenerating"
+        ? {
+            reviewerName: planning.humanReview.reviewerName,
+            target: planning.humanReview.requestedTarget ?? "both",
+          }
+        : undefined;
     return {
       entry: {
         ...planning,
         id: post.id,
         socialPostId: post.id,
+        ...(trackedLinks.length ? { trackedLinks } : {}),
+        ...(post.scheduledAt &&
+        post.socialConnectionId &&
+        (post.status === "NEEDS_APPROVAL" || post.status === "SCHEDULED")
+          ? {
+              delivery: {
+                status: post.status,
+                scheduledAt: post.scheduledAt.toISOString(),
+                connectionId: post.socialConnectionId,
+              },
+            }
+          : {}),
         ...(videoOf ? { videoOf } : {}),
         channel: post.provider,
         title,
@@ -2004,9 +2531,27 @@ export async function listMarketingStrategyPosts(
       },
       entryId: planning?.id ?? null,
       ...(firstComment ? { firstComment } : {}),
+      ...(firstComment && post.status === "PUBLISHED" && post.firstCommentStatus
+        ? {
+            firstCommentStatus: post.firstCommentStatus,
+          }
+        : {}),
+      ...(post.status === "PUBLISHED" && post.publishedUrl
+        ? { publishedUrl: post.publishedUrl }
+        : {}),
+      ...(post.publishedAt !== undefined
+        ? { publishedAt: post.publishedAt }
+        : {}),
+      ...(post.statistics !== undefined ? { statistics: post.statistics } : {}),
       media: parseSocialPostMedia(post.media, post.id),
+      ...(post.status === "DRAFT" &&
+      post.lastError?.startsWith(CMO_MEDIA_HOLD_PREFIX)
+        ? { mediaHold: true }
+        : {}),
       revision: post.revision,
       status: post.status,
+      ...(humanApproval ? { humanApproval } : {}),
+      ...(humanReviewRequest ? { humanReviewRequest } : {}),
     };
   });
 }
@@ -2200,7 +2745,7 @@ export async function answerMarketingStrategyQuestion(input: {
     if (!previous) {
       throw notFound("That question is not in the strategy");
     }
-    const note = answerNote(input.answer, input.note);
+    const note = input.note?.trim() || undefined;
     return tx.marketingStrategy.update({
       where: { id: version.id },
       data: {

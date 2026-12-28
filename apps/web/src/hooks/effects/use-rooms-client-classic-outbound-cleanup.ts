@@ -17,6 +17,7 @@ export function useRoomsClientClassicOutboundCleanup(
   classicChannelRefs: ClassicOutboundQueueRefs,
   classicThreadRefs: ClassicOutboundQueueRefs,
 ): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies(selectedRoomId): Switching rooms discards the previous room's channel and thread jobs.
   useEffect(() => {
     clearClassicOutboundQueue(classicChannelRefs);
     clearClassicOutboundQueue(classicThreadRefs);

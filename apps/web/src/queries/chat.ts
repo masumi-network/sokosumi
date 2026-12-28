@@ -80,4 +80,6 @@ export const chatQueryKeys = {
     chatKey(scope, "task-link-card", taskRef),
   anyTaskLinkCard: () => anyChatScopeKey("task-link-card"),
   sokoBotConnectPrompt: () => chatKey({}, "soko-bot-connect-prompt"),
+  cmoRoom: (scope: ChatQueryScopeInput, projectId: string) =>
+    chatKey(scope, "cmo-room", projectId),
 } as const;

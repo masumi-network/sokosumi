@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
@@ -16,25 +16,8 @@ export const packageRoot = join(
   "../../..",
 );
 export const schemaPath = join(packageRoot, "prisma/schema.prisma");
-export const migrationsRoot = join(packageRoot, "prisma/migrations");
 
 export const schema = readFileSync(schemaPath, "utf8");
-
-/** The `migration.sql` of one migration directory, by its full name. */
-export function readMigrationSql(migrationName: string): string {
-  return readFileSync(
-    join(migrationsRoot, migrationName, "migration.sql"),
-    "utf8",
-  );
-}
-
-/** Every migration's SQL, in name (= timestamp) order. */
-export function listMigrationSql(): Array<{ name: string; sql: string }> {
-  return readdirSync(migrationsRoot)
-    .filter((name) => /^\d{14}_.+/.test(name))
-    .sort()
-    .map((name) => ({ name, sql: readMigrationSql(name) }));
-}
 
 /** The body of `model <name> { … }` in schema.prisma. */
 export function modelBlock(modelName: string): string {

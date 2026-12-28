@@ -5,10 +5,6 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Environment & Tooling
 
-### Dependencies
-
-- **Pin exact versions** for all external npm packages in workspace `package.json` files (no `^`, `~`, `>=`, or `*` ranges). Use `workspace:*` only for monorepo-internal packages. See [Pinned dependencies](../../.cursor/rules/pinned-dependencies.mdc).
-
 ### Prerequisites
 
 - Node.js 26.x
@@ -19,7 +15,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 1. Run `pnpm install` at repo root
 2. `pnpm env:bootstrap` — copies `.env.example` → `.env` (web + core) and sanitizes placeholders / the `BETTER_AUTH_COOKIE_DOMAIN` trap. Grok/git worktrees reuse the primary checkout `.env` (`BETTER_AUTH_SECRET`, `DATABASE_URL`) unless the worktree already has a unique secret. Do not leave `<…>` values; optional URL keys must be omitted, not set to `dummy`
 3. One-time per machine: `pnpm exec portless trust` if `portless doctor` reports an untrusted CA, then `pnpm portless:proxy` (HTTPS **443**, may sudo). Fail if the URL is `:1355` / `http://` — do not drive the fallback
-4. Bootstrap database: `pnpm prisma:migrate:dev`, or with a Neon key `pnpm db:up` for a branch of production per worktree ([`agent-database.md`](./agent-database.md)). Prisma loads `.env` only from `packages/database`, and `env:bootstrap` does not write one. Without it or an exported `DATABASE_URL`, `prisma:migrate:*` targets the placeholder URL in `prisma.config.ts` and fails with `P1010`, which looks like a permissions error
+4. Bootstrap database: with a Neon key `pnpm db:up` for a branch of production per worktree ([`agent-database.md`](./agent-database.md)); without one, build an empty local PostgreSQL database with `prisma:apply-baselines` ("A local database without Neon" in [`packages/database/AGENTS.md`](../../packages/database/AGENTS.md#migrations)). Core reads the tables from `shared`, `mainnet` and `preprod` only with the three `DATABASE_SCHEMA_*` lines of `apps/core/.env.example` in `apps/core/.env`
 5. Generate Prisma clients: `pnpm prisma:generate`
 
 A fresh git worktree has no `node_modules`. Until steps 1 and 5 have run there, Core tests fail with `Failed to resolve entry for package "@sokosumi/database"` and the husky hook exits 127; both read like a broken package, not a missing setup step. Web tests need the install but not Prisma generation, because they alias the source.
@@ -41,21 +37,15 @@ Full list is in root `package.json`. Agents typically need:
 | `pnpm test:quick`                        | Vitest tests affected since their last run, via Turbo                                          |
 | `pnpm test --force`                      | Full Turbo test run without replaying cached results                                           |
 | `pnpm prisma:generate`                   | Generate Prisma clients                                                                        |
-| `pnpm prisma:migrate:dev`                | Dev migrations                                                                                 |
-| `pnpm prisma:migrate:deploy`             | Apply migrations                                                                               |
 | `pnpm chatgpt-plan:login`                | Run local OpenAI calls on your own ChatGPT plan ([evals](./evals.md#on-your-own-chatgpt-plan)) |
 
 Prefer the turbo entry points above over `pnpm --filter <workspace> <task>`. A filter-run invokes the package script directly and skips turbo's graph, so `prisma:generate` never fires. On a checkout where the client has not been generated that surfaces as a wall of `Module '"@sokosumi/database"' has no exported member 'Job'` — a missing client, not a broken change. Run `pnpm prisma:generate` first when you do need a filter-run.
 
 ### Running & known local gotchas
 
-- Start services: **`pnpm portless:dev`** (or `.cursor/skills/verify-sokosumi/bin/verify-sokosumi launch`). URLs: `pnpm portless:url web` and `pnpm portless:url core` (git worktrees prefix the branch; Grok copies under `.grok/worktrees/` prefix the directory basename, e.g. `3877.web.sokosumi.localhost`). Do not use bare `portless get web.sokosumi` in Grok copies. Launch uses `--force` and stops the other app if Core/Web exits. Core OpenAPI at `$CORE_URL/v1/openapi.json`. Classic `pnpm core:dev` / `pnpm web:dev` still bind `:8787` / `:3000` when nothing else owns those ports. Cloud VM `start` may still wrap `pnpm dev`; local worktree agents must use portless so stacks do not collide.
-- **Computer-use login (mandatory order — do not invent users):**
-  1. Run `verify-sokosumi doctor` and read `verify_credentials_email=` / `verify_credentials_password=` (`set` | `unset`). Those come from environment secrets `VERIFY_SOKOSUMI_EMAIL` / `VERIFY_SOKOSUMI_PASSWORD` (aliases `login_email` / `login_pwd`).
-  2. **Prefer** `.cursor/skills/verify-sokosumi/bin/verify-sokosumi sign-in` (agent-browser) for auth. The harness reads the password from the process env without the model needing to type a Runtime Secret. Only after a session exists should computer-use drive UI.
-  3. If computer-use must type the form, follow the sign-in recipe in [verify-sokosumi](../../.cursor/skills/verify-sokosumi/SKILL.md) and [features/sign-in.md](../../.cursor/skills/verify-sokosumi/features/sign-in.md). Never print the password. **`VERIFY_SOKOSUMI_EMAIL` must be an Environment Variable** (not Runtime Secret) so the model can read which account to use — Runtime Secrets redact as `[REDACTED]` in tool output. A Runtime Secret password cannot be typed by computer-use; use the harness instead.
-  4. **Never invent** random `/signup` users (`you-*@sokosumi.test`, timestamp emails, etc.) for general UI proof. If `verify_credentials_*=unset` and Alice fixtures fail (`fixture_auth=fail`), **stop and report missing secrets** — do not improvise an account. Signup is only for testing signup itself (see [`.cursor/skills/verify-sokosumi/features/sign-up.md`](../../.cursor/skills/verify-sokosumi/features/sign-up.md)).
-  5. Cloud-agent fixture accounts and when they apply: [`agent-database.md`](./agent-database.md). Login recipe: [verify-sokosumi](../../.cursor/skills/verify-sokosumi/SKILL.md).
+- To prove a change in a worktree, use the self-contained [`local-stack`](../../.cursor/skills/verify-sokosumi/SKILL.md#fast-path-local-stack--recorded-drive-no-secrets-no-sudo). For interactive development or real data, use portless:
+- Start services: **`pnpm portless:dev`** (or `.cursor/skills/verify-sokosumi/bin/verify-sokosumi launch`). URLs: `pnpm portless:url web` and `pnpm portless:url core` (git worktrees prefix the branch; Grok copies under `.grok/worktrees/` prefix the directory basename, e.g. `3877.web.sokosumi.localhost`). Do not use bare `portless get web.sokosumi` in Grok copies. Launch uses `--force` and stops the other app if Core/Web exits. Core OpenAPI at `$CORE_URL/v1/openapi.json`. Classic `pnpm core:dev` / `pnpm web:dev` still bind `:8787` / `:3000` when nothing else owns those ports. Cloud VM `start` may still wrap `pnpm dev`; in a local worktree use portless, not the classic ports, so stacks do not collide.
+- **Sign-in for browser checks:** follow [verify-sokosumi](../../.cursor/skills/verify-sokosumi/SKILL.md): the fast path signs in as Alice; its [Sign-in section](../../.cursor/skills/verify-sokosumi/SKILL.md#sign-in-use-the-harness) covers portless, secrets and computer-use. **Never invent** `/signup` users for general UI proof. When no secrets, fixtures or vault profile work, stop and report it. Sign up only to test signup itself.
 - **OAuth / email code:** Google and Microsoft do **not** work with placeholder credentials, and no email is sent. Sign-up needs the emailed code, with or without a password ([ADR 0050](../adr/0050-password-sign-up-proves-the-address.md)). In development Core also prints every code to its console as `[email code] <address>: <code>`, so `/signup` and code sign-in work locally — sign up only when testing signup itself.
 - **Agents catalog:** on a Neon agent branch forked from production, catalog/billing data comes from the parent. On empty local Postgres, `GET /v1/agents` / `/v1/categories` may 500 until `credit_cost` has rows (admin `POST /v1/credit-costs` / `/admin` UI) — missing data, not a broken build.
 - **Realtime (Ably) is unconfigured:** `POST /api/ably/auth` proxies Core `POST /v1/realtime/ably-token`; chat pages surface a "Something went wrong" modal when Core `ABLY_SUBSCRIBE_ONLY_KEY` / `ABLY_PUBLISH_ONLY_KEY` are placeholders. Optional; unrelated to setup.

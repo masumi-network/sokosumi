@@ -7,6 +7,7 @@ import {
   seoStrategyKey,
   seoStrategyPlaceHost,
   seoStrategyReason,
+  seoStrategyTargetLabels,
   seoStrategyTargetNotes,
 } from "./seo-strategy-model";
 import { seoTestStrategy } from "./seo-test-fixture";
@@ -196,4 +197,44 @@ describe("SEO strategy results", () => {
     });
     expect(seoStrategyTargetNotes(other)).toEqual({ type: null, state: null });
   });
+});
+
+it("names the different destinations behind identical link evidence", () => {
+  const title = "Links to one.example and two.example";
+  const targets = [
+    "https://journal.example/",
+    "https://guide.example/",
+    "https://journal.example/reviews",
+  ].map((url) => ({ url, title }));
+  expect(seoStrategyTargetLabels(targets)).toEqual({
+    shared: title,
+    labels: [
+      "journal.example",
+      "guide.example",
+      "https://journal.example/reviews",
+    ],
+  });
+  expect(
+    seoStrategyTargetLabels([
+      ...targets,
+      { title: "More", url: "https://another.example/" },
+    ]).labels[0],
+  ).toBe("https://journal.example/ · " + title);
+});
+
+it("names every prospect site even when only one reason differs", () => {
+  const title = "Links to two competitors";
+  const other = "Links to a different competitor";
+  const targets = [
+    { url: "https://alpha.example/", title },
+    { url: "https://bravo.example/", title },
+    { url: "https://charlie.example/", title: other },
+  ];
+  expect(seoStrategyTargetLabels(targets, true)).toMatchObject({
+    labels: ["alpha.example", "bravo.example", "charlie.example"],
+    reasons: [title, null, other],
+  });
+  expect(seoStrategyTargetLabels(targets.slice(-1), true).labels).toEqual([
+    "charlie.example",
+  ]);
 });

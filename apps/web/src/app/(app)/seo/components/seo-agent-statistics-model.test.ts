@@ -81,7 +81,7 @@ describe("seoAnalyticsState", () => {
     expect(seoAnalyticsState({ ...connected, sync: idle })).toBe("unknown");
   });
 
-  it("lets the connect button speak where connections are not offered", () => {
+  it("marks unavailable connections distinctly so the Agent tab stays quiet", () => {
     expect(
       seoAnalyticsState({
         status: "unavailable",
@@ -89,7 +89,7 @@ describe("seoAnalyticsState", () => {
         properties: null,
         picked: false,
       }),
-    ).toBe("unknown");
+    ).toBe("unavailable");
   });
 });
 
@@ -103,12 +103,13 @@ describe("seoAnalyticsAction", () => {
 });
 
 describe("seoAnalyticsHidden", () => {
-  it("leaves a running or failed sync to the upkeep line, and waits for a cause", () => {
+  it("shows on the Agent tab only as a disconnected warning, and hides connected or unavailable states", () => {
+    expect(seoAnalyticsHidden("missing", false)).toBe(false);
     expect(seoAnalyticsHidden("loading", true)).toBe(true);
     expect(seoAnalyticsHidden("failed", true)).toBe(true);
     expect(seoAnalyticsHidden("unknown", true)).toBe(true);
-    // Not connected: the connect button speaks.
-    expect(seoAnalyticsHidden("unknown", false)).toBe(false);
-    expect(seoAnalyticsHidden("choose", true)).toBe(false);
+    expect(seoAnalyticsHidden("unknown", false)).toBe(true);
+    expect(seoAnalyticsHidden("unavailable", false)).toBe(true);
+    expect(seoAnalyticsHidden("choose", true)).toBe(true);
   });
 });

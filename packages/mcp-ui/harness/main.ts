@@ -3,7 +3,7 @@
  * way Claude and ChatGPT do, and feeds it a fixture tool result.
  *
  *   pnpm --filter @sokosumi/mcp-ui build && pnpm --filter @sokosumi/mcp-ui harness
- *   http://localhost:5173/?view=hello&fixture=default&theme=dark
+ *   http://localhost:5173/?view=tasks-board&fixture=default&theme=dark
  *
  * `&styles=fixed` sends host style variables in fixed colours, and
  * `&styles=light-dark` in `light-dark()`; views ignore both (ADR 0083).
@@ -24,7 +24,7 @@ const builtViews = import.meta.glob<string>("../dist/views/*.html", {
 });
 
 const params = new URLSearchParams(location.search);
-const viewId = params.get("view") ?? "hello";
+const viewId = params.get("view") ?? "tasks-board";
 const fixtureName = params.get("fixture") ?? "default";
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const STYLES: Record<string, McpUiStyles> = {

@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const generateText = vi.hoisted(() => vi.fn());
 const experimentalEvaluate = vi.hoisted(() => vi.fn());
@@ -11,6 +19,14 @@ vi.mock("ai", async (importOriginal) => ({
 vi.mock("@/lib/soko-bot/model-calls", () => ({ recordModelCall: vi.fn() }));
 const queryRaw = vi.hoisted(() => vi.fn(async () => []));
 vi.mock("@/lib/db/prisma", () => ({ default: { $queryRaw: queryRaw } }));
+
+// Loading the module in plan mode wraps the global fetch in the Gateway guard.
+// The unit worker runs other files after this one, so put back the fetch this
+// file started with.
+const fetchBefore = globalThis.fetch;
+afterAll(() => {
+  globalThis.fetch = fetchBefore;
+});
 
 beforeEach(() => {
   vi.stubEnv("SOKO_BOT_LOCAL_CHATGPT_PLAN", "1");

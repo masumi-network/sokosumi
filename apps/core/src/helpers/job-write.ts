@@ -20,13 +20,14 @@ import type {
 } from "@sokosumi/masumi/schemas";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { v7 as uuidv7 } from "uuid";
+import { normalizeMasumiTimestampToMs } from "@/helpers/coworker-credit-safety";
+import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import { loadJobSharedRelations } from "@/helpers/job";
 import { creatorFields, type WorkCreator } from "@/helpers/work-creator";
 import { getBalance } from "@/lib/credits/balance";
 import { chargesCredits } from "@/lib/credits/policy";
 import { spend } from "@/lib/credits/spend";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
-
 import type { AgentCost } from "./agent-cost";
 import {
   badRequest,
@@ -35,6 +36,22 @@ import {
   unprocessableEntity,
 } from "./error";
 import { networkStamp } from "./preprod-control";
+
+function masumiTimestampToDate(value: number | string | bigint | Date): Date {
+  if (value instanceof Date) return value;
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+    return new Date(Number(normalizeMasumiTimestampToMs(value)));
+  }
+  if (typeof value === "bigint") {
+    return new Date(
+      Number(value > 0n ? normalizeMasumiTimestampToMs(value) : value),
+    );
+  }
+  if (typeof value === "string" && /^\d+$/.test(value)) {
+    return new Date(Number(normalizeMasumiTimestampToMs(value)));
+  }
+  return new Date(value);
+}
 
 /**
  * Validates that user or organization has sufficient credit balance.
@@ -114,6 +131,7 @@ export async function createPaidJob(
     /** See `CreateAgentJobInput.creditProjectId`. */
     creditProjectId?: string | null;
     taskId?: string | null;
+    coworkerSpendGuard?: CoworkerSpendGuardContext;
   },
   cost: AgentCost,
   agentJobResponse: StartPaidJobResponseSchemaType,
@@ -129,6 +147,14 @@ export async function createPaidJob(
 ): Promise<JobWithListSummaryRelations> {
   const inputSchemaSnapshot = JSON.stringify(input.inputSchema);
   // The debit first, then the Job that links it, in the same transaction.
+  const jobAttribution =
+    input.creator.kind === "coworker"
+      ? {
+          coworkerId: input.creator.coworkerId,
+          workspaceId: input.workspaceId,
+          taskId: input.taskId ?? null,
+        }
+      : undefined;
   const spent = await spend({
     scope,
     tx,
@@ -143,6 +169,10 @@ export async function createPaidJob(
     },
     quotedCents: cost.cents,
     mode: "in_full",
+    ...(jobAttribution ? { attribution: jobAttribution } : {}),
+    ...(input.coworkerSpendGuard
+      ? { coworkerSpendGuard: input.coworkerSpendGuard }
+      : {}),
   });
   // The balance read just before covered the price, so only a bucket read
   // that counts otherwise falls short: it throws as that read always did.
@@ -190,12 +220,14 @@ export async function createPaidJob(
       },
       transaction: { connect: { id: transactionId } },
       name: input.name,
-      payByTime: new Date(agentJobResponse.payByTime),
-      externalDisputeUnlockTime: new Date(
+      payByTime: masumiTimestampToDate(agentJobResponse.payByTime),
+      externalDisputeUnlockTime: masumiTimestampToDate(
         agentJobResponse.externalDisputeUnlockTime,
       ),
-      submitResultTime: new Date(agentJobResponse.submitResultTime),
-      unlockTime: new Date(agentJobResponse.unlockTime),
+      submitResultTime: masumiTimestampToDate(
+        agentJobResponse.submitResultTime,
+      ),
+      unlockTime: masumiTimestampToDate(agentJobResponse.unlockTime),
       blockchainIdentifier: agentJobResponse.blockchainIdentifier,
       agentBlockchainIdentifier: input.agentBlockchainIdentifier,
       agentApiBaseUrl: input.agentApiBaseUrl,
@@ -304,6 +336,7 @@ export const resetDuringHire = () =>
 
 export type NewJob = Parameters<typeof createFreeJob>[0] & {
   creditProjectId?: string | null;
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
 };
 
 /**
@@ -336,6 +369,8 @@ export type NewJobStart =
       /** The Job's id, taken before signing; also its `agentJobId`. */
       jobId: string;
       idempotencyKey: string;
+      /** The payment node's attempt id of the signed payment. */
+      attemptId: string;
     };
 
 /**
@@ -381,6 +416,14 @@ export async function writeJobOnNetwork(
   let createdAt: Date;
   let transactionId: string | null = null;
   if (start.kind !== "free") {
+    const jobAttribution =
+      input.creator.kind === "coworker"
+        ? {
+            coworkerId: input.creator.coworkerId,
+            workspaceId: input.workspaceId,
+            taskId: input.taskId ?? null,
+          }
+        : undefined;
     const spent = await spend({
       scope,
       tx,
@@ -392,6 +435,10 @@ export async function writeJobOnNetwork(
       },
       quotedCents: start.cost.cents,
       mode: "in_full",
+      ...(jobAttribution ? { attribution: jobAttribution } : {}),
+      ...(input.coworkerSpendGuard
+        ? { coworkerSpendGuard: input.coworkerSpendGuard }
+        : {}),
     });
     if (spent.shortfall) {
       throw new InsufficientBalanceError(
@@ -433,13 +480,17 @@ export async function writeJobOnNetwork(
     purchaseAmounts: paid ? JSON.stringify(paid.purchaseAmounts) : null,
     purchaseAmountMatchRequired: paid?.purchaseAmountMatchRequired ?? false,
     identifierFromPurchaser: paid?.identifierFromPurchaser ?? null,
-    payByTime: paidResponse ? new Date(paidResponse.payByTime) : null,
-    submitResultTime: paidResponse
-      ? new Date(paidResponse.submitResultTime)
+    payByTime: paidResponse
+      ? masumiTimestampToDate(paidResponse.payByTime)
       : null,
-    unlockTime: paidResponse ? new Date(paidResponse.unlockTime) : null,
+    submitResultTime: paidResponse
+      ? masumiTimestampToDate(paidResponse.submitResultTime)
+      : null,
+    unlockTime: paidResponse
+      ? masumiTimestampToDate(paidResponse.unlockTime)
+      : null,
     externalDisputeUnlockTime: paidResponse
-      ? new Date(paidResponse.externalDisputeUnlockTime)
+      ? masumiTimestampToDate(paidResponse.externalDisputeUnlockTime)
       : null,
     sellerVkey: paidResponse?.sellerVKey ?? null,
     transactionId,
@@ -448,15 +499,18 @@ export async function writeJobOnNetwork(
     taskId: input.taskId || null,
     projectId: input.projectId || null,
     x402IdempotencyKey: x402?.idempotencyKey ?? null,
+    x402AttemptId: x402?.attemptId ?? null,
+    x402UnsettledAt: null,
+    x402SettlementTxHash: null,
   } satisfies Record<
     Exclude<keyof typeof Prisma.JobScalarFieldEnum, "refundedTransactionId">,
     unknown
   >;
   // Literal column lists, so CI's prepare step can check this statement.
   const [job] = await tx.$queryRaw<Job[]>`
-    INSERT INTO ${networkTable("Job")} ("id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "name", "workspaceId", "taskId", "projectId", "x402IdempotencyKey")
-    VALUES (${row.id}, ${row.createdAt}, ${row.updatedAt}, ${row.ownerId}, ${row.creatorUserId}, ${row.creatorCoworkerId}, ${row.creatorSokoBotId}, ${row.organizationId}, ${row.agentId}, ${row.agentJobId}, ${row.jobType}::text::${netType(network, "JobType")}, ${row.blockchainIdentifier}, ${row.agentBlockchainIdentifier}, ${row.agentApiBaseUrl}, ${row.paymentSourceType}, ${row.supportedPaymentSourceIndex}, ${row.purchaseAmounts}::jsonb, ${row.purchaseAmountMatchRequired}, ${row.identifierFromPurchaser}, ${row.payByTime}, ${row.submitResultTime}, ${row.unlockTime}, ${row.externalDisputeUnlockTime}, ${row.sellerVkey}, ${row.transactionId}, ${row.name}, ${row.workspaceId}, ${row.taskId}, ${row.projectId}, ${row.x402IdempotencyKey})
-    RETURNING "id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "refundedTransactionId", "name", "workspaceId", "taskId", "projectId", "x402IdempotencyKey"
+    INSERT INTO ${networkTable("Job")} ("id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "name", "workspaceId", "taskId", "projectId", "x402IdempotencyKey", "x402AttemptId")
+    VALUES (${row.id}, ${row.createdAt}, ${row.updatedAt}, ${row.ownerId}, ${row.creatorUserId}, ${row.creatorCoworkerId}, ${row.creatorSokoBotId}, ${row.organizationId}, ${row.agentId}, ${row.agentJobId}, ${row.jobType}::text::${netType(network, "JobType")}, ${row.blockchainIdentifier}, ${row.agentBlockchainIdentifier}, ${row.agentApiBaseUrl}, ${row.paymentSourceType}, ${row.supportedPaymentSourceIndex}, ${row.purchaseAmounts}::jsonb, ${row.purchaseAmountMatchRequired}, ${row.identifierFromPurchaser}, ${row.payByTime}, ${row.submitResultTime}, ${row.unlockTime}, ${row.externalDisputeUnlockTime}, ${row.sellerVkey}, ${row.transactionId}, ${row.name}, ${row.workspaceId}, ${row.taskId}, ${row.projectId}, ${row.x402IdempotencyKey}, ${row.x402AttemptId})
+    RETURNING "id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "refundedTransactionId", "name", "workspaceId", "taskId", "projectId", "x402IdempotencyKey", "x402AttemptId", "x402UnsettledAt", "x402SettlementTxHash"
   `;
   if (!job) throw internalServerError("The Job insert returned no row");
   const [event] = await tx.$queryRaw<
@@ -478,7 +532,7 @@ export async function writeJobOnNetwork(
     transactionId === null
       ? [null]
       : await tx.$queryRaw<Transaction[]>`
-          SELECT "id", "createdAt", "updatedAt", "amount", "userId", "organizationId"
+          SELECT "id", "createdAt", "updatedAt", "amount", "userId", "organizationId", "coworkerId", "workspaceId", "taskId"
           FROM ${networkTable("Transaction")}
           WHERE "id" = ${transactionId}
         `;
@@ -513,6 +567,14 @@ export async function createX402Job(
   start: Extract<NewJobStart, { kind: "x402" }>,
   tx: Prisma.TransactionClient,
 ): Promise<JobWithListSummaryRelations> {
+  const jobAttribution =
+    input.creator.kind === "coworker"
+      ? {
+          coworkerId: input.creator.coworkerId,
+          workspaceId: input.workspaceId,
+          taskId: input.taskId ?? null,
+        }
+      : undefined;
   const spent = await spend({
     scope,
     tx,
@@ -524,6 +586,10 @@ export async function createX402Job(
     },
     quotedCents: start.cost.cents,
     mode: "in_full",
+    ...(jobAttribution ? { attribution: jobAttribution } : {}),
+    ...(input.coworkerSpendGuard
+      ? { coworkerSpendGuard: input.coworkerSpendGuard }
+      : {}),
   });
   if (spent.shortfall) {
     throw new InsufficientBalanceError(start.cost.cents, spent.availableCents);
@@ -538,6 +604,7 @@ export async function createX402Job(
       agentJobId: start.jobId,
       jobType: JobType.X402,
       x402IdempotencyKey: start.idempotencyKey,
+      x402AttemptId: start.attemptId,
       agent: { connect: { id: input.agentId } },
       ...(input.ownerId && { owner: { connect: { id: input.ownerId } } }),
       ...creatorConnect(input.creator),

@@ -75,8 +75,7 @@ export function childEnvironment(
     // Prisma 7.10.1 treats libpq's verify-full spelling as prefer.
     query.set("sslmode", "require");
     query.set("sslaccept", "strict");
-    if (binding || destination.channelBinding)
-      query.set("channel_binding", "require");
+    query.set("channel_binding", "require");
     const env: ChildEnv = {};
     for (const key of ["PATH", "HOME", "TMPDIR"]) {
       const value = process.env[key];
@@ -92,6 +91,7 @@ export function childEnvironment(
       )
     )
       throw new Error();
+    // The engine adds this CA to its roots; required binding also authenticates the server with this role's SCRAM key.
     const ca = process.env.NETWORK_DEPLOY_CA_FILE;
     if (ca !== undefined) {
       if (!isAbsolute(ca) || !statSync(ca).isFile()) throw new Error();
@@ -106,7 +106,7 @@ export function childEnvironment(
   }
 }
 
-async function runPrisma(config: string, env: ChildEnv, timeoutMs: number) {
+async function runPrisma(args: string[], env: ChildEnv, timeoutMs: number) {
   let child;
   try {
     child = spawn(
@@ -122,9 +122,7 @@ async function runPrisma(config: string, env: ChildEnv, timeoutMs: number) {
         "deploy",
         join(packageRoot, "node_modules/.bin/prisma"),
         "migrate",
-        "deploy",
-        "--config",
-        config,
+        ...args,
       ],
       {
         cwd: packageRoot,
@@ -199,17 +197,19 @@ async function runPrisma(config: string, env: ChildEnv, timeoutMs: number) {
   }
 }
 
-export async function runDeployChild({
-  destination,
-  runId,
-  artifact = releaseArtifact,
-  timeoutMs,
-}: {
+type ChildOptions = {
   destination: Destination;
   runId: string;
   artifact?: DeployArtifact | null;
   timeoutMs: number;
-}) {
+};
+
+async function prepareChild({
+  destination,
+  runId,
+  artifact = releaseArtifact,
+  timeoutMs,
+}: ChildOptions) {
   if (!artifact) throw new Error("no release artifact");
   const { role } = destination;
   if (
@@ -227,12 +227,51 @@ export async function runDeployChild({
     preprod: environment("preprod"),
   };
   const verified = await verifyArtifact(artifact, environments);
+  return { history: verified.roles[role], environment: environments[role] };
+}
+
+export async function runDeployChild(options: ChildOptions) {
+  const { history, environment } = await prepareChild(options);
   const { run, cancelled } = await runPrisma(
-    verified.roles[role].config,
-    environments[role],
-    timeoutMs,
+    ["deploy", "--config", history.config],
+    environment,
+    options.timeoutMs,
   );
-  const result = childOutcome(run, role, cancelled);
+  const result = childOutcome(run, options.destination.role, cancelled);
+  console.info(result.output);
+  return result;
+}
+
+export async function runResolveChild(
+  options: ChildOptions & {
+    mode: "applied" | "rolled-back";
+    migrationName: string;
+  },
+) {
+  const { mode, migrationName } = options;
+  if (
+    typeof migrationName !== "string" ||
+    !/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/.test(migrationName) ||
+    (mode !== "applied" && mode !== "rolled-back")
+  )
+    throw new Error("migration resolution refused");
+  const { history, environment } = await prepareChild(options);
+  if (
+    mode === "applied" &&
+    !history.migrations.some(({ name }) => name === migrationName)
+  )
+    throw new Error("migration resolution refused");
+  const { run, cancelled } = await runPrisma(
+    ["resolve", "--" + mode, migrationName, "--config", history.config],
+    environment,
+    options.timeoutMs,
+  );
+  const result = childOutcome(
+    run,
+    options.destination.role,
+    cancelled,
+    "resolve",
+  );
   console.info(result.output);
   return result;
 }

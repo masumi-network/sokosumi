@@ -1,6 +1,6 @@
 import type { ProjectSeoSiteCrawl } from "@sokosumi/core-client";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { SeoSeverity } from "./seo-shared";
 import { sentence } from "./seo-site-crawl-copy";
 
@@ -23,7 +23,7 @@ export function SeoCrawlDeepAudit({
   /** A URL as text, or as a button to the page's checks. */
   page: (url: string) => ReactNode;
 }) {
-  const t = useSeoResultTranslations("App.Seo.siteCrawl.next");
+  const t = useTranslations("App.Seo.siteCrawl.next");
   if (!audit.pages.length && !audit.skipped.length) return null;
   return (
     <div className="space-y-3 px-2 pb-3 text-sm">
@@ -50,7 +50,9 @@ export function SeoCrawlDeepAudit({
                         key={finding.title}
                         className="flex items-baseline gap-2"
                       >
-                        <span className="min-w-0">{finding.title}</span>
+                        <span lang="en" className="min-w-0 wrap-anywhere">
+                          {finding.title}
+                        </span>
                         {ranked(finding.severity) && (
                           <SeoSeverity severity={finding.severity} />
                         )}

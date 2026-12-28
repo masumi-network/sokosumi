@@ -137,7 +137,10 @@ beforeEach(() => {
     uploadUrl: "https://blob.example/upload?sig=1",
     access: "public",
     method: "PUT",
-    headers: { "Content-Type": "application/pdf" },
+    headers: {
+      "Content-Type": "application/pdf",
+      "x-content-type": "application/pdf",
+    },
     pathname: "users/user_123/report.pdf",
     addRandomSuffix: true,
     maxSizeBytes: LIMITS.USER_UPLOAD_MAX_SIZE_BYTES,
@@ -269,7 +272,10 @@ describe("POST /files route", () => {
       uploadUrl: "https://blob.example/upload?sig=logo",
       access: "public",
       method: "PUT",
-      headers: { "Content-Type": "image/png" },
+      headers: {
+        "Content-Type": "image/png",
+        "x-content-type": "image/png",
+      },
       pathname: "users/user_123/logo.png",
       addRandomSuffix: true,
       maxSizeBytes: 2_097_152,
@@ -298,7 +304,48 @@ describe("POST /files route", () => {
         contentType: "image/png",
         size: 1000,
         maxSizeBytes: 2_097_152,
-        allowedContentTypes: ["image/png", "image/jpeg"],
+      },
+      "blob-token",
+    );
+  });
+
+  it("pins the signed grant to the single resolved type even when allowedContentTypes includes other MIME types", async () => {
+    const app = createApp();
+    createUserFileUploadSessionMock.mockResolvedValue({
+      uploadUrl: "https://blob.example/upload?sig=html",
+      access: "public",
+      method: "PUT",
+      headers: {
+        "Content-Type": "text/plain",
+        "x-content-type": "text/plain",
+      },
+      pathname: "users/user_123/page.html",
+      addRandomSuffix: true,
+      maxSizeBytes: LIMITS.USER_UPLOAD_MAX_SIZE_BYTES,
+      expiresAt: "2026-07-30T12:15:00.000Z",
+    });
+
+    const response = await app.request("http://localhost/me/files", {
+      method: "POST",
+      body: JSON.stringify({
+        filename: "page.html",
+        contentType: "text/html",
+        size: 128,
+        allowedContentTypes: ["text/plain", "image/svg+xml"],
+      }),
+      headers: {
+        "Content-Type": "application/json",
+      },
+    });
+
+    expect(response.status).toBe(201);
+    expect(createUserFileUploadSessionMock).toHaveBeenCalledWith(
+      "user_123",
+      {
+        filename: "page.html",
+        contentType: "text/plain",
+        size: 128,
+        maxSizeBytes: LIMITS.USER_UPLOAD_MAX_SIZE_BYTES,
       },
       "blob-token",
     );

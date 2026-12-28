@@ -223,7 +223,7 @@ describe("ToolConnectors", () => {
     ).toBeTruthy();
   });
 
-  it("shows placeholder cards for the new search, not the last list", async () => {
+  it("previews the loaded cards for the new search while it runs", async () => {
     const user = userEvent.setup();
     let finish = (_value: unknown) => {};
     renderConnectors([integration({ provider: "gmail", name: "Gmail" })]);
@@ -234,21 +234,19 @@ describe("ToolConnectors", () => {
 
     await user.type(screen.getByRole("searchbox"), "fig");
 
-    const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("Searching apps for “fig”…");
+    // The loaded cards narrow to what was typed while the search runs.
+    expect(screen.getByRole("searchbox")).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByText("slack")).toBeNull();
     expect(screen.queryByText("Nothing found.")).toBeNull();
-    expect(
-      screen.getAllByTestId("connector-placeholder").length,
-    ).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Connect figma" })).toBeTruthy();
     await waitFor(() =>
       expect(searchCatalog).toHaveBeenCalledWith({ query: "fig" }),
     );
-    expect(screen.getByRole("status")).toHaveTextContent("“fig”");
     finish({ ok: true, value: catalog.filter((e) => e.provider === "figma") });
-    expect(
-      await screen.findByRole("button", { name: "Connect figma" }),
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole("searchbox")).not.toHaveAttribute("aria-busy"),
+    );
+    expect(screen.getByRole("button", { name: "Connect figma" })).toBeTruthy();
     expect(screen.queryByTestId("connector-placeholder")).toBeNull();
   });
 
@@ -342,9 +340,8 @@ describe("ToolConnectors", () => {
     await waitFor(() =>
       expect(searchCatalog).toHaveBeenCalledWith({ query: "fig" }),
     );
-    // The refresh is running: the old cards wait behind the placeholder.
-    expect(screen.getByRole("status")).toHaveTextContent("“fig”");
-    expect(screen.queryByText("figma")).toBeNull();
+    // The refresh is running: the old cards stay as a preview.
+    expect(screen.getByRole("searchbox")).toHaveAttribute("aria-busy", "true");
     fail({ ok: false, error: "down" });
 
     expect(await screen.findByTestId("app-search-error")).toBeTruthy();
@@ -408,7 +405,10 @@ describe("ToolConnectors", () => {
       });
       await act(async () => vi.advanceTimersByTimeAsync(250));
 
-      expect(screen.getByRole("status")).toHaveTextContent("“fig”");
+      expect(screen.getByRole("searchbox")).toHaveAttribute(
+        "aria-busy",
+        "true",
+      );
       expect(screen.queryByText("Nothing found.")).toBeNull();
       expect(searchCatalog).not.toHaveBeenCalledWith({ query: "fig" });
     } finally {
@@ -585,8 +585,10 @@ describe("ToolConnectors", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(249);
       });
-      expect(screen.getByRole("status")).toHaveTextContent("“fig”");
-      expect(screen.queryByText("figma")).toBeNull();
+      expect(screen.getByRole("searchbox")).toHaveAttribute(
+        "aria-busy",
+        "true",
+      );
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1);
       });

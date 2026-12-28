@@ -76,7 +76,7 @@ const audit: ProjectSeoObservation = {
 };
 const project = (...rows: ProjectSeoObservation[]) =>
   projectSiteEvidence(
-    [audit, ...rows],
+    { observations: [audit, ...rows] },
     new Set([seed]),
     {},
   ).siteEvidence?.targets.find((row) => row.targetUrl === target);
@@ -227,7 +227,11 @@ describe("private public-site evidence", () => {
     };
     const older = snapshot(previousAt, { ...sample, observations: [] });
     const rows = [audit, priorAudit, snapshot(), older];
-    const views = projectSiteEvidence(rows, new Set([seed]), {});
+    const views = projectSiteEvidence(
+      { observations: rows },
+      new Set([seed]),
+      {},
+    );
     expect(views.siteEvidence?.taskId).toBe(currentAt);
     expect(
       views.auditSiteEvidence?.map((v) => [v.taskId, v.targets[1]?.donorUrls]),
@@ -236,12 +240,13 @@ describe("private public-site evidence", () => {
       [previousAt, []],
     ]);
     expect(
-      projectSiteEvidence(rows, new Set([seed]), {
+      projectSiteEvidence({ observations: rows }, new Set([seed]), {
         from: "2026-05-02",
       }).auditSiteEvidence?.map((v) => v.taskId),
     ).toEqual([currentAt]);
     expect(
-      projectSiteEvidence(rows, new Set([hub]), {}).auditSiteEvidence,
+      projectSiteEvidence({ observations: rows }, new Set([hub]), {})
+        .auditSiteEvidence,
     ).toEqual([]);
   });
   it("never treats a missing target, missed donor, different owner or incomplete sample as a trend", () => {
@@ -329,8 +334,11 @@ describe("private public-site evidence", () => {
       project(snapshot(), { ...receipt, ownerId: "another" })?.googleReason,
     ).toBeUndefined();
     expect(
-      projectSiteEvidence([audit, snapshot(), receipt], new Set([seed]), {})
-        .siteEvidence?.targets[0]?.googleReason,
+      projectSiteEvidence(
+        { observations: [audit, snapshot(), receipt] },
+        new Set([seed]),
+        {},
+      ).siteEvidence?.targets[0]?.googleReason,
     ).toBeUndefined();
   });
   it("rejects private, foreign and unobserved donors and limits redirect proof to the approved seed", () => {
@@ -452,7 +460,7 @@ it("excludes executable downloads from sitemap drafts at admission and on histor
   };
   expect(() => validateSeoSiteEvidence(evidence, [seed, file], null)).toThrow();
   const renewed = projectSiteEvidence(
-    [audit, snapshot(currentAt, evidence, [seed, file])],
+    { observations: [audit, snapshot(currentAt, evidence, [seed, file])] },
     new Set([seed]),
     {},
   );

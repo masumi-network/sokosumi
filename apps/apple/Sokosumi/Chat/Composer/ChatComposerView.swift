@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
     @State private var quotedLink: QuotedLink?
     @State private var insertion: ComposerInsertion?
     @State private var pasteGeneration = 0
-    /// Skills attached to the next message (row 42). Like web's, they are not part of the saved draft, so they
+    /// Skills attached to the next message. Like web's, they are not part of the saved draft, so they
     /// last as long as this composer's identity (one room or Thread).
     @State private var skills: [Components.Schemas.ChatRoomMessageSkill] = []
     @EnvironmentObject private var uploads: ComposeUploads

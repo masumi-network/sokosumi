@@ -87,7 +87,7 @@ export async function listTasks(
           : {},
     ],
   };
-  const [tasks, total] = await Promise.all([
+  const [tasks, byStatus] = await Promise.all([
     prisma.task.findMany({
       where,
       orderBy: input.parentTaskId
@@ -115,15 +115,12 @@ export async function listTasks(
         },
       },
     }),
-    prisma.task.count({ where }),
+    // Counts past the page: "what is stuck" needs every INPUT_REQUIRED Task,
+    // not the ones among the latest few that happened to be listed.
+    prisma.task.groupBy({ by: ["status"], where, _count: { _all: true } }),
   ]);
-  // Counts past the page: "what is stuck" needs every INPUT_REQUIRED Task,
-  // not the ones among the latest few that happened to be listed.
-  const byStatus = await prisma.task.groupBy({
-    by: ["status"],
-    where,
-    _count: { _all: true },
-  });
+  // Every Task has one status, so these add up to the matches.
+  const total = byStatus.reduce((sum, row) => sum + row._count._all, 0);
   const charged = await taskCreditsCharged(tasks.map((task) => task.id));
   return {
     tasks: tasks.map((task) => {

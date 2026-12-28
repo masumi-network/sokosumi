@@ -25,6 +25,11 @@ const h = vi.hoisted(() => ({
   runSokoBotMentionDispatch: vi.fn(),
   resolveWorkspaceIdForChatRoom: vi.fn(),
   mentionTurnProvenance: vi.fn(),
+  reconcileProjectJobs: vi.fn(),
+  getJob: vi.fn(),
+  ensureStudioAssetDriveFile: vi.fn(),
+  publicDriveUrl: vi.fn(),
+  workspaceFindUnique: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -41,7 +46,10 @@ vi.mock("@/lib/db/prisma", () => ({
       findUnique: h.chatRoomMentionFindUnique,
     },
     socialPost: { findFirst: h.socialPostFindFirst },
-    workspace: { findUniqueOrThrow: h.workspaceFindUniqueOrThrow },
+    workspace: {
+      findUnique: h.workspaceFindUnique,
+      findUniqueOrThrow: h.workspaceFindUniqueOrThrow,
+    },
     apikey: {
       findMany: h.apikeyFindMany,
       update: h.apikeyUpdate,
@@ -88,6 +96,25 @@ vi.mock("@/services/chat-room-mention-stream", () => ({
 }));
 vi.mock("@/routes/v1/chats/rooms/helpers", () => ({
   resolveWorkspaceIdForChatRoom: h.resolveWorkspaceIdForChatRoom,
+}));
+vi.mock("@/services/image-studio-jobs.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/image-studio-jobs.service")
+    >();
+  return {
+    ...actual,
+    reconcileProjectJobs: h.reconcileProjectJobs,
+  };
+});
+vi.mock("@/services/image-studio-assets.service", () => ({
+  getJob: h.getJob,
+}));
+vi.mock("@/services/image-studio-drive.service", () => ({
+  ensureStudioAssetDriveFile: h.ensureStudioAssetDriveFile,
+}));
+vi.mock("@/lib/drive-blob", () => ({
+  publicDriveUrl: h.publicDriveUrl,
 }));
 
 import { dispatchChatRoomMention } from "@/services/chat-room-coworker-dispatch.service";
@@ -421,6 +448,160 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
     expect(approves).toBe(false);
   });
 
+  it("grants direct owner authority (askedByBot: false) and allows ownerChatApproves for first-party CLI chat messages (source: cmo_cli)", async () => {
+    h.chatRoomMentionFindUnique.mockResolvedValueOnce({
+      id: "mention-cli-1",
+      status: "pending",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      chainDepth: 0,
+      coworkerId: null,
+      coworker: null,
+      sokoBotId: BOT_ID,
+      sokoBot: {
+        id: BOT_ID,
+        userId: null,
+        workspaceId: WORKSPACE_ID,
+        archivedAt: null,
+      },
+      responseMessageId: null,
+      responseMessage: null,
+      message: {
+        id: "msg-cli-1",
+        roomId: "room-1",
+        parentMessageId: null,
+        deletedAt: null,
+        senderUserId: USER_ID,
+        senderSokoBot: null,
+        senderCoworker: null,
+        senderUser: { id: USER_ID, name: "Founder" },
+        metadata: { source: "cmo_cli" },
+        room: {
+          id: "room-1",
+          kind: "channel",
+          name: "Cuso",
+          organizationId: "org-1",
+        },
+      },
+    });
+
+    await dispatchChatRoomMention("mention-cli-1");
+
+    expect(h.runSokoBotMentionDispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mentionId: "mention-cli-1",
+        userId: USER_ID,
+        askedByBot: false,
+      }),
+    );
+
+    h.sokoBotTurnFindUnique.mockResolvedValueOnce({
+      source: "CHAT",
+      clientTurnId: "chat:mention-cli-1",
+      parentTurnId: null,
+      chainDepth: 0,
+      requestedByUserId: USER_ID,
+      askedByUserId: USER_ID,
+      chatMention: {
+        message: {
+          metadata: { source: "cmo_cli" },
+        },
+      },
+      sokoBot: {
+        project: {
+          workspace: {
+            id: WORKSPACE_ID,
+            userId: USER_ID,
+            organizationId: null,
+          },
+        },
+      },
+    });
+
+    const approves = await ownerChatApproves({
+      id: "turn-cli-1",
+      actingUserId: USER_ID,
+    });
+    expect(approves).toBe(true);
+  });
+
+  it("runs an emailed message with direct member authority (askedByBot: false) but never lets it approve (source: email)", async () => {
+    h.chatRoomMentionFindUnique.mockResolvedValueOnce({
+      id: "mention-email-1",
+      status: "pending",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      chainDepth: 0,
+      coworkerId: null,
+      coworker: null,
+      sokoBotId: BOT_ID,
+      sokoBot: {
+        id: BOT_ID,
+        userId: null,
+        workspaceId: WORKSPACE_ID,
+        archivedAt: null,
+      },
+      responseMessageId: null,
+      responseMessage: null,
+      message: {
+        id: "msg-email-1",
+        roomId: "room-1",
+        parentMessageId: null,
+        deletedAt: null,
+        senderUserId: USER_ID,
+        senderSokoBot: null,
+        senderCoworker: null,
+        senderUser: { id: USER_ID, name: "Founder" },
+        metadata: { source: "email", email_thread_id: "thread-1" },
+        room: {
+          id: "room-1",
+          kind: "channel",
+          name: "Cuso",
+          organizationId: "org-1",
+        },
+      },
+    });
+
+    await dispatchChatRoomMention("mention-email-1");
+
+    expect(h.runSokoBotMentionDispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mentionId: "mention-email-1",
+        userId: USER_ID,
+        askedByBot: false,
+      }),
+    );
+
+    h.sokoBotTurnFindUnique.mockResolvedValueOnce({
+      source: "CHAT",
+      clientTurnId: "chat:mention-email-1",
+      parentTurnId: null,
+      chainDepth: 0,
+      requestedByUserId: USER_ID,
+      askedByUserId: USER_ID,
+      chatMention: {
+        message: {
+          metadata: { source: "email", email_thread_id: "thread-1" },
+        },
+      },
+      sokoBot: {
+        project: {
+          workspace: {
+            id: WORKSPACE_ID,
+            userId: USER_ID,
+            organizationId: null,
+          },
+        },
+      },
+    });
+
+    const approves = await ownerChatApproves({
+      id: "turn-email-1",
+      actingUserId: USER_ID,
+    });
+    expect(approves).toBe(false);
+  });
+
   it("honors turnId on cuso_wait(target='strategy') instead of returning an older strategy, and terminates cleanly when strategy work fails", async () => {
     const baseOverview = {
       cuso: {
@@ -470,6 +651,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
         pictured: 0,
         needPictures: 0,
         withoutPicture: [],
+        unreadyFrom: null,
       },
       channels: [],
       drafts: [],
@@ -483,6 +665,8 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       mailingListSize: 0,
       adProviders: [],
       tiktokEnabled: false,
+      postingMode: "cuso",
+      postsByHandPaused: false,
       measurement: [],
       connectChannelUrl: "https://app.sokosumi.com/social",
       organizationSlug: null,
@@ -492,6 +676,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       brandMedia: null,
       projectLogo: null,
       presenterSet: false,
+      chatPictures: false,
       upgrade: null,
       strategyShort: null,
       hiredAt: null,
@@ -665,6 +850,13 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       onboardingStep: "done",
       botStatus: "IDLE",
       timeZone: "UTC",
+      emailAsks: { available: false, enabled: false, recoveryEmails: true },
+      videoSettings: {
+        music: true,
+        broll: true,
+        defaultPresenter: null,
+        defaultVoice: null,
+      },
       learning: "done",
       activity: null,
       work: null,
@@ -672,6 +864,8 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       strategy: plan,
       approvedStrategy: plan,
       strategyVersions: [],
+      commercials: [],
+      postMetrics: {},
       viewerCanApprove: true,
       subscriptionActive: true,
       billing: {
@@ -698,7 +892,11 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
         level: "active",
         beyondPlan: [],
         parkedForChannel: [],
+        upcomingForHorizon: [],
+        horizonDays: 7,
+        horizonUntil: "2026-12-08",
         withoutPicture: [],
+        unreadyFrom: null,
         retryAt: null,
         writerFailed: false,
         floor: null,
@@ -714,6 +912,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
           scheduledAt: null,
           publishedUrl: null,
           media: [],
+          heldForReview: false,
         },
       ],
       upNext: [
@@ -749,6 +948,9 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
           note: "Owner pricing question",
           handledAt: "2026-12-01T07:00:00.000Z",
           postUrl: "https://x.com/acme/status/1",
+          commentUrl: null,
+          replyUrl: null,
+          postText: null,
         },
       ],
       routines: [
@@ -764,6 +966,8 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       mailingListSize: 420,
       adProviders: [],
       tiktokEnabled: true,
+      postingMode: "cuso",
+      postsByHandPaused: false,
       measurement: [],
       connectChannelUrl: "https://app.sokosumi.com/social",
       organizationSlug: null,
@@ -773,6 +977,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       brandMedia: null,
       projectLogo: null,
       presenterSet: false,
+      chatPictures: false,
       upgrade: null,
       strategyShort: null,
       hiredAt: null,
@@ -851,5 +1056,71 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
     );
     expect(emptyReports).not.toHaveProperty("untrustedExternalContent");
     expect(emptyReports).not.toHaveProperty("safetyNotice");
+  });
+
+  it("reconciles and resolves Studio Drive delivery when waiting for target='media_job'", async () => {
+    const jobId = "55555555-5555-4555-8555-555555555555";
+    const assetId = "44444444-4444-4444-8444-444444444444";
+    h.requireCuso.mockResolvedValue({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      sokoBotId: BOT_ID,
+      businessName: "Acme",
+    });
+    h.workspaceFindUnique.mockResolvedValue({ organizationId: null });
+    h.reconcileProjectJobs.mockResolvedValue(undefined);
+    h.getJob
+      .mockResolvedValueOnce({
+        id: jobId,
+        status: "RUNNING",
+        kind: "GENERATE",
+        model: "fal-flux",
+        assetId: null,
+        credits: null,
+        error: null,
+        failureReason: null,
+      })
+      .mockResolvedValueOnce({
+        id: jobId,
+        status: "SUCCEEDED",
+        kind: "GENERATE",
+        model: "fal-flux",
+        assetId,
+        credits: 4,
+        error: null,
+        failureReason: null,
+      });
+    h.ensureStudioAssetDriveFile.mockResolvedValue({
+      id: "drive-file-1",
+      name: "hero.png",
+      pathname: "drive/u/hero.png",
+      mimeType: "image/png",
+      size: 2048,
+    });
+    h.publicDriveUrl.mockResolvedValue("https://blob.example/drive/u/hero.png");
+
+    const result = await waitForCmoMcpTarget({
+      caller: activeCaller(),
+      projectId: PROJECT_ID,
+      target: "media_job",
+      jobId,
+      timeoutSeconds: 2,
+      pollIntervalMs: 10,
+    });
+
+    expect(result.reached).toBe(true);
+    expect(result.timedOut).toBe(false);
+    expect(result.target).toBe("media_job");
+    expect(result.detail).toMatchObject({
+      jobId,
+      status: "SUCCEEDED",
+      assetId,
+      credits: 4,
+      delivery: {
+        driveFileId: "drive-file-1",
+        fileUrl: "https://blob.example/drive/u/hero.png",
+        kind: "image",
+      },
+    });
   });
 });

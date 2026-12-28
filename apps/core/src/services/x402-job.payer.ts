@@ -21,9 +21,13 @@ export interface X402Payer {
   projectId: string | null;
   /**
    * Repeats the caller's access check inside the transaction and returns the
-   * payer it reads now. A payer other than `owner` is a 409.
+   * payer it reads now. A payer other than `owner` is a 409. `cents` is the
+   * amount this check is for: a floor before the 402, then its price.
    */
-  authorize?: (tx: Prisma.TransactionClient) => Promise<JobOwnerContext>;
+  authorize?: (
+    tx: Prisma.TransactionClient,
+    cents: bigint,
+  ) => Promise<JobOwnerContext>;
 }
 
 const CONFLICT_MESSAGE =
@@ -97,7 +101,7 @@ async function checkPayer(
   cents: bigint,
 ): Promise<void> {
   const { owner, projectId } = payer;
-  if (payer.authorize && !samePayer(await payer.authorize(tx), owner)) {
+  if (payer.authorize && !samePayer(await payer.authorize(tx, cents), owner)) {
     throw payerChanged();
   }
   await requireOwnerSeat(owner.ownerId, owner.organizationId, tx);

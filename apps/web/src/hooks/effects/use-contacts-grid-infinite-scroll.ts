@@ -4,8 +4,8 @@ import { type RefObject, useEffect } from "react";
 
 /**
  * Observes `ContactsGrid`'s bottom sentinel row and calls `onLoadMore` when it
- * intersects while `hasMore` is true. Keeps `[hasMore, onLoadMore]` as deps
- * verbatim so a fresh `onLoadMore` after each page re-arms observation for a
+ * intersects while `hasMore` is true. Keeps `[hasMore, onLoadMore, sentinel]` as
+ * deps so a fresh `onLoadMore` after each page re-arms observation for a
  * still-visible sentinel.
  */
 export function useContactsGridInfiniteScroll(
@@ -22,5 +22,5 @@ export function useContactsGridInfiniteScroll(
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, onLoadMore]);
+  }, [hasMore, onLoadMore, sentinel]);
 }

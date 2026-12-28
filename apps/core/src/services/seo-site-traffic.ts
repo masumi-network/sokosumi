@@ -87,7 +87,7 @@ export async function getSeoSiteTraffic(
       urls,
       inspections.indexedPages,
       (args) => readNativeSeoTool(account, GSC_STATS_TOOL, args, tools),
-      brandTerms,
+      brandTerms?.terms,
     );
     const current = await resolveSeoStatisticsIntegration(
       actor,

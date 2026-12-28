@@ -26,6 +26,8 @@ import { cn } from "@/lib/utils";
 
 import { FileChipWithMetadata } from "./file-chip-with-metadata";
 import { HashGroupRow } from "./hash-group-row";
+import { parseX402Request } from "./x402-request-summary";
+import X402RequestView from "./x402-request-view";
 
 interface JobDetailsInputsProps {
   input: string | null;
@@ -145,15 +147,20 @@ function renderInputValue(
     }
 
     if (Array.isArray(value)) {
-      const labels = value
-        .filter(
-          (v): v is number =>
-            typeof v === "number" &&
-            Number.isInteger(v) &&
-            v >= 0 &&
-            v < values.length,
-        )
-        .map((index) => mapIndexToLabel(index, values));
+      const labels = value.flatMap((v) => {
+        if (
+          typeof v === "number" &&
+          Number.isInteger(v) &&
+          v >= 0 &&
+          v < values.length
+        ) {
+          return [mapIndexToLabel(v, values)];
+        }
+        if (typeof v === "string") {
+          return [v];
+        }
+        return [];
+      });
       return <span className="wrap-anywhere">{labels.join(", ")}</span>;
     }
 
@@ -186,16 +193,28 @@ function JobDetailsInputsInner({
 }: JobDetailsInputsProps) {
   const t = useTranslations("Components.Jobs.JobDetails.Input");
   const tMeta = useTranslations("Components.Jobs.JobDetails.Meta");
+  const [prevRawInput, setPrevRawInput] = useState(rawInput);
   const [open, setOpen] = useState(false);
   const [isExpandable, setIsExpandable] = useState(false);
   const [inputContent, setInputContent] = useState<HTMLDivElement | null>(null);
+
+  if (prevRawInput !== rawInput) {
+    setPrevRawInput(rawInput);
+    setOpen(false);
+    setIsExpandable(false);
+  }
 
   const input = useMemo<Record<string, unknown>>(() => {
     if (!rawInput) {
       return {};
     }
 
-    return JSON.parse(rawInput) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(rawInput);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+
+    return parsed as Record<string, unknown>;
   }, [rawInput]);
 
   const calculatedInputHash = useMemo(() => {
@@ -284,13 +303,20 @@ function JobDetailsInputsInner({
     },
   );
 
+  const x402Request = useMemo(
+    () => (jobType === "X402" ? parseX402Request(rawInput) : null),
+    [jobType, rawInput],
+  );
+
   const hasInputs = displayInputEntries.length > 0;
 
   const shouldFade = !open && isExpandable;
 
   return (
     <div className="flex flex-col gap-2">
-      {hasInputs ? (
+      {x402Request ? (
+        <X402RequestView summary={x402Request} />
+      ) : hasInputs ? (
         <Collapsible open={open} onOpenChange={setOpen}>
           <div className="relative">
             <CollapsibleContent forceMount>

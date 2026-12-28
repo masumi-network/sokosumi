@@ -21,6 +21,7 @@ export async function getChatRoomUnreadMentionCounts(
   roomIds: readonly string[],
   userId: string,
   tx: Prisma.TransactionClient,
+  roomReadAtByRoomId?: ReadonlyMap<string, Date>,
 ): Promise<Map<string, number>> {
   const uniqueRoomIds = normalizeUniqueStrings(roomIds);
   if (uniqueRoomIds.length === 0) {
@@ -47,6 +48,7 @@ export async function getChatRoomUnreadMentionCounts(
     tx,
     // The same rows the helper would read again.
     rows,
+    ...(roomReadAtByRoomId !== undefined ? [roomReadAtByRoomId] : []),
   );
   const passedIds = new Set(passedRows.map((row) => row.id));
   const messagesByRoom = new Map<string, Set<string>>();

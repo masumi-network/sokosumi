@@ -141,31 +141,46 @@ async function findParticipatingParentIds(
     return new Set();
   }
   const authored = parents.filter((parent) => parent.senderUserId === userId);
+  const authoredIds = new Set(authored.map((parent) => parent.id));
+  const unauthoredIds = ids.filter((id) => !authoredIds.has(id));
+  if (unauthoredIds.length === 0) {
+    return authoredIds;
+  }
   const replied = await tx.chatRoomMessage.findMany({
     where: {
-      parentMessageId: { in: ids },
+      parentMessageId: { in: unauthoredIds },
       senderUserId: userId,
       deletedAt: null,
     },
     select: { parentMessageId: true },
     distinct: ["parentMessageId"],
   });
+  const repliedIds = new Set(
+    replied.flatMap((reply) =>
+      reply.parentMessageId ? [reply.parentMessageId] : [],
+    ),
+  );
+  const remainingIds = unauthoredIds.filter((id) => !repliedIds.has(id));
+  if (remainingIds.length === 0) {
+    return new Set([...authoredIds, ...repliedIds]);
+  }
   const named = await tx.chatRoomUserMention.findMany({
     where: {
       userId,
       message: {
         deletedAt: null,
-        OR: [{ id: { in: ids } }, { parentMessageId: { in: ids } }],
+        OR: [
+          { id: { in: remainingIds } },
+          { parentMessageId: { in: remainingIds } },
+        ],
       },
     },
     select: { message: { select: { id: true, parentMessageId: true } } },
   });
 
   return new Set([
-    ...authored.map((parent) => parent.id),
-    ...replied.flatMap((reply) =>
-      reply.parentMessageId ? [reply.parentMessageId] : [],
-    ),
+    ...authoredIds,
+    ...repliedIds,
     ...named.map(({ message }) => message.parentMessageId ?? message.id),
   ]);
 }
@@ -183,22 +198,28 @@ export async function findThreadReplyRowsPassedByRoomRead(
   userId: string,
   tx: Prisma.TransactionClient,
   badgeRows?: Parameters<typeof findUnreadThreadReplyRows>[3],
+  roomReadAtByRoomId?: ReadonlyMap<string, Date>,
 ): Promise<UnreadThreadReplyRow[]> {
   const rows = await findUnreadThreadReplyRows(roomIds, userId, tx, badgeRows);
   if (rows.length === 0) {
     return [];
   }
 
-  const readStates = await tx.chatRoomReadState.findMany({
-    where: {
-      userId,
-      roomId: { in: [...new Set(rows.map((row) => row.roomId))] },
-    },
-    select: { roomId: true, lastReadAt: true },
-  });
-  const roomReadAt = new Map(
-    readStates.map((state) => [state.roomId, state.lastReadAt]),
-  );
+  let roomReadAt: ReadonlyMap<string, Date>;
+  if (roomReadAtByRoomId) {
+    roomReadAt = roomReadAtByRoomId;
+  } else {
+    const readStates = await tx.chatRoomReadState.findMany({
+      where: {
+        userId,
+        roomId: { in: [...new Set(rows.map((row) => row.roomId))] },
+      },
+      select: { roomId: true, lastReadAt: true },
+    });
+    roomReadAt = new Map(
+      readStates.map((state) => [state.roomId, state.lastReadAt]),
+    );
+  }
 
   return rows.filter((row) => {
     const readAt = roomReadAt.get(row.roomId);

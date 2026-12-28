@@ -4,13 +4,12 @@ import {
   X402_MIN_TIMEOUT_SECONDS,
   type X402PaymentRequirements,
 } from "@sokosumi/masumi/schemas";
-
-import { unprocessableEntity } from "./error.js";
-import type { X402AgentPaymentSourceRow } from "./x402-agent-listing.js";
 import {
   getTrustedX402ExactEvmDomain,
   isX402NetworkAllowed,
-} from "./x402-readiness.js";
+} from "@/lib/agent-catalog/x402";
+import { unprocessableEntity } from "./error.js";
+import type { X402AgentPaymentSourceRow } from "./x402-agent-listing.js";
 
 /**
  * Verify-against-the-listed-agent (PR1-SPEC §3.3): the demanded
@@ -138,11 +137,13 @@ function findRegisteredMatch(
  * payment sources and returns the ONE demand the node may sign, or throws a
  * 422.
  *
- * The pay call forwards the whole 402 and restricts the node with
- * `preferredNetwork`/`preferredAsset` — the node may then sign ANY entry on
- * that (network, asset) pair. So verification is only sound if every entry
- * sharing the chosen pair is identical in what gets signed (payTo, amount);
- * a 402 whose same-pair entries disagree is refused rather than guessed at.
+ * Every caller forwards `entry` alone (`narrowOrThrow`). Same-(network,
+ * asset) entries for a different payTo are skipped (Exa's 402 offers one pair
+ * to two recipients): narrowing is the only pre-sign fence against them.
+ * Same-payTo entries on the pair must still agree on amount. A caller that
+ * re-signs from a stored demand must skip other-payTo entries in its replay
+ * proof too (`suppliedDemandReproducesStored`), or a same-key replay of such
+ * a 402 answers "use a new idempotencyKey" and can charge twice.
  */
 export function verifyX402DemandAgainstAgentSources(
   accepts: readonly X402PaymentRequirements[],
@@ -180,17 +181,14 @@ export function verifyX402DemandAgainstAgentSources(
     );
   }
 
-  // The node could sign any same-pair entry, so all of them must demand the
-  // exact same signed terms. Disagreement is a malformed (or manipulated)
-  // 402 — never pick one (same stance as the normalizer's conflict guards).
-  const samePairEntries = accepts.filter(
-    (candidate) =>
-      candidate.network.toLowerCase() === caip2Network &&
-      candidate.asset.toLowerCase() === asset,
-  );
-  for (const candidate of samePairEntries) {
+  // A same-pair entry for the same payTo at another amount is a malformed (or
+  // manipulated) 402: never pick one (same stance as the normalizer's
+  // conflict guards). Entries for another payTo are skipped; see above.
+  for (const candidate of accepts) {
     if (
-      candidate.payTo.toLowerCase() !== entry.payTo.toLowerCase() ||
+      candidate.network.toLowerCase() === caip2Network &&
+      candidate.asset.toLowerCase() === asset &&
+      candidate.payTo.toLowerCase() === payTo &&
       candidate.amount !== entry.amount
     ) {
       throw unprocessableEntity(
@@ -203,9 +201,9 @@ export function verifyX402DemandAgainstAgentSources(
   //
   // Only the matched entry is checked, and that is sufficient: the caller
   // forwards this entry ALONE (`narrowToChosenRequirement`), so it is the only
-  // `maxTimeoutSeconds` the node can sign against. The same-pair agreement
-  // check above compares payTo and amount, not the window, so a sibling with a
-  // different window is irrelevant once the payload is narrowed.
+  // `maxTimeoutSeconds` the node can sign against. The same-pair check above
+  // compares amount, not the window, so a sibling with a different window is
+  // irrelevant once the payload is narrowed.
   //
   // Nothing downstream can undo a window this short — see
   // X402_MIN_TIMEOUT_SECONDS for the post-charge wedge it prevents — so a

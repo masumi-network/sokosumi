@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  allowedSeoAnalysisKinds,
   analysisSeoBody,
   defaultFullAuditSeconds,
   editSeoCommand,
@@ -314,5 +315,27 @@ describe("full-audit price approval", () => {
     const body = analysisSeoBody(form, seoTestWorkspace());
     expect(body).not.toHaveProperty("fullAuditPrice");
     expect(body).not.toHaveProperty("fullAuditCredits");
+  });
+
+  it("allows scheduled full-audit monitors when selected pages combine apex and www. on one site", () => {
+    const workspace = seoTestWorkspace();
+    const [home] = workspace.pages;
+    workspace.pages = [
+      { ...home, id: "apex", url: "https://example.com/" },
+      { ...home, id: "www", url: "https://www.example.com/features" },
+    ];
+    workspace.scope.pageIds = ["apex", "www"];
+    expect(allowedSeoAnalysisKinds(true, workspace, true)).toContain(
+      "audit_full",
+    );
+    workspace.pages.push({
+      ...home,
+      id: "blog",
+      url: "https://blog.example.com/",
+    });
+    workspace.scope.pageIds = ["apex", "www", "blog"];
+    expect(allowedSeoAnalysisKinds(true, workspace, true)).not.toContain(
+      "audit_full",
+    );
   });
 });

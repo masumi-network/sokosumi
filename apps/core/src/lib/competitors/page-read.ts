@@ -1,5 +1,6 @@
 import { ssrfSafeFetch } from "@sokosumi/net";
 
+import { canonicalizeTrendHandle } from "@/clients/trend-providers/normalize";
 import { socialLinks } from "@/soko-bot-runner/local-tools";
 
 import { MIN_PAGE_CHARS, pageLines, stableLines } from "./page-diff";
@@ -12,6 +13,7 @@ const HEADERS = {
   "Accept-Language": "en-US,en;q=0.9",
 };
 const TIMEOUT_MS = 15_000;
+const DISCOVER_TIMEOUT_MS = 6_000;
 const MAX_HTML_BYTES = 3_000_000;
 
 export interface CompetitorPage {
@@ -22,13 +24,24 @@ export interface CompetitorPage {
   lines: string[];
 }
 
+export interface CompetitorHomepageDiscovery {
+  pricingUrl?: string;
+  instagramHandle?: string;
+  facebookHandle?: string;
+  tiktokHandle?: string;
+  xHandle?: string;
+  linkedinHandle?: string;
+  youtubeHandle?: string;
+}
+
 async function fetchHtml(
   url: string,
+  timeoutMs = TIMEOUT_MS,
 ): Promise<{ html: string; url: string } | null> {
   let finalUrl = url;
   const response = await ssrfSafeFetch(url, {
     headers: HEADERS,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
     maxResponseBytes: MAX_HTML_BYTES,
     onFinalUrl: (final) => {
       finalUrl = final;
@@ -119,3 +132,106 @@ const RESERVED = new Set([
   "policies",
   "privacy",
 ]);
+
+const RESERVED_X = new Set([
+  "home",
+  "explore",
+  "search",
+  "i",
+  "intent",
+  "share",
+  "hashtag",
+  "login",
+  "signup",
+  "settings",
+  "privacy",
+  "tos",
+]);
+
+const RESERVED_TIKTOK = new Set([
+  "discover",
+  "explore",
+  "following",
+  "foryou",
+  "live",
+  "login",
+  "music",
+  "search",
+  "tag",
+  "upload",
+]);
+
+const RESERVED_YOUTUBE = new Set([
+  "watch",
+  "shorts",
+  "playlist",
+  "results",
+  "feed",
+  "gaming",
+  "live",
+  "embed",
+  "redirect",
+]);
+
+/** Extracts the pricing page and social profiles linked from a homepage. */
+export function extractCompetitorHomepageFields(
+  html: string,
+  pageUrl: string,
+): CompetitorHomepageDiscovery {
+  const discovered: CompetitorHomepageDiscovery = {};
+  const pricing = pricingLink(html, pageUrl);
+  if (pricing) discovered.pricingUrl = pricing;
+  const instagram = profileHandle(html, "instagram.com");
+  if (instagram) discovered.instagramHandle = instagram;
+  const facebook = profileHandle(html, "facebook.com");
+  if (facebook) discovered.facebookHandle = facebook;
+
+  for (const link of socialLinks(html)) {
+    const url = URL.parse(link);
+    if (!url) continue;
+    const host = url.hostname;
+    const first = (url.pathname.split("/").filter(Boolean)[0] ?? "")
+      .toLowerCase()
+      .replace(/^@/, "");
+
+    if (!discovered.xHandle && (host === "x.com" || host === "twitter.com")) {
+      if (first && !RESERVED_X.has(first)) {
+        const handle = canonicalizeTrendHandle("x", link);
+        if (handle) discovered.xHandle = handle;
+      }
+    } else if (!discovered.tiktokHandle && host === "tiktok.com") {
+      if (first && !RESERVED_TIKTOK.has(first)) {
+        const handle = canonicalizeTrendHandle("tiktok", link);
+        if (handle) discovered.tiktokHandle = handle;
+      }
+    } else if (!discovered.linkedinHandle && host === "linkedin.com") {
+      if (first === "company" || first === "in") {
+        const handle = canonicalizeTrendHandle("linkedin", link);
+        if (handle) discovered.linkedinHandle = handle;
+      }
+    } else if (!discovered.youtubeHandle && host === "youtube.com") {
+      if (first && !RESERVED_YOUTUBE.has(first)) {
+        const handle = canonicalizeTrendHandle("youtube", link);
+        if (handle) discovered.youtubeHandle = handle;
+      }
+    }
+  }
+  return discovered;
+}
+
+/**
+ * Best-effort single read of a competitor homepage when a member adds it,
+ * discovering its pricing page and social accounts without blocking add on
+ * slow or unreachable sites.
+ */
+export async function discoverCompetitorFromHomepage(
+  websiteUrl: string,
+): Promise<CompetitorHomepageDiscovery> {
+  try {
+    const page = await fetchHtml(websiteUrl, DISCOVER_TIMEOUT_MS);
+    if (!page) return {};
+    return extractCompetitorHomepageFields(page.html, page.url);
+  } catch {
+    return {};
+  }
+}

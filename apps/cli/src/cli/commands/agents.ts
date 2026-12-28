@@ -3,6 +3,7 @@ import {
   fetchAgentInputSchema,
   fetchAgents,
 } from "../../api/services/agent-service.js";
+import { createAgentX402Job } from "../../api/services/x402-job-service.js";
 import {
   applyListFilters,
   type CommandContext,
@@ -14,6 +15,7 @@ import {
   writeJson,
   writeText,
 } from "./command-helpers.js";
+import { readX402JobRequest, runX402Hire } from "./x402-hire.js";
 
 interface AgentsCommandOptions extends CommandContext {
   subcommand?: string;
@@ -26,6 +28,7 @@ function printAgentList(
   agents: readonly {
     id: string | null;
     name: string | null;
+    kind: string | null;
   }[],
 ): void {
   if (agents.length === 0) {
@@ -34,7 +37,10 @@ function printAgentList(
   }
   stdout.write(
     `${agents
-      .map((agent) => `${agent.name || "Unnamed"} [${agent.id || "unknown"}]`)
+      .map(
+        (agent) =>
+          `${agent.name || "Unnamed"} [${agent.id || "unknown"}]${agent.kind === "x402" ? " x402" : ""}`,
+      )
       .join("\n")}\n`,
   );
 }
@@ -58,6 +64,7 @@ export async function runAgentsCommand({
         agent.id,
         agent.name,
         agent.description,
+        agent.kind,
         ...agent.tags,
       ],
     });
@@ -104,6 +111,31 @@ export async function runAgentsCommand({
       `agent: ${job.agentId || agentId}`,
       `status: ${job.status || "unknown"}`,
     ]);
+    return;
+  }
+
+  if (command === "x402-hire") {
+    const agentId = positionalId;
+    if (!agentId)
+      throw new Error("AGENT_ID is required for `agents x402-hire`");
+    for (const name of ["organization-id", "workspace-id"])
+      if (option(options, name) !== undefined)
+        throw new Error(
+          `agents x402-hire does not accept --${name}; it charges your workspace, or a Project with --project-id`,
+        );
+    const projectId = optionString(options, "project-id")?.trim();
+    if (option(options, "project-id") !== undefined && !projectId)
+      throw new Error("--project-id needs a Project ID");
+    const request = {
+      ...(await readX402JobRequest(options, "`agents x402-hire`")),
+      ...(projectId ? { projectId } : {}),
+    };
+    await runX402Hire(
+      request,
+      (body) => createAgentX402Job(client, agentId, body, signal),
+      stdout,
+      json,
+    );
     return;
   }
 

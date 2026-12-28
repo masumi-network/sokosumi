@@ -16,6 +16,7 @@ import {
 import prisma from "@/lib/db/prisma";
 import { recordCoreError } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { TOOL_RESULT_MAX_CHARS } from "@/lib/soko-bot/tool-result-fit";
 import { connectionExecutorUserId } from "@/services/project-social-connections.service";
 import { TEST_COPY_NOTHING_AT_ONCE } from "@/services/project-test-copy";
 
@@ -28,6 +29,81 @@ const COMMENT_WINDOW_DAYS = 3;
 const LIST_LIMIT = 25;
 /** Replies one Project posts per day, across its networks. */
 export const SOCIAL_REPLIES_PER_DAY = 20;
+
+const X_NUMERIC_ID_RE = /^\d{1,30}$/;
+
+/**
+ * Builds a direct link to a social comment or reply when the provider exposes
+ * a reliable permalink from its external ID; returns null otherwise so callers
+ * can fall back to the parent post URL without fabricating broken links.
+ */
+export function buildSocialCommentUrl(
+  provider: string,
+  externalId: string | null | undefined,
+  fallbackPostUrl?: string | null,
+): string | null {
+  const id = externalId?.trim();
+  if (!id) return null;
+  if (/^https?:\/\//i.test(id)) return id;
+  const normalized = provider.trim().toLowerCase();
+  if (normalized === "x" && X_NUMERIC_ID_RE.test(id)) {
+    return `https://x.com/i/web/status/${id}`;
+  }
+  if (normalized === "youtube" && fallbackPostUrl) {
+    try {
+      const url = new URL(fallbackPostUrl);
+      const host = url.hostname.toLowerCase();
+      if (
+        (host === "www.youtube.com" ||
+          host === "youtube.com" ||
+          host === "m.youtube.com") &&
+        url.pathname === "/watch" &&
+        url.searchParams.has("v")
+      ) {
+        url.searchParams.set("lc", id);
+        return url.toString();
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+const REPLY_URL_RE = /https?:\/\/\S+/gi;
+
+/**
+ * Replaces em dashes and en dashes in outgoing social replies before posting
+ * or storing so robotic dash punctuation never lands on a real social account,
+ * while preserving URLs, paragraph breaks, and compact ranges ("Mon-Fri", "2-3").
+ */
+export function sanitizeSocialReplyText(raw: string): string {
+  const urls: string[] = [];
+  const masked = raw.replace(REPLY_URL_RE, (match) => {
+    const token = `\u0000URL${urls.length}\u0000`;
+    urls.push(match);
+    return token;
+  });
+
+  const cleaned = masked
+    .replace(/([A-Za-z0-9])\u2013([A-Za-z0-9])/g, "$1-$2")
+    .replace(/(\d)[ \t]*\u2013[ \t]*(\d)/g, "$1-$2")
+    .replace(/[ \t]*[\u2014\u2013]+[ \t]*([.!?:;])/g, "$1")
+    .replace(/([.!?:;])[ \t]*[\u2014\u2013]+[ \t]*/g, "$1 ")
+    .replace(/,[ \t]*[\u2014\u2013]+[ \t]*/g, ", ")
+    .replace(/^[ \t]*[\u2014\u2013]+[ \t]*/gm, "")
+    .replace(/[ \t]*[\u2014\u2013]+[ \t]*$/gm, "")
+    .replace(/[ \t]*[\u2014\u2013]+[ \t]*/g, ", ")
+    .replace(/,[ \t]*([.!?:;])/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/,[ \t]*,+/g, ",")
+    .trim();
+
+  return cleaned.replace(
+    /\u0000URL(\d+)\u0000/g,
+    (_, idx) => urls[Number(idx)] ?? "",
+  );
+}
 
 export class SocialCommentRefusedError extends Error {
   constructor(message: string) {
@@ -176,18 +252,37 @@ export async function collectNewSocialComments(input: {
       ],
     },
     orderBy: { commentedAt: "asc" },
-    take: LIST_LIMIT,
+    take: LIST_LIMIT + 1,
     select: {
       id: true,
       provider: true,
       authorName: true,
       text: true,
       commentedAt: true,
+      socialPostId: true,
       socialPost: { select: { text: true, publishedUrl: true } },
     },
   });
-  return {
-    comments: open.map((comment) => ({
+  // Keep the first thread whole even if the post alone exceeds the usual
+  // tool budget. Later comments on the same post share one copy of its text.
+  const originals = new Map<string, (typeof open)[number]["socialPost"]>();
+  const comments = [];
+  const summary = {
+    unavailable: [...unavailable],
+    repliesLeftToday: await repliesLeftToday(input.projectId, now),
+  };
+  let remaining =
+    TOOL_RESULT_MAX_CHARS -
+    JSON.stringify({
+      comments: [],
+      posts: {},
+      hasMore: false,
+      ...summary,
+    }).length;
+  for (const comment of open) {
+    const { socialPostId: postId, socialPost } = comment;
+    const item = {
+      postId,
       commentId: comment.id,
       network: isSocialCommentProvider(comment.provider)
         ? socialPostProviderLabel(comment.provider)
@@ -195,11 +290,21 @@ export async function collectNewSocialComments(input: {
       author: comment.authorName,
       text: comment.text,
       commentedAt: comment.commentedAt?.toISOString() ?? null,
-      post: comment.socialPost.text.slice(0, 280),
-      postUrl: comment.socialPost.publishedUrl,
-    })),
-    unavailable: [...unavailable],
-    repliesLeftToday: await repliesLeftToday(input.projectId, now),
+    };
+    remaining -= JSON.stringify(item).length + 1;
+    if (!originals.has(postId)) {
+      remaining -= JSON.stringify({ [postId]: socialPost }).length;
+    }
+    if (comments.length === LIST_LIMIT || (comments.length && remaining < 0))
+      break;
+    originals.set(postId, socialPost);
+    comments.push(item);
+  }
+  return {
+    comments,
+    posts: Object.fromEntries(originals),
+    hasMore: comments.length < open.length,
+    ...summary,
   };
 }
 
@@ -265,7 +370,7 @@ export async function handleSocialComment(input: {
     if (count === 0) throw handled();
     return { status: input.action === "skip" ? "skipped" : "owner" };
   }
-  const reply = input.reply?.trim() ?? "";
+  const reply = sanitizeSocialReplyText(input.reply ?? "");
   if (!isSocialCommentProvider(comment.provider))
     throw new SocialCommentRefusedError("No such comment.");
   const fit = socialCommentReplyFits(comment.provider, reply);

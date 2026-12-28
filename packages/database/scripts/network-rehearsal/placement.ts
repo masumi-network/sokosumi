@@ -75,7 +75,7 @@ const label = ({ schema, name }: Pick<BoundRelation, "schema" | "name">) =>
 
 // pg_locks is not a snapshot: it shows what this backend holds now. A backend
 // that runs a statement waits for no lock, so each of its rows is granted.
-const MINE = `l.pid = pg_catalog.pg_backend_pid()
+export const MINE = `l.pid = pg_catalog.pg_backend_pid()
   AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d
     WHERE d.datname = pg_catalog.current_database())`;
 const HELD = `FROM pg_catalog.pg_locks l WHERE ${MINE}`;
@@ -86,7 +86,7 @@ const SCHEMA_HELD = `${HELD} AND l.locktype = 'object'
 // Catalog tables only, never a catalog function: a table is read through the
 // statement's snapshot, as the rows counted beside it are; a function such as
 // to_regclass or pg_relation_filenode can see a later catalog.
-const MEMBERS = (namespace: string) =>
+export const MEMBERS = (namespace: string) =>
   `(SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_agg(
       pg_catalog.jsonb_build_array(m.relname, m.oid::text) ORDER BY m.relname COLLATE "C")::text,
       'UTF8')), 'hex')
@@ -103,7 +103,7 @@ const EDGES = (oid: string) =>
       FROM pg_catalog.pg_inherits i WHERE ${oid} IN (i.inhrelid, i.inhparent)))::text)`;
 
 /** Refuses a transaction whose reads could predate its locks or hide rows. */
-async function settled(db: Client) {
+export async function settled(db: Client) {
   const {
     rows: [setting],
   } = await db.query<{ isolation: string; rowSecurity: string }>(
@@ -359,4 +359,53 @@ export async function boundCounts(
   return rows
     .filter(({ count }) => count !== "0")
     .map(({ key, count }) => ({ key, count: Number(count) }));
+}
+
+const SPLIT_RELATIONS = `
+SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) AS name,
+  CASE WHEN c.relkind <> 'S'
+      THEN pg_catalog.format('LOCK TABLE ONLY %I.%I IN ACCESS EXCLUSIVE MODE', n.nspname, c.relname)
+    WHEN own.rel IS NULL
+      THEN pg_catalog.format('ALTER SEQUENCE %I.%I SET SCHEMA %I', n.nspname, c.relname, n.nspname)
+    ELSE pg_catalog.format('ALTER TABLE %I.%I SET SCHEMA %I', n.nspname, own.rel, n.nspname) END AS lock,
+  EXISTS (SELECT ${HELD} AND l.granted AND l.locktype = 'relation' AND l.relation = c.oid
+    AND l.mode = 'AccessExclusiveLock') AS held
+FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN LATERAL (SELECT t.relname AS rel FROM pg_catalog.pg_depend d
+  JOIN pg_catalog.pg_class t ON t.oid = d.refobjid
+  WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND d.objid = c.oid
+    AND d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+    AND d.deptype IN ('a', 'i') AND c.relkind = 'S' LIMIT 1) own ON true
+WHERE c.relkind IN ('r', 'p', 'v', 'S') AND (n.nspname = ANY($1::text[])
+  OR (n.nspname = 'public' AND c.relname = '_prisma_migrations')
+  OR (n.nspname = $2 AND c.relname = $3))
+ORDER BY n.nspname, c.relname`;
+
+/**
+ * Hold ACCESS EXCLUSIVE on the split tables, views, sequences and migration
+ * ledger. Moving a sequence or its owner into its current schema takes its
+ * relation lock. Verify the granted locks against a fresh catalog read.
+ * The lock set also includes the placement record relation named by the caller.
+ */
+export async function lockSplitRelations(
+  db: Client,
+  schemas: string[],
+  record: { schema: string; name: string },
+) {
+  await settled(db);
+  const targets = () =>
+    db.query<{ name: string; lock: string; held: boolean }>(SPLIT_RELATIONS, [
+      schemas,
+      record.schema,
+      record.name,
+    ]);
+  for (const { name, lock } of (await targets()).rows) {
+    try {
+      await db.query(lock);
+    } catch (error) {
+      refuse(`${name} cannot be locked: ${sqlState(error)}.`);
+    }
+  }
+  for (const { name, held } of (await targets()).rows)
+    if (!held) refuse(`${name} has no granted lock witness.`);
 }

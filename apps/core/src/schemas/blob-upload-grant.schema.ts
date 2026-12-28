@@ -28,6 +28,11 @@ export const blobUploadGrantSchema = z
         "Content-Type": z.string().openapi({
           example: "application/pdf",
         }),
+        "x-content-type": z.string().openapi({
+          example: "application/pdf",
+          description:
+            "Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension",
+        }),
       })
       .openapi({
         description: "Headers the client must send on the PUT",

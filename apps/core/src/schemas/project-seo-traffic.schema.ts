@@ -18,8 +18,6 @@ export type SeoTrafficChannel = z.infer<typeof seoTrafficChannelSchema>;
 export const seoSearchTypeSchema = z.enum(SEO_SEARCH_TYPES);
 export type SeoSearchType = z.infer<typeof seoSearchTypeSchema>;
 
-export { seoSearchTypeHasQueries } from "@sokosumi/utils";
-
 export const SEO_SEARCH_QUERY_ROW_LIMIT = 250;
 /** One Search Console row grouped by query and page. Average position is not a live rank. */
 export const seoSearchQueryRowSchema = z.object({

@@ -99,15 +99,26 @@ const ICONS: Record<string, (props: BrandIconProps) => React.JSX.Element> = {
   youtube: YouTubeIcon,
 };
 
+/** The provider's mark alone; nothing for an unknown one. CMO's views use it too. */
+export function BrandMark({
+  provider,
+  className,
+}: {
+  provider: string;
+  className?: string;
+}) {
+  const Icon = Object.hasOwn(ICONS, provider) ? ICONS[provider] : undefined;
+  return Icon ? <Icon aria-hidden="true" className={className} /> : null;
+}
+
 /** The provider's mark in Web's 36px bordered square; nothing for an unknown one. */
 export function ProviderIcon({ provider }: { provider: string }) {
-  const Icon = Object.hasOwn(ICONS, provider) ? ICONS[provider] : undefined;
   return (
     <span
       aria-hidden="true"
       className="border-border bg-background flex size-9 shrink-0 items-center justify-center rounded-md border"
     >
-      {Icon && <Icon className="size-5" />}
+      <BrandMark provider={provider} className="size-5" />
     </span>
   );
 }

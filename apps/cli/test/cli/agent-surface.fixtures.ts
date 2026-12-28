@@ -5,6 +5,7 @@
  * run sends that operation. See docs/agents/agent-surface.md.
  */
 import { fileURLToPath } from "node:url";
+import type { RuntimeDependencies } from "../../src/cli/commands/runtime.js";
 
 export interface CliSurfaceFixture {
   readonly argv: readonly string[];
@@ -125,6 +126,91 @@ export function core(request: string): unknown {
 }
 
 const API = ["--api-url", "https://fixture.invalid"];
+
+/** `cmo-review post-as-bot` with a file: upload, Blob PUT, finalize, post. */
+const POST_AS_BOT: CliSurfaceFixture = {
+  argv: [
+    ...API,
+    "cmo-review",
+    "post-as-bot",
+    "bot-1",
+    "room-1",
+    "--input-json",
+    JSON.stringify({
+      content: "Here is the video",
+      file: fileURLToPath(new URL("../../package.json", import.meta.url)),
+    }),
+  ],
+  response: (request) =>
+    request === "POST /admin/soko-bots/bot-1/files"
+      ? {
+          data: {
+            uploadUrl: "https://blob.fixture.invalid/drive/package.json",
+            pathname: "drive/package.json",
+            headers: { "Content-Type": "application/json" },
+          },
+        }
+      : request === "POST /admin/soko-bots/bot-1/files/finalize"
+        ? { data: { resourceId: "file-1" } }
+        : core(request),
+};
+
+/**
+ * Runs `runtime serve`'s agent without the OS sandbox: these fixtures check
+ * the ACP and Core protocol on every host, and `chat-runtime.test.ts` proves
+ * the sandbox where one exists.
+ */
+export const UNCONFINED_RUNTIME: RuntimeDependencies = {
+  confine: async (options) => ({
+    prepareTurn: () => ({
+      command: options.command,
+      cwd: options.cwd as string,
+      env: options.env,
+      secrets: [],
+      close: () => undefined,
+    }),
+    close: async () => undefined,
+  }),
+};
+
+const MENTION = "01a20919-0000-7000-8000-0000000000c1";
+/** `runtime serve --once` answering one turn through test/fixtures/fake-acp-agent.mjs. */
+function chatRuntimeFixture(prompt: string): CliSurfaceFixture {
+  return {
+    argv: [
+      "runtime",
+      "serve",
+      "--coworker-id",
+      "cw-1",
+      "--api-key-stdin",
+      "--acp",
+      `"${process.execPath}" "${fileURLToPath(new URL("../fixtures/fake-acp-agent.mjs", import.meta.url))}"`,
+      "--cwd",
+      fileURLToPath(new URL("../fixtures", import.meta.url)),
+      "--once",
+    ],
+    stdin: "coworker_fixture_key",
+    response: (request) =>
+      ({
+        "GET /coworkers/me/chat-runtime": {
+          data: {
+            coworker: { id: "cw-1", name: "Codex" },
+            room: { id: "01a20919-0000-7000-8000-0000000000a1", name: "Pilot" },
+            network: "mainnet",
+          },
+        },
+        "POST /coworkers/me/chat-runtime/claim": {
+          data: { turn: { mentionId: MENTION, fence: 1, leaseMs: 9_000 } },
+        },
+        [`POST /coworkers/me/chat-runtime/turns/${MENTION}/renew`]: {
+          data: { leaseMs: 9_000 },
+        },
+        [`POST /coworkers/me/chat-runtime/turns/${MENTION}/start`]: {
+          data: { prompt, leaseMs: 9_000 },
+        },
+      })[request] ?? { data: { replyId: null } },
+  };
+}
 const ADMIN = ["--preprod", "admin"];
 const TASK_ARGS = (command: string, ...rest: string[]) => [
   ...API,
@@ -207,6 +293,47 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
         ? page([MEMBER])
         : core(request),
   },
+  "GET /admin/cmo-review/queue": {
+    argv: [...API, "cmo-review", "queue", "--json"],
+  },
+  "POST /admin/cmo-review/{postId}/approve": {
+    argv: [...API, "cmo-review", "approve", "post-1", "--json"],
+  },
+  "POST /admin/cmo-review/{postId}/rewrite": {
+    argv: [
+      ...API,
+      "cmo-review",
+      "rewrite",
+      "post-1",
+      "--input-json",
+      '{"text":"Updated copy"}',
+      "--json",
+    ],
+  },
+  "POST /admin/cmo-review/{postId}/regenerate": {
+    argv: [
+      ...API,
+      "cmo-review",
+      "regenerate",
+      "post-1",
+      "--input-json",
+      '{"target":"copy"}',
+      "--json",
+    ],
+  },
+  "POST /admin/cmo-review/respace": {
+    argv: [
+      ...API,
+      "cmo-review",
+      "respace",
+      "--input-json",
+      '{"apply":false}',
+      "--json",
+    ],
+  },
+  "POST /admin/soko-bots/{sokoBotId}/chats/{roomId}/messages": POST_AS_BOT,
+  "POST /admin/soko-bots/{sokoBotId}/files": POST_AS_BOT,
+  "POST /admin/soko-bots/{sokoBotId}/files/finalize": POST_AS_BOT,
   "GET /admin/evals/cases": { argv: [...API, "evals", "cases", "--json"] },
   "GET /admin/evals/runs": { argv: [...API, "evals", "list", "--json"] },
   "GET /admin/evals/runs/{id}": {
@@ -220,6 +347,40 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   },
   "POST /agents/{id}/jobs": {
     argv: [...API, "agents", "hire", "agent-1", "--input-json", "{}", "--json"],
+  },
+  "POST /agents/{id}/x402-jobs": {
+    argv: [
+      ...API,
+      "agents",
+      "x402-hire",
+      "agent-1",
+      "--resource",
+      "https://agent.fixture.invalid/search",
+      "--max-credits",
+      "2",
+      "--idempotency-key",
+      "fixture-key",
+      "--json",
+    ],
+  },
+  "POST /tasks/{id}/x402-jobs": {
+    argv: [
+      "runtime",
+      "x402-hire",
+      "task-1",
+      "--coworker-id",
+      "cw-1",
+      "--api-key-stdin",
+      "--agent-id",
+      "agent-1",
+      "--resource",
+      "https://agent.fixture.invalid/search",
+      "--max-credits",
+      "2",
+      "--idempotency-key",
+      "fixture-key",
+    ],
+    stdin: "coworker_fixture_key",
   },
   "GET /agents/{id}": { argv: [...API, "agents", "get", "agent-1"] },
   "GET /agents/{id}/jobs": {
@@ -522,6 +683,12 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "GET /image-studio/recent-projects": {
     argv: [...API, "image-studio", "recent-projects"],
   },
+  "GET /cmo/projects/{projectId}/ads/tuning": {
+    argv: [...API, "projects", "ads-tuning", "p-1"],
+  },
+  "GET /cmo/projects/{projectId}/ads/meta": {
+    argv: [...API, "projects", "ads-meta", "p-1", "--query", "entryId=m1"],
+  },
   "GET /projects/{id}/ads/accounts": {
     argv: [...API, "projects", "ads-accounts", "p-1"],
   },
@@ -626,6 +793,8 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "from=2026-11-01T00:00:00.000Z",
       "--query",
       "to=2026-12-01T00:00:00.000Z",
+      "--query",
+      "limit=3000",
     ],
   },
   "GET /workspaces/calendar": {
@@ -637,6 +806,8 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "from=2026-11-01T00:00:00.000Z",
       "--query",
       "to=2026-12-01T00:00:00.000Z",
+      "--query",
+      "limit=3000",
     ],
   },
   "GET /workspaces/calendar/sources": {
@@ -663,6 +834,23 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "11111111-1111-7111-8111-111111111111",
       "--input-json",
       '{"eventId":"evt_1"}',
+    ],
+  },
+  "POST /workspaces/calendar/connections/{id}/refresh": {
+    argv: [
+      ...API,
+      "workspaces",
+      "refresh-calendar",
+      "11111111-1111-7111-8111-111111111111",
+    ],
+  },
+  "GET /workspaces/calendar/events": {
+    argv: [
+      ...API,
+      "workspaces",
+      "search-calendar-events",
+      "--query",
+      "q=standup",
     ],
   },
   "POST /workspaces/calendar/events": {
@@ -972,6 +1160,18 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"shareForImprovement":false,"allowTraining":false}',
     ],
   },
+  "GET /workspaces/{id}/coworker-grants": {
+    argv: [...API, "workspaces", "coworker-grants", PERSONAL],
+  },
+  "POST /workspaces/{id}/coworker-grants/{coworkerId}/pause": {
+    argv: [...API, "workspaces", "pause-coworker-grant", PERSONAL, "cw-1"],
+  },
+  "POST /workspaces/{id}/coworker-grants/{coworkerId}/revoke": {
+    argv: [...API, "workspaces", "revoke-coworker-grant", PERSONAL, "cw-1"],
+  },
+  "GET /workspaces/{id}/third-party-coworker-policy": {
+    argv: [...API, "workspaces", "third-party-coworker-policy", PERSONAL],
+  },
   "POST /workspaces/{id}/calendar/identity-labels": {
     argv: [
       ...API,
@@ -1130,6 +1330,17 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"filename":"brief.pdf","contentType":"application/pdf","size":2048}',
     ],
   },
+  "POST /tasks/{id}/spend-approvals/{approvalId}/deny": {
+    argv: [
+      ...API,
+      "tasks",
+      "deny-spend-approval",
+      "task-1",
+      "00000000-0000-4000-8000-000000000099",
+      "--input-json",
+      '{"reason":"Over budget"}',
+    ],
+  },
   // SOKD-370: categories, history, transactions and notifications.
   "GET /categories": { argv: [...API, "categories", "list"] },
   "GET /history": {
@@ -1184,6 +1395,10 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "POST /projects/{id}/image-studio/video-jobs": studioStart(
     "image-studio-video",
     { prompt: "A red vase turning" },
+  ),
+  "POST /projects/{id}/image-studio/commercial-video-jobs": studioStart(
+    "image-studio-commercial-video",
+    { prompt: "Show a late diner finding a table", durationSeconds: 15 },
   ),
   "POST /projects/{id}/image-studio/short-video-jobs": studioStart(
     "image-studio-short-video",
@@ -1556,16 +1771,6 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "p-1",
       "--input-json",
       '{"brandBrain":{"summary":"Running shoes","voice":{},"audience":[],"products":[],"competitors":[],"channels":[]}}',
-    ],
-  },
-  "POST /projects/{id}/brand-brain/answers": {
-    argv: [
-      ...API,
-      "projects",
-      "answer-brand-brain",
-      "p-1",
-      "--input-json",
-      '{"questionId":"q-1","answer":"yes"}',
     ],
   },
   "GET /projects/{id}/competitors": {
@@ -3363,6 +3568,19 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "DELETE /soko-bots/me/schedules/{scheduleId}": {
     argv: [...API, "soko-bots", "delete-my-schedule", "schedule-1"],
   },
+  "GET /soko-bots/me/uncertain-actions": {
+    argv: [...API, "soko-bots", "my-uncertain-actions"],
+  },
+  "POST /soko-bots/me/uncertain-actions/{actionId}": {
+    argv: [
+      ...API,
+      "soko-bots",
+      "resolve-my-uncertain-action",
+      "action-1",
+      "--input-json",
+      '{"outcome":"RAN"}',
+    ],
+  },
   "POST /soko-bots/me/introduce": {
     argv: [
       ...API,
@@ -3715,4 +3933,13 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "01a20919-0000-7000-8000-000000000011",
     ],
   },
+  "GET /coworkers/me/chat-runtime": chatRuntimeFixture("A question."),
+  "POST /coworkers/me/chat-runtime/claim": chatRuntimeFixture("A question."),
+  "POST /coworkers/me/chat-runtime/turns/{mentionId}/start":
+    chatRuntimeFixture("A question."),
+  "POST /coworkers/me/chat-runtime/turns/{mentionId}/finish":
+    chatRuntimeFixture("A question."),
+  // The fake agent waits 3.2 s on "slow", past the first renewal.
+  "POST /coworkers/me/chat-runtime/turns/{mentionId}/renew":
+    chatRuntimeFixture("A slow question."),
 };

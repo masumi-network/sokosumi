@@ -10,7 +10,7 @@ The live tree is `apps/core/src/`.
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `routes/v1/`                                         | Versioned HTTP handlers (one file per method)                                               |
 | `routes/auth/`, `routes/sync/`, `routes/well-known/` | Auth, cron/sync, discovery                                                                  |
-| `routes/health/`                                     | Unauthenticated liveness probe (`GET /health`), no database call                            |
+| `routes/health/`                                     | Liveness `GET /health` (no DB call); readiness `GET /health/ready`; unauthenticated         |
 | `routes/mcp/`, `lib/sokosumi-mcp/`                   | MCP server at `/mcp`: token check, tool registry, tool calls run through `/v1` in process   |
 | `routes/image-studio-agent/`                         | Grant-authenticated surface the image-studio agent calls; no browser session                |
 | `routes/webhooks/fal/`                               | fal completion callback for image jobs; ED25519 signature, not a session                    |
@@ -35,7 +35,7 @@ Email rendering lives in `@sokosumi/email`, not under Core `lib/email` or `local
 
 ## Where to look
 
-Read the linked doc before the work its line names:
+Use the sections relevant to the change:
 
 - **Routes**: adding, changing, or removing a `/v1` or `/sync` cron route; writing a response, an error, a datetime field, or a `GET` a Web page renders → [Core route patterns](../../docs/agents/core-route-patterns.md)
 - **Data access**: opening a transaction, touching a Network model, or writing raw SQL → [Core data access](../../docs/agents/core-data-access.md)
@@ -44,22 +44,24 @@ Read the linked doc before the work its line names:
 - **Shared middleware or helpers**: changing a module every route loads (middleware `OpenAPIHonoWithAuth` mounts, shared `@/helpers`) → [keep heavy imports out](../../docs/agents/core-testing.md#keep-heavy-imports-out-of-every-request-modules)
 - **Logging**: adding or changing a log, warning, error event, or cron event → [Core logging](../../docs/agents/core-logging.md)
 - **Environment**: adding an environment variable, setting up a Core Vercel project, or running a Core script → [Core environment and commands](../../docs/agents/core-environment.md)
-- **Files and external services**: returning job or user files (`INPUT` / `OUTPUT` URLs), reading Blob files, or calling Composio tools → [Core external services](../../docs/agents/core-external-services.md)
+- **Hono CLI**: checking what a route answers, or comparing behaviour before and after a change or a Hono upgrade, without a server → `pnpm hono … scripts/hono-cli-app.ts` ([Hono CLI](../../docs/agents/core-environment.md#hono-cli))
+- **Files and external services**: returning job or user files (`INPUT` / `OUTPUT` URLs), reading Blob files, calling Composio tools, or passing a caller's id to Stripe → [Core external services](../../docs/agents/core-external-services.md)
 - **Auth**: Better Auth hooks, OAuth clients, CORS, `trustedOrigins`, rate limits, or Better Auth ID generation (schema changes to its tables) → [Auth](../../docs/agents/auth.md); OAuth provider / first-party sign-up (CMO, `prompt=create`, signed authorize query, user-create hooks): ADRs 0045, 0046, 0052 and the header of `lib/auth-sign-up-conversion.ts`
 - **Soko Bot turns**: reviewing, debugging, or changing turn startup, cancellation, reconciliation, runtime fences, or watchdog recovery → [the lifecycle reference](docs/soko-bot-turn-lifecycle.md)
 - **Coworkers**: vendor grants or early access → [Coworker integrators](#coworker-integrators)
 
 ## Hard rules
 
+- **Latency target before code.** A new or changed `/v1` or `/auth` route targets the [latency target](../../docs/agents/read-performance.md).
 - **Auth comes from the class.** Build routers with `OpenAPIHonoWithAuth` from `@/lib/hono`; it applies `authMiddleware` (`src/middleware/auth.ts`) itself, so never add it again with `app.use`.
 - **Responses go through the helpers.** Never call `c.json()`. Return `ok` / `created` / `empty` from `@/helpers/response`; `throw` the `HTTPException` an error helper from `@/helpers/error` returns (a bare call does nothing). Success is `data` + `meta`, errors are `error` + `message` + `meta`, with clear, user-facing messages. A failed Zod schema answers **422**, not 400.
-- **Direct Prisma, Network models through a scope.** New Core data access uses direct Prisma; Network models are reached only through a [Network scope](#network-scope). Shared models use the Core singleton (`import prisma from "@/lib/db/prisma"`) with type-safe includes and flatten helpers. Do not import a default `prisma` from `@sokosumi/database/client` in routes — that module exports `createPrismaClient` (used by `src/lib/db/prisma.ts`, tests, and scripts). Repositories may still appear in legacy services — do not introduce new repository usage in routes.
+- **Direct Prisma, Network models through a scope.** New Core data access uses direct Prisma, written in a service module rather than a route file ([Database access](../../docs/agents/architecture.md#database-access); CI refuses it under `routes/`); Network models are reached only through a [Network scope](#network-scope). Shared models use the Core singleton (`import prisma from "@/lib/db/prisma"`) with type-safe includes and flatten helpers. Do not import a default `prisma` from `@sokosumi/database/client` in routes — that module exports `createPrismaClient` (used by `src/lib/db/prisma.ts`, tests, and scripts). Repositories may still appear in legacy services — do not introduce new repository usage in routes.
 - **Transactions.** Default: no interactive `prisma.$transaction(async (tx) => …)` on a read-only GET; pass the default `prisma` (it holds a pool connection and causes **P2028**). When a path does need one: [Core data access](../../docs/agents/core-data-access.md#interactive-transactions-avoid-on-read-only-gets). Never `Promise.all` queries inside an interactive transaction (#2559). Flows that need `Serializable` use `serializableTransaction()` from `@/lib/db/transaction` and declare the 409.
 - **Credits are BigInt cents (base 10^10).** Never expose cents in a request, response, or query parameter; convert at the boundary with `convertCentsToCredits()` / `convertCreditsToCents()` from `@sokosumi/utils`. Debits, refunds, write-offs, and grants each have one entry point ([Core credits](../../docs/agents/core-credits.md)).
 - **Logs go through evlog.** Production code never calls `console` (Biome's `noConsole`); warnings and errors go on the request's wide event or a standalone event ([Core logging](../../docs/agents/core-logging.md)).
 - **Tests set env in `src/test/setup.ts`** and fail on undeclared `console.error` / `console.warn` or warning and error logs ([Core tests](../../docs/agents/core-testing.md)).
 
-**CMO Projects are read-only** ([ADR 0066](../../docs/adr/0066-cmo-projects-are-read-only-in-sokosumi.md)): a new Project-scoped write route outside `/v1/cmo/**` applies the lock (a path the matcher in `routes/v1/projects/cmo-project-lock.ts` covers, or a direct `requireNotCmoProject` call listed in `DIRECT_LOCKED` in `routes/v1/cmo-lock-responses.openapi.test.ts`) and declares the 409 `cmo_project_read_only` in its OpenAPI. That test checks only the routes it knows, so a route missing from both passes green while CMO Projects stay writable through it.
+**CMO Projects are read-only** ([ADR 0066](../../docs/adr/0066-cmo-projects-are-read-only-in-sokosumi.md)): a new Project-scoped write route outside `/v1/cmo/**` applies the lock (a path the matcher in `routes/v1/projects/cmo-project-lock.ts` covers, or a direct `requireNotCmoProject` call listed in `DIRECT_LOCKED` in `routes/v1/cmo-lock-responses.openapi.test.ts`) and declares the 409 `cmo_project_read_only` in its OpenAPI. That test checks only the routes it knows, so a route missing from both passes green while CMO Projects stay writable through it. Cuso has the same lock on `/soko-bots/{sokoBotId}/**` (`CUSO_WRITE_PATTERNS` in `routes/v1/soko-bots/cuso-lock.ts`); `cuso-lock.test.ts` lists every by-id write (any route whose first segment is a parameter, whether it is named `sokoBotId` or `id`) in `LOCKED`, `OPEN` or `GUARDED_IN_ROUTE` and fails on a new one until it is placed in one of them. An open route that can also reach CMO-managed work calls `requireNotCuso` on the authorized row, with the row's own workspace and `isMemberAskedSokoBotTurn` (never `requestedByUserId`: CMO assigns runners), and is listed in `DIRECT_LOCKED`. Admin routes under `/v1/admin/soko-bots/{sokoBotId}` that delete Cuso or change his look pass `refuseLiveCuso` to the service, which checks inside its write transaction (row lock or serializable) and before any billing effect; operator actions stay open.
 
 ## Handler actor menu (user-scoped auth)
 
@@ -125,6 +127,7 @@ Key implementation files:
 
 - [Avoid re-exports](../../.cursor/rules/avoid-re-exports.mdc) – import from the canonical package; no passthrough re-export modules
 - [Utils vs database helpers](../../.cursor/rules/utils-vs-database.mdc) – shared pure helpers in `@sokosumi/utils`; Prisma-backed logic in `@sokosumi/database`
+- In PostgreSQL suites, mock a shared module by spreading `importOriginal` and stubbing only what the test keeps out (delivery, providers). A full replacement breaks in the merge queue when `main` or your branch adds an export the code now calls.
 
 ## References
 

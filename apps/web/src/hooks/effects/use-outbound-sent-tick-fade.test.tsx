@@ -26,6 +26,8 @@ describe("useOutboundSentTickFade", () => {
   });
 
   it("starts fading after half OUTBOUND_SENT_TICK_MS and resets on a new Date reference identity", () => {
+    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
+    const clearTimeoutSpy = vi.spyOn(window, "clearTimeout");
     const firstDate = new Date("2026-11-20T12:00:00.000Z");
     const { rerender, unmount } = render(
       <FadeProbe showSentTick={true} createdAt={firstDate} />,
@@ -35,7 +37,10 @@ describe("useOutboundSentTickFade", () => {
     act(() => {
       vi.advanceTimersByTime(OUTBOUND_SENT_TICK_MS / 2 - 1);
     });
+    rerender(<FadeProbe showSentTick={true} createdAt={firstDate} />);
     expect(screen.getByTestId("fading")).toHaveTextContent("no");
+    expect(setTimeoutSpy).toHaveBeenCalledOnce();
+    expect(clearTimeoutSpy).not.toHaveBeenCalled();
 
     act(() => {
       vi.advanceTimersByTime(1);
@@ -46,6 +51,8 @@ describe("useOutboundSentTickFade", () => {
     const sameTimeNewRef = new Date(firstDate.getTime());
     rerender(<FadeProbe showSentTick={true} createdAt={sameTimeNewRef} />);
     expect(screen.getByTestId("fading")).toHaveTextContent("no");
+    expect(setTimeoutSpy).toHaveBeenCalledTimes(2);
+    expect(clearTimeoutSpy).toHaveBeenCalledOnce();
 
     act(() => {
       vi.advanceTimersByTime(OUTBOUND_SENT_TICK_MS / 2);
@@ -54,6 +61,11 @@ describe("useOutboundSentTickFade", () => {
 
     rerender(<FadeProbe showSentTick={false} createdAt={sameTimeNewRef} />);
     expect(screen.getByTestId("fading")).toHaveTextContent("no");
+    expect(setTimeoutSpy).toHaveBeenCalledTimes(2);
+    expect(clearTimeoutSpy).toHaveBeenCalledTimes(2);
+
+    rerender(<FadeProbe showSentTick={true} createdAt={sameTimeNewRef} />);
+    expect(setTimeoutSpy).toHaveBeenCalledTimes(3);
 
     unmount();
   });

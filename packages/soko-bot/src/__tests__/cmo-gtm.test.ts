@@ -1,40 +1,41 @@
 import { CMO_CHANNELS, cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 import {
-  applyVersionCapabilities,
-  availableWritingSkillIds,
-  availableWritingSkills,
-  brandBrainSchema,
   CMO_CHANNEL_TIERS,
   CMO_GTM_BRAND_BRAIN_GUIDANCE,
   CMO_GTM_CHANNEL_TIERS,
   CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
   CMO_GTM_MODELS,
-  CMO_PLAYBOOKS_SKILL,
   cmoGtmChannelTierFor,
   cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
   cmoGtmStrategyGuidance,
-  cmoGtmWriterGuidance,
   cmoUsesGtmChannelWeighting,
+  normalizeCmoChannelKey,
+  resolveCmoChannelTier,
+} from "../cmo-gtm.js";
+import {
+  applyVersionCapabilities,
+  availableWritingSkills,
+  brandBrainSchema,
+  CMO_PLAYBOOKS_SKILL,
   cmoWritingSkills,
   composeSystemPrompt,
   GTM_CHANNEL_FIT_WRITING_SKILL,
   getSokoBotVersion,
   marketingStrategyPlanSchema,
-  normalizeCmoChannelKey,
   renderWritingSkill,
-  resolveCmoChannelTier,
-  SKILL_INDEX,
   SOKO_BOT_CAPABILITIES,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   SOKO_BOT_VERSIONS,
   type SokoBotVersion,
   sokoBotToolInputSchema,
-  versionIntegrityProblems,
   WRITING_SKILLS,
 } from "../index.js";
+import { SKILL_INDEX } from "../versions/skill-index.js";
+import { availableWritingSkillIds } from "../writing-skills/index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 const LIVE_SOCIAL_NETWORKS = Object.entries(CMO_CHANNELS)
@@ -129,10 +130,17 @@ describe("GTM-model channel weighting (opt-in)", () => {
     expect(legacyBrain.gtmModel).toBeUndefined();
     expect(legacyBrain.salesMotion).toBeUndefined();
     expect(legacyBrain.priceTier).toBeUndefined();
+    expect(legacyBrain.voice.neverSay).toBeUndefined();
 
     const classifiedBrain = brandBrainSchema.parse({
       summary: "Developer API for real-time webhook delivery.",
-      voice: { tone: "Technical and concise", do: [], dont: [], examples: [] },
+      voice: {
+        tone: "Technical and concise",
+        do: [],
+        dont: [],
+        examples: [],
+        neverSay: ["Guaranteed uptime"],
+      },
       audience: ["Backend engineers"],
       products: ["HookStream API"],
       competitors: [],
@@ -144,6 +152,7 @@ describe("GTM-model channel weighting (opt-in)", () => {
     expect(classifiedBrain.gtmModel).toBe("devtool");
     expect(classifiedBrain.salesMotion).toBe("self_serve");
     expect(classifiedBrain.priceTier).toBe("mid");
+    expect(classifiedBrain.voice.neverSay).toEqual(["Guaranteed uptime"]);
 
     for (const role of [
       "main",
@@ -200,7 +209,25 @@ describe("GTM-model channel weighting (opt-in)", () => {
   it("keeps gtmChannelWeighting off on every frozen version (enabled only on cmo-v30) and leaves cmo-v29 and v40 byte-identical", () => {
     for (const version of ALL_VERSIONS) {
       expect(version.gtmChannelWeighting, version.id).toBe(
-        version.id === "cmo-v30" ? true : undefined,
+        version.id === "cmo-v30" ||
+          version.id === "cmo-v31" ||
+          version.id === "cmo-v32" ||
+          version.id === "cmo-v33" ||
+          version.id === "cmo-v34" ||
+          version.id === "cmo-v35" ||
+          version.id === "cmo-v36" ||
+          version.id === "cmo-v37" ||
+          version.id === "cmo-v38" ||
+          version.id === "cmo-v39" ||
+          version.id === "cmo-v40" ||
+          version.id === "cmo-v41" ||
+          version.id === "cmo-v42" ||
+          version.id === "cmo-v43" ||
+          version.id === "cmo-v44" ||
+          version.id === "cmo-v45" ||
+          version.id === "cmo-v46"
+          ? true
+          : undefined,
       );
     }
 
@@ -285,14 +312,6 @@ describe("GTM-model channel weighting (opt-in)", () => {
       "Unconnected syndicated channels (instagram, facebook, tiktok)",
     );
 
-    const writerGuidance = cmoGtmWriterGuidance({
-      gtmModel: "devtool",
-      channel: "x",
-      role: "primary",
-    });
-    expect(writerGuidance).toContain("Business model (devtool");
-    expect(writerGuidance).toContain("technical proof");
-    expect(writerGuidance).toContain("Channel x (primary)");
     expect(CMO_GTM_CHANNEL_TIERS.local_service.writerGuidance).toContain(
       "booking",
     );

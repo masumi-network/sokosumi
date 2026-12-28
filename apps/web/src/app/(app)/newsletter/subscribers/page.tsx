@@ -7,6 +7,7 @@ import { z } from "zod";
 import { newsletterService } from "@/lib/services/newsletter.service";
 
 import { NewsletterPageShell } from "../components/newsletter-page-shell";
+import { NewsletterTabs } from "../components/newsletter-tabs";
 import {
   loadNewsletterProject,
   newsletterWorkspacePage,
@@ -31,10 +32,7 @@ export default async function SubscribersPage({
 
   const scope = await loadNewsletterProject(searchParams);
   if (!scope.project) {
-    return newsletterWorkspacePage({
-      unavailable: scope.unavailable,
-      showSearch: true,
-    });
+    return newsletterWorkspacePage({ unavailable: scope.unavailable });
   }
   const { project } = scope;
   const newsletter = await newsletterService.getSettings(project.id);
@@ -57,11 +55,16 @@ export default async function SubscribersPage({
   return (
     <NewsletterPageShell
       cmoProjectId={project.cmo ? project.id : undefined}
-      navigationLabel={t("navigation")}
-      tabs={getNewsletterTabs(project.id, true, t, project.cmo)}
-      title={page("title")}
+      ownHeader
     >
       <Subscribers
+        title={page("title")}
+        tabs={
+          <NewsletterTabs
+            ariaLabel={t("navigation")}
+            tabs={getNewsletterTabs(project.id, true, t, project.cmo)}
+          />
+        }
         projectId={project.id}
         newsletterName={newsletter.name}
         contactListId={newsletter.contactListId}

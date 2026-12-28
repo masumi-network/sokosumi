@@ -1,9 +1,9 @@
 import type { ChatRoomMention, Prisma } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
 import { reasoningPartsToMetadata } from "@/helpers/persist-assistant-to-chat-room";
+import { requireWrittenRow } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { emitCoreError } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -139,14 +139,16 @@ export async function publishMentionThoughtPlaceholder(params: {
     metadata.thought_timing_ms = { start: params.thoughtStartedAtMs };
   }
   if (params.placeholderId) {
-    await prisma.chatRoomMessage.update({
-      where: {
-        id: params.placeholderId,
-        content: "",
-        mentionResponseFor: { status: { in: ["pending", "sent"] } },
-      },
-      data: { metadata },
-    });
+    requireWrittenRow(
+      await prisma.chatRoomMessage.update({
+        where: {
+          id: params.placeholderId,
+          content: "",
+          mentionResponseFor: { status: { in: ["pending", "sent"] } },
+        },
+        data: { metadata },
+      }),
+    );
     await publishChatRoomMessageRealtimeById(params.placeholderId, "update");
     return params.placeholderId;
   }
@@ -161,10 +163,12 @@ export async function publishMentionThoughtPlaceholder(params: {
         metadata,
       },
     });
-    await tx.chatRoomMention.update({
-      where: { id: params.mentionId, status: { not: "responded" } },
-      data: { responseMessageId: row.id },
-    });
+    requireWrittenRow(
+      await tx.chatRoomMention.update({
+        where: { id: params.mentionId, status: { not: "responded" } },
+        data: { responseMessageId: row.id },
+      }),
+    );
     // The placeholder already counts toward unreadCount; without the bump the
     // web read overlay keeps the room painted read until the final reply lands.
     await tx.chatRoom.update({
@@ -219,6 +223,8 @@ export async function failMentionThoughtPlaceholder(params: {
   sourceMessageId: string;
   mentionId: string;
   onlyWhenFailed?: boolean;
+  /** `mention_failure.kind`, for a card that says why (Web `FailedMentionCard`). */
+  failureKind?: string;
 }): Promise<void> {
   if (!params.placeholderId) return;
 
@@ -240,6 +246,9 @@ export async function failMentionThoughtPlaceholder(params: {
           in_reply_to_message_id: params.sourceMessageId,
           mention_id: params.mentionId,
           mention_failed: true,
+          ...(params.failureKind && {
+            mention_failure: { kind: params.failureKind },
+          }),
         },
       },
     });
@@ -297,6 +306,7 @@ export async function failMentionWithCoworkerShell(params: {
   sokoBotId?: string | null;
   existingPlaceholderId: string | null;
   error: unknown;
+  failureKind?: string;
 }): Promise<void> {
   let placeholderId = params.existingPlaceholderId;
   if (placeholderId) {
@@ -326,6 +336,7 @@ export async function failMentionWithCoworkerShell(params: {
       placeholderId,
       sourceMessageId: params.sourceMessageId,
       mentionId: params.mentionId,
+      failureKind: params.failureKind,
     });
   } catch (publishError) {
     emitCoreError(

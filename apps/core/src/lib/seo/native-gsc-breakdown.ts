@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { seoSearchTypeHasQueries } from "@sokosumi/utils";
 import countries from "i18n-iso-countries";
 
 import {
@@ -8,7 +9,6 @@ import {
   type SeoSearchType,
   seoPositionedSearchBreakdownSchema,
   seoSearchBreakdownSchema,
-  seoSearchTypeHasQueries,
 } from "@/schemas/project-seo-traffic.schema";
 import { gscNumberSchema } from "./native-gsc-queries";
 import {

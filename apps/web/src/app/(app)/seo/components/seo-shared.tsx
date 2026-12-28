@@ -3,24 +3,17 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ArrowUpRight, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { EmptyState } from "@/components/common/empty-state";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import type { SeoPlanPriority } from "./seo-plan-message-model";
-
-export { SeoDate, SeoPeriod } from "./seo-date";
 
 /** A column header names its column: it is quiet and in the weight of body text, so the rows lead. */
 const SEO_QUIET_HEADERS_CLASS =
@@ -39,6 +32,8 @@ export const SEO_STACKED_TABLE_CLASS = [
   "max-sm:[&_tbody_tr]:grid max-sm:[&_tbody_tr]:grid-cols-2 max-sm:[&_tbody_tr]:gap-x-4 max-sm:[&_tbody_tr]:gap-y-2 max-sm:[&_tbody_tr]:px-3 max-sm:[&_tbody_tr]:py-3",
   "max-sm:[&_td]:min-w-0 max-sm:[&_td]:p-0 max-sm:[&_td]:text-left max-sm:[&_td]:whitespace-normal max-sm:[&_td:empty]:hidden",
   "max-sm:[&_td:first-child]:col-span-2 max-sm:[&_td:last-child:not(:empty)]:col-span-2",
+  // A number in the last column ends left of the floating Ask button, which sits over the page's end edge.
+  "sm:[&_tr>.text-right:last-child]:pe-14",
   "max-sm:[&_td[data-label]]:before:block max-sm:[&_td[data-label]]:before:text-xs max-sm:[&_td[data-label]]:before:font-normal max-sm:[&_td[data-label]]:before:text-muted-foreground max-sm:[&_td[data-label]]:before:content-[attr(data-label)]",
 ].join(" ");
 
@@ -104,13 +99,26 @@ export function seoMarketName(
     .join(" · ");
 }
 
-/** The lists of the Rankings tab; one shows at a time. */
+/** The lists of the legacy Rankings query param; kept for backwards-compatible links. */
 export const SEO_RANKINGS_SECTIONS = [
   "keywords",
   "ideas",
   "competitors",
+  "serp",
 ] as const;
 export type SeoRankingsSection = (typeof SEO_RANKINGS_SECTIONS)[number];
+
+/** Sub-sections of the Keywords tab. */
+export const SEO_KEYWORD_SECTIONS = ["tracked", "ideas"] as const;
+export type SeoKeywordSection = (typeof SEO_KEYWORD_SECTIONS)[number];
+
+/** Sub-sections of the Competitors tab. */
+export const SEO_COMPETITOR_SECTIONS = ["product", "serp"] as const;
+export type SeoCompetitorSection = (typeof SEO_COMPETITOR_SECTIONS)[number];
+
+/** Sub-sections of the Actions tab. */
+export const SEO_ACTION_SECTIONS = ["fixes", "promotion"] as const;
+export type SeoActionSection = (typeof SEO_ACTION_SECTIONS)[number];
 
 /** Hides a list of the Rankings tab while another one is chosen. */
 export function seoSectionClass(shown: boolean) {
@@ -119,9 +127,6 @@ export function seoSectionClass(shown: boolean) {
 
 /** A search box helps only in a list longer than about one screen. */
 export const SEO_SEARCH_MIN_ROWS = 20;
-export { SEO_LIST_PAGE_SIZE, seoFoldCount } from "./seo-list-model";
-/** The mark of the chosen one in a set of bordered toggle buttons. */
-export const SEO_CHOSEN_CLASS = "bg-quinary border-foreground";
 /**
  * A long label wraps inside a narrow column; the app's buttons do not by default.
  * 5px of padding and the 1px border keep one line at the 32px of a small button.
@@ -165,10 +170,17 @@ export function SeoSection({
   titleHidden?: boolean;
 }) {
   return (
-    <section lang={lang} className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}>
-      <div className={cn("space-y-0.5 px-2 pt-1", titleHidden && "sr-only")}>
+    <section
+      lang={lang}
+      className={cn(
+        HOLDER_CLASS,
+        "min-w-0",
+        description ? "space-y-3" : "space-y-2",
+      )}
+    >
+      <div className={cn("space-y-1 px-2 pt-1", titleHidden && "sr-only")}>
         {/* The button stands on the line of the title, on a phone too: a row of its own pushed the list down. */}
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Beside a button the title takes the room that is left and breaks inside it, so the button never drops to a
               row of its own. Its first line has the button's height, so the two share a middle line. */}
           <h2
@@ -299,16 +311,19 @@ export function seoSiteUrl(workspace: ProjectSeoWorkspace) {
 export function seoPagePath(url: string, site: string) {
   try {
     const page = new URL(url);
-    return page.host === new URL(site).host
-      ? `${page.pathname}${page.search}`
-      : null;
+    const base = new URL(site);
+    const sameHost =
+      page.port === base.port &&
+      page.hostname.replace(/^www\./, "") ===
+        base.hostname.replace(/^www\./, "");
+    return sameHost ? `${page.pathname}${page.search}` : null;
   } catch {
     return null;
   }
 }
 
 /**
- * The name the Pages card gives a page, where it has one of its own. Rows use it too: a path beside that name on
+ * The name a page has of its own, where it has one. Every row names a page by it: a path beside that name on
  * one tab made the reader match two names to one page.
  */
 export function seoPageLabel(workspace: ProjectSeoWorkspace, url: string) {
@@ -347,7 +362,7 @@ export function SeoPageLink({
       rel="noopener noreferrer"
       // The break points split the text; the name stays the whole address.
       aria-label={label || url}
-      title={path ? url : undefined}
+      title={path || clamp ? url : undefined}
       className={cn(
         "inline-flex max-w-full min-w-0 items-start gap-1 underline-offset-4 hover:underline",
         quiet ? "text-muted-foreground text-xs" : "text-sm",
@@ -456,11 +471,12 @@ const SEO_BAR_MIN_PERCENT = 4;
  * phone the label of its cell, so the count carries no unit; the bar goes below the sm breakpoint.
  */
 export function SeoBarNumber({ value, max }: { value: number; max: number }) {
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
+  const locale = useLocale();
   return (
     <span
-      lang="en"
-      className="inline-flex flex-col items-end gap-1 max-sm:items-start"
+      lang={locale}
+      className="inline-flex flex-col items-end gap-1 tabular-nums max-sm:items-start"
     >
       {format.number(value)}
       {max > 0 ? (
@@ -499,6 +515,7 @@ export function SeoPageText({
   if (skipPrimary && seoIsOnlyPrimary(workspace, url)) return null;
   return (
     <bdi
+      title={oneLine ? url : undefined}
       className={cn(
         "text-muted-foreground block text-xs [overflow-wrap:anywhere]",
         oneLine && "max-sm:truncate",
@@ -530,15 +547,18 @@ export function SeoAddButton({
       size="sm"
       variant="ghost"
       aria-label={label}
-      // The plus alone keeps the 40 px width of an icon button.
+      // Keep the label when this is the only way to add the first item.
       className={cn(
         "max-sm:min-w-10",
+        lead && "max-sm:h-auto max-sm:min-h-10 max-sm:max-w-full",
         !lead && "sm:text-muted-foreground sm:focus-visible:text-foreground",
       )}
       onClick={onClick}
     >
       <Plus className="size-4" />
-      <span className="max-sm:hidden">{label}</span>
+      <span className={lead ? "max-sm:whitespace-normal" : "max-sm:hidden"}>
+        {label}
+      </span>
     </Button>
   );
 }
@@ -653,95 +673,45 @@ export function SeoNextStepRow({
   );
 }
 
-/** Orange marks what hurts search most (critical and high), grey marks low; the text beside the mark carries the name. */
-export const SEO_SEVERITY_MARK_CLASS: Record<
-  "critical" | "major" | "minor",
-  string
-> = {
-  critical: "bg-chart-2",
-  major: "bg-chart-2",
-  minor: "bg-chart-5",
-};
+const SKELETON_DELAY_MS = 150;
+const SKELETON_ROWS = ["first", "second"] as const;
 
 /**
- * How much an issue affects search: a dot and a quiet line of text. The title
- * and the action of a row stay its loudest marks. The hint says what the level means.
- * Labelled, the line says that the level is the severity of the issue the check found: beside the plan's own
- * rating of a step, a bare level read as that rating. The severity is a result of the check, so it is English
- * in every workspace.
+ * The shape of a tab: a panel of white cards. The bones sit inside the cards, because a bone on the panel has the
+ * panel's own colour. The short fade keeps a fast load from flashing it.
  */
-export function SeoSeverity({
-  severity,
-  labelled = false,
-}: {
-  severity: "critical" | "major" | "minor";
-  labelled?: boolean;
-}) {
-  const t = useSeoResultTranslations("App.Seo");
-  return (
-    <span
-      lang="en"
-      title={t(`severityHint.${severity}`)}
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap",
-        severity === "critical"
-          ? "text-foreground font-medium"
-          : "text-muted-foreground",
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "size-1.5 rounded-full",
-          SEO_SEVERITY_MARK_CLASS[severity],
-        )}
-      />
-      {labelled
-        ? `${t("issueSeverity.label")}: ${t(`issueSeverity.${severity}`)}`
-        : t(`severity.${severity}`)}
-    </span>
-  );
-}
-
-/** A quiet state label; the numbers and the next action stay the loudest marks. */
-export function SeoState({ children }: { children: ReactNode }) {
-  return (
-    <Badge
-      variant="outline"
-      className="text-muted-foreground whitespace-normal font-normal"
-    >
-      {children}
-    </Badge>
-  );
-}
-
-/**
- * The worker's rating of a plan step: a quiet line of text, high in the foreground weight. Only a plan that
- * rated its steps shows one; an unrated step shows no rating, and never reads as low.
- * Labelled, the line says that the rating is the plan's: beside the severity of the issue the step fixes, a bare
- * level read as that severity. The rating is a label of the app, so it is in the reader's language.
- */
-export function SeoPriority({
-  priority,
-  labelled = false,
-}: {
-  priority: SeoPlanPriority;
-  labelled?: boolean;
-}) {
+export function SeoTabSkeleton() {
   const t = useTranslations("App.Seo");
-  const locale = useLocale();
   return (
-    <span
-      lang={locale}
-      title={t(`planMessage.priorityHint.${priority}`)}
-      className={cn(
-        "shrink-0 whitespace-nowrap",
-        priority === "high" ? "font-medium" : "text-muted-foreground",
-      )}
+    <div
+      role="status"
+      className={cn(HOLDER_CLASS, "content-in space-y-3")}
+      style={{ animationDelay: `${SKELETON_DELAY_MS}ms` }}
     >
-      {labelled
-        ? `${t("planMessage.priorityName")}: ${t(`planMessage.priority.${priority}`)}`
-        : t(`planMessage.priority.${priority}`)}
-    </span>
+      <span className="sr-only">{t("loading")}</span>
+      <Skeleton className="mx-2 mt-1 h-4 w-24" />
+      <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4")}>
+        <Skeleton className="h-6 w-48 max-w-full" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
+      {SKELETON_ROWS.map((row) => (
+        <div
+          key={row}
+          className={cn(HOLDER_ITEM_CLASS, "flex items-center gap-3 p-4")}
+        >
+          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      ))}
+    </div>
   );
 }
+
+export {
+  SEO_SEVERITY_MARK_CLASS,
+  SeoPriority,
+  SeoSeverity,
+  SeoState,
+  SeoTooltip,
+} from "./seo-tooltip";

@@ -55,6 +55,14 @@ export const tableColumnInputSchema = z.object({
   /** Presentational: wrap long values instead of clipping them to one line. */
   wrap: z.boolean().nullable().optional(),
 });
+/**
+ * A column as people write it: adds the value a new row starts with when it
+ * leaves the column out. Omitted keeps the stored default, null clears it.
+ * Soko Bot writes use `tableColumnInputSchema`, so they never change it.
+ */
+export const tableColumnWithDefaultInputSchema = tableColumnInputSchema.extend({
+  defaultValue: tableValueSchema.optional(),
+});
 export const tableFilterSchema = z.object({
   columnId: z.uuid(),
   operator: z.enum([
@@ -128,4 +136,15 @@ export const tableMutationSchema = z.object({
   description: z.string().max(4000).optional(),
   archived: z.boolean().optional(),
   columns: z.array(tableColumnInputSchema).min(1).max(100).optional(),
+});
+
+export const createDataTableWithDefaultsSchema = createDataTableSchema.extend({
+  columns: z.array(tableColumnWithDefaultInputSchema).min(1).max(100),
+});
+export const tableMutationWithDefaultsSchema = tableMutationSchema.extend({
+  columns: z
+    .array(tableColumnWithDefaultInputSchema)
+    .min(1)
+    .max(100)
+    .optional(),
 });

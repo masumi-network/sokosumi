@@ -150,6 +150,7 @@ export function forBotTool(scope: NetworkScope, id: string) {
       id: true,
       name: true,
       status: true,
+      type: true,
       blockchainIdentifier: true,
       apiBaseUrl: true,
       metadataOverride: { select: { apiBaseUrl: true } },

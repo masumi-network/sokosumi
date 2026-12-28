@@ -117,9 +117,10 @@ function createApp(options: AppOptions = {}) {
 function mockTransaction(tx: TransactionMock) {
   prismaTransactionMock.mockImplementation(async (callback) => {
     return await callback({
-      $queryRaw: vi.fn().mockResolvedValue([]),
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "owner" }]),
       vendorMember: { findFirst: vi.fn().mockResolvedValue(null) },
       ...tx,
+      coworker: { count: vi.fn().mockResolvedValue(0), ...tx.coworker },
     });
   });
 }
@@ -1148,5 +1149,45 @@ describe("coworker management CRUD endpoints", () => {
       },
     });
     expect(coworkerApiKeyUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("allows platform admin to revoke legacyUnrestricted one-way (false)", async () => {
+    userFindUniqueMock.mockResolvedValue({ role: "admin" });
+    const updatedRecord = createCoworkerRecord({ legacyUnrestricted: false });
+    const tx = createTransactionMock({
+      findFirst: coworkerFindFirstTxMock
+        .mockResolvedValueOnce({ metadata: null })
+        .mockResolvedValueOnce(updatedRecord),
+      updateMany: coworkerUpdateManyMock.mockResolvedValue({ count: 1 }),
+    });
+    mockTransaction(tx);
+
+    const app = createApp({ userId: "admin_123", role: "admin" });
+    const response = await app.request("http://localhost/cow_123", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ legacyUnrestricted: false }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(coworkerUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ legacyUnrestricted: false }),
+      }),
+    );
+  });
+
+  it("rejects enabling legacyUnrestricted via PATCH (422)", async () => {
+    userFindUniqueMock.mockResolvedValue({ role: "admin" });
+
+    const app = createApp({ userId: "admin_123", role: "admin" });
+    const response = await app.request("http://localhost/cow_123", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ legacyUnrestricted: true }),
+    });
+
+    expect(response.status).toBe(422);
+    expect(coworkerUpdateManyMock).not.toHaveBeenCalled();
   });
 });

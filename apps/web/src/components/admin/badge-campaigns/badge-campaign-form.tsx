@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import {
   type FormEvent,
   useId,
+  useRef,
   useState,
   useSyncExternalStore,
   useTransition,
@@ -43,13 +44,21 @@ function toLocalInputValue(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function fromLocalInputValue(value: string): string {
-  return new Date(value).toISOString();
+function parseLocalInputValue(value: string): Date | null {
+  if (!value.trim()) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function fromLocalInputValue(value: string): string | null {
+  const date = parseLocalInputValue(value);
+  return date ? date.toISOString() : null;
 }
 
 /** Calendar days, so the end keeps its wall-clock time across a DST change. */
 function addDays(value: string, days: number): string {
-  const date = new Date(value);
+  const date = parseLocalInputValue(value);
+  if (!date) return "";
   date.setDate(date.getDate() + days);
   return toLocalInputValue(date);
 }
@@ -107,6 +116,7 @@ export function BadgeCampaignForm({
     campaign ? toLocalInputValue(campaign.endsAt) : "",
   );
   const [isPending, startTransition] = useTransition();
+  const busyRef = useRef(false);
   const timeZone = useBrowserTimeZone();
 
   const isCustom = duration === CUSTOM_DURATION;
@@ -115,15 +125,17 @@ export function BadgeCampaignForm({
     : startsAt
       ? addDays(startsAt, Number(duration))
       : "";
+  const endsAtDate = parseLocalInputValue(endsAt);
 
   /** The current minute, so the campaign is live the moment it is saved. */
   function handleStartNow() {
+    if (isPending) return;
     setStartsAt(toLocalInputValue(new Date()));
   }
 
   function handleDurationChange(value: string) {
     // Radix reports "" when the pressed item is pressed again; keep a choice.
-    if (!value) return;
+    if (!value || isPending) return;
     // Custom starts from the end the admin was already looking at.
     if (value === CUSTOM_DURATION && !customEndsAt) setCustomEndsAt(endsAt);
     setDuration(value);
@@ -131,40 +143,57 @@ export function BadgeCampaignForm({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busyRef.current || isPending) {
+      return;
+    }
     if (!feature) {
       toast.error(t("Form.featureRequired"));
       return;
     }
 
+    const parsedStartsAt = fromLocalInputValue(startsAt);
+    const parsedEndsAt = fromLocalInputValue(endsAt);
+    if (!parsedStartsAt || !parsedEndsAt) {
+      toast.error(t("Toasts.saveFailed"));
+      return;
+    }
+
     const campaignWindow = {
-      startsAt: fromLocalInputValue(startsAt),
-      endsAt: fromLocalInputValue(endsAt),
+      startsAt: parsedStartsAt,
+      endsAt: parsedEndsAt,
     };
 
+    busyRef.current = true;
     startTransition(async () => {
-      const result = campaign
-        ? await updateAdminBadgeCampaignAction({
-            input: { id: campaign.id, ...campaignWindow },
-          })
-        : await createAdminBadgeCampaignAction({
-            input: { feature, ...campaignWindow },
+      try {
+        const result = campaign
+          ? await updateAdminBadgeCampaignAction({
+              input: { id: campaign.id, ...campaignWindow },
+            })
+          : await createAdminBadgeCampaignAction({
+              input: { feature, ...campaignWindow },
+            });
+
+        if (!result.ok) {
+          toast.error(t("Toasts.saveFailed"), {
+            description: result.error.message,
           });
+          return;
+        }
 
-      if (!result.ok) {
-        toast.error(t("Toasts.saveFailed"), {
-          description: result.error.message,
-        });
-        return;
+        toast.success(campaign ? t("Toasts.updated") : t("Toasts.created"));
+        if (!campaign) {
+          setFeature("");
+          setStartsAt("");
+          setDuration(DEFAULT_DURATION);
+          setCustomEndsAt("");
+        }
+        onSaved?.();
+      } catch {
+        toast.error(t("Toasts.saveFailed"));
+      } finally {
+        busyRef.current = false;
       }
-
-      toast.success(campaign ? t("Toasts.updated") : t("Toasts.created"));
-      if (!campaign) {
-        setFeature("");
-        setStartsAt("");
-        setDuration(DEFAULT_DURATION);
-        setCustomEndsAt("");
-      }
-      onSaved?.();
     });
   }
 
@@ -181,7 +210,7 @@ export function BadgeCampaignForm({
           <Select
             value={feature}
             onValueChange={(value) => setFeature(value as AnnouncedFeature)}
-            disabled={Boolean(campaign)}
+            disabled={Boolean(campaign) || isPending}
             required
           >
             <SelectTrigger id={`${fieldId}-feature`} className="w-full">
@@ -205,6 +234,7 @@ export function BadgeCampaignForm({
               required
               value={startsAt}
               onChange={(event) => setStartsAt(event.target.value)}
+              disabled={isPending}
               aria-describedby={`${fieldId}-starts-help`}
               className={cn("min-w-48 flex-1", dateInputClass)}
             />
@@ -214,6 +244,7 @@ export function BadgeCampaignForm({
                 variant="outline"
                 className="shrink-0"
                 onClick={handleStartNow}
+                disabled={isPending}
               >
                 {t("Form.startNow")}
               </Button>
@@ -232,6 +263,7 @@ export function BadgeCampaignForm({
             type="single"
             value={duration}
             onValueChange={handleDurationChange}
+            disabled={isPending}
             aria-labelledby={`${fieldId}-duration-label`}
             aria-describedby={`${fieldId}-ends-help`}
             className="w-full"
@@ -254,6 +286,7 @@ export function BadgeCampaignForm({
               min={startsAt || undefined}
               value={customEndsAt}
               onChange={(event) => setCustomEndsAt(event.target.value)}
+              disabled={isPending}
               className={dateInputClass}
             />
           ) : null}
@@ -263,12 +296,9 @@ export function BadgeCampaignForm({
               id={`${fieldId}-ends-help`}
               className="text-muted-foreground min-h-4 text-xs"
             >
-              {endsAt
+              {endsAtDate
                 ? t("Form.endsOn", {
-                    date: formatter.dateTime(
-                      new Date(endsAt),
-                      "dateTimeMedium",
-                    ),
+                    date: formatter.dateTime(endsAtDate, "dateTimeMedium"),
                   })
                 : t("Form.endsPending")}
             </p>
@@ -279,7 +309,7 @@ export function BadgeCampaignForm({
         <p className="text-muted-foreground text-sm">
           {t("Form.audienceHelper")}
         </p>
-        <Button type="submit" disabled={isPending} className="sm:shrink-0">
+        <Button type="submit" loading={isPending} className="sm:shrink-0">
           {campaign ? t("Form.save") : t("Form.create")}
         </Button>
       </div>

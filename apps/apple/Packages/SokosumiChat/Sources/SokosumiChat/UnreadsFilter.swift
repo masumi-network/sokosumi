@@ -1,7 +1,7 @@
 import CoreAPI
 import Foundation
 
-/// Web's `roomUnreadReads` (row 24f2, ADR 0037): what reading a room would still clear, as its two reads.
+/// Web's `roomUnreadReads` (ADR 0037): what reading a room would still clear, as its two reads.
 /// `readRoom` while its row is bold, `lookThreads` while it holds an unread Thread. The Unreads filter keeps a
 /// room while it needs either, and Mark all as read runs exactly these. Bold is asked of `resolveRoomAttention`,
 /// so the filter cannot keep a room its row leaves quiet; muted rooms need nothing.
@@ -36,7 +36,7 @@ func unreadsMarkAllTargets(_ rooms: [Components.Schemas.ChatRoom]) -> [RoomUnrea
   rooms.map(roomUnreadReads).filter(\.isNeeded)
 }
 
-/// Web's `UnreadFilterPass` (SOK-1159): one pass of the Unreads filter, from switching it on to switching it off
+/// Web's `UnreadFilterPass`: one pass of the Unreads filter, from switching it on to switching it off
 /// or changing workspace. `seen` is every room that was unread at some point in the pass, in the order the filter
 /// lists them; a room read since keeps its place, dimmed, so nothing moves out from under the reader.
 public struct UnreadsFilterPass: Equatable, Sendable {
@@ -85,7 +85,7 @@ public struct UnreadsFilterList: Equatable, Sendable {
     self.dimmedRoomIds = dimmedRoomIds
   }
 
-  /// Mark all as read is offered, to the sidebar row's button and its View-menu command (SOK-1201) alike,
+  /// Mark all as read is offered, to the sidebar row's button and its View-menu command alike,
   /// while any room a read would still change stands (web's `showMarkAll`).
   public var showsMarkAll: Bool {
     !markAllTargets.isEmpty

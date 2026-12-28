@@ -12,7 +12,7 @@ import type { NewTaskCopyPrefill } from "@/app/tasks/components/create-task-moda
 import {
   loadNewTaskWizard,
   usePrefetchNewTaskWizard,
-} from "@/hooks/effects/use-prefetch-new-task-wizard";
+} from "@/hooks/use-prefetch-new-task-wizard";
 
 const NewTaskWizard = dynamic(
   () => loadNewTaskWizard().then((module) => module.NewTaskWizard),

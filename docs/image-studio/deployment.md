@@ -235,7 +235,8 @@ first — only step 1 is free.
 
 ## Deploy side effects
 
-- **Migrations.** Core's `vercel-build` ends in `prisma:migrate:deploy`, so
+- **Migrations.** Core's `vercel-build` ends in the guarded deploy
+  (`prisma:deploy:network`), so
   every Core deploy — _including a preview_ — writes schema to whatever
   database that deployment's `DATABASE_URL` resolves to. The studio added six
   migrations: `20260925001732_project_image_studio`,
@@ -251,13 +252,40 @@ first — only step 1 is free.
   connection at _that_ time. It does not identify the database — Prisma prints
   the host redacted — and it does not tell you what is pending now. Before
   relying on either, check `DATABASE_URL`'s scope on the Core project and the
-  `_prisma_migrations` table of the database the next deploy will actually
-  reach. Treat an unverified "it is the shared database" and an unverified
+  `_prisma_migrations` tables (in `shared`, `mainnet` and `preprod`) of the
+  database the next deploy will actually reach. Treat an unverified "it is the shared database" and an unverified
   "nothing is pending" as equally unknown.
-- **Crons.** `/sync/image-jobs` is registered in `apps/core/vercel.json` and
-  runs on production deployments only. Previews settle instead by
+- **Crons.** `/sync/image-jobs` and `/sync/launch-films` (the director of a
+  weekly commercial's launch film, which otherwise advances only in the
+  background of preparation and of each shot's webhook) are registered in
+  `apps/core/vercel.json` and
+  run on production deployments only. Launch films are off unless the
+  deployment sets `CMO_LAUNCH_FILM=on`; while off, `/sync/launch-films`
+  returns before it takes its lock or reads anything. A launch film's music
+  is one punchy 120 BPM Lyria clip ($0.10) by default
+  (`CMO_LAUNCH_FILM_MUSIC=lyria`). `CMO_LAUNCH_FILM_MUSIC=structured` opts in
+  to a score from ElevenLabs Music v2.5 on fal (`elevenlabs/music/v2.5`,
+  about $0.30 a film, not charged to the owner), pending a comparison across
+  several brands. Both switches read any case, and an unknown value falls
+  back to the default instead of failing startup. To leave the score, set
+  `CMO_LAUNCH_FILM_MUSIC=lyria`; never revert the code while scores are in
+  flight, as their jobs would then settle on a model Core no longer knows.
+  `CMO_VIDEO_MUSIC=off` returns every video to the music it had before: no
+  score, no tempo, the director cutting to the voice, the plain mix. A score
+  fal refuses or fails is replaced once by the Lyria clip and logs "A launch
+  film's score was replaced by a music clip"; what each film's music cost is
+  in the job's `settings.launchFilm.music`. Previews settle instead by
   reconciliation: reading a project's studio state or asking the agent to check
   a generation polls fal for that project's open jobs.
+- **Temp directory.** An instance's temp directory is 500 MB and outlives an
+  invocation. Chromium and ffmpeg unpack into it once, and every media job
+  works in a `core-job-*` directory beside them (`apps/core/src/lib/temp-space.ts`).
+  A job removes its directory when it ends and sweeps leftovers older than 15
+  minutes before it starts. A job that finds no room logs `temp_space` with
+  `freeBytes` and is retried: an unsent video goes back to reservations, a
+  paid one is settled again by the sweep, and a harness run does not lose one
+  of its tries. If `temp_space` repeats on fresh instances, something
+  unpacked there grew.
 - **Webhook.** Core registers a fal callback at its own public origin
   (`/webhooks/fal/image-jobs`) whenever that origin is `https` and not
   localhost. Registering it is not the same as fal being able to deliver it:

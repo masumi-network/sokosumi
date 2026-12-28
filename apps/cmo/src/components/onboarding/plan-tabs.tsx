@@ -12,11 +12,17 @@ import {
   Repeat,
   Sun,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { foldCopies, formatDay, planWeeks } from "../../lib/calendar";
 import { formatMedia } from "../../lib/channels";
-import { calendarIsExamples } from "../../lib/strategy";
+import {
+  calendarIsExamples,
+  describeStageMeasure,
+  isUnmeasuredText,
+} from "../../lib/strategy";
+import { pagePath } from "../../lib/views";
+import { CmoPathBaseContext, CmoProjectIdContext } from "../app/view-link";
 import { brandStyle, Section } from "../brand-profile";
 import { businessDisplayName } from "../business-mark";
 import { ChannelIcon } from "../channel-icon";
@@ -41,7 +47,6 @@ import {
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Entry = Strategy["calendar"][number];
 type Card = ReturnType<typeof foldCopies<Entry>>[number];
-type Measure = NonNullable<Strategy["funnel"]>[number]["measure"];
 
 export type ConnectMeasurement = (
   provider: CmoOverview["measurement"][number]["provider"],
@@ -84,6 +89,11 @@ interface PlanPanelProps {
  * the plan".
  */
 export function PlanPanel({ overview, strategy, onAsk }: PlanPanelProps) {
+  // Only the signed-in app with an approved plan has an SEO page to open.
+  const projectId = useContext(CmoProjectIdContext);
+  const pathBase = useContext(CmoPathBaseContext);
+  const seoHref =
+    projectId && !onAsk ? pagePath("seo", projectId, pathBase) : undefined;
   const stages = strategy.funnel ?? [];
   // A few example posts say nothing about the month's shares yet.
   const examples = calendarIsExamples(strategy);
@@ -92,9 +102,7 @@ export function PlanPanel({ overview, strategy, onAsk }: PlanPanelProps) {
   const [comparing, setComparing] = useState(false);
   const { barrier } = strategy;
   // Masumi chrome for the plan; the founder's brand colours stay off this
-  // panel (they used to tint the whole `.bb` via brandStyle — Brand Brain
-  // leftover). Phone mockups below still take brandStyle so posts look like
-  // theirs.
+  // panel. Phone mockups below still take brandStyle so posts look like theirs.
   return (
     <div className="bb">
       {stages.length > 0 ? (
@@ -158,7 +166,7 @@ export function PlanPanel({ overview, strategy, onAsk }: PlanPanelProps) {
         </div>
       ) : null}
       <Section title={`Where ${AGENT_NAME} works`} wide>
-        <ChannelPlan strategy={strategy} />
+        <ChannelPlan strategy={strategy} seoHref={seoHref} />
       </Section>
       <Everything strategy={strategy} />
     </div>
@@ -413,20 +421,6 @@ export function MonthPanel({
   );
 }
 
-function measureLine(measure: Measure): string {
-  if (measure?.basis === "measured") {
-    return `${measure.value ?? "Measured"}${measure.source ? `, from ${measure.source}` : ""}`;
-  }
-  if (measure?.basis === "estimated") {
-    if (!measure.value) return "My estimate";
-    // Cuso often says so himself: "(estimate; not measured)".
-    return /estimat/i.test(measure.value)
-      ? measure.value
-      : `${measure.value} (my estimate)`;
-  }
-  return "Not counted yet";
-}
-
 /** What Cuso does on his own schedule; it matches his daily, weekly and monthly runs. */
 const RHYTHM = [
   {
@@ -489,9 +483,14 @@ interface ResultsPanelProps {
   strategy: Strategy;
   /** The plan is approved: the numbers are connected on Results. */
   approved: boolean;
+  hasShopify?: boolean;
 }
 
-export function ResultsPanel({ strategy, approved }: ResultsPanelProps) {
+export function ResultsPanel({
+  strategy,
+  approved,
+  hasShopify,
+}: ResultsPanelProps) {
   const { objective, measurement } = strategy;
   const stages = strategy.funnel ?? [];
   const rules = measurement?.rules ?? [];
@@ -520,8 +519,12 @@ export function ResultsPanel({ strategy, approved }: ResultsPanelProps) {
         {objective?.target ? (
           <p className="note">
             Target: {objective.target}
-            {objective.baseline ? `. Today: ${objective.baseline}` : ""}
-            {objective.baselineBasis === "assumption"
+            {objective.baseline && !isUnmeasuredText(objective.baseline)
+              ? `. Today: ${objective.baseline}`
+              : ""}
+            {objective.baseline &&
+            !isUnmeasuredText(objective.baseline) &&
+            objective.baselineBasis === "assumption"
               ? " (my estimate until you tell me the real number)"
               : ""}
             .
@@ -539,7 +542,15 @@ export function ResultsPanel({ strategy, approved }: ResultsPanelProps) {
                 {stage.target ? (
                   <span className="note">{stage.target}</span>
                 ) : null}
-                <span className="note">{measureLine(stage.measure)}</span>
+                <span className="note">
+                  {
+                    describeStageMeasure(stage, {
+                      hasShopify,
+                      sourceOfTruth: measurement?.sourceOfTruth,
+                      approved,
+                    }).value
+                  }
+                </span>
               </li>
             ))}
           </ol>

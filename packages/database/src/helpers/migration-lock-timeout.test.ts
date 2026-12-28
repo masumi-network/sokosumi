@@ -6,10 +6,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
-import { findLockTimeoutViolations } from "./migration-lock-timeout.js";
+import { describe, expect, it } from "vitest";
+import {
+  findLockTimeoutViolations,
+  findMultiRootLockTimeoutViolations,
+} from "./migration-lock-timeout.js";
 
-const migrationsDir = join(import.meta.dirname, "../../prisma/migrations");
+const historyRoots = [
+  "network-migrations/shared/migrations",
+  "network-migrations/network/migrations",
+].map((root) => join(import.meta.dirname, "../..", root));
 const alterTable = 'ALTER TABLE "example" ADD COLUMN "new" TEXT;';
 
 function checkMigration(sql: string, name = "20261126114237_alter"): string[] {
@@ -57,15 +63,90 @@ it("accepts a new migration without ALTER TABLE", () => {
 
 it("accepts the network column migration as an example for future migrations", () => {
   const sql = readFileSync(
-    join(migrationsDir, "20261126114236_network_column/migration.sql"),
+    join(
+      import.meta.dirname,
+      "__fixtures__/lock-timeout-example/migration.sql",
+    ),
     "utf8",
   );
   expect(checkMigration(sql)).toEqual([]);
 });
 
-it("requires lock timeouts for new migrations in prisma/migrations", () => {
-  const violations = findLockTimeoutViolations(migrationsDir);
+// The baseline, the first folder of each history, builds an empty database; every later folder needs the timeouts.
+it("requires lock timeouts for migrations after the baseline in both Network histories", () => {
+  const violations = findMultiRootLockTimeoutViolations(
+    historyRoots.map((migrationsDir) => ({
+      root: migrationsDir,
+      migrationsDir,
+      cutoff: "20261209055118",
+    })),
+  );
   if (violations.length > 0) {
-    throw new Error(violations.join("\n\n"));
+    throw new Error(
+      violations.map(({ root, message }) => root + "/" + message).join("\n\n"),
+    );
   }
+});
+
+describe("findMultiRootLockTimeoutViolations", () => {
+  it("checks multiple roots independently without inheriting the legacy cutoff", () => {
+    using base = mkdtempDisposableSync(join(tmpdir(), "migration-lock-multi-"));
+    const shared = join(base.path, "shared");
+    const network = join(base.path, "network");
+    mkdirSync(join(shared, "20261126114235_early"), { recursive: true });
+    writeFileSync(
+      join(shared, "20261126114235_early/migration.sql"),
+      alterTable,
+    );
+    mkdirSync(join(network, "20261207000000_baseline"), { recursive: true });
+    writeFileSync(
+      join(network, "20261207000000_baseline/migration.sql"),
+      alterTable,
+    );
+    mkdirSync(join(network, "20261208000000_unguarded"), { recursive: true });
+    writeFileSync(
+      join(network, "20261208000000_unguarded/migration.sql"),
+      alterTable,
+    );
+
+    const violations = findMultiRootLockTimeoutViolations([
+      { root: "shared", migrationsDir: shared },
+      { root: "network", migrationsDir: network, cutoff: "20261207000000" },
+    ]);
+    expect(violations).toMatchObject([
+      { root: "network", file: "20261208000000_unguarded/migration.sql" },
+      { root: "shared", file: "20261126114235_early/migration.sql" },
+    ]);
+  });
+
+  it("throws on empty roots, duplicate roots, missing directories, or missing migration.sql", () => {
+    using base = mkdtempDisposableSync(join(tmpdir(), "migration-lock-err-"));
+    const missingSql = join(base.path, "missing-sql");
+    mkdirSync(join(missingSql, "20261208000000_empty"), { recursive: true });
+
+    expect(() => findMultiRootLockTimeoutViolations([])).toThrow(
+      /At least one migration root/,
+    );
+    expect(() =>
+      findMultiRootLockTimeoutViolations([
+        { root: "", migrationsDir: base.path },
+      ]),
+    ).toThrow(/non-empty/);
+    expect(() =>
+      findMultiRootLockTimeoutViolations([
+        { root: "shared", migrationsDir: base.path },
+        { root: "shared", migrationsDir: base.path },
+      ]),
+    ).toThrow(/Duplicate migration root: shared/);
+    expect(() =>
+      findMultiRootLockTimeoutViolations([
+        { root: "shared", migrationsDir: join(base.path, "nonexistent") },
+      ]),
+    ).toThrow(/ENOENT/);
+    expect(() =>
+      findMultiRootLockTimeoutViolations([
+        { root: "shared", migrationsDir: missingSql },
+      ]),
+    ).toThrow(/ENOENT/);
+  });
 });

@@ -61,6 +61,33 @@ describe("useSeoFocusHandoffTarget", () => {
     expect(other).toHaveFocus();
   });
 
+  it("re-runs on causeKey change while visible, and does not re-run when only handoff.current changes", () => {
+    const focusSpy = vi.spyOn(HTMLElement.prototype, "focus");
+    const handoff = { current: false };
+    const { rerender, unmount } = render(
+      <TargetHarness handoff={handoff} causeKey="missing" hidden={false} />,
+    );
+    expect(focusSpy).not.toHaveBeenCalled();
+
+    // Mutating handoff.current without changing causeKey or hidden must not re-run the effect.
+    handoff.current = true;
+    rerender(
+      <TargetHarness handoff={handoff} causeKey="missing" hidden={false} />,
+    );
+    expect(handoff.current).toBe(true);
+    expect(focusSpy).not.toHaveBeenCalled();
+
+    // Changing causeKey while visible triggers the handoff and focuses target.
+    rerender(
+      <TargetHarness handoff={handoff} causeKey="empty" hidden={false} />,
+    );
+    expect(handoff.current).toBe(false);
+    expect(screen.getByText("empty")).toHaveFocus();
+    expect(focusSpy).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+
+    unmount();
+  });
+
   it("preserves StrictMode replay and Activity hide/reveal behaviour", () => {
     const focusSpy = vi.spyOn(HTMLElement.prototype, "focus");
     const handoff = { current: true };

@@ -32,6 +32,7 @@ import {
   resolveWatchWakeAuthority,
 } from "@/lib/soko-bot/owner-authority";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
+import { SokoBotBillingAccessError } from "@/services/soko-bot-billing.service";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRuntimeValidationError,
@@ -906,7 +907,10 @@ export async function syncSokoBotWatches(input: {
       if (error instanceof DetachedNetworkRefusal) admission.invalidate();
       if (
         error instanceof SokoBotBusyError ||
-        (error instanceof DetachedNetworkRefusal && !error.final)
+        (error instanceof DetachedNetworkRefusal && !error.final) ||
+        // The owner's daily credit limit frees up within 24 hours.
+        (error instanceof SokoBotBillingAccessError &&
+          error.reason === "daily_cap")
       ) {
         // Three runs at once, or the owner's limit: try again next tick.
         await prisma.sokoBotWatch.update({

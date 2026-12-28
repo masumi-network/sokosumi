@@ -18,18 +18,16 @@ import {
   waitForSearchJumpPaint,
   waitForThreadJumpPaint,
 } from "@/app/chat/utils/room-search-jump";
+import type { readThenMerge } from "@/app/chat/utils/room-transcript-cache";
 import {
   ROOM_HISTORY_WINDOW_LIMIT,
   type RoomTranscriptPage,
 } from "@/app/chat/utils/room-transcript-ranges";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 
-/** Bounded so a busy room cannot retry an around-read forever. */
-export const TRANSCRIPT_SNAPSHOT_RETRIES = 5;
-
 interface RoomMessageJumpsParams {
   roomId: string | null;
-  captureSnapshot?: () => () => boolean;
+  readThenMerge: typeof readThenMerge;
   topLevelRoomMessages: ChatRoomMessage[];
   threadParentMessage: ChatRoomMessage | null;
   isStillSelectedRoom: (roomId: string) => boolean;
@@ -66,7 +64,7 @@ interface RoomMessageJumpsParams {
 
 export function useRoomMessageJumps({
   roomId,
-  captureSnapshot,
+  readThenMerge,
   topLevelRoomMessages,
   threadParentMessage,
   isStillSelectedRoom,
@@ -96,32 +94,21 @@ export function useRoomMessageJumps({
     aroundId: string,
     isNewestJump: () => boolean,
   ): Promise<boolean> {
-    for (
-      let attempt = 0;
-      attempt < TRANSCRIPT_SNAPSHOT_RETRIES &&
-      isStillSelectedRoom(roomId) &&
-      isNewestJump();
-      attempt++
-    ) {
-      const snapshotCurrent = captureSnapshot?.();
-      const result = await listRoomMessagesAction(roomId, {
-        around: aroundId,
-        limit: ROOM_HISTORY_WINDOW_LIMIT,
-      });
-      if (!isStillSelectedRoom(roomId) || !isNewestJump()) {
-        return false;
-      }
-      if (!result.ok) {
-        toast.error(result.error.message);
-        return false;
-      }
+    const result = await readThenMerge({
       // Keep the explicit target when realtime changed the transcript during
       // this read. Each retry captures a new revision; navigation cancels it.
-      if (snapshotCurrent && !snapshotCurrent()) continue;
-      mergeRoomJumpWindow(result.value);
-      return true;
+      isCurrent: () => isStillSelectedRoom(roomId) && isNewestJump(),
+      read: () =>
+        listRoomMessagesAction(roomId, {
+          around: aroundId,
+          limit: ROOM_HISTORY_WINDOW_LIMIT,
+        }),
+      merge: mergeRoomJumpWindow,
+    });
+    if (result && !result.ok && isStillSelectedRoom(roomId) && isNewestJump()) {
+      toast.error(result.error.message);
     }
-    return false;
+    return result?.ok === true;
   }
 
   async function handleSearchJump(

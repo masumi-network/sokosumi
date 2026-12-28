@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 
 import { FixtureFrame, previewOnly } from "../../fixture-frame";
 import { FixtureApp } from "../fixture-app";
-import { isView } from "../fixtures";
+import { isView, PROPOSAL_STATES } from "../fixtures";
 
 interface AppViewPageProps {
   params: Promise<{ view: string }>;
@@ -32,14 +32,20 @@ export default async function AppViewPage({
           state === "empty" ||
           state === "loading" ||
           state === "blocked" ||
+          state === "paused" ||
           state === "stuck" ||
           state === "stopped" ||
+          state === "almost" ||
+          state === "unread" ||
           state === "busy" ||
           state === "quiet" ||
           state === "upgraded" ||
-          state === "planning"
+          state === "noted" ||
+          state === "planning" ||
+          state === "by-hand" ||
+          state === "by-hand-paused"
             ? state
-            : undefined
+            : PROPOSAL_STATES.find((known) => known === state)
         }
       />
     </FixtureFrame>

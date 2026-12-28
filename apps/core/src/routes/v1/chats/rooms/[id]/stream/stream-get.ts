@@ -24,21 +24,12 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { requireUserAuthContext } from "@/middleware/auth";
 
 import { requireChatRoomUserMembership } from "../../helpers";
+import { roomParamsSchema } from "../../params";
 
 /** `resumable-stream` rejects with this after a fixed ~1s Redis pub/sub handshake timeout. */
 function isResumableStreamAckTimeoutError(error: unknown): boolean {
   return error instanceof Error && error.message === "Timeout waiting for ack";
 }
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -48,7 +39,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Resume an active UI message SSE stream for a chat room; 204 when none.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
     },
     responses: {
       200: {

@@ -52,7 +52,7 @@ vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => useSessionMock(),
 }));
 
-vi.mock("@/hooks/effects/use-drive-organization-name", () => ({
+vi.mock("@/components/drive/use-drive-organization-name", () => ({
   useDriveOrganizationName: () => "Org A",
 }));
 
@@ -253,16 +253,43 @@ describe("DriveAllFilesPanel on the Drive cache", () => {
   });
 
   it("offers the page's create actions in an empty catalog, not in an empty search", async () => {
-    const user = userEvent.setup();
-    renderPanel({ emptyActions: <button type="button">emptyUpload</button> });
+    const emptyActions = <button type="button">emptyUpload</button>;
+    const { unmount } = renderPanel({ emptyActions });
 
     expect(await screen.findByText("emptyTitle")).toBeVisible();
     expect(screen.getByRole("button", { name: "emptyUpload" })).toBeVisible();
 
-    await user.type(screen.getByLabelText("searchLabel"), "nothing{Enter}");
+    // Nothing filed yet: nothing to search.
+    await waitFor(() =>
+      expect(screen.queryByLabelText("searchLabel")).toBeNull(),
+    );
+    unmount();
 
-    expect(await screen.findByText("noMatchesTitle")).toBeVisible();
+    renderPanel({ emptyActions, initialQuery: "nothing" });
+
+    expect(await screen.findByText("noMatches")).toBeVisible();
+    expect(screen.getByLabelText("searchLabel")).toHaveValue("nothing");
     expect(screen.queryByRole("button", { name: "emptyUpload" })).toBeNull();
+  });
+
+  it("keeps the search when only Tasks made files, which browsing leaves out", async () => {
+    api.fetchFileSearchPage.mockImplementation(
+      async ({ directOnly }: { directOnly?: boolean }) => ({
+        items: directOnly ? [] : [makeFile("made", "report.pdf")],
+        search: makeMeta(),
+      }),
+    );
+    renderPanel();
+
+    expect(await screen.findByText("emptyTitle")).toBeVisible();
+    await waitFor(() =>
+      expect(api.fetchFileSearchPage).toHaveBeenCalledWith(
+        expect.objectContaining({ directOnly: false }),
+      ),
+    );
+    await act(async () => {});
+    expect(screen.getByLabelText("searchLabel")).toBeVisible();
+    expect(document.querySelector("[data-files-first-use]")).toBeNull();
   });
 
   it("removes deleted files from catalog and mounted DriveFilePicker on mixed-success bulk delete while GETs are held", async () => {

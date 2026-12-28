@@ -89,7 +89,7 @@ export function SokoBotBriefCard({
           </div>
           {brief.sections.map((section) => (
             <section key={section.title} className="space-y-1.5">
-              <h4 className="text-muted-foreground text-2xs font-medium tracking-wide uppercase">
+              <h4 className="text-muted-foreground text-xs font-medium">
                 {section.title}
               </h4>
               {renderMarkdown(section.body)}

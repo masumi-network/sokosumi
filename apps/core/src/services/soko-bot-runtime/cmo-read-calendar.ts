@@ -43,8 +43,10 @@ function projectCalendarEntry(
   fields: readonly string[] | undefined,
 ): Record<string, unknown> {
   if (!fields || fields.length === 0) {
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     return entry as unknown as Record<string, unknown>;
   }
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   const source = entry as unknown as Record<string, unknown>;
   const picked: Record<string, unknown> = { id: entry.id };
   for (const field of fields) {

@@ -55,6 +55,8 @@ export const seoRunDiffSchema = z
     fixedCount: count,
     stillOpen: issues,
     stillOpenCount: count,
+    /** Recommendations of the later check whose every cited issue is new, and earlier ones whose every cited issue the later check found fixed. Absent where not comparable. */
+    actions: z.object({ newCount: count, solvedCount: count }).optional(),
     /** Issues of the earlier check whose rule the later check did not read again on every device. They are not fixed. */
     notCheckedAgain: count,
     /** Issues of the later check whose rule the earlier check did not read. They are not new. */

@@ -2,7 +2,7 @@ import Foundation
 import SokosumiChat
 import Testing
 
-/// Row 15c (web #5495, `standaloneLinks` in room-message-segments.ts): a file link becomes a card only on a line of
+/// Web #5495, `standaloneLinks` in room-message-segments.ts: a file link becomes a card only on a line of
 /// its own, or on a line holding nothing but file links. Anywhere else it stays a link in the text: no tile, no
 /// gallery image, no large solo image, and the body does not end in an attachment. Fixed URLs, no clock or ids.
 struct MessageInlineFileLinkTests {
@@ -94,7 +94,7 @@ struct MessageInlineFileLinkTests {
     #expect(mixed.segments.last?.usesLargeImage == true)
   }
 
-  /// Row 31b3's rule follows the body: one ending in an inline file link ends in text, as on web.
+  /// The attachment-run rule follows the body: one ending in an inline file link ends in text, as on web.
   @Test(arguments: [
     "It's in your Files as [notes.pdf](https://cdn.example/notes.pdf)",
     "[a.png](https://cdn.example/a.png)\nSaved as [notes.pdf](https://cdn.example/notes.pdf)"

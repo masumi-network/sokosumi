@@ -16,16 +16,19 @@ import { SEO_CHAT_QUESTION_LIMIT } from "./use-seo-chat";
 /** An IME reports this key code for the Enter that confirms a composition. */
 const IME_KEY_CODE = 229;
 
-/** Questions inside the question card: a press puts the question in the field, to send or to change. */
+/** Questions inside or above the composer: a press puts the question in the field, to send or to change. */
 function SeoPromptChips({
   prompts,
   onPick,
   hidden,
+  scrollable = false,
 }: {
   prompts: readonly SeoChatPrompt[];
   onPick: (question: string) => void;
   /** The reader types: the chips fade out and their row closes; an empty field brings them back. */
   hidden: boolean;
+  /** The narrow sheet panel: the one row of chips has no "Try asking" label before it. */
+  scrollable?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   if (!prompts.length) return null;
@@ -47,19 +50,30 @@ function SeoPromptChips({
           key={prompts.join()}
           role="group"
           aria-label={t("chat.suggestions")}
-          className="content-rise flex flex-wrap gap-2 px-4 pt-3 pb-1"
+          className="content-rise"
         >
-          {prompts.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              // A quiet pill. On a phone an invisible band widens the hit area to 40px.
-              className="border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring press relative inline-flex min-h-7 max-w-full items-center rounded-full border px-2.5 py-0.5 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']"
-              onClick={() => onPick(t(`agent.prompts.${prompt}`))}
-            >
-              {t(`agent.prompts.${prompt}`)}
-            </button>
-          ))}
+          {/* One row on every surface: more chips than fit scroll sideways, so the thread keeps its height. */}
+          <div className="app-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 py-1.5 pb-2 [scrollbar-width:none]">
+            {!scrollable ? (
+              <p className="text-muted-foreground text-2xs shrink-0 px-0.5 font-medium whitespace-nowrap">
+                {t("chat.tryAsking")}
+              </p>
+            ) : null}
+            {prompts.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                // A quiet pill. On a phone an invisible band widens the hit area to 40px.
+                className={cn(
+                  "bg-card-background border-border hover:bg-card-background-hover hover:border-control-border text-foreground focus-visible:ring-ring press relative inline-flex min-h-7 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']",
+                  "shrink-0 whitespace-nowrap",
+                )}
+                onClick={() => onPick(t(`agent.prompts.${prompt}`))}
+              >
+                <span>{t(`agent.prompts.${prompt}`)}</span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </div>
@@ -75,6 +89,9 @@ export function SeoChatComposer({
   busy = false,
   sharing,
   prompts = [],
+  scrollableChips = false,
+  errorId,
+  invalid = false,
 }: {
   inputId: string;
   value: string;
@@ -84,9 +101,34 @@ export function SeoChatComposer({
   sharing: "organization" | "personal";
   /** Shown in the card while the field is empty. */
   prompts?: readonly SeoChatPrompt[];
+  /** Leave the "Try asking" label off the one row of suggested prompt chips (used in the floating sheet). */
+  scrollableChips?: boolean;
+  /** ID of the visible error alert describing a failed send, wired into aria-describedby. */
+  errorId?: string;
+  /** Marks the question field invalid while an error alert is shown. */
+  invalid?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const Sharing = sharing === "organization" ? Users : Lock;
+  const pickPrompt = (question: string) => {
+    const field = document.getElementById(inputId);
+    if (!(field instanceof HTMLTextAreaElement)) return;
+    onChange(question);
+    // Focus inside the tap, so a phone opens its keyboard; the pressed chip goes with the empty field.
+    field.focus();
+    // The reader can change the question before sending it: the caret waits at its end, once the value is in.
+    requestAnimationFrame(() =>
+      field.setSelectionRange(question.length, question.length),
+    );
+  };
+  const chips = (
+    <SeoPromptChips
+      hidden={Boolean(value)}
+      prompts={prompts}
+      onPick={pickPrompt}
+      scrollable={scrollableChips}
+    />
+  );
   return (
     <>
       <RoomMessageComposer
@@ -99,23 +141,7 @@ export function SeoChatComposer({
         attachments={[]}
         onRemoveAttachment={() => {}}
         removeAttachmentLabel={(name) => name}
-        aboveEditor={
-          <SeoPromptChips
-            hidden={Boolean(value)}
-            prompts={prompts}
-            onPick={(question) => {
-              const field = document.getElementById(inputId);
-              if (!(field instanceof HTMLTextAreaElement)) return;
-              onChange(question);
-              // Focus inside the tap, so a phone opens its keyboard; the pressed chip goes with the empty field.
-              field.focus();
-              // The reader can change the question before sending it: the caret waits at its end, once the value is in.
-              requestAnimationFrame(() =>
-                field.setSelectionRange(question.length, question.length),
-              );
-            }}
-          />
-        }
+        aboveCard={chips}
         isSending={busy}
         sendDisabled={!value.trim()}
         sendAriaLabel={t("chat.send")}
@@ -123,14 +149,20 @@ export function SeoChatComposer({
         // this page's own primary button.
         toolbarStart={
           // Who can read the chat sits next to Send, where it matters.
-          <span className="flex min-w-0 items-center gap-1.5 text-xs">
-            <Sharing className="size-3.5 shrink-0" />
-            <span className="min-w-0">
-              {t(
-                sharing === "organization"
-                  ? "chat.sharedShort"
-                  : "chat.privateShort",
-              )}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <Sharing className="size-3.5 shrink-0" />
+              <span className="min-w-0">
+                {t(
+                  sharing === "organization"
+                    ? "chat.sharedShort"
+                    : "chat.privateShort",
+                )}
+              </span>
+            </span>
+            <span className="text-muted-foreground">
+              {"· "}
+              {t("chat.usagePricing")}
             </span>
           </span>
         }
@@ -138,9 +170,15 @@ export function SeoChatComposer({
         <Textarea
           id={inputId}
           aria-label={t("chat.question")}
-          aria-describedby={`${inputId}-sharing`}
+          aria-invalid={invalid || undefined}
+          aria-describedby={
+            errorId ? `${errorId} ${inputId}-sharing` : `${inputId}-sharing`
+          }
           placeholder={t("chat.placeholder")}
-          className={ROOM_COMPOSER_TEXTAREA_CLASSNAME}
+          className={cn(
+            ROOM_COMPOSER_TEXTAREA_CLASSNAME,
+            "min-h-10 py-2.5 md:py-2.5",
+          )}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
@@ -187,9 +225,6 @@ export function SeoChatComposer({
           required
         />
       </RoomMessageComposer>
-      <p className="text-muted-foreground pb-2 text-xs">
-        {t("chat.usagePricing")}
-      </p>
       {/* Hidden text still describes the field, and is not read a second time. */}
       <p id={`${inputId}-sharing`} hidden>
         {t(sharing === "organization" ? "chat.shared" : "chat.private")}

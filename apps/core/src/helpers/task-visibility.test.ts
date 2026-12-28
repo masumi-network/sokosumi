@@ -246,6 +246,7 @@ describe("shared Soko Bot scope", () => {
           },
         },
         { task: { is: buildSokoBotScopeTaskWhere(project) } },
+        { creatorSokoBotId: "bot_1", taskId: null },
       ],
     });
   });

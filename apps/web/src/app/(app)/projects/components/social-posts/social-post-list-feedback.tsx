@@ -1,12 +1,31 @@
 import { useTranslations } from "next-intl";
+import { parseAsString, useQueryState } from "nuqs";
+import { PageEmpty } from "@/components/common/page-empty";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export function SocialPostNoMatches() {
   const t = useTranslations("App.PageSearch");
+  // The search runs on the server, so clearing it asks for the page again.
+  const [query, setQuery] = useQueryState(
+    "q",
+    parseAsString.withDefault("").withOptions({ shallow: false }),
+  );
   return (
-    <p className="text-muted-foreground text-sm" role="status">
-      {t("noMatches")}
-    </p>
+    <PageEmpty
+      kind="none"
+      title={t("noMatches")}
+      description={t("noMatchesDescription", { query: query.trim() })}
+      action={
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void setQuery(null)}
+        >
+          {t("clear")}
+        </Button>
+      }
+    />
   );
 }
 

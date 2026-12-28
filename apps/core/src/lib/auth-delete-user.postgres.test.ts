@@ -163,6 +163,16 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
 
   it("previews no blocker, then deletes the account", async () => {
     const { user, request } = await signedIn("Deletes herself");
+    // Sign in with Claude stores only the subject, on this row (ADR 0097).
+    const claudeSubject = `claude-${randomUUID()}`;
+    await prisma.account.create({
+      data: {
+        id: randomUUID(),
+        userId: user.id,
+        providerId: "claude",
+        accountId: claudeSubject,
+      },
+    });
 
     const preview = await request("/v1/users/me/deletion", "GET");
     expect(preview.status).toBe(200);
@@ -171,6 +181,11 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
     const response = await request("/auth/delete-user", "POST");
     expect(response.status).toBe(200);
     expect(await prisma.user.findUnique({ where: { id: user.id } })).toBeNull();
+    expect(
+      await prisma.account.findFirst({
+        where: { providerId: "claude", accountId: claudeSubject },
+      }),
+    ).toBeNull();
   });
 
   it("refuses while the user owns a Job that has not finished, and keeps the account", async () => {
@@ -270,27 +285,14 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
     async function addClaim(
       network: Network,
       status: TaskPaymentClaimStatus = TaskPaymentClaimStatus.PURCHASED,
-      refundFirst = false,
     ) {
       if (status === TaskPaymentClaimStatus.REFUNDED) {
-        if (refundFirst) {
-          await prisma.$executeRaw`DELETE FROM ${tables.netTable(network, "Transaction")} WHERE id = ${debit}`;
-          [debit, refund] = [refund, debit];
-        }
         await insertRow(prisma, tables.netTable(network, "Transaction"), {
           id: refund,
           userId: fixture.user.id,
           amount: 1,
           updatedAt: new Date(),
         });
-        if (refundFirst) {
-          await insertRow(prisma, tables.netTable(network, "Transaction"), {
-            id: debit,
-            userId: fixture.user.id,
-            amount: -1,
-            updatedAt: new Date(),
-          });
-        }
       }
       await insertRow(prisma, tables.netTable(network, "task_payment_claim"), {
         id: claim,
@@ -361,14 +363,16 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
       },
     );
 
-    it.runIf(onSplitLayout).each(["debit", "refund"] as const)(
-      "refuses a real refunded claim with %s stored first and preserves every row",
-      async (first) => {
-        await addClaim(
-          "preprod",
-          TaskPaymentClaimStatus.REFUNDED,
-          first === "refund",
-        );
+    // Both the debit and the refund restrict the deletion. Which violation
+    // PostgreSQL reports follows the heap order of the two rows (the order the
+    // cascade scans them), not the order they were inserted: a slot freed by
+    // VACUUM can put the later row first. So the case accepts either key.
+    it.runIf(onSplitLayout)(
+      "refuses a real refunded claim on one of its transaction keys and preserves every row",
+      async () => {
+        await addClaim("preprod", TaskPaymentClaimStatus.REFUNDED);
+        const claimKey =
+          /^task_payment_claim_(transactionId|refundTransactionId)_fkey$/;
         const before = await snapshot();
         const error = await prisma
           .$transaction(async (tx) => {
@@ -383,12 +387,7 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
             driverAdapterError: {
               cause: {
                 kind: "ForeignKeyConstraintViolation",
-                constraint: {
-                  index:
-                    first === "debit"
-                      ? "task_payment_claim_transactionId_fkey"
-                      : "task_payment_claim_refundTransactionId_fkey",
-                },
+                constraint: { index: expect.stringMatching(claimKey) },
               },
             },
           },
@@ -411,10 +410,7 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
             why: "A task payment claim still references an account transaction.",
             details: {
               operation: "prepare_user_deletion",
-              constraint:
-                first === "debit"
-                  ? "task_payment_claim_transactionId_fkey"
-                  : "task_payment_claim_refundTransactionId_fkey",
+              constraint: expect.stringMatching(claimKey),
             },
             requestLogIndex: expect.any(Number),
           },

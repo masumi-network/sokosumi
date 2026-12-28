@@ -69,6 +69,27 @@ describe("useThreadMuteStatus", () => {
     unmount();
   });
 
+  it("does not re-read on a rerender with the same replyCount while unknown", async () => {
+    getRoomThreadActionMock.mockResolvedValue({
+      ok: false,
+      error: { message: "not a thread" },
+    });
+    const { rerender } = render(
+      <MuteProbe roomId="room-1" parentMessageId="msg-1" replyCount={0} />,
+    );
+    await waitFor(() =>
+      expect(getRoomThreadActionMock).toHaveBeenCalledTimes(1),
+    );
+
+    rerender(
+      <MuteProbe roomId="room-1" parentMessageId="msg-1" replyCount={0} />,
+    );
+    await act(async () => {});
+
+    expect(getRoomThreadActionMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("muted")).toHaveTextContent("null");
+  });
+
   it("ignores late results after unmount or Activity hide, and re-reads on reveal while still unknown", async () => {
     const first = Promise.withResolvers<{
       ok: true;

@@ -9,8 +9,10 @@
  * duplicate's drain step back, and no recovery path takes over on it.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter @sokosumi/core test src/services/soko-bot-lease-clock.postgres.test.ts
  */
+
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_SOKO_BOT_VERSION_IDS,
   type RuntimeEvent,
@@ -55,6 +57,7 @@ import mountCmoSpend from "@/routes/v1/admin/soko-bots/cmo-spend/get";
 import sokoBotRuntimeRoutes from "@/routes/v1/soko-bot-runtime";
 import mountStartTurn, { mountById } from "@/routes/v1/soko-bots/me/turns/post";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 import { cmoActivity } from "./cmo-hiring.service";
 
 const { pending } = vi.hoisted(() => ({ pending: [] as Promise<unknown>[] }));
@@ -221,6 +224,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
     const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
     const created = await prisma.sokoBotTurn.create({
       data: {
+        contextSnapshot: ownerTurnSnapshot(),
         network: "mainnet",
         sokoBotId: botId,
         requestedByUserId: userId,
@@ -378,6 +382,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       createdAgoMs: 3 * MINUTE,
       leaseInMs: 13 * MINUTE,
     });
+    await prisma.sokoBotContextSnapshot.delete({ where: { turnId } });
     await skewApplicationClock(-5 * MINUTE);
 
     // The fixture has no context snapshot, so the claimed replay stops there.
@@ -1260,7 +1265,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       const result = await claimBehindWriter(async (tx) => {
         if (status === "STARTING") {
           await tx.$queryRaw`
-              SELECT "id" FROM "soko_bot" WHERE "id" = ${botId}::uuid FOR UPDATE
+              SELECT "id" FROM ${sharedTable("soko_bot")} WHERE "id" = ${botId}::uuid FOR UPDATE
             `;
         }
         return tx.sokoBotTurn.update({
@@ -1440,13 +1445,11 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       leaseInMs: 16 * MINUTE,
       deadlineInMs: 16 * MINUTE,
     });
-    await prisma.sokoBotContextSnapshot.create({
+    await prisma.sokoBotContextSnapshot.update({
+      where: { turnId },
       data: {
-        turnId,
-        generatedAt: now,
-        schemaVersion: 1,
-        hash: "fixture",
         packet: {
+          trigger: { askedBy: { kind: "OWNER" } },
           recentTurns: [
             {
               source: "CHAT",
@@ -1796,9 +1799,9 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
           claimBehindWriter(
             async (tx) => {
               if (lock === "bot") {
-                await tx.$queryRaw`SELECT "id" FROM "soko_bot" WHERE "id" = ${botId}::uuid FOR UPDATE`;
+                await tx.$queryRaw`SELECT "id" FROM ${sharedTable("soko_bot")} WHERE "id" = ${botId}::uuid FOR UPDATE`;
               } else {
-                await tx.$queryRaw`SELECT "id" FROM "soko_bot_intent" WHERE "id" = ${intent.id}::uuid FOR UPDATE`;
+                await tx.$queryRaw`SELECT "id" FROM ${sharedTable("soko_bot_intent")} WHERE "id" = ${intent.id}::uuid FOR UPDATE`;
               }
             },
             () => mutate(turnId, confirmationId),
@@ -1948,6 +1951,68 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       ).resolves.toMatchObject({ targetIds: [targetId] });
     });
 
+    it("commits no receipt that is no longer pending or whose claim is taken", async () => {
+      const turnId = await createTurn(await databaseNow(), {
+        status: "RUNNING",
+        eveSessionId: "session_clock",
+        heartbeatAgoMs: 0,
+        leaseInMs: MINUTE,
+      });
+      const call = (toolCallId: string, status?: "FAILED") =>
+        prisma.sokoBotToolCall.create({
+          data: {
+            turnId,
+            toolCallId,
+            capability: "update_task",
+            inputHash: "hash",
+            status: status ?? "PENDING",
+          },
+        });
+      const task = await prisma.task.create({
+        data: { name: "Claimed task", ownerId: userId, workspaceId },
+      });
+      // Before `afterEach` drops the user: a task keeps its workspace.
+      try {
+        const settled = await call("settled", "FAILED");
+        const pending = await call("pending");
+        const claim = await prisma.sokoBotTaskActionClaim.create({
+          data: {
+            taskId: task.id,
+            triggeringEventId: randomUUID(),
+            actionKind: "update_task",
+            handlerBotId: botId,
+            turnId,
+            receiptId: settled.id,
+          },
+        });
+        const commit = (toolCallId: string, claimId?: string) =>
+          prisma.$transaction((tx) =>
+            commitActionReceipt(tx, {
+              turnId,
+              toolCallId,
+              claimId,
+              actorBotId: botId,
+              targetId: task.id,
+              result: {},
+            }),
+          );
+
+        await expect(commit("settled")).rejects.toMatchObject({
+          code: "P2025",
+        });
+        await expect(commit("pending", claim.id)).rejects.toMatchObject({
+          code: "P2025",
+        });
+        await expect(
+          prisma.sokoBotToolCall.findUniqueOrThrow({
+            where: { id: pending.id },
+          }),
+        ).resolves.toMatchObject({ status: "PENDING" });
+      } finally {
+        await prisma.task.delete({ where: { id: task.id } });
+      }
+    });
+
     // A real lock wait needs a second connection, which PGlite (wasm32)
     // does not run beside an open transaction: there it skips, and CI's
     // PostgreSQL proves it.
@@ -1968,7 +2033,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       const locked = Promise.withResolvers<number>();
       const holder = prisma.$transaction(
         async (tx) => {
-          await tx.$queryRaw`SELECT "id" FROM "soko_bot_turn" WHERE "id" = ${turnId}::uuid FOR UPDATE`;
+          await tx.$queryRaw`SELECT "id" FROM ${sharedTable("soko_bot_turn")} WHERE "id" = ${turnId}::uuid FOR UPDATE`;
           const [{ pid }] = await tx.$queryRaw<
             { pid: number }[]
           >`SELECT pg_backend_pid() AS pid`;

@@ -4,7 +4,7 @@ import { Check, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
-import { useClipboard } from "@/hooks/effects/use-clipboard";
+import { useClipboard } from "@/hooks/use-clipboard";
 import { cn } from "@/lib/utils";
 
 interface CliCommandBlockProps {

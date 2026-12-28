@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { getOrganizationMetadata } from "@sokosumi/utils";
+import pLimit from "p-limit";
 import prisma from "@/lib/db/prisma";
 import { chatRoomSchema } from "@/schemas/chat-room.schema";
 import { getChatRoomNeedsYouCounts } from "@/services/chat-signal-views.service";
@@ -13,8 +14,7 @@ import {
 } from "./helpers";
 import { getChatRoomUnreadMentionCounts } from "./room-mention-counts";
 import {
-  getChatRoomUnreadCounts,
-  listUnreadThreadsOfRoomsWithThreadUnread,
+  getChatRoomUnreadCountsAndThreads,
   unreadCountFields,
 } from "./room-unread";
 
@@ -35,12 +35,25 @@ export async function mapSidebarRooms(
         .filter((id): id is string => id != null),
     ),
   ];
-  // Started here so the unread Threads can wait on it alone, beside the
-  // other reads rather than after them.
-  const unreadCountsRead = getChatRoomUnreadCounts(roomIds, userId, prisma);
+  const viewerReadStates = rooms.flatMap((room) =>
+    room.readStates
+      .filter((state) => state.userId === userId)
+      .map((state) => ({
+        roomId: room.id,
+        lastReadAt: state.lastReadAt,
+        markedUnreadAt: state.markedUnreadAt,
+      })),
+  );
+  const roomReadAtByRoomId = new Map(
+    viewerReadStates.map((state) => [state.roomId, state.lastReadAt]),
+  );
+
+  // Bound concurrent DB checkouts per request so sidebar polls do not saturate
+  // Core's shared 10-connection pg.Pool.
+  const limit = pLimit(4);
+
   const [
-    unreadCounts,
-    unreadThreads,
+    { unreadCounts, unreadThreads },
     unreadMentionCounts,
     needsYouCounts,
     sidebarFlags,
@@ -49,12 +62,16 @@ export async function mapSidebarRooms(
     formerUserMembers,
     organizations,
   ] = await Promise.all([
-    unreadCountsRead,
-    unreadCountsRead.then((counts) =>
-      listUnreadThreadsOfRoomsWithThreadUnread(counts, userId, prisma),
+    getChatRoomUnreadCountsAndThreads(roomIds, userId, prisma, limit),
+    limit(() =>
+      getChatRoomUnreadMentionCounts(
+        roomIds,
+        userId,
+        prisma,
+        roomReadAtByRoomId,
+      ),
     ),
-    getChatRoomUnreadMentionCounts(roomIds, userId, prisma),
-    getChatRoomNeedsYouCounts(roomIds, userId, prisma),
+    limit(() => getChatRoomNeedsYouCounts(roomIds, userId, prisma)),
     getChatRoomSidebarFlags(
       roomIds,
       userId,
@@ -62,20 +79,25 @@ export async function mapSidebarRooms(
       rooms.flatMap((room) =>
         room.userMembers.filter((member) => member.userId === userId),
       ),
+      viewerReadStates,
     ),
-    getChatRoomPinnedMessageCounts(roomIds, prisma),
-    getPeerInActiveOrganizationFlags(
-      rooms,
-      userId,
-      organizationId ?? null,
-      prisma,
+    limit(() => getChatRoomPinnedMessageCounts(roomIds, prisma)),
+    limit(() =>
+      getPeerInActiveOrganizationFlags(
+        rooms,
+        userId,
+        organizationId ?? null,
+        prisma,
+      ),
     ),
-    loadFormerDirectUserMembers(rooms, prisma),
+    limit(() => loadFormerDirectUserMembers(rooms, prisma)),
     organizationIds.length > 0
-      ? prisma.organization.findMany({
-          where: { id: { in: organizationIds } },
-          select: { id: true, name: true, logo: true, metadata: true },
-        })
+      ? limit(() =>
+          prisma.organization.findMany({
+            where: { id: { in: organizationIds } },
+            select: { id: true, name: true, logo: true, metadata: true },
+          }),
+        )
       : Promise.resolve(
           [] as Array<{
             id: string;

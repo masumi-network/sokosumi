@@ -503,8 +503,8 @@ export function writeProbes(): ProbeSet {
     [
       write(
         "insert",
-        sql`INSERT INTO shared.chat_room(id, name, "updatedAt", "createdByUserId", "organizationId", slug)
-            VALUES (${crId}, 'Probe', now(), ${u}, ${o}, ${crId})`,
+        sql`INSERT INTO shared.chat_room(id, name, "updatedAt", "createdByUserId", "organizationId", slug, discoverability)
+            VALUES (${crId}, 'Probe', now(), ${u}, ${o}, ${crId}, 'external')`,
       ),
       write(
         "update",

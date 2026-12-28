@@ -32,6 +32,22 @@ export const seoBriefAction = z.enum([
   "none",
 ]);
 
+export const seoSecondaryAction = seoBriefAction
+  .exclude(["none"])
+  .or(z.literal("newsletter"));
+
+export function validSeoActions(page: {
+  action: string | null;
+  secondaryAction?: string;
+}) {
+  return (
+    !page.secondaryAction ||
+    (page.action !== null &&
+      page.action !== "none" &&
+      page.action !== page.secondaryAction)
+  );
+}
+
 export const seoPageSchema = z
   .object({
     id: seoIdSchema,
@@ -70,3 +86,8 @@ export const createSeoScopeSchema = z
 export const updateSeoScopeSchema = createSeoScopeSchema
   .extend({ expectedVersion: z.number().int().positive() })
   .openapi("UpdateProjectSeoScopeRequest");
+
+/** A GA4 property id, as Google's Admin API names it. */
+export const ga4PropertyIdSchema = z
+  .string()
+  .regex(/^properties\/[1-9]\d{0,19}$/);

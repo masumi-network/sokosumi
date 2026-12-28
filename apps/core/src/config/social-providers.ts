@@ -59,12 +59,10 @@ const UTXO_MAINNET_WORKSPACE_ID = "03d70dc0-f302-45d5-a161-86beb31d2448";
 
 /**
  * TikTok is open to every workspace through Zernio's audited TikTok app
- * (#7451), wherever Core holds a Zernio key. `workspaceId` keeps call sites
- * stable.
+ * (#7451), wherever Core holds a Zernio key.
  */
 export function socialProviderWorkspace(
   organizationSlug: string | null,
-  _workspaceId: string,
 ): SocialProviderWorkspace {
   return {
     organizationSlug,
@@ -117,10 +115,7 @@ type SocialProviderProject = Prisma.ProjectGetPayload<{
 export function socialProviderWorkspaceForProject(
   project: SocialProviderProject,
 ): SocialProviderWorkspace {
-  return socialProviderWorkspace(
-    project.workspace.organization?.slug ?? null,
-    project.workspace.id,
-  );
+  return socialProviderWorkspace(project.workspace.organization?.slug ?? null);
 }
 
 /** Shared by connection flows and post mutations before any external effect. */

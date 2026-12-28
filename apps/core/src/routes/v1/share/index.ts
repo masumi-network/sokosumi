@@ -1,6 +1,8 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 
 import mountGetSharedResourceByToken from "./[token]/get.js";
+import mountGetSharedCmoSeoChanges from "./cmo-seo-changes/[token]/get.js";
+import mountGetSharedCmoStrategy from "./cmo-strategy/[token]/get.js";
 import mountDriveShareDownload from "./drive/[token]/download.js";
 import mountGetDriveShare from "./drive/[token]/get.js";
 import mountUnlockDriveShare from "./drive/[token]/unlock.js";
@@ -29,6 +31,11 @@ mountDataRoomFiles(rooms);
 mountDataRoomLogo(rooms);
 mountDataRoomQuestions(rooms);
 app.route("/rooms", rooms);
+
+// Before "/{token}", which would otherwise take "/cmo-strategy".
+mountGetSharedCmoStrategy(app);
+// Before "/{token}", which would otherwise take "/cmo-seo-changes".
+mountGetSharedCmoSeoChanges(app);
 
 mountGetSharedResourceByToken(app);
 

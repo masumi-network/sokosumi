@@ -376,6 +376,7 @@ import { startNavigation } from "@/test/pending-navigation";
 import { ChatRoomSidebarRow } from "./chat-room-sidebar-row";
 import {
   markOrganizationChatRoomUnreadAction,
+  muteOrganizationChatRoomAction,
   pinOrganizationChatRoomAction,
 } from "./organization-chat-list.actions";
 import {
@@ -1968,6 +1969,31 @@ describe("ChatRoomSidebarRow as an Elsewhere row", () => {
 
     expect(onRoomUpdated.mock.calls[0][0].starredAt).toBeInstanceOf(Date);
     await waitFor(() => expect(onRoomUpdated).toHaveBeenCalledWith(answered));
+    expect(notifyMock).toHaveBeenCalledWith({ collections: ["active"] });
+  });
+
+  it("reads every list again after a failed Mute puts the room back", async () => {
+    const room = makeRoom();
+    const onRoomUpdated = vi.fn();
+    vi.mocked(muteOrganizationChatRoomAction).mockResolvedValue({
+      ok: false,
+      error: { code: "INTERNAL_SERVER_ERROR", message: "fail" },
+    });
+    render(
+      <ChatRoomSidebarRow
+        room={room}
+        href={`/chat/rooms/${room.id}`}
+        label="general"
+        isActive={false}
+        leading={<span>#</span>}
+        onRoomUpdated={onRoomUpdated}
+      />,
+    );
+
+    await openRoomMenu();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Mute" }));
+
+    await waitFor(() => expect(onRoomUpdated).toHaveBeenLastCalledWith(room));
     expect(notifyMock).toHaveBeenCalledWith({ collections: ["active"] });
   });
 

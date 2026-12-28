@@ -17,7 +17,7 @@ import { generateRandomString, signJWT, verifyJWT } from "better-auth/crypto";
 import * as z from "zod";
 
 export const REQUEST_EMAIL_CHANGE_PATH = "/email-change/request";
-export const CONFIRM_EMAIL_CHANGE_PATH = "/email-change/confirm";
+const CONFIRM_EMAIL_CHANGE_PATH = "/email-change/confirm";
 export const EMAIL_CHANGE_STATUS_PATH = "/email-change/status";
 export const CANCEL_EMAIL_CHANGE_PATH = "/email-change/cancel";
 export const ACKNOWLEDGE_EMAIL_CHANGE_PATH = "/email-change/acknowledge";

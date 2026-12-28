@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   afterAll,
   beforeAll,
@@ -9,6 +10,7 @@ import {
   vi,
 } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 
 /**
  * Retry and stale reclaim of a Soko Bot mention, against a real database.
@@ -224,7 +226,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
         status: "sent",
       },
     });
-    await db.$executeRaw`UPDATE chat_room_mention SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '1 hour' WHERE id = ${mention.id}::uuid`;
+    await db.$executeRaw`UPDATE ${sharedTable("chat_room_mention")} SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '1 hour' WHERE id = ${mention.id}::uuid`;
     return { source, response, mention };
   }
 
@@ -234,6 +236,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
   ) {
     const turn = await db.sokoBotTurn.create({
       data: {
+        contextSnapshot: ownerTurnSnapshot(),
         sokoBotId: botId,
         requestedByUserId: userId,
         workspaceId,
@@ -329,6 +332,27 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
     expect(
       await db.sokoBotDelivery.findFirst({ where: { turnId: turn.id } }),
     ).toMatchObject({ status: "PUBLISHED" });
+  });
+
+  it("recovers a backed-off legacy guest delivery by withdrawing the reply", async () => {
+    const m = await staleMention();
+    const turn = await turnFor(m, "COMPLETED");
+    await db.sokoBotContextSnapshot.update({
+      where: { turnId: turn.id },
+      data: { packet: { trigger: { askedBy: { kind: "ASSISTANT" } } } },
+    });
+    await db.sokoBotDelivery.updateMany({
+      where: { turnId: turn.id },
+      data: { nextAttemptAt: new Date(Date.now() + 60_000) },
+    });
+    await runDispatch(m);
+    expect(
+      await db.chatRoomMessage.findUniqueOrThrow({
+        where: { id: m.response.id },
+      }),
+    ).toMatchObject({ content: "", deletedAt: expect.any(Date) });
+    expect(publish).toHaveBeenCalledWith(m.response.id, "delete");
+    expect(publish).not.toHaveBeenCalledWith(m.response.id, "update");
   });
 
   it("keeps the answer of a turn that completed after its delivery already ran", async () => {
@@ -583,6 +607,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
       startTurn.mockImplementation(async (start: { clientTurnId: string }) => {
         const turn = await db.sokoBotTurn.create({
           data: {
+            contextSnapshot: ownerTurnSnapshot(),
             sokoBotId: botId,
             requestedByUserId: userId,
             workspaceId,
@@ -717,6 +742,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
     const m = await staleMention();
     const turn = await db.sokoBotTurn.create({
       data: {
+        contextSnapshot: ownerTurnSnapshot(),
         sokoBotId: botId,
         requestedByUserId: userId,
         workspaceId,
@@ -904,6 +930,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
     startTurn.mockImplementation(async (start: { clientTurnId: string }) => {
       const turn = await db.sokoBotTurn.create({
         data: {
+          contextSnapshot: ownerTurnSnapshot(),
           sokoBotId: botId,
           requestedByUserId: userId,
           workspaceId,
@@ -1084,7 +1111,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
       const workerA = publicDispatch(m.mention.id);
       await a.atHold;
       // A stalls past the stale window; worker B reclaims under the same key.
-      await db.$executeRaw`UPDATE chat_room_mention SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '1 hour' WHERE id = ${m.mention.id}::uuid`;
+      await db.$executeRaw`UPDATE ${sharedTable("chat_room_mention")} SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '1 hour' WHERE id = ${m.mention.id}::uuid`;
       await reclaimLater();
       const started = reclaimerStarts
         ? startsRunningTurn(m.mention.id, () => mentionReply(m.mention.id))
@@ -1122,7 +1149,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
     const m = await staleMention();
     const old = await turnFor(m, "FAILED");
     // Asked, and failed, 20 minutes ago.
-    await db.$executeRaw`UPDATE chat_room_mention SET "createdAt" = (now() AT TIME ZONE 'UTC') - interval '20 minutes' WHERE id = ${m.mention.id}::uuid`;
+    await db.$executeRaw`UPDATE ${sharedTable("chat_room_mention")} SET "createdAt" = (now() AT TIME ZONE 'UTC') - interval '20 minutes' WHERE id = ${m.mention.id}::uuid`;
     const delivery = await db.sokoBotDelivery.findFirstOrThrow({
       where: { turnId: old.id },
     });
@@ -1163,7 +1190,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
       where: { id: stuck.mention.id },
       data: { status: "sent", responseMessageId: reply.id },
     });
-    await db.$executeRaw`UPDATE chat_room_mention SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '1 hour', "createdAt" = (now() AT TIME ZONE 'UTC') - interval '20 minutes' WHERE id = ${stuck.mention.id}::uuid`;
+    await db.$executeRaw`UPDATE ${sharedTable("chat_room_mention")} SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '1 hour', "createdAt" = (now() AT TIME ZONE 'UTC') - interval '20 minutes' WHERE id = ${stuck.mention.id}::uuid`;
     startTurn.mockClear();
     await publicDispatch(stuck.mention.id);
     expect(startTurn).not.toHaveBeenCalled();
@@ -1295,7 +1322,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
       const workerA = publicDispatch(m.mention.id);
       await a.atHold;
       // A stalls past the stale window; worker B reclaims and opens its reply.
-      await db.$executeRaw`UPDATE chat_room_mention SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '1 hour' WHERE id = ${m.mention.id}::uuid`;
+      await db.$executeRaw`UPDATE ${sharedTable("chat_room_mention")} SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '1 hour' WHERE id = ${m.mention.id}::uuid`;
       await reclaimLater();
       const started = reclaimerStarts
         ? startsRunningTurn(m.mention.id, () => mentionReply(m.mention.id))

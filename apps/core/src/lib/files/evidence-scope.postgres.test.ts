@@ -1,16 +1,30 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
+import {
+  createSqlTables,
+  sqlTableLayoutFromEnv,
+} from "@sokosumi/database/sql-tables";
 import { afterAll, describe, expect, it } from "vitest";
+import { testSchemaNames } from "@/test/split-layout";
 
 import type { FileActor } from "./actor";
 import { buildAuthorizedResourceSql } from "./evidence-scope";
+
+const { sharedTable, sharedType } = createSqlTables(
+  sqlTableLayoutFromEnv(process.env),
+);
 
 const url = process.env.DATABASE_URL;
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   url?.startsWith("postgres");
-const db = enabled && url ? createPrismaClient(url) : null;
+const db =
+  enabled && url
+    ? createPrismaClient(url, {
+        schema: testSchemaNames().DATABASE_SCHEMA_SHARED,
+      })
+    : null;
 afterAll(async () => {
   await db?.$disconnect();
 });
@@ -46,14 +60,14 @@ async function visibleOutputs(actor: FileActor): Promise<string[]> {
           visibility: "PUBLIC" | "PRIVATE",
         ) => {
           const taskId = randomUUID();
-          await tx.$executeRaw`INSERT INTO task (id, "updatedAt", "ownerId", "creatorUserId", name, status, "workspaceId", "projectId", visibility) VALUES (${taskId}, now(), ${MEMBER}, ${MEMBER}, ${taskId}, 'READY', ${WS}::uuid, ${projectId}::uuid, ${visibility}::"TaskVisibility")`;
-          await tx.$executeRaw`INSERT INTO file_resource (id, "updatedAt", "workspaceId", "sourceKind", "sourceScope", "sourceId", "sourceTaskId", "displayName", "normalizedName", lifecycle) VALUES (${fileId}::uuid, now(), ${WS}::uuid, 'TASK_OUTPUT', 'ORGANIZATION', ${fileId}, ${taskId}, ${fileId}, ${fileId}, 'ACTIVE')`;
+          await tx.$executeRaw`INSERT INTO ${sharedTable("task")} (id, "updatedAt", "ownerId", "creatorUserId", name, status, "workspaceId", "projectId", visibility) VALUES (${taskId}, now(), ${MEMBER}, ${MEMBER}, ${taskId}, 'READY', ${WS}::uuid, ${projectId}::uuid, ${visibility}::${sharedType("TaskVisibility")})`;
+          await tx.$executeRaw`INSERT INTO ${sharedTable("file_resource")} (id, "updatedAt", "workspaceId", "sourceKind", "sourceScope", "sourceId", "sourceTaskId", "displayName", "normalizedName", lifecycle) VALUES (${fileId}::uuid, now(), ${WS}::uuid, 'TASK_OUTPUT', 'ORGANIZATION', ${fileId}, ${taskId}, ${fileId}, ${fileId}, 'ACTIVE')`;
         };
         await output(OUTPUTS.publicInProject, PROJECT, "PUBLIC");
         await output(OUTPUTS.privateOfMember, PROJECT, "PRIVATE");
         await output(OUTPUTS.publicInOtherProject, OTHER_PROJECT, "PUBLIC");
         const rows = await tx.$queryRaw<{ id: string }[]>`
-          SELECT fr.id::text AS id FROM file_resource fr
+          SELECT fr.id::text AS id FROM ${sharedTable("file_resource")} fr
           WHERE ${buildAuthorizedResourceSql({ workspaceId: WS, actor })}`;
         ids = rows.map((row) => row.id).sort();
         throw new Rollback();
@@ -124,19 +138,19 @@ async function visibleDriveFiles(actor: FileActor): Promise<string[]> {
           [PEOPLE.admin, "admin"],
           [PEOPLE.outsider, "member"],
         ] as const)
-          await tx.$executeRaw`INSERT INTO member (id, "userId", "organizationId", role) VALUES (${randomUUID()}, ${userId}, ${ORG}, ${role})`;
+          await tx.$executeRaw`INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role) VALUES (${randomUUID()}, ${userId}, ${ORG}, ${role})`;
         const roomId = randomUUID();
-        await tx.$executeRaw`INSERT INTO data_room (id, "updatedAt", "workspaceId", "sourceScope", "ownerId", "folderPath", "createdByUserId", token) VALUES (${roomId}::uuid, now(), ${WS}::uuid, 'ORGANIZATION', ${ORG}, 'Deals/Acme', ${PEOPLE.maker}, ${randomUUID()})`;
-        await tx.$executeRaw`INSERT INTO data_room_colleague ("roomId", "userId", "addedByUserId") VALUES (${roomId}::uuid, ${PEOPLE.colleague}, ${PEOPLE.maker})`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("data_room")} (id, "updatedAt", "workspaceId", "sourceScope", "ownerId", "folderPath", "createdByUserId", token) VALUES (${roomId}::uuid, now(), ${WS}::uuid, 'ORGANIZATION', ${ORG}, 'Deals/Acme', ${PEOPLE.maker}, ${randomUUID()})`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("data_room_colleague")} ("roomId", "userId", "addedByUserId") VALUES (${roomId}::uuid, ${PEOPLE.colleague}, ${PEOPLE.maker})`;
         const file = async (fileId: string, path: string) => {
           const sourceId = `drive/organizations/${ORG}/${path}`;
-          await tx.$executeRaw`INSERT INTO file_resource (id, "updatedAt", "workspaceId", "sourceKind", "sourceScope", "sourceId", "ownerOrganizationId", "displayName", "normalizedName", lifecycle) VALUES (${fileId}::uuid, now(), ${WS}::uuid, 'DRIVE_UPLOAD', 'ORGANIZATION', ${sourceId}, ${ORG}, ${fileId}, ${fileId}, 'ACTIVE')`;
+          await tx.$executeRaw`INSERT INTO ${sharedTable("file_resource")} (id, "updatedAt", "workspaceId", "sourceKind", "sourceScope", "sourceId", "ownerOrganizationId", "displayName", "normalizedName", lifecycle) VALUES (${fileId}::uuid, now(), ${WS}::uuid, 'DRIVE_UPLOAD', 'ORGANIZATION', ${sourceId}, ${ORG}, ${fileId}, ${fileId}, 'ACTIVE')`;
         };
         await file(DRIVE.inRoom, "Deals/Acme/Term sheet.pdf");
         await file(DRIVE.besideRoom, "Deals/Notes.txt");
         await file(DRIVE.sameNamePrefix, "Deals/Acme Corp/Logo.png");
         const rows = await tx.$queryRaw<{ id: string }[]>`
-          SELECT fr.id::text AS id FROM file_resource fr
+          SELECT fr.id::text AS id FROM ${sharedTable("file_resource")} fr
           WHERE ${buildAuthorizedResourceSql({ workspaceId: WS, actor })}`;
         ids = rows.map((row) => row.id).sort();
         throw new Rollback();

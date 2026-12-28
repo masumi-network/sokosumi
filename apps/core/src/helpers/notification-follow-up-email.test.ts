@@ -92,6 +92,31 @@ describe("buildFollowUpEmail", () => {
     );
   });
 
+  it("reminds about a Cuso's room in CMO's email, never Sokosumi's", async () => {
+    const appUrl = "https://app.cmo.example/chat?project=project-1";
+    const email = await buildFollowUpEmail(
+      input({
+        cusoRoom: {
+          appUrl,
+          business: "acme.com",
+          byCuso: false,
+          from: "Cuso <cuso@cmo.example>",
+          replies: true,
+        },
+        unreadCount: 3,
+      }),
+    );
+
+    expect(email?.subject).toBe("3 new messages in your chat for acme.com");
+    expect(email?.from).toBe("Cuso <cuso@cmo.example>");
+    expect(email?.tag).toBe("notification-follow-up");
+    expect(email?.html).toContain(`href="${appUrl}"`);
+    expect(email?.html).not.toMatch(/sokosumi|example\.com/i);
+    // The reminded row may be the oldest of them: none is quoted as the latest.
+    expect(email?.text).not.toContain("The latest:");
+    expect(email?.text).not.toContain("pricing table");
+  });
+
   /**
    * A room of two is named after the person in it, so the mention wording
    * would name them twice. Web swaps the same way when it renders the row.

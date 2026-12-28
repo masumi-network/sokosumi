@@ -24,7 +24,7 @@ const {
   roomFindFirstMock,
   organizationFindUniqueMock,
   memberFindUniqueMock,
-  queryRawUnsafeMock,
+  queryRawMock,
   threadReadUpsertMock,
   threadReadFindManyMock,
   messageFindManyMock,
@@ -37,7 +37,7 @@ const {
   roomFindFirstMock: vi.fn(),
   organizationFindUniqueMock: vi.fn(),
   memberFindUniqueMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
   threadReadUpsertMock: vi.fn(),
   threadReadFindManyMock: vi.fn(),
   messageFindManyMock: vi.fn(),
@@ -59,7 +59,7 @@ vi.mock("@/lib/db/prisma", () => ({
     member: {
       findUnique: memberFindUniqueMock,
     },
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
     chatRoomThreadReadState: {
       upsert: threadReadUpsertMock,
     },
@@ -97,7 +97,7 @@ const tx = {
   chatRoom: { findFirst: roomFindFirstMock },
   organization: { findUnique: organizationFindUniqueMock },
   member: { findUnique: memberFindUniqueMock },
-  $queryRawUnsafe: queryRawUnsafeMock,
+  $queryRaw: queryRawMock,
   chatRoomThreadReadState: {
     upsert: threadReadUpsertMock,
     findMany: threadReadFindManyMock,
@@ -223,7 +223,7 @@ beforeEach(() => {
 
 describe("POST /chats/rooms/{id}/threads/read", () => {
   it("upserts look state for dual-baseline attention parents and returns markedCount", async () => {
-    queryRawUnsafeMock.mockResolvedValue([
+    queryRawMock.mockResolvedValue([
       unreadAggregate(PARENT_ID_1),
       unreadAggregate(PARENT_ID_2),
     ]);
@@ -235,8 +235,8 @@ describe("POST /chats/rooms/{id}/threads/read", () => {
 
     expect(response.status).toBe(200);
     expect(prismaTransactionMock).toHaveBeenCalledOnce();
-    expect(queryRawUnsafeMock).toHaveBeenCalledOnce();
-    const sql = String(queryRawUnsafeMock.mock.calls[0]?.[0]);
+    expect(queryRawMock).toHaveBeenCalledOnce();
+    const sql = (queryRawMock.mock.calls[0]?.[0] as { text: string }).text;
     expect(sql).toContain('room_read."createdAt"');
     expect(sql).toContain("'-infinity'::timestamp");
     expect(sql).toContain('thread_read."lastReadAt"');
@@ -278,7 +278,7 @@ describe("POST /chats/rooms/{id}/threads/read", () => {
    */
   it("clears the rows for the replies the Looks cover", async () => {
     const replyAt = new Date("2026-07-02T11:00:00.000Z");
-    queryRawUnsafeMock.mockResolvedValue([unreadAggregate(PARENT_ID_1)]);
+    queryRawMock.mockResolvedValue([unreadAggregate(PARENT_ID_1)]);
     notificationFindManyMock.mockResolvedValue([
       { id: "n-looked", referenceId: ROOM_ID, eventId: "msg-1" },
       { id: "n-skipped", referenceId: ROOM_ID, eventId: "msg-2" },
@@ -330,7 +330,7 @@ describe("POST /chats/rooms/{id}/threads/read", () => {
     cancelNotificationEmailsMock.mockImplementationOnce(async () =>
       probeBackgroundFailure("cancelNotificationEmails"),
     );
-    queryRawUnsafeMock.mockResolvedValue([]);
+    queryRawMock.mockResolvedValue([]);
 
     const response = await createApp(userAuthContext, { evlog: true }).request(
       `/${ROOM_ID}/threads/read`,
@@ -341,7 +341,7 @@ describe("POST /chats/rooms/{id}/threads/read", () => {
   });
 
   it("returns markedCount 0 when no unread threads exist", async () => {
-    queryRawUnsafeMock.mockResolvedValue([]);
+    queryRawMock.mockResolvedValue([]);
 
     const response = await createApp(userAuthContext).request(
       `/${ROOM_ID}/threads/read`,
@@ -363,7 +363,7 @@ describe("POST /chats/rooms/{id}/threads/read", () => {
 
     expect(response.status).toBe(403);
     expect(roomFindFirstMock).not.toHaveBeenCalled();
-    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
     expect(threadReadUpsertMock).not.toHaveBeenCalled();
   });
 });

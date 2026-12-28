@@ -3,7 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const net = vi.hoisted(() => ({ ssrfSafeFetch: vi.fn() }));
 vi.mock("@sokosumi/net", () => ({ ssrfSafeFetch: net.ssrfSafeFetch }));
 
-import { pricingLink, profileHandle, readCompetitorPage } from "./page-read";
+import {
+  discoverCompetitorFromHomepage,
+  extractCompetitorHomepageFields,
+  pricingLink,
+  profileHandle,
+  readCompetitorPage,
+} from "./page-read";
 
 const filler = Array.from(
   { length: 12 },
@@ -101,5 +107,61 @@ describe("profileHandle", () => {
     expect(
       profileHandle("<a href='/about'>About</a>", "instagram.com"),
     ).toBeNull();
+  });
+});
+
+describe("extractCompetitorHomepageFields and discoverCompetitorFromHomepage", () => {
+  const sampleHtml = `
+    <html><body>
+      <nav><a href="/pricing">Pricing</a></nav>
+      <footer>
+        <a href="https://www.instagram.com/p/ignored/">Post</a>
+        <a href="https://www.instagram.com/AcmeHQ/">IG</a>
+        <a href="https://facebook.com/sharer/sharer.php?u=x">Share</a>
+        <a href="https://www.facebook.com/acmehq">FB</a>
+        <a href="https://x.com/intent/tweet?text=hi">Tweet</a>
+        <a href="https://x.com/Acme_HQ">X</a>
+        <a href="https://www.tiktok.com/@acme.hq">TikTok</a>
+        <a href="https://www.linkedin.com/company/acme-hq/">LI</a>
+        <a href="https://www.youtube.com/watch?v=abc">Video</a>
+        <a href="https://www.youtube.com/@AcmeHQ">YT</a>
+      </footer>
+    </body></html>
+  `;
+
+  it("extracts pricing URL and all six social handles while skipping share/reserved links", () => {
+    expect(
+      extractCompetitorHomepageFields(sampleHtml, "https://acme.io/"),
+    ).toEqual({
+      pricingUrl: "https://acme.io/pricing",
+      instagramHandle: "acmehq",
+      facebookHandle: "acmehq",
+      xHandle: "acme_hq",
+      tiktokHandle: "acme.hq",
+      linkedinHandle: "company/acme-hq",
+      youtubeHandle: "acmehq",
+    });
+  });
+
+  it("fetches the homepage once and fails open on network or HTTP errors", async () => {
+    net.ssrfSafeFetch.mockResolvedValueOnce(
+      new Response(sampleHtml, {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+    );
+    expect(await discoverCompetitorFromHomepage("https://acme.io/")).toEqual({
+      pricingUrl: "https://acme.io/pricing",
+      instagramHandle: "acmehq",
+      facebookHandle: "acmehq",
+      xHandle: "acme_hq",
+      tiktokHandle: "acme.hq",
+      linkedinHandle: "company/acme-hq",
+      youtubeHandle: "acmehq",
+    });
+
+    net.ssrfSafeFetch.mockRejectedValueOnce(new Error("timeout"));
+    expect(await discoverCompetitorFromHomepage("https://down.io/")).toEqual(
+      {},
+    );
   });
 });

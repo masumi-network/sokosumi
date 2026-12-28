@@ -8,7 +8,7 @@
 
   extension NativeWindowTests {
     @MainActor struct EditChannelViewTests {
-      /// The admin-only settings sheet (SOK-1258): name, topic, visibility and Archive at sheet width, with no roster to
+      /// The admin-only settings sheet: name, topic, visibility and Archive at sheet width, with no roster to
       /// load and Save available straight away. Recorded light and dark.
       @Test(arguments: [false, true])
       func rendersSettingsWithoutRoster(dark: Bool) async throws {

@@ -715,11 +715,14 @@ describe("admin task x402 payment routes", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(refundVerifiedMock).toHaveBeenCalledWith({
-      paymentId: "pay-1",
-      operatorId: "user_admin",
-      reason: "agent_output_quality",
-    });
+    expect(refundVerifiedMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      {
+        paymentId: "pay-1",
+        operatorId: "user_admin",
+        reason: "agent_output_quality",
+      },
+    );
     await expect(response.json()).resolves.toMatchObject({
       data: { status: "refunded", compensated: true },
     });
@@ -826,11 +829,14 @@ describe("admin task x402 payment routes", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(resolvePendingMock).toHaveBeenCalledWith({
-      paymentId: "pay-1",
-      operatorId: "user_admin",
-      reason: "unsettleable_authorization",
-    });
+    expect(resolvePendingMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      {
+        paymentId: "pay-1",
+        operatorId: "user_admin",
+        reason: "unsettleable_authorization",
+      },
+    );
     await expect(response.json()).resolves.toMatchObject({
       data: { status: "resolved", compensated: true },
     });

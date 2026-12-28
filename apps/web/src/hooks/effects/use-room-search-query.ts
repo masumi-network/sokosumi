@@ -23,9 +23,9 @@ export function useRoomSearchQuery(
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const searchMessages = useEffectEvent(async (searchQuery: string) => {
+  const searchRoom = useEffectEvent(async (roomId: string, query: string) => {
     const requestId = ++requestIdRef.current;
-    if (!searchQuery) {
+    if (!query) {
       setResults([]);
       setError(null);
       setIsLoading(false);
@@ -37,7 +37,7 @@ export function useRoomSearchQuery(
 
     try {
       const response = await coreClient.getChatRoomMessages(roomId, {
-        q: searchQuery,
+        q: query,
         limit: SEARCH_PAGE_SIZE,
       });
       if (requestId !== requestIdRef.current) {
@@ -62,7 +62,7 @@ export function useRoomSearchQuery(
     if (!open) {
       return;
     }
-    void searchMessages(debouncedQuery);
+    void searchRoom(roomId, debouncedQuery);
   }, [debouncedQuery, open, roomId]);
 
   function resetSearch(nextLoading: boolean) {

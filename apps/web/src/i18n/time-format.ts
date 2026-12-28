@@ -4,7 +4,7 @@ import { AUTO_DETECT_VALUE, browserCookieFlags } from "@/i18n/locales";
 
 /** Explicit choice from Account → Preferences. Absent means Auto. */
 export const TIME_FORMAT_COOKIE_NAME = "sokosumi.timeformat";
-/** What Auto resolves to in this browser, kept current by `TimeFormatSync`. */
+/** What Auto resolves to in this browser, kept current by `BrowserTimeSync`. */
 export const DETECTED_TIME_FORMAT_COOKIE_NAME = "sokosumi.timeformat.auto";
 
 const TIME_FORMAT_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;

@@ -4,7 +4,7 @@ import type { ProjectAdProvider } from "@sokosumi/core-client";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
 import { Button } from "@/components/ui/button";
 import type { CampaignsLoadError } from "@/lib/ads/ads-load-error";
 import { AdsErrorState } from "./ads-error-state";
@@ -27,7 +27,8 @@ export function AdsCampaignsError({
   if (kind === "not_active") {
     const params = new URLSearchParams({ projectId, tab: "accounts" });
     return (
-      <EmptyState
+      <PageEmpty
+        kind="error"
         action={
           <Button asChild>
             <Link href={`/ads?${params.toString()}`}>

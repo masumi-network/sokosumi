@@ -4,6 +4,7 @@ import {
   queryContainsTopic,
   topicKey,
 } from "@/helpers/seo-article-topic-phrases";
+import { readsSeoGoogleDataOf } from "@/lib/seo/data-visibility";
 import type {
   ProjectSeoWorkspace,
   SeoActor,
@@ -23,7 +24,7 @@ export function privateTopicQueries(
   const sources = observations
     .filter(
       (r) =>
-        r.ownerId === actor.userId &&
+        readsSeoGoogleDataOf(actor, r.ownerId) &&
         r.kind === "metrics" &&
         r.source === "search_console",
     )
@@ -39,7 +40,8 @@ export function privateTopicQueries(
         (data.searchType ?? "web") === (query.searchType ?? "web") &&
         (!query.from || data.from === query.from) &&
         (!query.to || data.to === query.to) &&
-        data.pageUrls.some((p) => members.has(p)),
+        // A read of one group page cannot corroborate a query, so it never hides an earlier read of two.
+        data.pageUrls.filter((p) => members.has(p)).length >= 2,
     );
     if (
       !source?.data ||

@@ -52,9 +52,18 @@ vi.mock("@/app/components/project-scope/sidebar-project-scope-state", () => ({
   openScopeCreate: vi.fn(),
   setScopeCreateOpen: vi.fn(),
 }));
-vi.mock("@/app/components/project-scope/use-scope-projects", () => ({
-  usePrefetchScopeProjects: () => () => undefined,
-  useHasAnyScopeProject: () => ({ isPending: false, hasProjects: true }),
+vi.mock("@/app/components/project-scope/use-scope-projects", async () => {
+  const { scopeProjectsState } = await import(
+    "@/app/components/project-scope/project-scope-fixtures"
+  );
+  return {
+    usePrefetchScopeProjects: () => () => undefined,
+    useHasAnyScopeProject: () => ({ isPending: false, hasProjects: true }),
+    useScopeProjects: () => scopeProjectsState(),
+  };
+});
+vi.mock("@/app/components/project-scope/use-project-scope", () => ({
+  useProjectScopeSwitch: () => ({ select: () => undefined }),
 }));
 
 import NewsletterAnalyticsPage, { generateMetadata } from "./page";
@@ -104,7 +113,7 @@ describe("newsletter analytics page", () => {
     );
     expect(screen.getByText("pickUnavailable")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Select project" }),
+      screen.getByRole("heading", { level: 2, name: "Select a project" }),
     ).toBeInTheDocument();
     expect(m.openProjectScope).not.toHaveBeenCalled();
     expect(m.analytics).not.toHaveBeenCalled();

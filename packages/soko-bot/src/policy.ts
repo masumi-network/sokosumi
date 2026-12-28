@@ -37,6 +37,9 @@ export const SOKO_BOT_CAPABILITIES = [
   "find_agents",
   "get_agent_input_schema",
   "hire_agent",
+  "list_x402_resources",
+  "quote_x402_resource",
+  "call_x402_resource",
   "get_job_status",
   "provide_job_input",
   "read_memory",
@@ -70,6 +73,7 @@ export const SOKO_BOT_CAPABILITIES = [
   "get_image",
   "generate_video",
   "get_video",
+  "generate_edited_video",
   "generate_talking_video",
   "generate_voiceover",
   "list_skills",
@@ -172,6 +176,7 @@ export const SOKO_BOT_CAPABILITIES = [
   "find_style_references",
   "write_month_pieces",
   "write_strategy",
+  "write_owner_email",
   "read_calendar",
   "read_strategy",
   "read_brand_brain",
@@ -179,6 +184,9 @@ export const SOKO_BOT_CAPABILITIES = [
   "read_competitor_moves",
   "read_trend_breakouts",
   "read_trend_post",
+  "manage_trend_watchlist",
+  "manage_brand_pictures",
+  "pause_production",
   "list_social_comments",
   "handle_social_comment",
   "read_seo",
@@ -252,6 +260,53 @@ export function isSokoBotCmoTrendCapability(
   value: string,
 ): value is (typeof SOKO_BOT_CMO_TREND_CAPABILITIES)[number] {
   return (SOKO_BOT_CMO_TREND_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
+ * Opt-in CMO Trend Radar watchlist management tool. Offered only on CMO
+ * versions with `trendWatchlistChat: true`, keeping frozen `cmo-v1..cmo-v30`
+ * and all non-CMO versions untouched.
+ */
+export const SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES = [
+  "manage_trend_watchlist",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotCmoTrendWatchlistCapability(
+  value: string,
+): value is (typeof SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES)[number] {
+  return (
+    SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES as readonly string[]
+  ).includes(value);
+}
+
+/**
+ * Opt-in CMO tool that changes the Project's brand pictures and logo from
+ * chat. Offered only on CMO versions with the `cmo-brand-pictures` skill
+ * (cmo-v43 on).
+ */
+export const SOKO_BOT_CMO_BRAND_PICTURE_CAPABILITIES = [
+  "manage_brand_pictures",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotCmoBrandPictureCapability(value: string): boolean {
+  return (
+    SOKO_BOT_CMO_BRAND_PICTURE_CAPABILITIES as readonly string[]
+  ).includes(value);
+}
+
+/**
+ * Opt-in CMO tool that pauses and resumes the making of the month's pieces
+ * when the owner asks in chat. Offered only on CMO versions with the
+ * `cmo-production-pause` skill (cmo-v44 on).
+ */
+export const SOKO_BOT_CMO_PRODUCTION_PAUSE_CAPABILITIES = [
+  "pause_production",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotCmoProductionPauseCapability(value: string): boolean {
+  return (
+    SOKO_BOT_CMO_PRODUCTION_PAUSE_CAPABILITIES as readonly string[]
+  ).includes(value);
 }
 
 /**
@@ -444,6 +499,8 @@ export const SOKO_BOT_DIRECT_READ_CAPABILITIES = [
   // could this cost?" is answerable below the hire route's bar. The input
   // schema stays on the hire route: fetching it calls the seller's server.
   "find_agents",
+  // Reads the registry-validated spec copy Core holds; calls no seller.
+  "list_x402_resources",
 ] as const satisfies readonly SokoBotCapability[];
 
 const DIRECT_READ_CAPABILITIES = SOKO_BOT_DIRECT_READ_CAPABILITIES;
@@ -551,6 +608,7 @@ const CHAT_FILE_WRITE_CAPABILITIES = [
   "save_email_attachment",
   "generate_image",
   "generate_video",
+  "generate_edited_video",
   "generate_talking_video",
   "generate_voiceover",
   "create_table",
@@ -590,6 +648,29 @@ export const SOKO_BOT_BOT_TO_BOT_CAPABILITIES = [
   "list_tasks",
   "get_job_status",
 ] as const satisfies readonly SokoBotCapability[];
+
+/**
+ * What a guest turn may call: a turn someone other than a personal bot's owner
+ * asked. A guest turn is built without the owner's account, memory, disk,
+ * chats, Tasks or Jobs, so this is an allowlist: a tool missing here is denied,
+ * and a new tool is denied until someone adds it.
+ *
+ * - `list_calendar_events` answers with busy blocks and nothing else.
+ * - `refresh_context` returns the guest packet again.
+ * - `read_skill` reads the version's built-in skill text.
+ *
+ * No `update_plan`: a request's stored plan may hold an earlier owner-shaped
+ * turn's text, so a guest turn has no plan to read, write or replay.
+ */
+export const SOKO_BOT_GUEST_CAPABILITIES = [
+  "list_calendar_events",
+  "refresh_context",
+  "read_skill",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotGuestCapability(value: string): boolean {
+  return (SOKO_BOT_GUEST_CAPABILITIES as readonly string[]).includes(value);
+}
 
 /**
  * Everything a Preprod turn may use (owner decision of 2026-11-28): talk,
@@ -669,7 +750,15 @@ const OWNER_BASE_CAPABILITIES = [
 
 export const SOKO_BOT_ROUTE_CAPABILITIES = {
   // A question that needs an app not connected yet waits for it (app_connected).
-  DIRECT_RESPONSE: [...OWNER_BASE_CAPABILITIES, "wait_for"],
+  // A question may buy one small piece of paid data (an x402 resource) to
+  // answer it; Core limits a question turn to one such call under the
+  // unattended ceiling, and to the bot's daily credit limit.
+  DIRECT_RESPONSE: [
+    ...OWNER_BASE_CAPABILITIES,
+    "wait_for",
+    "quote_x402_resource",
+    "call_x402_resource",
+  ],
   CLARIFY: [...OWNER_BASE_CAPABILITIES],
   DELEGATE_TASK: [
     ...SOKO_BOT_SEO_WRITE_CAPABILITIES,
@@ -699,6 +788,9 @@ export const SOKO_BOT_ROUTE_CAPABILITIES = {
     "update_memory",
     "get_agent_input_schema",
     "hire_agent",
+    "list_x402_resources",
+    "quote_x402_resource",
+    "call_x402_resource",
     "provide_job_input",
   ],
   MANAGE_WORK: [
@@ -776,6 +868,7 @@ export function capabilitiesForClassification(
       "save_email_attachment",
       "generate_image",
       "generate_video",
+      "generate_edited_video",
       "generate_talking_video",
       "generate_voiceover",
       "wait_for",

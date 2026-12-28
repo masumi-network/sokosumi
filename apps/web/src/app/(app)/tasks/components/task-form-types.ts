@@ -6,10 +6,8 @@ import {
 } from "@sokosumi/core-client";
 import type { CelebrationTaskStatus } from "@/app/tasks/components/task-created-celebration";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
-import {
-  type CreateTaskResult,
-  type TaskContextSelectionInput,
-} from "@/lib/actions/task/action";
+import { type CreateTaskResult } from "@/lib/actions/task/action";
+import type { TaskContextSelectionInput } from "@/lib/actions/task/task-write-input";
 import type { EffectiveDesignMdAttachment } from "@/lib/services/design-md.service";
 import type { CoworkerOption } from "@/lib/types/coworker";
 
@@ -105,6 +103,8 @@ export interface TaskFormCreateInput {
   priority?: TaskPriority;
   /** `YYYY-MM-DD`. */
   dueOn?: string;
+  maxCredits?: number | null;
+  autoApproveSpendWithinCap?: boolean;
 }
 
 export type TaskFormCreateHandler = (
@@ -120,7 +120,6 @@ export interface TaskFormProps {
   initialValues?: TaskFormInitialValues;
   initialDesignMdAttachment?: TaskFormInitialDesignMdAttachment | null;
   projectOptions?: ProjectFilterOption[];
-  lockProjectSelection?: boolean;
   defaultProjectId?: string | null;
   onCancel?: () => void;
   onSuccess?: (task: {

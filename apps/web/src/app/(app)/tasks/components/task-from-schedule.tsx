@@ -1,5 +1,6 @@
 import { CalendarSync } from "lucide-react";
 import Link from "next/link";
+import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import {
@@ -15,6 +16,7 @@ import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
  * (private to someone else) is mentioned without a link, name or rule.
  */
 export async function TaskFromSchedule({ scheduleId }: { scheduleId: string }) {
+  await connection();
   const [schedule, t, tSchedules, tSchedule, formatter] = await Promise.all([
     taskScheduleService.getSchedule(scheduleId),
     getTranslations("App.Tasks.Detail"),

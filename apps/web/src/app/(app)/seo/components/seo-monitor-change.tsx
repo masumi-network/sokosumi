@@ -2,13 +2,12 @@
 
 import type { ProjectSeoMonitorChange } from "@sokosumi/core-client";
 import { ChevronDown } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
   seoMonitorChangeOf,
@@ -31,24 +30,25 @@ export function SeoMonitorChange({
   change: ProjectSeoMonitorChange | null;
 }) {
   const change = seoMonitorChangeOf(stored);
-  const t = useSeoResultTranslations("App.Seo.monitor.change");
-  const devices = useSeoResultTranslations("App.Seo.breakdown.devices");
+  const locale = useLocale();
+  const t = useTranslations("App.Seo.monitor.change");
+  const devices = useTranslations("App.Seo.breakdown.devices");
   const summary = seoMonitorChangeSummary(change);
   if (summary.kind === "none")
     return (
-      <p lang="en" className="text-muted-foreground text-xs">
+      <p lang={locale} className="text-muted-foreground text-xs">
         {t("none")}
       </p>
     );
   if (summary.kind === "notComparable")
     return (
-      <p lang="en" className="text-muted-foreground text-xs">
+      <p lang={locale} className="text-muted-foreground text-xs">
         {t("notComparable")}
       </p>
     );
   if (summary.kind === "same" || !change)
     return (
-      <p lang="en" className="text-muted-foreground text-xs">
+      <p lang={locale} className="text-muted-foreground text-xs">
         {t("same")}
       </p>
     );
@@ -78,8 +78,7 @@ export function SeoMonitorChange({
       text: t("lostCitations", { count: summary.lostCitations }),
     },
   ].filter((part): part is { tone: string; text: string } => Boolean(part));
-  // The report is English whatever the reader's language, so the list joins in English too.
-  const list = new Intl.ListFormat(SEO_RESULT_LOCALE, {
+  const list = new Intl.ListFormat(locale, {
     style: "long",
     type: "conjunction",
   });
@@ -89,10 +88,10 @@ export function SeoMonitorChange({
   const [lead, tail] = sentence.split(list.format(texts));
   let element = 0;
   return (
-    <Collapsible lang="en" className="text-xs">
+    <Collapsible lang={locale} className="text-xs">
       <CollapsibleTrigger
         aria-label={sentence}
-        className="group flex items-center gap-1 py-1 text-left"
+        className="group focus-visible:ring-ring focus-visible:ring-offset-background flex cursor-pointer items-center gap-1 rounded-sm py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
       >
         <span aria-hidden>
           {lead}

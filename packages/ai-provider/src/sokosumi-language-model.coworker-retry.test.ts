@@ -69,16 +69,13 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
   });
 
   it("rejects coworker mode without providerConversationId or previousResponseId", async () => {
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     await expect(
       model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
         providerOptions: {
           sokosumi: {
-            mode: "coworker",
             coworkerBaseUrl: "https://cow.example/api",
             coworkerSlug: "agent",
             sokosumiUserId: "user-1",
@@ -90,16 +87,13 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
   });
 
   it("rejects coworker mode without getAuthorization and sends nothing", async () => {
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     await expect(
       model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
         providerOptions: {
           sokosumi: {
-            mode: "coworker",
             coworkerBaseUrl: "https://cow.example/api",
             coworkerSlug: "agent",
             sokosumiUserId: "user-1",
@@ -112,16 +106,13 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
   });
 
   it("fails the coworker request without sending when getAuthorization fails or returns empty", async () => {
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     await expect(
       model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
         providerOptions: {
           sokosumi: {
-            mode: "coworker",
             coworkerBaseUrl: "https://cow.example/api",
             coworkerSlug: "agent",
             sokosumiUserId: "user-1",
@@ -140,7 +131,6 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
         prompt: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
         providerOptions: {
           sokosumi: {
-            mode: "coworker",
             coworkerBaseUrl: "https://cow.example/api",
             coworkerSlug: "agent",
             sokosumiUserId: "user-1",
@@ -189,9 +179,7 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       );
     });
 
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     await model.doStream({
       headers: {
@@ -216,7 +204,6 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       ],
       providerOptions: {
         sokosumi: {
-          mode: "coworker",
           coworkerBaseUrl: "https://cow.example/api",
           coworkerSlug: "agent",
           sokosumiUserId: "user-1",
@@ -262,9 +249,7 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       );
     });
 
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     await model.doStream({
       prompt: [
@@ -283,7 +268,6 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       ],
       providerOptions: {
         sokosumi: {
-          mode: "coworker",
           coworkerBaseUrl: "https://cow.example/api",
           coworkerSlug: "agent",
           sokosumiUserId: "user-1",
@@ -301,9 +285,7 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       return new Response("previous_response_not_found", { status: 400 });
     });
 
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     await expect(
       model.doStream({
@@ -315,7 +297,6 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
         ],
         providerOptions: {
           sokosumi: {
-            mode: "coworker",
             coworkerBaseUrl: "https://cow.example/api",
             coworkerSlug: "agent",
             sokosumiUserId: "user-1",
@@ -375,9 +356,7 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       );
     });
 
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     const { stream } = await model.doStream({
       prompt: [
@@ -388,7 +367,6 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       ],
       providerOptions: {
         sokosumi: {
-          mode: "coworker",
           coworkerBaseUrl: "https://cow.example/api",
           coworkerSlug: "agent",
           sokosumiUserId: "user-1",
@@ -426,9 +404,7 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       return coworkerSseResponse(delta);
     });
 
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     const { stream } = await model.doStream({
       prompt: [
@@ -439,7 +415,6 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       ],
       providerOptions: {
         sokosumi: {
-          mode: "coworker",
           coworkerBaseUrl: "https://cow.example/api",
           coworkerSlug: "agent",
           sokosumiUserId: "user-1",
@@ -467,9 +442,7 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       return coworkerSseResponse(delta);
     });
 
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     const { stream } = await model.doStream({
       prompt: [
@@ -480,7 +453,6 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       ],
       providerOptions: {
         sokosumi: {
-          mode: "coworker",
           coworkerBaseUrl: "https://cow.example/api",
           coworkerSlug: "agent",
           sokosumiUserId: "user-1",
@@ -504,9 +476,7 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       );
     });
 
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     const { stream } = await model.doStream({
       prompt: [
@@ -517,7 +487,6 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       ],
       providerOptions: {
         sokosumi: {
-          mode: "coworker",
           coworkerBaseUrl: "https://cow.example/api",
           coworkerSlug: "agent",
           sokosumiUserId: "user-1",
@@ -541,9 +510,7 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       );
     });
 
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     const { stream } = await model.doStream({
       prompt: [
@@ -554,7 +521,6 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       ],
       providerOptions: {
         sokosumi: {
-          mode: "coworker",
           coworkerBaseUrl: "https://cow.example/api",
           coworkerSlug: "agent",
           sokosumiUserId: "user-1",
@@ -578,9 +544,7 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
       }),
     );
 
-    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet", {
-      openRouterApiKey: "sk-or-test",
-    });
+    const model = createSokosumiLanguageModel("anthropic/claude-3.5-sonnet");
 
     await expect(
       model.doStream({
@@ -592,7 +556,6 @@ describe("SokosumiLanguageModel coworker Conversations mode", () => {
         ],
         providerOptions: {
           sokosumi: {
-            mode: "coworker",
             coworkerBaseUrl: "https://cow.example/api",
             coworkerSlug: "agent",
             sokosumiUserId: "user-1",

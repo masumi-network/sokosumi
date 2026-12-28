@@ -20,19 +20,27 @@ describe("useCoworkerThoughtLiveElapsed", () => {
   });
 
   it("syncs to Date.now on mount, ticks every 100ms, and resyncs immediately with a fresh tick deadline on startedAtMs change", () => {
+    const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
+    const clearIntervalSpy = vi.spyOn(globalThis, "clearInterval");
     const { rerender, unmount } = render(<ElapsedProbe startedAtMs={9_500} />);
     expect(screen.getByTestId("elapsed")).toHaveTextContent("500");
+    expect(setIntervalSpy).toHaveBeenCalledOnce();
 
     // Advance partway into the first 100ms tick (40ms): no tick yet, Date.now is 10_040.
     act(() => {
       vi.advanceTimersByTime(40);
     });
+    rerender(<ElapsedProbe startedAtMs={9_500} />);
     expect(screen.getByTestId("elapsed")).toHaveTextContent("500");
+    expect(setIntervalSpy).toHaveBeenCalledOnce();
+    expect(clearIntervalSpy).not.toHaveBeenCalled();
 
     // Changing startedAtMs mid-tick immediately resyncs to Date.now (10_040) and
     // resets the 100ms interval deadline to 10_140 (not the old 10_100 deadline).
     rerender(<ElapsedProbe startedAtMs={10_000} />);
     expect(screen.getByTestId("elapsed")).toHaveTextContent("40");
+    expect(setIntervalSpy).toHaveBeenCalledTimes(2);
+    expect(clearIntervalSpy).toHaveBeenCalledOnce();
 
     // Passing the old 10_100 deadline (+60ms) and up to 10_139 (+99ms) must not tick.
     act(() => {

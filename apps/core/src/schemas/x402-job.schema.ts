@@ -18,7 +18,7 @@ export const createX402JobRequestSchema = z.object({
   resource: z.string().url().max(2048).openapi({
     example: "https://agent.example.com/api/research",
     description:
-      "The paid resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources.",
+      "The paid https resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources, or, for an agent with a source for all its resources, be on the origin of the agent's discovery URL.",
   }),
   method: z.enum(["GET", "POST"]).default("POST").openapi({
     example: "POST",
@@ -72,5 +72,10 @@ export const createTaskX402JobRequestSchema = createX402JobRequestSchema
     agentId: z.string().min(1).openapi({
       example: "cmaeygqwa000e8i0s9s7wif8i",
       description: "The listed x402 agent to hire (GET /v1/agents?kind=x402)",
+    }),
+    approvalId: z.string().uuid().optional().openapi({
+      example: "0198b2f4-1111-7000-8000-000000000001",
+      description:
+        "Optional single-use TaskSpendApproval voucher id issued after human approval.",
     }),
   });

@@ -254,7 +254,7 @@ struct MarkdownBareDomains {
     return runs
   }
 
-  /// Row 15c (web `standaloneLinks`): a file link is a card only when its raw line, from the previous `\n` to the
+  /// Web `standaloneLinks`: a file link is a card only when its raw line, from the previous `\n` to the
   /// next, holds nothing but whitespace once every file link on it is taken out. In a sentence, after a list, quote
   /// or heading marker, between table pipes, beside an ordinary link or behind an image's `!` it stays a link.
   private func isAloneOnItsLine(_ link: Range<Int>, among links: [Range<Int>]) -> Bool {

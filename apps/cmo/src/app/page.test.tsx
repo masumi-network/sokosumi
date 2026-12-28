@@ -5,6 +5,7 @@ import { LazyCmoApp } from "../components/app/cmo-app-entry";
 import { CusoPicker } from "../components/cuso-picker";
 import { NameSetup } from "../components/name-setup";
 import { Onboarding } from "../components/onboarding";
+import { LazyOnboardingFlow } from "../components/onboarding/flow-entry";
 import { SignedIn } from "../components/signed-in";
 
 const getSession = vi.fn();
@@ -61,7 +62,7 @@ const { Home } = await import("./home");
 
 type Page = ReactElement<{
   websiteUrl?: string;
-  organizations?: { id: string; name: string }[];
+  organizations?: { id: string; name: string }[] | null;
   cusos?: { projectId: string }[];
   mayHire?: boolean;
   inviteOnly?: boolean;
@@ -245,6 +246,15 @@ describe("CMO home page", () => {
     expect(page.props.cusoPicker).toBe(true);
   });
 
+  it("leaves Your Cusos off the hire form an invite opens", async () => {
+    loadCusos.mockResolvedValue({ cusos: [cuso("project-1")], mayHire: true });
+
+    const page = await open({ hire: "1", invited: "1" });
+
+    expect(page.type).toBe(Onboarding);
+    expect(page.props.cusoPicker).toBe(false);
+  });
+
   it("leaves Your Cusos off the hire form for a person with no Cuso", async () => {
     const page = await render();
 
@@ -307,6 +317,16 @@ describe("CMO home page", () => {
 
     expect(page.type).toBe(Onboarding);
     expect(page.props.organizations).toEqual([{ id: "org-1", name: "Agency" }]);
+  });
+
+  it("keeps unavailable organizations distinct from a confirmed empty list", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getUsersByIdOrganizations.mockResolvedValueOnce({
+      response: new Response(null, { status: 503 }),
+    });
+    expect((await render()).props.organizations).toBeNull();
+    getUsersByIdOrganizations.mockRejectedValueOnce(new Error("offline"));
+    expect((await render()).props.organizations).toBeNull();
   });
 
   it("goes straight to hiring Cuso, with no workspace question", async () => {
@@ -415,7 +435,7 @@ describe("CMO home page", () => {
     ["failed", "That ad connection didn't finish. Try again."],
     [
       "none",
-      "That login has no ad account. Create one in Google Ads or Meta, then connect again.",
+      "That login has no ad account. Create one in Meta, then connect again.",
     ],
   ])(
     "parses /channels?ads=%s on the server and passes adsError to CmoApp",
@@ -456,5 +476,48 @@ describe("CMO home page", () => {
     expect(page.props.measureError).toBe(
       "That connection didn't finish. Try again.",
     );
+  });
+
+  it("routes an already-subscribed restarted project back into onboarding until the fresh strategy is approved", async () => {
+    loadOverview.mockResolvedValueOnce({
+      projectId: "project-1",
+      roomId: "room-1",
+      organizationSlug: "acme",
+      onboardingStep: "brandBrain",
+      brandBrain: null,
+      strategy: null,
+      strategyVersion: null,
+      subscriptionActive: true,
+      billing: { tier: "growth", status: "active", viewerCanManage: true },
+      channels: [{ id: "ch-1", provider: "linkedin", status: "ACTIVE" }],
+    });
+
+    const page = (await Home({
+      searchParams: Promise.resolve({ project: "project-1" }),
+      view: "today",
+    })) as Page;
+
+    expect(page.type).toBe(LazyOnboardingFlow);
+    expect(page.props.overview?.projectId).toBe("project-1");
+
+    // Non-today views (such as /settings) redirect back to /?project=... while restarted onboarding runs.
+    loadOverview.mockResolvedValueOnce({
+      projectId: "project-1",
+      roomId: "room-1",
+      organizationSlug: "acme",
+      onboardingStep: "brandBrain",
+      brandBrain: null,
+      strategy: null,
+      strategyVersion: null,
+      subscriptionActive: true,
+      billing: { tier: "growth", status: "active", viewerCanManage: true },
+      channels: [{ id: "ch-1", provider: "linkedin", status: "ACTIVE" }],
+    });
+    await expect(
+      Home({
+        searchParams: Promise.resolve({ project: "project-1" }),
+        view: "settings",
+      }),
+    ).rejects.toThrow("redirect /?project=project-1");
   });
 });

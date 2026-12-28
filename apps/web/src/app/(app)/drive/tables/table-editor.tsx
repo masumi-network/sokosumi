@@ -17,6 +17,7 @@ import {
   ArrowLeft,
   Bot,
   ChevronLeft,
+  FolderKanban,
   History,
   MoreHorizontal,
   RotateCcw,
@@ -29,7 +30,10 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { ProjectScopeMenu } from "@/app/components/project-scope/project-scope-menu";
+import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
 import { EmptyState } from "@/components/common/empty-state";
+import { RecordOpen } from "@/components/record-open";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -158,12 +162,20 @@ export function TableEditor({ id }: { id: string }) {
     );
   const view = table.data.views.find((view) => view.id === viewId);
   return (
-    <TableWorkspace
-      key={`${workspaceId}:${id}:${viewId ?? "default"}`}
-      table={table.data}
-      view={view}
-      onViewChange={(id) => void setViewId(id)}
-    />
+    <>
+      <RecordOpen
+        kind="table"
+        id={id}
+        userId={session.user.id}
+        organizationId={workspaceId}
+      />
+      <TableWorkspace
+        key={`${workspaceId}:${id}:${viewId ?? "default"}`}
+        table={table.data}
+        view={view}
+        onViewChange={(id) => void setViewId(id)}
+      />
+    </>
   );
 }
 function TableWorkspace({
@@ -216,8 +228,17 @@ function TableWorkspace({
   // removes the notice.
   const restoreOpener = useRef<HTMLButtonElement | null>(null);
   const [dialog, setDialog] = useState<
-    "views" | "history" | "enrich" | "rename" | "archive" | null
+    "views" | "history" | "enrich" | "rename" | "archive" | "project" | null
   >(null);
+  // The Project and version the dialog opened on: Save sends that version, so
+  // a move someone else made meanwhile is refused, never silently undone.
+  const [projectEdit, setProjectEdit] = useState<{
+    version: number;
+    from: string | null;
+    to: string | null;
+  } | null>(null);
+  const project = useSelectedScopeProject(table.projectId);
+  const chosenProject = useSelectedScopeProject(projectEdit?.to ?? null);
   // What the archive dialog was opened to do. Polling can change
   // `archivedAt` while the dialog is open; the dialog keeps its action.
   const [archiving, setArchiving] = useState(true);
@@ -409,11 +430,24 @@ function TableWorkspace({
       (previous) => {
         if (!previous) return previous;
         const byId = new Map(changed.map((row) => [row.id, row]));
+        // A row just inserted shows at the end of the last loaded page, so
+        // it is there with its toast; the next read puts it in order.
+        const loaded = new Set(
+          previous.pages.flatMap((page) => page.rows.map((row) => row.id)),
+        );
+        const inserted = rows.hasNextPage
+          ? []
+          : changed.filter(
+              (row) => !loaded.has(row.id) && archivedRows === !!row.archivedAt,
+            );
         return {
           ...previous,
-          pages: previous.pages.map((page) => ({
+          pages: previous.pages.map((page, index, pages) => ({
             ...page,
-            rows: page.rows.flatMap((row) => {
+            rows: [
+              ...page.rows,
+              ...(index === pages.length - 1 ? inserted : []),
+            ].flatMap((row) => {
               const saved = byId.get(row.id);
               if (saved)
                 return archivedRows === !!saved.archivedAt ? [saved] : [];
@@ -444,6 +478,7 @@ function TableWorkspace({
       frozen: Math.min(prefs.frozen, columns.length),
     }),
     columns,
+    storedColumnIds: writableColumns.map((column) => column.id),
     readOnly: !!table.archivedAt || archivedRows,
     canMoveRows: !definition.sort && !definition.filters?.length,
     hasMore: !!rows.hasNextPage,
@@ -710,12 +745,13 @@ function TableWorkspace({
   const chipX =
     "text-tertiary hover:text-foreground hover:bg-quinary hit-area grid size-4 place-items-center rounded-full";
   return (
-    <div className="-m-4 flex h-[calc(100dvh-4rem)] min-w-0 flex-col">
+    <div className="-m-4 flex h-[calc(100dvh-4rem-var(--app-strip-height,0px))] min-w-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1.5 px-3.5">
+        <h1 className="sr-only">{table.title}</h1>
         <Link
           href="/tables"
           aria-label={t("backToFiles")}
-          className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring grid size-7 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2"
+          className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring grid size-7 shrink-0 place-items-center rounded-md outline-hidden focus-visible:ring-2"
         >
           <ChevronLeft aria-hidden className="size-4" />
         </Link>
@@ -726,25 +762,37 @@ function TableWorkspace({
           readOnly={!!table.archivedAt}
           onBlur={(event) => saveTitle(event.currentTarget.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) {
+              return;
+            }
             if (event.key === "Enter") event.currentTarget.blur();
             if (event.key === "Escape") {
               event.currentTarget.value = table.title;
               event.currentTarget.blur();
             }
           }}
-          className="hover:bg-accent focus:bg-accent max-w-[40vw] min-w-16 rounded-md bg-transparent px-1.5 py-1 text-base font-semibold tracking-tight outline-none"
+          className="hover:bg-accent focus:bg-accent focus-visible:ring-ring max-w-[40vw] min-w-16 rounded-md bg-transparent px-1.5 py-1 text-base font-semibold tracking-tight outline-hidden focus-visible:ring-2"
           style={{ width: `${Math.max(8, table.title.length + 2)}ch` }}
         />
-        <div className="hidden min-w-0 items-center gap-1.5 overflow-hidden md:flex">
+        <div className="-my-1.5 hidden min-w-0 items-center gap-1.5 overflow-x-clip py-1.5 md:flex">
+          {project && (
+            <Link
+              href={`/projects/${project.id}`}
+              className={cn(chip, "hover:bg-quinary max-w-56 pe-2.5")}
+            >
+              <FolderKanban aria-hidden className="size-3 shrink-0" />
+              <span className="truncate">{project.name}</span>
+            </Link>
+          )}
           {view && (
             <button
               type="button"
               onClick={() => viewSelect(null)}
-              className={cn(chip, "pe-1.5")}
+              className={cn(chip, "hit-area pe-1.5")}
               aria-label={t("sheet.leaveView", { name: view.name })}
             >
               {view.name}
-              <X aria-hidden className="text-tertiary hit-area size-3" />
+              <X aria-hidden className="text-tertiary size-3" />
             </button>
           )}
           {sort && (
@@ -812,7 +860,7 @@ function TableWorkspace({
         </div>
         <div className="flex-1" />
         {findOpen ? (
-          <div className="bg-accent flex h-7 items-center gap-1.5 rounded-md ps-2 pe-1">
+          <div className="bg-accent focus-within:ring-ring flex h-7 items-center gap-1.5 rounded-md ps-2 pe-1 focus-within:ring-2">
             <Search aria-hidden className="text-muted-foreground size-3.5" />
             <input
               ref={findInput}
@@ -824,6 +872,9 @@ function TableWorkspace({
                 setFindIndex(0);
               }}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                  return;
+                }
                 if (event.key === "Enter") {
                   event.preventDefault();
                   jumpToMatch(event.shiftKey ? -1 : 1);
@@ -834,7 +885,7 @@ function TableWorkspace({
               }}
               placeholder={t("sheet.find")}
               aria-label={t("sheet.find")}
-              className="w-28 bg-transparent text-sm outline-none md:w-44"
+              className="w-28 bg-transparent text-sm outline-hidden md:w-44"
             />
             <span className="text-muted-foreground text-xs tabular-nums">
               {needle
@@ -954,6 +1005,20 @@ function TableWorkspace({
               {t("configureView")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            {!table.archivedAt && (
+              <DropdownMenuItem
+                onClick={() => {
+                  setProjectEdit({
+                    version: table.version,
+                    from: table.projectId,
+                    to: table.projectId,
+                  });
+                  setDialog("project");
+                }}
+              >
+                {t("project.menu")}
+              </DropdownMenuItem>
+            )}
             {!table.archivedAt && (
               <DropdownMenuItem onClick={() => setFindReplace(true)}>
                 {t("findReplace.title")}
@@ -1284,6 +1349,13 @@ function TableWorkspace({
             {t("sheet.insertBelow")}
           </ContextMenuItem>
           <ContextMenuItem
+            disabled={!!table.archivedAt || archivedRows}
+            onSelect={sheet.actions.duplicateRow}
+          >
+            {t("sheet.duplicateRow")}
+            <ContextMenuShortcut>⌥⇧D</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem
             disabled={!!sort || filters.length > 0}
             onSelect={() => sheet.actions.moveRows("up")}
           >
@@ -1421,9 +1493,11 @@ function TableWorkspace({
                     ? t("askAgent")
                     : dialogKind === "rename"
                       ? t("rename")
-                      : archiving
-                        ? t("archive")
-                        : t("restore")}
+                      : dialogKind === "project"
+                        ? t("project.title")
+                        : archiving
+                          ? t("archive")
+                          : t("restore")}
             </DialogTitle>
             <DialogDescription>
               {dialogKind === "enrich"
@@ -1432,9 +1506,50 @@ function TableWorkspace({
                   ? t("historyDescription")
                   : dialogKind === "archive"
                     ? t(archiving ? "archiveDescription" : "restoreDescription")
-                    : t("tableSettings")}
+                    : dialogKind === "project"
+                      ? t("project.description")
+                      : t("tableSettings")}
             </DialogDescription>
           </DialogHeader>
+          {dialog === "project" && projectEdit && (
+            <div className="grid gap-3">
+              <ProjectScopeMenu
+                selectedProjectId={projectEdit.to}
+                onSelect={(id) => setProjectEdit({ ...projectEdit, to: id })}
+                excludeCmo
+                className="max-h-80 rounded-md border"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p role="status" className="min-w-0 text-sm">
+                  {projectEdit.to
+                    ? t("project.chosen", {
+                        name: chosenProject?.name ?? "…",
+                      })
+                    : t("project.none")}
+                </p>
+                {projectEdit.to && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11 md:min-h-8"
+                    onClick={() => setProjectEdit({ ...projectEdit, to: null })}
+                  >
+                    {t("project.clear")}
+                  </Button>
+                )}
+              </div>
+              {/* The header's Project chip shows from md; below it, this is the way there. */}
+              {project && (
+                <Link
+                  href={`/projects/${project.id}`}
+                  className="text-muted-foreground hover:text-foreground inline-flex min-h-11 w-fit items-center text-sm underline underline-offset-4 md:hidden"
+                >
+                  {t("project.open", { name: project.name })}
+                </Link>
+              )}
+            </div>
+          )}
           {dialog === "rename" && (
             <div className="grid gap-2">
               <Label htmlFor="rename-table">{t("title")}</Label>
@@ -1571,6 +1686,12 @@ function TableWorkspace({
                         onChange={(event) => setFilterDraft(event.target.value)}
                         onBlur={() => handleFilterValue(filterDraft)}
                         onKeyDown={(event) => {
+                          if (
+                            event.nativeEvent.isComposing ||
+                            event.keyCode === 229
+                          ) {
+                            return;
+                          }
                           if (event.key === "Enter")
                             handleFilterValue(filterDraft);
                         }}
@@ -1854,6 +1975,19 @@ function TableWorkspace({
                           { version: renameVersion, title },
                           (body) => dataTableService.update(table.id, body),
                         );
+                      else if (
+                        dialog === "project" &&
+                        projectEdit &&
+                        projectEdit.to !== projectEdit.from
+                      )
+                        await mutate(
+                          "project",
+                          {
+                            version: projectEdit.version,
+                            projectId: projectEdit.to,
+                          },
+                          (body) => dataTableService.update(table.id, body),
+                        );
                       else if (dialog === "archive") {
                         await mutate(
                           "archive",
@@ -1907,11 +2041,13 @@ function TableWorkspace({
                       ? "save-view"
                       : dialog === "rename"
                         ? "rename"
-                        : dialog === "archive"
-                          ? "archive"
-                          : dialog === "enrich"
-                            ? enrichmentKey
-                            : undefined,
+                        : dialog === "project"
+                          ? "project"
+                          : dialog === "archive"
+                            ? "archive"
+                            : dialog === "enrich"
+                              ? enrichmentKey
+                              : undefined,
                   )
                 }
               >

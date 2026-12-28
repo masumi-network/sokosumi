@@ -88,3 +88,47 @@ export function findDuplicateMigrationPrefixViolations(
   }
   return violations;
 }
+
+export interface MigrationRootPrefixInput {
+  root: string;
+  folderNames: readonly string[];
+  allowed?: Readonly<Record<string, readonly string[]>>;
+}
+
+export interface MultiRootDuplicateMigrationPrefixViolation
+  extends DuplicateMigrationPrefixViolation {
+  root: string;
+}
+
+export function sortUniqueMigrationRoots<T extends { root: string }>(
+  roots: readonly T[],
+): T[] {
+  if (roots.length === 0) {
+    throw new Error("At least one migration root is required.");
+  }
+  const sorted = [...roots].sort((a, b) =>
+    a.root < b.root ? -1 : Number(a.root !== b.root),
+  );
+  const seen = new Set<string>();
+  for (const { root } of sorted) {
+    if (!root) {
+      throw new Error("Migration root name must be non-empty.");
+    }
+    if (seen.has(root)) {
+      throw new Error(`Duplicate migration root: ${root}`);
+    }
+    seen.add(root);
+  }
+  return sorted;
+}
+
+export function findMultiRootDuplicateMigrationPrefixViolations(
+  roots: readonly MigrationRootPrefixInput[],
+): MultiRootDuplicateMigrationPrefixViolation[] {
+  return sortUniqueMigrationRoots(roots).flatMap(
+    ({ root, folderNames, allowed }) =>
+      findDuplicateMigrationPrefixViolations(folderNames, allowed ?? {}).map(
+        (violation) => ({ root, ...violation }),
+      ),
+  );
+}

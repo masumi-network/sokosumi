@@ -13,6 +13,7 @@ import { SEO_FULL_AUDIT_CREDITS } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getEnv } from "@/config/env";
 import { fetchKeywordIdeas, fetchKeywordOverview } from "@/lib/ads/dataforseo";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import { askCmoEditor, EDITORS } from "./cmo-keyword-editorial";
 import { failSeoAnalysesOfEndedTasks } from "./project-seo-import.service";
 
@@ -23,12 +24,12 @@ vi.mock("./cmo-keyword-editorial", async (original) => ({
 
 import prisma from "@/lib/db/prisma";
 import { parseSeoMonitorPlan } from "@/lib/seo/monitor-plan";
+import { searchCmoKeywords } from "@/services/cmo-seo-research.service";
 import { type Cuso, findCusoForBot } from "./cmo-cuso.service";
 import {
   readCmoSeo,
   requestCmoArticleIdeas,
   saveCmoSeoSuggestions,
-  searchCmoKeywords,
 } from "./cmo-seo.service";
 import {
   keepCmoSeoAudit,
@@ -41,6 +42,7 @@ import {
   checkCmoSearchRankings,
   seoCheckOutcome,
 } from "./cmo-seo-rankings.service";
+import { updateOpenSuggestion } from "./cmo-seo-seed";
 import { setCmoSeoSuggestionStatus } from "./cmo-seo-status.service";
 import { verifyCmoSeoChanges } from "./cmo-seo-verify.service";
 
@@ -109,6 +111,8 @@ vi.mock("@/lib/ably/publish", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ably/publish")>()),
   publishTaskEventData: vi.fn(async () => undefined),
 }));
+const mainnetDb = createNetworkScope("mainnet").networkDb;
+
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -133,13 +137,13 @@ const previous = {
 let cuso: Cuso;
 
 async function setCredits(credits: bigint) {
-  await prisma.creditBucket.deleteMany({ where: { organizationId } });
+  await mainnetDb.creditBucket.deleteMany({ where: { organizationId } });
   if (credits === 0n) return;
-  const topUp = await prisma.transaction.create({
+  const topUp = await mainnetDb.transaction.create({
     data: { amount: credits * CREDIT, organizationId },
     select: { id: true },
   });
-  await prisma.creditBucket.create({
+  await mainnetDb.creditBucket.create({
     data: {
       amount: credits * CREDIT,
       organizationId,
@@ -266,7 +270,7 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     Object.assign(env, previous);
     await prisma.task.deleteMany({ where: { workspaceId } });
     await prisma.taskSchedule.deleteMany({ where: { workspaceId } });
-    await prisma.transaction.deleteMany({ where: { organizationId } });
+    await mainnetDb.transaction.deleteMany({ where: { organizationId } });
     await prisma.sokoBot.deleteMany({ where: { workspaceId } });
     await prisma.project.deleteMany({ where: { workspaceId } });
     await prisma.coworker.deleteMany({ where: { id: coworkerId } });
@@ -298,11 +302,11 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     const copy = await findCusoForBot(copyBot.id);
     if (!copy) throw new Error("Copy fixture missing");
     // The copy is paid for, with credits for an audit of its own.
-    const grant = await prisma.transaction.create({
+    const grant = await mainnetDb.transaction.create({
       data: { amount: 10_000n * CREDIT, organizationId },
       select: { id: true },
     });
-    await prisma.creditBucket.create({
+    await mainnetDb.creditBucket.create({
       data: {
         amount: 10_000n * CREDIT,
         organizationId,
@@ -354,7 +358,7 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     await prisma.taskSchedule.deleteMany({
       where: { projectId: copyProject.id },
     });
-    await prisma.transaction.deleteMany({ where: { id: grant.id } });
+    await mainnetDb.transaction.deleteMany({ where: { id: grant.id } });
     await prisma.sokoBot.delete({ where: { id: copyBot.id } });
     await prisma.project.delete({ where: { id: copyProject.id } });
   });
@@ -380,13 +384,23 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
       countryCode: "US",
     });
 
-    // The first audit starts at once, unless the weekly Run is under two days away.
-    const firstAudits = await prisma.projectSeoAnalysis.findMany({
-      where: { projectId, kind: "audit_full" },
-      select: { status: true, taskId: true },
-    });
+    // The first audit waits three hours, so its card does not land in the
+    // minutes after hiring; then it starts once, unless the weekly Run is
+    // under two days away.
+    const audits = () =>
+      prisma.projectSeoAnalysis.findMany({
+        where: { projectId, kind: "audit_full" },
+        select: { status: true, taskId: true },
+      });
+    expect(await audits()).toHaveLength(0);
+    await keepCmoSeoAudit(cuso, new Date(Date.now() + 2 * 3_600_000));
+    expect(await audits()).toHaveLength(0);
+    const later = new Date(Date.now() + 3 * 3_600_000 + 60_000);
+    await keepCmoSeoAudit(cuso, later);
+    await keepCmoSeoAudit(cuso, later);
+    const firstAudits = await audits();
     const weeklyRunIsFar =
-      (monitor.nextRunAt?.getTime() ?? 0) - Date.now() > 2 * 86_400_000;
+      (monitor.nextRunAt?.getTime() ?? 0) - later.getTime() > 2 * 86_400_000;
     expect(firstAudits).toHaveLength(weeklyRunIsFar ? 1 : 0);
     if (weeklyRunIsFar) {
       const task = await prisma.task.findUniqueOrThrow({
@@ -723,6 +737,74 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     );
   });
 
+  it("verifies the published article body, reuses the result and clears the URL on reopen", async () => {
+    const draft =
+      "Learn how to check the health of your battery in system settings before replacing your laptop. Read the maximum capacity and compare it with the original design capacity. A low maximum can explain why a charge no longer lasts a full day.";
+    const url = "https://battery-sensei.app/guides/check-health";
+    const owner = { userId, projectId };
+    const row = await prisma.projectSeoSuggestion.create({
+      data: {
+        projectId,
+        kind: "article",
+        source: "cuso",
+        key: "article:published sample",
+        title: "Check battery health",
+        body: "Outline",
+        why: "Real buyer question",
+        draft,
+        evidence: [],
+      },
+    });
+    const publish = (address: string) =>
+      markCmoLandingPageLive(owner, row.id, address);
+    await expect(publish("https://elsewhere.test/")).rejects.toThrow(
+      "own site",
+    );
+    vi.mocked(ssrfSafeFetch).mockResolvedValueOnce(
+      new Response(
+        "<head><meta name='description' content='" +
+          draft +
+          "'></head><body>Check battery health</body>",
+      ),
+    );
+    await expect(publish(url)).rejects.toThrow("confirm the article");
+    vi.mocked(ssrfSafeFetch).mockResolvedValueOnce(
+      new Response("<article>" + draft + "</article>"),
+    );
+    const result = await publish(url);
+    expect(result).toMatchObject({
+      page: { status: "verified", pageUrl: url },
+      adsUpdated: 0,
+      adsLaunched: 0,
+    });
+    expect((await publish(url)).page.verifiedAt).toEqual(
+      result.page.verifiedAt,
+    );
+    // A writer that read the open article before verification cannot replace the verified draft.
+    expect(
+      await updateOpenSuggestion(row.id, { draft: "A stale draft" }),
+    ).toBeNull();
+    expect((await publish(url)).page.draft).toBe(draft);
+    expect(
+      await setCmoSeoSuggestionStatus(owner, row.id, "done"),
+    ).toMatchObject({
+      status: "verified",
+      pageUrl: url,
+      verifiedAt: result.page.verifiedAt,
+    });
+    expect((await readCmoSeo(cuso)).outcomes).toContainEqual(
+      expect.objectContaining({
+        suggestionId: row.id,
+        article: true,
+        pageUrl: url,
+      }),
+    );
+    expect(
+      await setCmoSeoSuggestionStatus(owner, row.id, "open"),
+    ).toMatchObject({ status: "open", pageUrl: null, verifiedAt: null });
+    await setCmoSeoSuggestionStatus(owner, row.id, "dismissed");
+  });
+
   it("offers the site's own Search Console searches when research measures nothing, and saves an article on one", async () => {
     const row = (query: string, impressions: number, position: number) => ({
       query,
@@ -854,6 +936,41 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
         element: "title",
         currentText: "Battery Sensei & your Mac",
       });
+
+      // Promotion keeps the decision key. Omitting its id cannot bypass approval.
+      const promoted = change(
+        "Clarify battery life",
+        "Battery Sensei & your Mac",
+      );
+      const approved = await prisma.projectSeoSuggestion.create({
+        data: {
+          projectId,
+          kind: "page_change",
+          source: "cuso",
+          key: "opportunity:" + randomUUID(),
+          title: promoted.title,
+          pageUrl: promoted.pageUrl,
+          newText: promoted.newText,
+          body: promoted.change,
+          why: promoted.why,
+          status: "approved",
+          evidence: [],
+        },
+      });
+      const retry = await saveCmoSeoSuggestions(cuso, {
+        pageChanges: [
+          {
+            ...promoted,
+            pageUrl: promoted.pageUrl + "#top",
+            title: "Clarify  BATTERY life",
+          },
+        ],
+      });
+      expect(retry.saved).toHaveLength(0);
+      expect(retry.refused[0]).toContain("already approved");
+      expect((await readCmoSeo(cuso)).pageChanges).toContainEqual(
+        expect.objectContaining({ id: approved.id, status: "approved" }),
+      );
 
       // A page Core cannot read keeps the change, without a before.
       vi.mocked(ssrfSafeFetch).mockRejectedValueOnce(new Error("timeout"));
@@ -1406,7 +1523,7 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
 
     // Thirty open suggestions: a new page change is refused, as an article is.
     const open = await prisma.projectSeoSuggestion.count({
-      where: { projectId, status: "open" },
+      where: { projectId, status: "open", kind: { not: "idea" } },
     });
     await prisma.projectSeoSuggestion.createMany({
       data: Array.from({ length: 30 - open }, (_, at) => ({
@@ -1786,11 +1903,11 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     });
     const retrying = await findCusoForBot(bot.id);
     if (!retrying) throw new Error("Cuso fixture missing");
-    const grant = await prisma.transaction.create({
+    const grant = await mainnetDb.transaction.create({
       data: { amount: 10_000n * CREDIT, organizationId },
       select: { id: true },
     });
-    await prisma.creditBucket.create({
+    await mainnetDb.creditBucket.create({
       data: {
         amount: 10_000n * CREDIT,
         organizationId,
@@ -1895,7 +2012,7 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     });
     await prisma.task.deleteMany({ where: { projectId: own.id } });
     await prisma.taskSchedule.deleteMany({ where: { projectId: own.id } });
-    await prisma.transaction.deleteMany({ where: { id: grant.id } });
+    await mainnetDb.transaction.deleteMany({ where: { id: grant.id } });
     await prisma.sokoBot.delete({ where: { id: bot.id } });
     await prisma.project.delete({ where: { id: own.id } });
   });

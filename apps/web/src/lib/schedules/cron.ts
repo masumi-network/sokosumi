@@ -168,6 +168,7 @@ export function formatWeekday(
   dow: Dow,
   formatter: DateTimeFormatter,
   timezone?: string,
+  weekday: "long" | "short" = "long",
 ): string {
   const dowIndex = DOW.indexOf(dow);
   const calendarDay = 4 + dowIndex;
@@ -183,7 +184,7 @@ export function formatWeekday(
   }
 
   return formatter.dateTime(date, {
-    weekday: "long",
+    weekday,
     ...(timezone ? { timeZone: timezone } : {}),
   });
 }

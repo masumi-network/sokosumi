@@ -31,13 +31,11 @@ export function DriveLinkSheetDialog({
   store,
   folder,
   onOpenChange,
-  onLinked,
 }: {
   open: boolean;
   store: FileStore;
   folder: string;
   onOpenChange: (open: boolean) => void;
-  onLinked?: () => void;
 }) {
   const t = useTranslations("App.Drive.GoogleSheet");
   const queryClient = useQueryClient();
@@ -71,7 +69,6 @@ export function DriveLinkSheetDialog({
       if (result.data) {
         void invalidateDrive(queryClient, store);
         toast.success(t("linked", { name: result.data.data.name }));
-        onLinked?.();
         setUrl("");
         onOpenChange(false);
         return;

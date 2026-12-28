@@ -4,6 +4,10 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, Suspense, use, useSyncExternalStore } from "react";
 
+import {
+  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
+  SEGMENTED_TABS_LIST_CLASS_NAME,
+} from "@/components/ui/tabs-classes";
 import { cn } from "@/lib/utils";
 
 export interface ProjectTab {
@@ -55,8 +59,8 @@ export function activeProjectTabId(
 }
 
 /**
- * The project's subpages, as one underlined row directly above the content
- * they switch.
+ * The project's subpages, as the segmented switch every page header uses,
+ * directly above the content they switch.
  *
  * Real links, not a client-side tab widget: each subpage is its own route that
  * renders on the server, so a tab is bookmarkable, opens in a new tab with a
@@ -84,35 +88,28 @@ export function ProjectTabs({
   );
 
   return (
-    // The tabs wrap rather than scroll. A horizontal scroller here was worse
-    // than the problem it solved: `overflow-x: auto` computes `overflow-y`
-    // to `auto` as well, and the active tab is taller than the row by the
-    // pixel that pulls its underline onto the rule — so the browser clipped
-    // the indicator and offered a vertical scrollbar for it. Four short
-    // labels fit on one line at 390px, and a fifth wrapping to a second line
-    // is a better failure than an indicator nobody can see.
+    // The tabs scroll rather than wrap, as every segmented switch does. No
+    // tab is taller than the row, so the `overflow-y: auto` that
+    // `overflow-x: auto` computes to clips nothing. Four short labels fit on
+    // one line at 390px.
     <nav
       aria-label={ariaLabel}
-      className="border-border border-b"
+      className="max-w-full overflow-x-auto [scrollbar-width:none]"
       data-hydrating={hydrating || undefined}
     >
-      <ul className="-mb-px flex flex-wrap items-center gap-x-5 text-sm">
+      <ul className={cn(SEGMENTED_TABS_LIST_CLASS_NAME, "h-10 w-max md:h-8")}>
         {tabs.map((tab) => {
           const isActive = tab.id === activeId;
           const item = (
-            <li key={tab.id}>
+            <li key={tab.id} className="flex h-full">
               <Link
                 ref={isActive ? focusIfDropped : undefined}
                 aria-current={isActive ? "page" : undefined}
+                data-state={isActive ? "active" : "inactive"}
                 className={cn(
-                  "relative -mb-px flex items-center gap-2 border-b-2 py-2.5 whitespace-nowrap transition-colors",
-                  // No radius: the corners belong to the indicator too, and a
-                  // rounded 2px bar under a word reads as a pill rather than
-                  // as an underline.
-                  "focus-visible:ring-ring focus-visible:inset-ring-ring outline-none focus-visible:ring-2 focus-visible:inset-ring-1",
-                  isActive
-                    ? "border-foreground text-foreground font-medium"
-                    : "text-muted-foreground hover:text-foreground border-transparent",
+                  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
+                  "press relative flex items-center gap-2 whitespace-nowrap",
+                  "focus-visible:ring-ring outline-none focus-visible:ring-2",
                 )}
                 href={tab.href}
               >
@@ -171,7 +168,7 @@ function ShowWhen({
 
 /**
  * A subpage renders on the server, so a click can sit for most of a second
- * before the route changes. Until then the clicked tab's underline pulses in
+ * before the route changes. Until then a line under the clicked tab pulses in
  * place; always rendered, so nothing shifts.
  */
 function TabPendingUnderline() {
@@ -181,7 +178,7 @@ function TabPendingUnderline() {
       aria-hidden
       data-pending={pending || undefined}
       className={cn(
-        "bg-muted-foreground pointer-events-none absolute inset-x-0 -bottom-0.5 h-0.5 opacity-0 transition-opacity",
+        "bg-muted-foreground pointer-events-none absolute inset-x-3 bottom-0 h-0.5 rounded-full opacity-0 transition-opacity",
         pending && "opacity-100 motion-safe:animate-pulse",
       )}
     />

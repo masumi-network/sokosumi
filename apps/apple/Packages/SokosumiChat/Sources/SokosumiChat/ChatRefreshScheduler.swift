@@ -1,6 +1,6 @@
 import Foundation
 
-/// Recovery reads for one chat data set (web `use-chat-refresh-scheduler.ts`, SOK-986). Timer reads wait for the
+/// Recovery reads for one chat data set (web `use-chat-refresh-scheduler.ts`). Timer reads wait for the
 /// foreground: one elapsed while no chat window is active is recorded and read once on return. Explicit requests
 /// read at once, foreground or not. The shared read cooldown (`ChatReadCooldownMiddleware`) still holds the reads it covers.
 /// Call `stop` when its room, workspace, or account changes; old completions cannot re-arm it.

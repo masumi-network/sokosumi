@@ -26,7 +26,7 @@
 
 [VERIFIED] Core has Coworker list and workspace routes. Coworker creation allows platform admin on any network and own Vendor admin on Preprod (Mainnet: platform admin). The current offer schema has no typed Cardano x402 price or recipient. [Coworker list](../../../core/src/routes/v1/coworkers/get.ts#L53) · [Create route](../../../core/src/routes/v1/coworkers/post.ts#L83-L112) · [Offer schema](../../../core/src/schemas/coworker.schema.ts#L82)
 
-[VERIFIED] Sokosumi's task x402 route pays a 402 response returned by a listed x402 agent. Its readiness checks cover EVM networks. It does not implement Cardano x402 seller receipt for a Coworker. [Task x402 route](../../../core/src/routes/v1/tasks/[id]/x402-payments/post.ts#L47) · [x402 readiness](../../../core/src/helpers/x402-readiness.ts#L28)
+[VERIFIED] Sokosumi's task x402 route pays a 402 response returned by a listed x402 agent. Its readiness checks cover EVM networks. It does not implement Cardano x402 seller receipt for a Coworker. [Task x402 route](../../../core/src/routes/v1/tasks/[id]/x402-payments/post.ts#L47) · [x402 readiness](../../../core/src/lib/agent-catalog/x402.ts)
 
 [VERIFIED] Core's Coworker usage route debits the customer's credits and records a `CoworkerUsage` row. It does not record seller settlement to the Coworker's wallet. [Usage route](../../../core/src/routes/v1/coworkers/me/usage/post.ts#L154-L201)
 

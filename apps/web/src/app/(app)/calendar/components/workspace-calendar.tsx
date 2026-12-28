@@ -3,6 +3,7 @@
 import {
   type CalendarConnection,
   type CalendarTeamPerson,
+  type ConnectedCalendarRef,
   deleteWorkspacesCalendarEventsById,
   type MeetingCalendarItem,
   patchWorkspacesCalendarConnectionsById,
@@ -11,10 +12,8 @@ import {
   postWorkspacesCalendarEvents,
   type SocialPostCalendarItem,
   type WorkspaceCalendarEntry,
-  type WorkspaceCalendarSource,
 } from "@sokosumi/core-client";
-import { isValidTimezone } from "@sokosumi/utils";
-import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
+import { Loader2, Plus, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   type DateTimeFormatOptions,
@@ -22,7 +21,14 @@ import {
   useTranslations,
 } from "next-intl";
 import { useQueryStates } from "nuqs";
-import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useDeferredValue,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -64,11 +70,20 @@ import {
   DEFAULT_FOLD,
   type FoldableType,
 } from "@/app/calendar/calendar-types";
+import { useOpenCalendarDay } from "@/app/calendar/components/calendar-url-adapter";
+import { followUpTask } from "@/app/calendar/follow-up-task";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
 import { ConfirmRemove } from "@/app/company/components/confirm-remove";
 import { useCalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
 import { useCreateTaskModal } from "@/app/tasks/components/create-task-modal";
+import { usePendingPathname } from "@/components/navigation-progress.client";
+import { PageHeader } from "@/components/page-header";
+import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -76,16 +91,16 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mobile-agenda-default";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useIsMobile } from "@/hooks/effects/use-mobile";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import { activeSearchField } from "@/hooks/effects/use-page-search-shortcut";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
 import { createProjectSocialPost } from "@/lib/actions/project/action";
 import { createTaskSchedule } from "@/lib/actions/task-schedule/action";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
-import { getDefaultTimezone } from "@/lib/schedules/timezones";
 import {
   utcToDateTimeLocalInTimezone,
   zonedDateTimeLocalToUtc,
@@ -93,7 +108,9 @@ import {
 import { companyService } from "@/lib/services/company.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
+import { OPEN_SURFACE_SELECTOR } from "@/lib/utils/is-editable-keyboard-target";
 import { CalendarAgenda } from "./calendar-agenda";
+import { CalendarCopyFreeTimes } from "./calendar-copy-free-times";
 import { CalendarDetail, type DetailActions } from "./calendar-detail";
 import { CalendarEventForm, type EventFormValues } from "./calendar-event-form";
 import { CalendarFoldPanel } from "./calendar-fold-panel";
@@ -102,6 +119,11 @@ import { CalendarMonth } from "./calendar-month";
 import { CalendarRail } from "./calendar-rail";
 import { CalendarShow } from "./calendar-show";
 import { CalendarTeam } from "./calendar-team";
+import {
+  CalendarDateNav,
+  CalendarHeading,
+  CalendarViewTabs,
+} from "./calendar-toolbar";
 import { CalendarWeek } from "./calendar-week";
 import type { ChangeableBotRun } from "./changeable-bot-run";
 import { type ChangeableRun } from "./run-change";
@@ -118,27 +140,30 @@ import { useRunChanges } from "./use-run-changes";
 export type CalendarEmbed = "social" | "leave";
 
 export interface WorkspaceCalendarProps {
-  activeOrganizationId: string | null;
   currentUserId: string | null;
   workspaceId: string;
   /** `yyyy-MM-dd` the view is on. */
   initialDate: string;
   todayKey: string;
-  /** The view the server read the range for. */
-  loadedView: CalendarView | null;
   /** The days Find a time may suggest in; absent or null turns it off. */
   freeTimeRange?: { fromDay: string; toDay: string } | null;
   items: WorkspaceCalendarEntry[];
   latestDate: string;
   newsletterEnabled?: boolean;
   renderedTimezone: string;
-  sources: WorkspaceCalendarSource[];
   people: CalendarTeamPerson[];
   canViewAs: boolean;
   connections?: CalendarConnection[];
+  /** Connected calendars whose meetings the read is missing. */
+  missingCalendars?: {
+    loading: ConnectedCalendarRef[];
+    unreadable: ConnectedCalendarRef[];
+  };
   lockedProjectId?: string;
   /** Social's tab and the Holidays embed: one layer, no rail. */
   preset?: CalendarEmbed;
+  /** What the host page's own header search holds; an embed given one draws no search itself. */
+  pageQuery?: string;
   /** What the person chose to see, from their cookie. */
   prefs?: CalendarPrefs;
   /** The view an embed opens on. */
@@ -147,7 +172,6 @@ export interface WorkspaceCalendarProps {
 }
 
 /** The views the toolbar switches between; Agenda is a switch in Show. */
-const DESKTOP_VIEWS = ["day", "week", "month", "team"] as const;
 
 const EMBED_TYPES: Record<CalendarEmbed, readonly CalendarType[]> = {
   social: ["social"],
@@ -194,6 +218,13 @@ export function WorkspaceCalendar({
   return <WorkspaceCalendarView key={calendarKey} {...props} />;
 }
 
+/** Whether two days fall in the range the server reads for `view` (see `calendarRangeDays`). */
+function sameLoadedRange(view: CalendarView, a: string, b: string): boolean {
+  if (view === "day") return a === b;
+  if (view === "month") return a.slice(0, 7) === b.slice(0, 7);
+  return weekStartOf(a) === weekStartOf(b);
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -215,35 +246,34 @@ function errorMessage(error: unknown): string | null {
 }
 
 function WorkspaceCalendarView({
-  activeOrganizationId: _activeOrganizationId,
   currentUserId,
   workspaceId,
   initialDate,
   todayKey,
-  loadedView: _loadedView,
   freeTimeRange,
   items,
   latestDate,
   newsletterEnabled = false,
   renderedTimezone,
-  sources: _sources,
   people,
   canViewAs,
   connections = [],
+  missingCalendars,
   lockedProjectId,
   preset: embed,
+  pageQuery,
   prefs = NO_PREFS,
   defaultView,
 }: WorkspaceCalendarProps) {
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
   const router = useRouter();
+  const pendingPathname = useLatestRef(usePendingPathname());
   const isMobile = useIsMobile();
   const [state, setState] = useQueryStates(calendarParsers);
-  const timeZone = isValidTimezone(state.timezone)
-    ? state.timezone
-    : getDefaultTimezone();
-  useUrlTimezone(state.timezone, timeZone, renderedTimezone, setState);
+  // True while the server loads the range a click moved to; the grid shows it.
+  const [loadingRange, startRangeTransition] = useTransition();
+  const timeZone = useUrlTimezone(renderedTimezone);
   useCalendarMobileAgendaDefault(isMobile, embed !== undefined);
   const { handleOpenWithDefaults } = useCreateTaskModal();
   const reportSocialRescheduleFailure = useReportSocialRescheduleFailure();
@@ -251,6 +281,7 @@ function WorkspaceCalendarView({
   const view: CalendarView =
     state.view ?? defaultView ?? (isMobile ? "agenda" : "week");
   const cursor = state.date ?? initialDate;
+  const openDay = useOpenCalendarDay();
   const availableTypes = availableCalendarTypes(newsletterEnabled, {
     projectId: lockedProjectId ?? state.projectId,
   });
@@ -306,7 +337,21 @@ function WorkspaceCalendarView({
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [chosenPanel, setChosenPanel] = useState<Panel | null>(null);
+  // A link from Search names an entry: its details show, also when the
+  // Calendar is already open, until the person picks or closes a panel.
+  const linked: Panel | null = state.entry
+    ? { type: "entry", id: state.entry }
+    : null;
+  const panel = linked ?? chosenPanel;
+  /** Any panel the person picks or closes ends the link's entry. */
+  function setPanel(next: Panel | null) {
+    setChosenPanel(next);
+    if (!state.entry) return;
+    // Closing a link's details sends focus back to its block, as a pick does.
+    if (next === null) lastEntryId.current = state.entry;
+    void setState({ entry: null });
+  }
   const [formBusy, setFormBusy] = useState(false);
   const [draft, setDraft] = useState<{
     date: string;
@@ -330,6 +375,8 @@ function WorkspaceCalendarView({
     start: number;
     end: number;
   } | null>(null);
+  /** This Calendar's root: focus never goes back to another one's block. */
+  const root = useRef<HTMLDivElement>(null);
   /** The entry the popover last described: where focus goes when it closes. */
   const lastEntryId = useRef<string | null>(null);
   /** A typed title survives a click on the grid; Esc or Cancel ends it. */
@@ -356,6 +403,20 @@ function WorkspaceCalendarView({
   const wheelX = useRef(0);
   const wheelLock = useRef(false);
   const online = useOnline();
+  const unreadableOwners = [
+    ...new Set(
+      missingCalendars?.unreadable.map((calendar) => calendar.person.name),
+    ),
+  ];
+  const missingMeetingsLine = !shownTypes.includes("meetings")
+    ? null
+    : unreadableOwners.length > 0
+      ? t("meetingsUnreadable", {
+          names: format.list(unreadableOwners, { type: "conjunction" }),
+        })
+      : missingCalendars?.loading.length
+        ? t("meetingsLoading")
+        : null;
   const [shownItems, changeShownRun] = useRunChanges(items);
   // A moved meeting shows at its new time at once; the refresh confirms it.
   // Deleted meetings leave the grid at once; Core's cache catches up.
@@ -381,49 +442,57 @@ function WorkspaceCalendarView({
   }
   const { moveBotRun, restoreBotRun, skipBotRun } = useBotRunChanges();
 
-  const needle = query.trim().toLowerCase();
-  const visible = [
+  // Typing stays instant; the filter catches up, and the field shows it is still working.
+  const deferredQuery = useDeferredValue(pageQuery ?? query);
+  const searching = (pageQuery ?? query) !== deferredQuery;
+  const needle = deferredQuery.trim().toLowerCase();
+  const entries = [
     ...shownItems,
     ...createdMeetings.filter(
       (created) => !items.some((item) => item.id === created.id),
     ),
-  ]
-    .map((entry) => {
-      const to = entry.kind === "meeting" ? movedMeetings[entry.id] : undefined;
-      return to
-        ? { ...entry, scheduledAt: to.startsAt, endsAt: to.endsAt }
-        : entry;
-    })
-    .filter((entry) => {
-      if (deletedIds.includes(entry.id)) return false;
-      if (!shownTypes.includes(calendarTypeOf(entry))) return false;
-      if (entry.person && !shownPeople.includes(entry.person.id)) return false;
+  ].map((entry) => {
+    const to = entry.kind === "meeting" ? movedMeetings[entry.id] : undefined;
+    return to
+      ? { ...entry, scheduledAt: to.startsAt, endsAt: to.endsAt }
+      : entry;
+  });
+  const visible = entries.filter((entry) => {
+    if (deletedIds.includes(entry.id)) return false;
+    if (!shownTypes.includes(calendarTypeOf(entry))) return false;
+    if (entry.person && !shownPeople.includes(entry.person.id)) return false;
+    if (
+      entry.kind === "meeting" &&
+      hiddenCalendars.includes(entry.connectionId)
+    )
+      return false;
+    if (entry.kind === "socialPost") {
+      // A canceled post is history; it shows only when asked for by status.
       if (
-        entry.kind === "meeting" &&
-        hiddenCalendars.includes(entry.connectionId)
+        state.postStatus
+          ? entry.status !== state.postStatus
+          : entry.status === "CANCELED"
       )
         return false;
-      if (entry.kind === "socialPost") {
-        // A canceled post is history; it shows only when asked for by status.
-        if (
-          state.postStatus
-            ? entry.status !== state.postStatus
-            : entry.status === "CANCELED"
-        )
-          return false;
-      }
-      if (
-        needle &&
-        !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
-          .toLowerCase()
-          .includes(needle)
-      )
-        return false;
-      return true;
-    });
+    }
+    if (
+      needle &&
+      !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
+        .toLowerCase()
+        .includes(needle)
+    )
+      return false;
+    return true;
+  });
   const loops = loopIds(visible);
   const selectedId = panel?.type === "entry" ? panel.id : null;
-  const selected = visible.find((entry) => entry.id === selectedId) ?? null;
+  // A linked entry opens even when a layer, person or calendar is switched off.
+  const selected =
+    selectedId && !deletedIds.includes(selectedId)
+      ? ((linked ? entries : visible).find(
+          (entry) => entry.id === selectedId,
+        ) ?? null)
+      : null;
 
   const weekStart = weekStartOf(cursor);
   const days =
@@ -436,19 +505,19 @@ function WorkspaceCalendarView({
           : isMobile
             ? dayKeys(cursor, 3)
             : dayKeys(weekStart, 7);
-  const inView = visible.filter((entry) =>
-    days.includes(dayKeyOf(entry.scheduledAt, timeZone)),
-  );
+  const noon = (key: string) => new Date(`${key}T12:00:00Z`);
   const day = (key: string, options: DateTimeFormatOptions) =>
-    format.dateTime(new Date(`${key}T12:00:00Z`), {
-      ...options,
-      timeZone: "UTC",
-    });
-  // The year sits beside the title in muted text, like Apple's.
+    format.dateTime(noon(key), { ...options, timeZone: "UTC" });
+  const first = days[0]!;
+  const last = days[days.length - 1]!;
+  const isRange = view === "week" || view === "team";
+  // A range across New Year names both years itself, on phones too.
+  const spansYears = isRange && first.slice(0, 4) !== last.slice(0, 4);
+  // Otherwise the year sits beside the title in muted text, like Apple's.
   const titleYear =
-    view === "agenda"
+    view === "agenda" || spansYears
       ? null
-      : (days[view === "month" ? 10 : days.length - 1] ?? cursor).slice(0, 4);
+      : (view === "month" ? (days[10] ?? cursor) : last).slice(0, 4);
   const title =
     view === "month"
       ? day(cursor, { month: "long" })
@@ -460,23 +529,52 @@ function WorkspaceCalendarView({
               month: "short",
               day: "numeric",
             })
-          : `${day(days[0]!, { month: "short", day: "numeric" })} – ${day(
-              days[days.length - 1]!,
-              {
-                ...(days[0]!.slice(0, 7) === days[days.length - 1]!.slice(0, 7)
-                  ? {}
-                  : { month: "short" }),
+          : // Node's ICU puts thin spaces around the dash and browsers may
+            // not, so the server text would not hydrate.
+            format
+              .dateTimeRange(noon(first), noon(last), {
+                month: "short",
                 day: "numeric",
-              },
-            )}`;
+                ...(spansYears ? { year: "numeric" } : {}),
+                timeZone: "UTC",
+              })
+              .replace(/\p{Zs}/gu, " ");
 
   function openSearch() {
+    if (!embed || pageQuery !== undefined) {
+      const field = activeSearchField();
+      field?.focus();
+      field?.select();
+      return;
+    }
     setSearchOpen(true);
-    requestAnimationFrame(() => searchRef.current?.focus());
+    requestAnimationFrame(() => {
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    });
   }
 
+  /** Whether the day is inside the range already loaded. */
+  function isLoaded(day: string) {
+    // A phone's 3-day week starts at the picked day and can run past the loaded week.
+    return isMobile && view === "week"
+      ? day === cursor
+      : sameLoadedRange(view, cursor, day);
+  }
   function go(next: Partial<typeof state>) {
-    void setState(next, { shallow: false });
+    // A day inside the range already loaded needs no server round trip: only
+    // the picked day (and the URL) changes, so the grid neither dims nor reloads.
+    const sameRange =
+      (next.date === undefined ||
+        (next.date !== null && isLoaded(next.date))) &&
+      (next.view === undefined || next.view === view) &&
+      Object.keys(next).every((key) => key === "date" || key === "view");
+    void setState(
+      next,
+      sameRange
+        ? { shallow: true }
+        : { shallow: false, startTransition: startRangeTransition },
+    );
   }
   const span =
     view === "day" ? 1 : view === "team" ? AGENDA_DAYS : isMobile ? 3 : 7;
@@ -496,14 +594,6 @@ function WorkspaceCalendarView({
   function step(direction: -1 | 1) {
     const next = stepTarget(direction);
     if (next) go({ date: next });
-  }
-  /** Hovering an arrow warms the neighbouring range, so the click lands fast. */
-  function prefetchStep(direction: -1 | 1) {
-    const next = stepTarget(direction);
-    if (!next) return;
-    const params = new URLSearchParams(window.location.search);
-    params.set("date", next);
-    router.prefetch(`${window.location.pathname}?${params}`);
   }
   const canForward =
     view !== "agenda" &&
@@ -603,6 +693,25 @@ function WorkspaceCalendarView({
     ) {
       event.preventDefault();
       undoMove();
+      return;
+    }
+    // Cmd+F on a Mac, Ctrl+F elsewhere, opens the search. A page search field outside the
+    // calendar keeps the key, and so does the browser on a phone, where the search is hidden.
+    if (
+      event.key.toLowerCase() === "f" &&
+      event.metaKey !== event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      !event.repeat &&
+      !event.isComposing &&
+      !event.defaultPrevented &&
+      !isMobile &&
+      (!isTypingTarget(event.target) || event.target === searchRef.current) &&
+      !document.activeElement?.closest(OPEN_SURFACE_SELECTOR) &&
+      !activeSearchField()
+    ) {
+      event.preventDefault();
+      openSearch();
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -867,6 +976,32 @@ function WorkspaceCalendarView({
     onHideMeeting: (item) => void hideMeeting(item),
     onEditMeeting: (item) => openForm(null, item),
     onDuplicateMeeting: (item) => openForm(null, item, true),
+    // A follow-up belongs to no Calendar slot: the Calendar's project, else the Workspace.
+    onFollowUpMeeting: (item, when) => {
+      // The detail may close under the modal; then focus returns to the entry.
+      const opener =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body
+          ? document.activeElement
+          : null;
+      handleOpenWithDefaults({
+        projectId,
+        followUp: followUpTask(item, when, {
+          untitled: t("followUp.untitled"),
+          name: (title) => t("followUp.name", { title }),
+          from: (title, at) => t("followUp.from", { title, when: at }),
+          guests: t("detail.guests"),
+          notes: t("detail.notes"),
+          event: t("followUp.event"),
+        }),
+        returnFocus: () =>
+          opener?.isConnected
+            ? opener
+            : document.querySelector<HTMLElement>(
+                `[data-entry-id="${CSS.escape(item.id)}"]`,
+              ),
+      });
+    },
     onDeleteMeeting: setDeleting,
   };
 
@@ -979,6 +1114,7 @@ function WorkspaceCalendarView({
     parse: QuickAddParse | null,
   ) {
     if (panel?.type !== "form") return;
+    const { href } = window.location;
     setFormBusy(true);
     try {
       if (parse && parse.kind !== "meetings" && !panel.editing) {
@@ -1019,6 +1155,23 @@ function WorkspaceCalendarView({
             path: { id: panel.editing.eventId },
             body,
           });
+          // The copy shown since it was created would stay on the old day.
+          const { id } = panel.editing;
+          setCreatedMeetings((current) =>
+            current.map((created) =>
+              created.id === id
+                ? {
+                    ...created,
+                    title,
+                    scheduledAt: startsAt,
+                    endsAt,
+                    location: body.location,
+                    guests: body.guests,
+                    description: body.description,
+                  }
+                : created,
+            ),
+          );
           toast.success(t("form.saved", { provider: providerName }));
         } else {
           const created = await postWorkspacesCalendarEvents({
@@ -1085,8 +1238,22 @@ function WorkspaceCalendarView({
         return;
       }
       setPanel(null);
-      go({ date: values.date, ...(view === "agenda" ? {} : {}) });
-      router.refresh();
+      // A reader who went to another page or day meanwhile stays there. The
+      // address tells, because Back to another week unmounts this calendar.
+      const stayed =
+        pendingPathname.current === null && window.location.href === href;
+      try {
+        if (stayed && values.date !== cursor) {
+          if (isLoaded(values.date)) openDay(values.date);
+          // The grid dims while another range loads.
+          else startRangeTransition(() => openDay(values.date));
+        }
+      } finally {
+        // Back and Forward show the router's copies however old they are, and
+        // only a refresh drops them. The router runs it after the navigation
+        // above, so it asks for the saved day.
+        router.refresh();
+      }
     } finally {
       setFormBusy(false);
     }
@@ -1095,10 +1262,8 @@ function WorkspaceCalendarView({
   const viewingAs = state.viewAs
     ? people.find((person) => person.id === state.viewAs)
     : null;
-  const filtered =
-    needle !== "" ||
-    shownTypes.length < availableTypes.length ||
-    state.people !== null;
+  // Layers only add to the defaults, so a switched-off one is not a filter.
+  const filtered = needle !== "" || state.people !== null;
 
   const emptyState: ReactNode =
     embed === "leave"
@@ -1143,6 +1308,7 @@ function WorkspaceCalendarView({
     entries: visible,
     days,
     todayKey,
+    selectedDay: cursor,
     timeZone,
     viewerId: currentUserId,
     selectedId,
@@ -1189,7 +1355,6 @@ function WorkspaceCalendarView({
         }
         onSelect={select}
         people={people.filter((person) => shownPeople.includes(person.id))}
-        selectedId={selectedId}
         timeZone={timeZone}
         todayKey={todayKey}
       />
@@ -1207,6 +1372,7 @@ function WorkspaceCalendarView({
     );
 
   const gridEmpty =
+    !loadingRange &&
     view !== "agenda" &&
     visible.filter((entry) => !isMarker(entry)).length === 0;
 
@@ -1258,20 +1424,71 @@ function WorkspaceCalendarView({
         actions={detailActions}
         className="bg-transparent"
         entry={selected}
-        onClose={() => setPanel(null)}
         timeZone={timeZone}
       />
     ) : null;
 
+  // Each opening mounts a new sheet. Reused while still closing, it dismisses
+  // itself on the tap that reopened it, or lands under its own new overlay.
+  const sheetOpen = panelNode !== null;
+  const [sheet, setSheet] = useState({ open: sheetOpen, openings: 0 });
+  if (sheet.open !== sheetOpen) {
+    setSheet({
+      open: sheetOpen,
+      openings: sheet.openings + (sheetOpen ? 1 : 0),
+    });
+  }
+
+  const heading = {
+    title,
+    year: titleYear,
+    spansYears,
+    viewingAs: viewingAs
+      ? t("chips.viewingAs", { name: viewingAs.name })
+      : null,
+  };
+  const views = CALENDAR_VIEWS.filter(
+    (candidate) => embed !== "social" || candidate !== "team",
+  );
+  const dateNav =
+    view === "agenda" ? null : (
+      <CalendarDateNav
+        canForward={canForward}
+        // The page header sets its controls' height; padding would add to it.
+        className={embed ? undefined : "p-0"}
+        onNext={() => step(1)}
+        onPrevious={() => step(-1)}
+        onToday={() => {
+          // Already on today's week: glide to now instead of reloading it.
+          const grid = document.querySelector<HTMLElement>(
+            "[data-testid=calendar-week]",
+          );
+          if (
+            (view === "week" || view === "day") &&
+            grid &&
+            days.includes(todayKey)
+          ) {
+            const now = hourOf(new Date(), timeZone);
+            grid.scrollTo({
+              top: Math.max(0, now * HOUR_PX + 72 - grid.clientHeight / 3),
+              behavior: "smooth",
+            });
+            return;
+          }
+          go({ date: todayKey });
+        }}
+      />
+    );
+
   return (
     <div
+      ref={root}
       className={cn(
-        "bg-background relative flex min-h-[560px] overflow-hidden",
-        // An embed is a card on its page; the tab fills the content area edge
-        // to edge, out of the app's single gutter, under the header.
+        "bg-background relative flex min-h-[560px]",
+        // An embed is a card on its page; the tab fills what the page has left.
         embed
-          ? "border-border h-[70dvh] w-full rounded-xl border"
-          : "-mx-4 -mb-4 h-[calc(100dvh-10rem-env(safe-area-inset-bottom))] md:-mt-4 md:h-[calc(100dvh-4rem)]",
+          ? "border-border h-[70dvh] w-full overflow-hidden rounded-xl border"
+          : "min-w-0 flex-1 basis-0 flex-col",
       )}
       data-testid="workspace-calendar"
       data-view={view}
@@ -1279,9 +1496,7 @@ function WorkspaceCalendarView({
       {currentUserId ? (
         <CalendarRealtimeBridge
           currentUserId={currentUserId}
-          onAccessRevoked={() => router.refresh()}
           onInvalidated={() => undefined}
-          onResync={() => router.refresh()}
           workspaceId={workspaceId}
         />
       ) : null}
@@ -1291,7 +1506,6 @@ function WorkspaceCalendarView({
               connections={connections}
               currentUserId={currentUserId}
               cursorDay={cursor}
-              entries={inView}
               hiddenCalendars={hiddenCalendars}
               miniMonth={
                 view === "week" || view === "team"
@@ -1321,141 +1535,53 @@ function WorkspaceCalendarView({
           )
         : null}
 
-      <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-13 shrink-0 items-center gap-2 px-3 md:px-4">
-          <h1 className="min-w-0 text-lg font-semibold whitespace-nowrap max-md:truncate">
-            {title}
-            {titleYear ? (
-              <span className="text-muted-foreground ms-1.5 font-normal max-md:hidden">
-                {titleYear}
-              </span>
-            ) : null}
-            {viewingAs ? (
-              <span className="text-muted-foreground ms-2 text-sm font-normal">
-                {t("chips.viewingAs", { name: viewingAs.name })}
-              </span>
-            ) : null}
-          </h1>
-          <div aria-hidden className="min-w-2 flex-1" />
-          {view !== "agenda" ? (
-            <div className="bg-muted flex items-center rounded-lg p-0.5">
-              <Button
-                aria-label={t("previous")}
-                onClick={() => step(-1)}
-                onPointerEnter={() => prefetchStep(-1)}
-                size="icon"
-                variant="ghost"
-              >
-                <ChevronLeft aria-hidden className="size-4" />
-              </Button>
-              <Button
-                className="h-7 px-2 text-sm max-md:h-10"
-                onClick={() => {
-                  // Already on today's week: glide to now instead of reloading it.
-                  const grid = document.querySelector<HTMLElement>(
-                    "[data-testid=calendar-week]",
-                  );
-                  if (
-                    (view === "week" || view === "day") &&
-                    grid &&
-                    days.includes(todayKey)
-                  ) {
-                    const now = hourOf(new Date(), timeZone);
-                    grid.scrollTo({
-                      top: Math.max(
-                        0,
-                        now * HOUR_PX + 72 - grid.clientHeight / 3,
-                      ),
-                      behavior: "smooth",
-                    });
-                    return;
-                  }
-                  go({ date: todayKey });
-                }}
-                size="sm"
-                variant="ghost"
-              >
-                {t("today")}
-              </Button>
-              <Button
-                aria-label={t("next")}
-                disabled={!canForward}
-                onClick={() => step(1)}
-                onPointerEnter={() => prefetchStep(1)}
-                size="icon"
-                variant="ghost"
-              >
-                <ChevronRight aria-hidden className="size-4" />
-              </Button>
-            </div>
-          ) : null}
-          <ToggleGroup
-            aria-label={t("view.label")}
-            className="max-md:hidden"
-            data-testid="calendar-views"
-            onValueChange={(value) => {
-              const next = CALENDAR_VIEWS.find(
-                (candidate) => candidate === value,
-              );
-              if (next) setView(next);
-            }}
-            type="single"
-            value={view}
-          >
-            {(embed ? CALENDAR_VIEWS : DESKTOP_VIEWS)
-              .filter((candidate) => embed !== "social" || candidate !== "team")
-              .map((candidate) => (
-                <ToggleGroupItem key={candidate} value={candidate}>
-                  {t(`view.${candidate}`)}
-                </ToggleGroupItem>
-              ))}
-          </ToggleGroup>
-          {searchOpen ? (
-            <label className="bg-muted text-muted-foreground flex h-8 shrink-0 items-center gap-1.5 rounded-lg ps-2.5 pe-1 max-md:hidden">
-              <Search aria-hidden className="size-4 shrink-0" />
-              <input
-                aria-label={t("toolbar.search")}
-                className="text-foreground w-36 min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                onBlur={() => {
-                  if (!query) setSearchOpen(false);
-                }}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    setQuery("");
-                    setSearchOpen(false);
-                  }
-                }}
-                placeholder={t("toolbar.search")}
-                ref={searchRef}
-                value={query}
-              />
-              {query ? (
-                <button
-                  aria-label={t("toolbar.clearSearch")}
-                  className="hit-area hover:text-foreground rounded-sm p-1"
-                  onClick={() => {
-                    setQuery("");
-                    searchRef.current?.focus();
-                  }}
-                  type="button"
-                >
-                  <X aria-hidden className="size-3.5" />
-                </button>
+      {embed ? null : (
+        <PageHeader
+          title={t("Metadata.title")}
+          actions={
+            <>
+              {!state.viewAs && currentUserId ? (
+                <CalendarCopyFreeTimes
+                  timeZone={timeZone}
+                  viewerId={currentUserId}
+                />
               ) : null}
-            </label>
-          ) : (
-            <Button
-              aria-label={t("toolbar.search")}
-              className="max-md:hidden"
-              onClick={openSearch}
-              size="icon"
-              variant="ghost"
-            >
-              <Search aria-hidden className="size-4" />
-            </Button>
-          )}
-          {!embed ? (
+              <Button
+                className="max-md:hidden"
+                data-testid="calendar-new-event"
+                onClick={(event) =>
+                  openForm(null, null, false, event.currentTarget)
+                }
+                size="sm"
+              >
+                {t("toolbar.newEvent")}
+              </Button>
+            </>
+          }
+          search={
+            <PageSearchField
+              inHeader
+              clearLabel={t("toolbar.clearSearch")}
+              loading={searching}
+              onValueChange={setQuery}
+              placeholder={t("toolbar.search")}
+              value={query}
+            />
+          }
+          tabs={
+            <CalendarViewTabs
+              data-testid="calendar-views"
+              onViewChange={setView}
+              view={view}
+            />
+          }
+          filters={
+            <>
+              <CalendarHeading {...heading} className="text-sm" />
+              {dateNav}
+            </>
+          }
+          views={
             <CalendarShow
               agenda={view === "agenda"}
               availableTypes={availableTypes}
@@ -1473,22 +1599,101 @@ function WorkspaceCalendarView({
                   : undefined
               }
             />
-          ) : null}
-          {embed !== "social" ? (
-            <Button
-              aria-label={t("toolbar.newEvent")}
-              className="rounded-full max-md:hidden"
-              data-testid="calendar-new-event"
-              onClick={(event) =>
-                openForm(null, null, false, event.currentTarget)
-              }
-              size="icon"
-              variant="default"
-            >
-              <Plus aria-hidden className="size-4" />
-            </Button>
-          ) : null}
-        </div>
+          }
+        />
+      )}
+
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {embed ? (
+          // Narrower than the full row (tablet, or desktop beside the sidebar):
+          // the title takes its own line instead of being cut by the controls.
+          <div className="@container/calendar-toolbar flex min-h-13 shrink-0 items-center gap-2 px-3 py-1 md:flex-wrap md:px-4">
+            <CalendarHeading
+              {...heading}
+              className={cn(
+                "text-lg md:@max-3xl/calendar-toolbar:basis-full",
+                spansYears && "max-md:text-base",
+              )}
+            />
+            <div aria-hidden className="min-w-2 flex-1" />
+            {dateNav}
+            <CalendarViewTabs
+              className="max-md:hidden"
+              data-testid="calendar-views"
+              onViewChange={setView}
+              view={view}
+              views={views}
+            />
+            {pageQuery !== undefined ? null : searchOpen ? (
+              <label className="bg-muted text-muted-foreground focus-within:ring-ring flex h-8 shrink-0 items-center gap-1.5 rounded-lg ps-2.5 pe-1 focus-within:ring-2 max-md:hidden">
+                {searching ? (
+                  <Loader2
+                    aria-hidden
+                    className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                    data-testid="calendar-search-loading"
+                  />
+                ) : (
+                  <Search aria-hidden className="size-4 shrink-0" />
+                )}
+                <input
+                  aria-busy={searching}
+                  aria-label={t("toolbar.search")}
+                  className="text-foreground w-36 min-w-0 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
+                  onBlur={() => {
+                    if (!query) setSearchOpen(false);
+                  }}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setQuery("");
+                      setSearchOpen(false);
+                    }
+                  }}
+                  placeholder={t("toolbar.search")}
+                  ref={searchRef}
+                  value={query}
+                />
+                {query ? (
+                  <button
+                    aria-label={t("toolbar.clearSearch")}
+                    className="hit-area hover:text-foreground rounded-sm p-1"
+                    onClick={() => {
+                      setQuery("");
+                      searchRef.current?.focus();
+                    }}
+                    type="button"
+                  >
+                    <X aria-hidden className="size-3.5" />
+                  </button>
+                ) : null}
+              </label>
+            ) : (
+              <Button
+                aria-label={t("toolbar.search")}
+                className="max-md:hidden"
+                onClick={openSearch}
+                size="icon"
+                variant="ghost"
+              >
+                <Search aria-hidden className="size-4" />
+              </Button>
+            )}
+            {embed !== "social" ? (
+              <Button
+                aria-label={t("toolbar.newEvent")}
+                className="rounded-full max-md:hidden"
+                data-testid="calendar-new-event"
+                onClick={(event) =>
+                  openForm(null, null, false, event.currentTarget)
+                }
+                size="icon"
+                variant="default"
+              >
+                <Plus aria-hidden className="size-4" />
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {embed !== "social" && !panelNode ? (
           <Button
             aria-label={t("toolbar.newEvent")}
@@ -1501,32 +1706,17 @@ function WorkspaceCalendarView({
             <Plus aria-hidden className="size-6" />
           </Button>
         ) : null}
-        <div className="px-2 pb-2 md:hidden">
-          <ToggleGroup
-            aria-label={t("view.label")}
-            className="w-full"
-            onValueChange={(value) => {
-              const next = CALENDAR_VIEWS.find(
-                (candidate) => candidate === value,
-              );
-              if (next) setView(next);
-            }}
-            type="single"
-            value={view}
-          >
-            {CALENDAR_VIEWS.filter(
-              (candidate) => embed !== "social" || candidate !== "team",
-            ).map((candidate) => (
-              <ToggleGroupItem
-                className="flex-1"
-                key={candidate}
-                value={candidate}
-              >
-                {t(`view.${candidate}`)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
+        {embed ? (
+          <div className="px-2 pb-2 md:hidden">
+            <CalendarViewTabs
+              className="w-full"
+              itemClassName="flex-1"
+              onViewChange={setView}
+              view={view}
+              views={views}
+            />
+          </div>
+        ) : null}
         {embed === "social" ? (
           <div className="px-3 pb-2 md:px-4">
             <SocialStatusSummary
@@ -1538,13 +1728,27 @@ function WorkspaceCalendarView({
             />
           </div>
         ) : null}
-        <div className="border-border relative flex min-h-0 flex-1 flex-col border-t">
+        <div
+          className={cn(
+            "border-border relative flex min-h-0 flex-1 flex-col",
+            embed ? "border-t" : "overflow-hidden rounded-xl border",
+          )}
+        >
           {!online ? (
             <p
               className="bg-muted text-muted-foreground px-4 py-1.5 text-center text-xs"
               role="status"
             >
               {t("offline")}
+            </p>
+          ) : null}
+          {missingMeetingsLine ? (
+            <p
+              className="bg-muted text-muted-foreground px-4 py-1.5 text-center text-xs"
+              data-testid="calendar-missing-meetings"
+              role="status"
+            >
+              {missingMeetingsLine}
             </p>
           ) : null}
           {gridEmpty ? (
@@ -1556,7 +1760,11 @@ function WorkspaceCalendarView({
             </div>
           ) : null}
           <div
-            className="calendar-in flex min-h-0 flex-1 flex-col"
+            className={cn(
+              "calendar-in relative flex min-h-0 flex-1 flex-col",
+              searchResultsClass(searching || loadingRange),
+            )}
+            aria-busy={searching || loadingRange}
             key={view}
             onWheel={(event) => {
               // A sideways two-finger swipe turns the page; vertical scroll is left alone.
@@ -1588,6 +1796,7 @@ function WorkspaceCalendarView({
                 : null;
             }}
           >
+            <SearchResultsLoadingBar loading={searching || loadingRange} />
             {viewNode}
           </div>
           {helpOpen ? <CalendarKeysHelp /> : null}
@@ -1603,7 +1812,11 @@ function WorkspaceCalendarView({
         >
           <PopoverAnchor
             virtualRef={
-              anchor as React.RefObject<{ getBoundingClientRect(): DOMRect }>
+              linked?.type === "entry"
+                ? { current: linkedEntryAnchor(linked.id) }
+                : (anchor as React.RefObject<{
+                    getBoundingClientRect(): DOMRect;
+                  }>)
             }
           />
           <PopoverContent
@@ -1612,23 +1825,30 @@ function WorkspaceCalendarView({
             className="calendar-popover max-h-[min(640px,calc(100dvh-32px))] w-80 overflow-y-auto p-0"
             collisionPadding={16}
             onCloseAutoFocus={(event) => {
-              // Back to the block it described, not the top of the page.
+              // Back to the block it described, not the top of the page; to
+              // the Calendar's heading when that block is not shown.
               event.preventDefault();
               const id = lastEntryId.current;
-              if (id)
-                document
-                  .querySelector<HTMLElement>(
+              const block = id
+                ? root.current?.querySelector<HTMLElement>(
                     `[data-entry-id="${CSS.escape(id)}"]`,
                   )
-                  ?.focus();
+                : null;
+              (
+                block ??
+                root.current?.querySelector<HTMLElement>(
+                  "[data-calendar-heading]",
+                )
+              )?.focus();
             }}
             onInteractOutside={(event) => {
               if (panel?.type === "form" && formDirty.current)
                 event.preventDefault();
             }}
             onOpenAutoFocus={(event) => {
-              // A title field takes focus itself; a details card does not need a ring.
-              if (panel?.type !== "form") event.preventDefault();
+              // A title field takes focus itself; a details card does not need a
+              // ring, unless a link opened it and focus has nowhere else to be.
+              if (panel?.type !== "form" && !linked) event.preventDefault();
             }}
             side="right"
             sideOffset={10}
@@ -1639,8 +1859,9 @@ function WorkspaceCalendarView({
       ) : null}
       {isMobile ? (
         <Sheet
+          key={sheet.openings}
           onOpenChange={(open) => (open ? undefined : setPanel(null))}
-          open={panelNode !== null}
+          open={sheetOpen}
         >
           <SheetContent
             className="max-h-[72dvh] overflow-y-auto rounded-t-xl p-0"
@@ -1711,4 +1932,15 @@ function WorkspaceCalendarView({
       ) : null}
     </div>
   );
+}
+
+/** The block a linked entry shows as, once drawn; the middle of the screen until then. */
+function linkedEntryAnchor(id: string) {
+  return {
+    getBoundingClientRect: () =>
+      document
+        .querySelector(`[data-entry-id="${CSS.escape(id)}"]`)
+        ?.getBoundingClientRect() ??
+      new DOMRect(window.innerWidth / 2 - 1, window.innerHeight / 3, 2, 2),
+  };
 }

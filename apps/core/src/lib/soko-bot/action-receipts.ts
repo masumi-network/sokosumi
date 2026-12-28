@@ -1,15 +1,8 @@
 import { createHash } from "node:crypto";
-
 import type { Prisma } from "@sokosumi/database";
 import { z } from "zod";
+import { requireWrittenRow } from "@/helpers/prisma";
 import { enqueueSokoBotEffect } from "@/services/soko-bot-effect-outbox.service";
-
-export {
-  ACTION_CAPABILITIES,
-  ACTION_RECEIPT_CAPABILITIES,
-  EXTERNAL_EFFECT_CAPABILITIES,
-  isExternalEffectToolCall,
-} from "./tool-effects";
 
 /** A Google campaign id: digits only. */
 const adCampaignIdSchema = z.string().regex(/^\d{1,20}$/);
@@ -128,40 +121,47 @@ export async function commitActionReceipt(
     claimId?: string | null;
     observedVersion?: string;
     disposition?: "APPLIED" | "ALREADY_SATISFIED";
-    result: Prisma.InputJsonValue;
+    result: Prisma.InputJsonValue | typeof Prisma.JsonNull;
   },
 ) {
-  const receipt = await tx.sokoBotToolCall.update({
-    where: {
-      turnId_toolCallId: { turnId: input.turnId, toolCallId: input.toolCallId },
-      status: "PENDING",
-    },
-    data: {
-      status: "COMPLETED",
-      disposition: input.disposition ?? "APPLIED",
-      verification: "LOCAL_TRANSACTION",
-      actorBotId: input.actorBotId,
-      targetId: input.targetId,
-      ...(input.effectEventId !== undefined && {
-        effectEventId: input.effectEventId,
-      }),
-      ...(input.observedVersion !== undefined && {
-        observedVersion: input.observedVersion,
-      }),
-      committedAt: new Date(),
-      result: input.result,
-    },
-  });
-  if (input.claimId) {
-    await tx.sokoBotTaskActionClaim.update({
+  const receipt = requireWrittenRow(
+    await tx.sokoBotToolCall.update({
       where: {
-        id: input.claimId,
-        handlerBotId: input.actorBotId,
-        turnId: input.turnId,
-        receiptId: null,
+        turnId_toolCallId: {
+          turnId: input.turnId,
+          toolCallId: input.toolCallId,
+        },
+        status: "PENDING",
       },
-      data: { receiptId: receipt.id },
-    });
+      data: {
+        status: "COMPLETED",
+        disposition: input.disposition ?? "APPLIED",
+        verification: "LOCAL_TRANSACTION",
+        actorBotId: input.actorBotId,
+        targetId: input.targetId,
+        ...(input.effectEventId !== undefined && {
+          effectEventId: input.effectEventId,
+        }),
+        ...(input.observedVersion !== undefined && {
+          observedVersion: input.observedVersion,
+        }),
+        committedAt: new Date(),
+        result: input.result,
+      },
+    }),
+  );
+  if (input.claimId) {
+    requireWrittenRow(
+      await tx.sokoBotTaskActionClaim.update({
+        where: {
+          id: input.claimId,
+          handlerBotId: input.actorBotId,
+          turnId: input.turnId,
+          receiptId: null,
+        },
+        data: { receiptId: receipt.id },
+      }),
+    );
   }
   const turn = await tx.sokoBotTurn.findUnique({
     where: { id: input.turnId },
@@ -178,15 +178,17 @@ export async function commitActionReceipt(
       ? intent.targetIds.filter((id): id is string => typeof id === "string")
       : [];
     if (!targets.includes(input.targetId)) {
-      await tx.sokoBotIntent.update({
-        where: {
-          id: turn.intentId,
-          ...(turn.intentRevision !== null && {
-            revision: turn.intentRevision,
-          }),
-        },
-        data: { targetIds: [...targets, input.targetId] },
-      });
+      requireWrittenRow(
+        await tx.sokoBotIntent.update({
+          where: {
+            id: turn.intentId,
+            ...(turn.intentRevision !== null && {
+              revision: turn.intentRevision,
+            }),
+          },
+          data: { targetIds: [...targets, input.targetId] },
+        }),
+      );
     }
   }
   if (
@@ -213,6 +215,7 @@ export async function commitActionReceipt(
 export const STUDIO_JOB_CAPABILITIES: ReadonlySet<string> = new Set([
   "generate_image",
   "generate_video",
+  "generate_edited_video",
   "generate_talking_video",
 ]);
 
@@ -241,6 +244,12 @@ export function externalActionReceipt(capability: string, result: unknown) {
       })
       .safeParse(result);
     if (acknowledged.success) targetId = acknowledged.data.resultingEntityId;
+  } else if (capability === "call_x402_resource") {
+    // A paid (or reused) x402 call is its Job; a refusal throws instead.
+    const acknowledged = z
+      .object({ jobId: z.string().min(1).max(2048) })
+      .safeParse(result);
+    if (acknowledged.success) targetId = acknowledged.data.jobId;
   } else if (capability === "publish_social_post") {
     const acknowledged = z
       .object({

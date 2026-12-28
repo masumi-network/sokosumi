@@ -21,7 +21,7 @@ import {
   emitCoreWarning,
   logCoreWarning,
 } from "@/lib/evlog";
-import { networkKey } from "@/lib/network";
+import { networkCursorKey } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getEnvSecrets, redactSecrets } from "@/lib/secret-redaction";
 
@@ -425,7 +425,12 @@ async function upsertRegistryAgent(
           ...registryFields,
           tags: { connect: tagReferences },
           riskClassification: RiskClassification.MINIMAL,
-          isShown: getEnv().SHOW_AGENTS_BY_DEFAULT,
+          // Preprod lists every new agent so testers can hire it; Mainnet
+          // waits for an admin unless SHOW_AGENTS_BY_DEFAULT is on. This
+          // default applies only on insert: a re-sync keeps an admin's choice,
+          // but the exposure guard below still hides a moved endpoint.
+          isShown:
+            scope.network === "preprod" || getEnv().SHOW_AGENTS_BY_DEFAULT,
           pricing: {
             create: {
               pricingType: pricing.pricingType,
@@ -739,7 +744,7 @@ async function syncRegistryAgents(
 ): Promise<void> {
   requireSameMasumiNetwork(scope, registry);
   const run: RegistrySyncRun = {
-    metadataKey: networkKey(scope.network, metadataKey),
+    metadataKey: networkCursorKey(scope.network, metadataKey),
     cursorReset: false,
     batches: 0,
     processed: 0,

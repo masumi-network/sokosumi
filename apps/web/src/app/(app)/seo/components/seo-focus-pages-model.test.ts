@@ -3,6 +3,7 @@ import {
   seoDefaultFocusPageIds,
   seoFocusPlan,
   seoFocusSite,
+  seoPagesByHost,
   seoSelectedFocusPageIds,
   seoSendsFocusPages,
   seoToggleFocusPage,
@@ -101,5 +102,32 @@ describe("SEO focus pages", () => {
     expect(seoSendsFocusPages(workspace, ["pricing"])).toBe(false);
     workspace.scope.pageIds = [home, "pricing", "blog"];
     expect(seoSendsFocusPages(workspace, ["pricing"])).toBe(true);
+  });
+
+  it("groups apex and www. pages under one site host and keeps single-audit mode", () => {
+    const workspace = seoTestWorkspace();
+    const [home] = workspace.pages;
+    workspace.pages = [
+      {
+        ...home,
+        id: "apex",
+        url: "https://example.com/",
+        createdAt: new Date("2026-01-01T12:00:00Z"),
+      },
+      {
+        ...home,
+        id: "www",
+        url: "https://www.example.com/features",
+        createdAt: new Date("2026-01-02T12:00:00Z"),
+      },
+    ];
+    workspace.scope.pageIds = ["apex", "www"];
+    expect(
+      seoPagesByHost(workspace).map((group) => [
+        group.host,
+        group.pages.map((p) => p.id),
+      ]),
+    ).toEqual([["example.com", ["apex", "www"]]]);
+    expect(seoSendsFocusPages(workspace, ["apex"])).toBe(false);
   });
 });

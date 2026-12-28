@@ -1,3 +1,4 @@
+import type { SokosumiNetwork } from "@sokosumi/core-client";
 import type { useTranslations } from "next-intl";
 
 import type { ActionResultDto } from "@/lib/actions/action-result";
@@ -5,7 +6,9 @@ import type { authClient } from "@/lib/auth/auth.client";
 
 export type ApiKeyRecord = NonNullable<
   Awaited<ReturnType<typeof authClient.apiKey.list>>["data"]
->["apiKeys"][number];
+>["apiKeys"][number] & {
+  network?: SokosumiNetwork;
+};
 
 export interface CreateApiKeyRequest {
   name: string;
@@ -73,6 +76,7 @@ export interface CreateApiKeyDialogProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: (result: CreateApiKeyResult) => void;
   createApiKey: (data: CreateApiKeyRequest) => Promise<CreateApiKeyResult>;
+  targetNetwork?: SokosumiNetwork;
 }
 
 export interface DeleteApiKeyDialogProps {

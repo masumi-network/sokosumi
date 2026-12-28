@@ -69,6 +69,43 @@ describe("useProjectBrandAutoSetup", () => {
     expect(attempted.current).toBe(true);
   });
 
+  it("resumes a wizard handoff when the project brand storage version advances", () => {
+    const pending = {
+      attemptId: "att-1",
+      jobId: "job-1",
+      jobToken: "tok-1",
+      url: "https://example.com",
+    };
+    const resume = vi.fn();
+    const generate = vi.fn();
+    const attempted = { current: false };
+
+    const { rerender } = renderHook(
+      ({ storageVersion }) =>
+        useProjectBrandAutoSetup({
+          autoStart: false,
+          backgroundGenerationAttempted: attempted,
+          designMd: null,
+          generate,
+          isRunning: false,
+          projectId: "proj-1",
+          resume,
+          storageVersion,
+          viewerId: "user-1",
+          websiteUrl: pending.url,
+        }),
+      { initialProps: { storageVersion: 0 } },
+    );
+
+    vi.mocked(readPendingProjectBrandJob).mockReturnValue(pending);
+    rerender({ storageVersion: 0 });
+    expect(resume).not.toHaveBeenCalled();
+
+    rerender({ storageVersion: 1 });
+    expect(resume).toHaveBeenCalledExactlyOnceWith(pending);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("auto-starts generation once when no designMd, pending job, or matching failure exists", () => {
     const resume = vi.fn();
     const generate = vi.fn();

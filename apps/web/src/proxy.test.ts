@@ -399,6 +399,37 @@ describe("proxy", () => {
     expect(response?.headers.get("location")).toBeNull();
   });
 
+  it("keeps serving the maintenance page during maintenance", async () => {
+    const { NextRequest } = await import("next/server");
+    const { proxy } = await import("./proxy");
+    getEnvSecretsMock.mockReturnValue({
+      MAINTENANCE_MODE: true,
+      NETWORK: "Mainnet",
+      VERCEL_GIT_COMMIT_REF: "main",
+      VERCEL_ENV: "production",
+      VERCEL_URL: "https://app.example.com",
+    });
+
+    const response = await proxy(
+      new NextRequest("https://app.example.com/maintenance"),
+    );
+
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get("location")).toBeNull();
+  });
+
+  it("sends a reload of the maintenance page back to the app once maintenance ends", async () => {
+    const { NextRequest } = await import("next/server");
+    const { proxy } = await import("./proxy");
+
+    const response = await proxy(
+      new NextRequest("https://app.example.com/maintenance"),
+    );
+
+    expect(response?.status).toBe(307);
+    expect(response?.headers.get("location")).toBe("https://app.example.com/");
+  });
+
   it("edge-redirects anonymous Welcome with leftover query to /signin preserving returnUrl", async () => {
     const { NextRequest } = await import("next/server");
     const { proxy } = await import("./proxy");

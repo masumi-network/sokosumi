@@ -15,7 +15,7 @@ const connectProjectRoute = createRoute({
   request: {
     ...connectConfig.request,
     params: cmoProjectParamsSchema.extend({
-      provider: z.enum(["google_ads", "meta_ads"]),
+      provider: z.enum(["meta_ads"]),
     }),
   },
 });

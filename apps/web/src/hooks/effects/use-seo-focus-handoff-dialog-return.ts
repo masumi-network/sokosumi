@@ -18,9 +18,11 @@ export function useSeoFocusHandoffDialogReturn(
     const closed = wasOpen.current && !dialogOpen;
     wasOpen.current = dialogOpen;
     if (!closed || !handoff.current) return;
-    const control = box.current?.querySelector<HTMLElement>("button");
+    const control = box.current?.querySelector<HTMLElement>(
+      "button:not(:disabled)",
+    );
     if (!control || document.activeElement !== document.body) return;
     handoff.current = false;
     control.focus({ preventScroll: true });
-  }, [dialogOpen]);
+  }, [dialogOpen, box, handoff]);
 }

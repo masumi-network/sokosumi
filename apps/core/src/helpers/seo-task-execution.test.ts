@@ -27,4 +27,12 @@ describe("seoAuditTextUnchanged", () => {
       ),
     ).toBe(false);
   });
+
+  it("reads a page_check description stripped of its seo_job packet as unchanged", () => {
+    const pageCheck =
+      'SEO page check of 1 selected page:\n\nseo_job: {"version":1,"kind":"page_check"}';
+    expect(
+      seoAuditTextUnchanged(pageCheck, "SEO page check of 1 selected page:"),
+    ).toBe(true);
+  });
 });

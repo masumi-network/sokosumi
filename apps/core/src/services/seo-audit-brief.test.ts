@@ -321,3 +321,77 @@ it("raises a measured organic goal decline over routine pages with a Search Cons
     ).map((p) => p.pageId),
   ).toEqual([priceId, supportId]);
 });
+
+it("shares the selected page's secondary goal without any private notes", () => {
+  const setupGoal = {
+    pageId: priceId,
+    expectedRevision: 1,
+    action: "buy",
+    secondaryAction: "newsletter",
+  };
+  const request = requestSeoAnalysisSchema.parse({
+    ...input,
+    setupGoal,
+    sharedBrief: { revision: 1, pageIds: [priceId] },
+  });
+  expect(request.setupGoal).toEqual(setupGoal);
+  const saved = saveSeoAuditBriefRequestSchema.parse({
+    ...brief,
+    expectedRevision: 1,
+    pages: brief.pages.map((page) => ({
+      ...page,
+      secondaryAction: "newsletter",
+    })),
+  });
+  const context = publicPageGoals(saved, scope, [priceId]);
+  const packet = seoTaskPacket(
+    request,
+    scope.map((p) => p.url),
+    "one",
+    context,
+  );
+  expect(packet).toMatchObject({
+    version: 2,
+    context: {
+      pages: [
+        {
+          url: scope[0].url,
+          role: "pricing",
+          action: "buy",
+          secondaryAction: "newsletter",
+        },
+      ],
+    },
+  });
+  expect(JSON.stringify(packet)).not.toContain("private");
+});
+
+it.each([
+  [null, "newsletter"],
+  ["none", "newsletter"],
+  ["buy", "buy"],
+  ["buy", "none"],
+  ["buy", "private notes"],
+])(
+  "rejects incompatible goals %s and %s in both entry points",
+  (action, secondaryAction) => {
+    expect(
+      requestSeoAnalysisSchema.safeParse({
+        ...input,
+        setupGoal: {
+          pageId: priceId,
+          expectedRevision: 1,
+          action,
+          secondaryAction,
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      saveSeoAuditBriefRequestSchema.safeParse({
+        ...brief,
+        expectedRevision: 1,
+        pages: [{ ...brief.pages[0], action, secondaryAction }],
+      }).success,
+    ).toBe(false);
+  },
+);

@@ -3,18 +3,17 @@ import type {
   ProjectSeoActionTask,
   ProjectSeoObservation,
 } from "@sokosumi/database";
-import {
-  CORE_API_ERROR_KINDS,
-  seasonalUpdateHasPassed,
-  seoTaskDescription,
-} from "@sokosumi/utils";
+import { CORE_API_ERROR_KINDS, seoTaskDescription } from "@sokosumi/utils";
 import { badRequest, conflict, notFound } from "@/helpers/error";
 import {
   publicDecisionAction,
   readPublicSeoDecisions,
 } from "@/helpers/project-seo-decisions";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
-import { seasonalPayloadActions } from "@/helpers/project-seo-seasonal";
+import {
+  seasonalIdeaHasPassed,
+  seasonalPayloadActions,
+} from "@/helpers/project-seo-seasonal";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
   type SeoAnalysisBatch,
@@ -31,6 +30,8 @@ import {
 } from "@/lib/seo/analysis-price";
 import { fullAuditBillingContext } from "@/lib/seo/audit-settlement";
 import { seoVisibilityFor } from "@/lib/seo/data-visibility";
+import { planExperiment } from "@/lib/seo/experiment";
+import type { SeoMonitorPlan } from "@/lib/seo/monitor-plan";
 import { searchOpportunities } from "@/lib/seo/search-opportunities";
 import { seoTaskName, seoTaskSummary } from "@/lib/seo/seo-task-summary";
 import type {
@@ -38,13 +39,15 @@ import type {
   SeoActor,
 } from "@/schemas/project-seo.schema";
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
-import type { SeoLightAuditPrice } from "@/schemas/seo-audit-price.schema";
+import { listTrackedCompetitors } from "./competitors.service";
 import { requestProjectSeoAnalysisBatch } from "./project-seo-analysis-batch";
 import { requireSeoDispatchSlot } from "./project-seo-analysis-concurrency";
 import {
   seoTaskPacket,
   validateSeoAnalysis,
 } from "./project-seo-analysis-request";
+import { resolveGoogleIndexAction } from "./project-seo-index-action";
+import { GOOGLE_INDEX_ACTION } from "./project-seo-index-projection";
 import {
   type PlannedSeoMonitorRun,
   requirePlannedSeoMonitorRun,
@@ -65,10 +68,19 @@ import {
 import { requireLockedOpenProject } from "./project-social-connections.service";
 import { pinSeoAuditBrief } from "./seo-audit-brief-dispatch";
 import {
+  type AuditGoogleAnalyticsProof,
+  verifyRequestedAnalytics,
+} from "./seo-audit-google-analytics";
+import {
   type AuditSearchConsoleProof,
   assertAuditSearchConsoleCurrent,
   checkAuditSearchConsole,
 } from "./seo-audit-search-console";
+import { findDerivedOpportunity } from "./seo-derived-reads";
+import {
+  resolveSiteIndexAction,
+  sameSiteIndexLink,
+} from "./seo-site-search-console";
 import { createTaskForActor } from "./task-domain.service";
 
 async function requireSeoTaskProject(
@@ -165,6 +177,7 @@ async function prepareSeoAnalysis(
       userId: actor.userId,
       organizationId: actor.organizationId,
       projectId,
+      sokoBotId: actor.sokoBotId,
     },
     seoAnalysisAdmissionCredits(input, pageUrls.length),
   );
@@ -222,9 +235,15 @@ export async function requestProjectSeoAnalysis(
     ready.pages,
     input.searchConsolePropertyId,
   );
+  const analyticsAccess = await verifyRequestedAnalytics(
+    actor,
+    input.analyticsPropertyId,
+    input.requireAnalytics,
+  );
   return serializableTransaction(
     (tx) =>
       requestProjectSeoAnalysisInTransaction(actor, input, tx, hooks, {
+        analyticsAccess,
         searchConsoleAccess: {
           ...proof,
           ...(input.includePageDiscovery && { includePageDiscovery: true }),
@@ -245,18 +264,19 @@ export async function requestProjectSeoAnalysisInTransaction(
   hooks: SeoMutationHooks = {},
   options: {
     searchConsoleAccess?: AuditSearchConsoleProof | null;
+    /** Optional GA4 grant. Absent means the audit reads no Google Analytics. */
+    analyticsAccess?: AuditGoogleAnalyticsProof;
     pages?: AuditPage[];
     frozenScopeVersion?: number;
-    requireScheduledExecutor?: boolean;
+    monitor?: SeoMonitorPlan;
     plannedMonitorRun?: PlannedSeoMonitorRun;
-    lightAuditPrice?: SeoLightAuditPrice;
     batch?: SeoAnalysisBatch;
     /** Pages a sibling audit of the batch reads. */
     excludePageUrls?: string[];
   } = {},
 ) {
-  const { frozenScopeVersion, requireScheduledExecutor, plannedMonitorRun } =
-    options;
+  const { frozenScopeVersion, monitor, plannedMonitorRun } = options;
+  const requireScheduledExecutor = monitor !== undefined;
   const prepared = await prepareSeoAnalysis(
     actor,
     requestInput,
@@ -330,14 +350,29 @@ export async function requestProjectSeoAnalysisInTransaction(
           input.setupGoal,
         )
       : undefined;
-  const packet = seoTaskPacket(
+  const seedCompetitors =
+    input.kind === "audit_full" && projectId
+      ? (await listTrackedCompetitors(projectId, tx)).flatMap((row) =>
+          row.websiteUrl ? [row.websiteUrl] : [],
+        )
+      : [];
+  const originalPacket = seoTaskPacket(
     input,
     pageUrls,
     analysis.id,
     context,
-    options.lightAuditPrice,
+    monitor,
     options.excludePageUrls,
+    seedCompetitors,
   );
+  const experiment =
+    humanOneOff &&
+    !options.batch &&
+    input.kind === "audit_full" &&
+    input.fullAuditPrice?.kind === "cost_plus"
+      ? await planExperiment(tx, actor.workspaceId, analysis.id, originalPacket)
+      : undefined;
+  const packet = experiment?.packet ?? originalPacket;
   const task = await createTaskForActor(
     {
       actor: actor.sokoBotId
@@ -365,9 +400,14 @@ export async function requestProjectSeoAnalysisInTransaction(
   );
   const request: Prisma.InputJsonObject = {
     ...packet,
+    ...(experiment && { experimentAssignment: experiment.assignment }),
     ...(access !== undefined && {
       searchConsoleAccess: access && { ...access },
     }),
+    ...(access &&
+      options.analyticsAccess && {
+        analyticsAccess: { ...options.analyticsAccess },
+      }),
     ...((input.fullAuditPrice || input.lightAudit) && {
       fullAuditBillingContext: fullAuditBillingContext(task),
     }),
@@ -405,7 +445,10 @@ async function canReadSeoMetricsSource(
 
 /**
  * A Task source is a public report action, or an opportunity recomputed from a
- * stored Search Console observation the actor may read. Client text is never used.
+ * stored Search Console observation the actor may read, or a Google indexing fix
+ * from the private result of the audit the actor reads, or the site index Action from
+ * the private Search Console sections of the audit the actor reads. In an organization
+ * Workspace those are any member's rows of the report (ADR 0095). Client text is never used.
  */
 export async function resolveSeoActionSource(
   tx: Prisma.TransactionClient,
@@ -457,6 +500,30 @@ export async function resolveSeoActionSource(
         seasonalIdea: seasonal.idea,
         decision: undefined,
       };
+    const indexAction =
+      !strategy && !seasonal && input.actionId.startsWith(GOOGLE_INDEX_ACTION)
+        ? await resolveGoogleIndexAction(tx, actor, observation, input.actionId)
+        : null;
+    if (indexAction)
+      return {
+        observation,
+        action: indexAction.action,
+        evidence: indexAction.action.evidence,
+        decision: undefined,
+        googleIndex: indexAction.inspectedUrl,
+      };
+    const siteIndex =
+      !strategy && !seasonal && !indexAction
+        ? await resolveSiteIndexAction(tx, actor, observation, input.actionId)
+        : null;
+    if (siteIndex)
+      return {
+        observation,
+        action: siteIndex.action,
+        evidence: siteIndex.action.evidence,
+        decision: undefined,
+        siteIndex: siteIndex.property,
+      };
     if (!strategy) throw notFound("SEO recommendation not found");
     return {
       observation,
@@ -473,18 +540,28 @@ export async function resolveSeoActionSource(
   const parsed = nativeSeoMetricsSchema.safeParse(observation.payload);
   if (!parsed.success || parsed.data.provider !== "search_console")
     throw badRequest("The source observation has no Search Console rows");
-  const action = searchOpportunities({
-    propertyId: parsed.data.propertyId,
-    from: parsed.data.from,
-    to: parsed.data.to,
-    rows: parsed.data.queries?.rows ?? [],
-  }).find((row) => row.id === input.actionId);
+  const derived = await findDerivedOpportunity(
+    tx,
+    observation.id,
+    input.actionId,
+  );
+  const action =
+    derived === null
+      ? // Legacy: syncs from before seo-bot derived Search Console (masumi-network/seo-bot#679). Remove when no shown sync predates it.
+        searchOpportunities({
+          propertyId: parsed.data.propertyId,
+          from: parsed.data.from,
+          to: parsed.data.to,
+          rows: parsed.data.queries?.rows ?? [],
+        }).find((row) => row.id === input.actionId)
+      : derived;
   if (!action) throw notFound("SEO recommendation not found");
   return {
     observation,
     action,
     evidence: action.evidence,
     decision: undefined,
+    aliasIds: derived?.aliasIds,
   };
 }
 
@@ -506,7 +583,15 @@ export async function createProjectSeoActionTask(
       if (
         link.idempotencyKey === input.idempotencyKey &&
         (link.observationId !== input.observationId ||
-          link.actionId !== input.actionId)
+          (link.actionId !== input.actionId &&
+            // A request by a folded variant's id is stored under seo-bot's opportunity id.
+            (
+              await findDerivedOpportunity(
+                tx,
+                input.observationId,
+                input.actionId,
+              )
+            )?.id !== link.actionId))
       )
         throw conflict(
           "This action key was already used for another recommendation",
@@ -545,15 +630,27 @@ export async function createProjectSeoActionTask(
       decision,
       seasonalIdea,
       rankMarket,
+      googleIndex,
+      siteIndex,
+      aliasIds,
     } = await resolveSeoActionSource(tx, actor, input);
     // Stable opportunity IDs refer to the same work across later audits and Search Console syncs.
-    const sameOpportunity = evidence.length
-      ? await tx.projectSeoActionTask.findFirst({
-          where: { ...seoOwnerWhere(actor), actionId: action.id },
-        })
-      : null;
+    // seo-bot folds query variants into one opportunity: a Task linked by any of their ids covers it.
+    // seo-bot's opportunity ids are stable even without evidence lines.
+    const sameOpportunity = siteIndex
+      ? await sameSiteIndexLink(tx, actor, action.id, siteIndex)
+      : evidence.length || aliasIds
+        ? await tx.projectSeoActionTask.findFirst({
+            where: {
+              ...seoOwnerWhere(actor),
+              actionId: {
+                in: [action.id, ...(aliasIds ?? [])],
+              },
+            },
+          })
+        : null;
     if (sameOpportunity) return existingTask(sameOpportunity);
-    if (rankMarket) {
+    if (rankMarket && "pageUrl" in action) {
       const target = await tx.projectSeoPage.findFirst({
         where: {
           ...seoOwnerWhere(actor),
@@ -591,18 +688,22 @@ export async function createProjectSeoActionTask(
           "The page or its latest audit has changed. Open the current recommendation to create a Task.",
         );
     }
-    if (seasonalIdea && seasonalUpdateHasPassed(seasonalIdea, new Date()))
+    if (seasonalIdea && seasonalIdeaHasPassed(seasonalIdea, new Date()))
       throw conflict(
         "This seasonal window has passed. Run a new audit to find the next opportunity.",
       );
+    const searchBrief =
+      observation.kind === "metrics" && action.id.startsWith("gsc:query:")
+        ? "First verify what the searcher wants and whether the product meets that need. The page below earned impressions. It may not be the best place to answer the query. If the search is unrelated or just points to another site, stop and explain why. Do not add a competitor’s name to the homepage or FAQ to target the query. Only propose a separate comparison or switching guide when it would help buyers and you can cite current evidence. Never invent products, features or prices.\n\n"
+        : "";
     const proposedEdit = action.edit
-      ? `\n\nProposed edit:\n${JSON.stringify(action.edit, null, 2)}`
+      ? `\n\nProposed edit (${action.edit.target}):${action.edit.before ? `\n- Current: ${action.edit.before}` : ""}\n- Suggested: ${action.edit.after}`
       : "";
     // Only a checked draft goes into the Task; a held-back one has no text to use.
     const draft = "bodyDraft" in action ? action.bodyDraft : undefined;
     const proposedOpening =
       draft && "after" in draft
-        ? `\n\nProposed opening text draft:\n${draft.devices.length === 1 ? `This draft is only for the ${draft.devices[0]} page.\n` : ""}${JSON.stringify(draft, null, 2)}\n\nThe SEO bot compared the numbers and names in the draft with the page. This check can miss a false claim. Read the draft before you publish it.`
+        ? `\n\nProposed opening text draft:${draft.devices.length === 1 ? `\nThis draft is only for the ${draft.devices[0]} page.` : ""}${draft.before ? `\n\nCurrent opening:\n${draft.before}` : ""}\n\nSuggested opening:\n${draft.after}\n\nSokosumi SEO compared the numbers and names in the draft with the page. This check can miss a false claim. Read the draft before you publish it.`
         : "";
     const task = await createTaskForActor(
       {
@@ -614,7 +715,7 @@ export async function createProjectSeoActionTask(
         workspaceId: actor.workspaceId,
         projectId: await requireSeoTaskProject(actor, tx),
         name: action.title,
-        description: `Page: ${action.pageUrl}\n\n${action.why}\n\n${decision ? `Alternative: ${decision.alternative}\n\nNext check: ${decision.nextCheck}` : `Expected effect (hypothesis): ${action.expectedEffect}`}${proposedEdit}${proposedOpening}${evidence.length ? `\n\nMeasured evidence:\n${evidence.map((line) => `- ${line}`).join("\n")}` : ""}\n\nSource SEO observation: ${observation.id}\nSource audit Task: ${observation.sourceTaskId ?? "none"}\n\n${!decision && !seasonalIdea && evidence.length ? "Compare a later Search Console period before calling this an improvement." : "Implementation needs a fresh check before it is verified."}`,
+        description: `${searchBrief}${siteIndex ? `Site: ${siteIndex}` : `Page: ${googleIndex ?? ("pageUrl" in action ? action.pageUrl : "")}`}\n\n${action.why}\n\n${decision ? `Alternative: ${decision.alternative}\n\nNext check: ${decision.nextCheck}` : `Expected effect (hypothesis): ${action.expectedEffect}`}${proposedEdit}${proposedOpening}${evidence.length ? `\n\nMeasured evidence:\n${evidence.map((line) => `- ${line}`).join("\n")}` : ""}\n\n${!decision && !seasonalIdea && !googleIndex && !siteIndex && evidence.length ? "Compare a later Search Console period before calling this an improvement." : "Implementation needs a fresh check before it is verified."}`,
         status: "DRAFT",
         visibility: "PUBLIC",
       },

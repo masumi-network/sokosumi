@@ -47,6 +47,11 @@ import {
   assertDataRoomMoveAllowed,
   rebaseDataRooms,
 } from "@/services/data-room-paths.service";
+import {
+  hasDriveFolderRow,
+  moveDriveFolder,
+  recordDriveFolderWriteFailure,
+} from "@/services/drive-folder.service";
 import { rebaseDriveFolderShares } from "@/services/drive-share.service";
 import { reconcileDriveUploadMoves } from "@/services/file-catalog.service";
 
@@ -102,8 +107,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     /**
      * Tell the catalog what moved.
      *
-     * Both branches below mutate Drive objects and neither used to say so,
-     * which left every relocated document indexed under its old pathname.
+     * Both branches below mutate Drive objects, so both must say so, or every
+     * relocated document stays indexed under its old pathname.
      */
     // Resolved once, and deliberately resolved *before* the blob mutation
     // in each branch: resolving it afterwards means a failure here leaves
@@ -226,7 +231,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         throw badRequest("Invalid scope. Must be 'me' or 'org'.");
       }
 
-      if (!(await driveHasAny(oldPrefix))) {
+      // A folder emptied of its files keeps its row, and is listed.
+      if (
+        !(await driveHasAny(oldPrefix)) &&
+        !(await hasDriveFolderRow({
+          scope,
+          ownerId,
+          folderPath: sourceFolderPath,
+        }))
+      ) {
         throw notFound("Source folder not found");
       }
 
@@ -236,12 +249,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           : buildOrganizationDriveFolderPrefix(ownerId, newFolderPath);
 
       if (
-        newPrefix === oldPrefix ||
-        newPrefix.startsWith(`${oldPrefix}`) // oldPrefix already ends with /
+        oldPrefix.startsWith(newPrefix) ||
+        newPrefix.startsWith(oldPrefix) // both prefixes end with /
       ) {
-        throw badRequest("Cannot move a folder into its own descendant");
+        throw badRequest("Cannot move a folder onto an ancestor or descendant");
       }
 
+      // Blob decides, not rows: a room move that failed leaves its rows at
+      // the target, and the retry must still go through.
       if (await driveHasAny(newPrefix)) {
         throw conflict("Target folder already exists");
       }
@@ -294,7 +309,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       // Before the objects: a room on this folder must already name the new
       // path, so what moves into it is written to the private store.
-      await rebaseDataRooms({
+      const undoRooms = await rebaseDataRooms({
+        rowsOnly: allPathnames.length === 0,
+        workspaceId,
         scope,
         ownerId,
         fromFolderPath: sourceFolderPath,
@@ -354,11 +371,29 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       await reconcileMoves(moved, scope);
 
       const failed = outcomes.find((outcome) => outcome.status === "rejected");
-      if (failed) throw failed.reason;
+      if (failed) {
+        // Nothing moved: put the rooms and their rows back on the folder
+        // that still holds every file, so its path stays private.
+        if (moved.length === 0 && undoRooms) {
+          await undoRooms().catch((cause) =>
+            recordDriveFolderWriteFailure(workspaceId, cause),
+          );
+        }
+        throw failed.reason;
+      }
+
+      if (allPathnames.length)
+        await moveDriveFolder({
+          workspaceId,
+          scope,
+          ownerId,
+          fromFolderPath: sourceFolderPath,
+          toFolderPath: newFolderPath,
+        }).catch((cause) => recordDriveFolderWriteFailure(workspaceId, cause));
 
       // A link to this folder, or one inside it, follows it to its new place.
       await rebaseDriveFolderShares({
-        workspaceId: await workspaceIdFor(scope),
+        workspaceId,
         scope,
         ownerId,
         fromFolderPath: sourceFolderPath,

@@ -1,5 +1,6 @@
 import type { SessionUser } from "@sokosumi/utils";
 import { Suspense } from "react";
+import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import { loadSidebarChatList } from "./private-sidebar-cache";
 import Sidebar from "./sidebar";
 import PersonalAssistantNav from "./sidebar/components/personal-assistant-nav";
@@ -10,9 +11,10 @@ import WorkspaceSwitcherMenu from "./workspace-switcher/workspace-switcher-menu.
 interface PrivateCachedAppSidebarProps {
   sessionUser: SessionUser;
   activeOrganizationId: string | null;
-  adminMenuEnabled: boolean;
   newsletterEnabled: boolean;
   companyManage: boolean;
+  omiBetaEnabled?: boolean;
+  mailboxes?: MailboxNavigation;
 }
 
 /**
@@ -26,12 +28,16 @@ export default function PrivateCachedAppSidebar({
   activeOrganizationId,
   newsletterEnabled,
   companyManage,
+  omiBetaEnabled = false,
+  mailboxes,
 }: PrivateCachedAppSidebarProps) {
   return (
     <Sidebar
       workspaceSwitcher={<WorkspaceSwitcherMenu placement="drawer" />}
       newsletterEnabled={newsletterEnabled}
       companyManage={companyManage}
+      omiBetaEnabled={omiBetaEnabled}
+      mailboxes={mailboxes}
       chatList={
         <Suspense
           fallback={

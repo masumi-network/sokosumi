@@ -7,6 +7,7 @@ import { rethrow } from "@/routes/v1/cmo/helpers";
 import { cmoProjectParamsSchema } from "@/schemas/cmo.schema";
 import { cmoSeoSchema } from "@/schemas/cmo-seo.schema";
 import { readCmoSeo } from "@/services/cmo-seo.service";
+import { readCmoSiteBuilder } from "@/services/cmo-seo-builder.service";
 
 const route = createRoute({
   method: "get",
@@ -28,6 +29,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { userId } = requireUserAuthContext(c.var.authContext);
     const { projectId } = c.req.valid("param");
-    return ok(c, await readCmoSeo({ userId, projectId }).catch(rethrow));
+    // Both or neither: the builder is read only for who may read the tab.
+    const [seo, siteBuilder] = await Promise.all([
+      readCmoSeo({ userId, projectId }),
+      readCmoSiteBuilder(projectId),
+    ]).catch(rethrow);
+    return ok(c, { ...seo, siteBuilder });
   });
 }

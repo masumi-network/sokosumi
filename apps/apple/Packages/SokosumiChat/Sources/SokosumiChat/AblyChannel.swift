@@ -1,6 +1,6 @@
 import Foundation
 
-/// Ably channel + event names for chat realtime (SOK-976).
+/// Ably channel + event names for chat realtime.
 ///
 /// Mirrors `@sokosumi/utils` (`ably-channel.ts`, `chat-membership-revoked.ts`,
 /// `chat-rooms-changed.ts`) and web `use-chat-room-realtime`: room fan-out on

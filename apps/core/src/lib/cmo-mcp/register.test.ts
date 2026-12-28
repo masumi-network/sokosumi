@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   apikeyDelete: vi.fn(),
   cmoPaidFor: vi.fn(),
   getCmoCatalog: vi.fn(),
+  mayHireCusoEmail: vi.fn(),
   provisionPendingCmoProject: vi.fn(),
   startCmoPlanCheckout: vi.fn(),
   incrementRedisRateLimit: vi.fn(),
@@ -60,6 +61,7 @@ vi.mock("@/services/cmo-catalog.service", () => ({
   getCmoCatalog: mocks.getCmoCatalog,
 }));
 vi.mock("@/services/cmo-hiring.service", () => ({
+  mayHireCusoEmail: mocks.mayHireCusoEmail,
   provisionPendingCmoProject: mocks.provisionPendingCmoProject,
 }));
 vi.mock("@/services/cmo-checkout.service", () => ({
@@ -92,6 +94,7 @@ describe("Polar-first cuso_register", () => {
     resetCmoMcpRateLimitForTests();
     mocks.isProductionEnvironment.mockReturnValue(false);
     mocks.incrementRedisRateLimit.mockResolvedValue(undefined);
+    mocks.mayHireCusoEmail.mockResolvedValue(true);
     mocks.userFindUnique.mockResolvedValue(null);
     mocks.userCreate.mockResolvedValue({ id: "user-new-1" });
     mocks.memberFindMany.mockResolvedValue([]);
@@ -276,6 +279,34 @@ describe("Polar-first cuso_register", () => {
 
     expect(mocks.userCreate).not.toHaveBeenCalled();
     expect(mocks.provisionPendingCmoProject).not.toHaveBeenCalled();
+    expect(mocks.apikeyCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses emails not on the CMO hire allowlist or VIP waitlist before creating anything", async () => {
+    mocks.mayHireCusoEmail.mockResolvedValueOnce(false);
+
+    await expect(
+      registerCusoForAgent({
+        args: {
+          ownerEmail: "uninvited@stranger.io",
+          websiteUrl: "https://stranger.io",
+        },
+        clientIp: "198.51.100.12",
+        requestUrl: "https://mcp.cmo.xyz/",
+        hostHeader: "mcp.cmo.xyz",
+      }),
+    ).rejects.toMatchObject({
+      name: "CmoMcpRegisterError",
+      code: "invite_required",
+    });
+
+    expect(mocks.mayHireCusoEmail).toHaveBeenCalledWith(
+      "uninvited@stranger.io",
+    );
+    expect(mocks.userFindUnique).not.toHaveBeenCalled();
+    expect(mocks.userCreate).not.toHaveBeenCalled();
+    expect(mocks.provisionPendingCmoProject).not.toHaveBeenCalled();
+    expect(mocks.startCmoPlanCheckout).not.toHaveBeenCalled();
     expect(mocks.apikeyCreate).not.toHaveBeenCalled();
   });
 

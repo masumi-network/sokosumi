@@ -14,12 +14,14 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 
 const m = vi.hoisted(() => ({
   captureException: vi.fn(),
+  requireAdsOwner: vi.fn(),
   createPolarCheckout: vi.fn(),
   ensurePolarOrganizationCustomer: vi.fn(),
   listPolarProducts: vi.fn(),
   getOrganizationBillingDetailsById: vi.fn(),
   updatePolarCustomerBilling: vi.fn(),
   prisma: {
+    cmoManagedAds: { upsert: vi.fn() },
     organization: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
     polarSubscription: { findFirst: vi.fn() },
@@ -30,6 +32,9 @@ const m = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/services/cmo-ads.service", () => ({
+  requireAdsOwner: m.requireAdsOwner,
+}));
 vi.mock("@/clients/polar.client", () => ({
   createPolarCheckout: m.createPolarCheckout,
   ensurePolarOrganizationCustomer: m.ensurePolarOrganizationCustomer,
@@ -103,7 +108,7 @@ vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
  * The two routes on a fresh module graph: the catalog is cached for the
  * process lifetime, so a test that changes Polar's products starts over.
  */
-async function freshApp() {
+async function freshApp(firstPartyClient = false) {
   vi.resetModules();
   const [{ default: mountCheckout }, { default: mountPlans }] =
     await Promise.all([import("./post"), import("@/routes/v1/cmo/plans/get")]);
@@ -117,6 +122,7 @@ async function freshApp() {
       role: "user",
       authenticationMethod: "oauth",
       oauthClientId: "cmo-oauth-client",
+      firstPartyClient,
     });
     return await next();
   });
@@ -365,6 +371,83 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
     expect(m.createPolarCheckout).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [1, 10000, 10001],
+    [100, 500, 6],
+    [100, 37500, 376],
+    [100, 250000, 2501],
+  ])(
+    "pins a %i-cent unit product for a %i cent budget to %i units",
+    async (rate, budget, units) => {
+      const combined = plan("growth", "month", 25000, 60000);
+      m.listPolarProducts.mockResolvedValue([
+        ...PRODUCTS,
+        {
+          ...combined,
+          id: "combined",
+          metadata: {
+            ...combined.metadata,
+            kind: "ad-plan",
+            ...(rate === 1 && { refillUnitCents: "1" }),
+            basePriceCents: "50000",
+          },
+          prices: combined.prices.map((p) => ({
+            ...p,
+            amount_type: "unit_based",
+            minimum_units: 1,
+            tiers: {
+              type: "graduated",
+              tiers: [
+                { bound: 1, unit_amount: 50000 },
+                { bound: 1 + 250000 / rate, unit_amount: rate },
+              ],
+            },
+            tax_behavior: "exclusive",
+          })),
+        },
+      ]);
+      const input = {
+        interval: "month",
+        tier: "growth",
+        adBudgetCents: budget,
+        returnUrl: RETURN_URL,
+        backUrl: BACK_URL,
+      };
+      expect((await startCheckout(input)).status).toBe(403);
+      const firstParty = await freshApp(true);
+      expect(
+        (await startCheckout({ ...input, interval: "year" }, firstParty))
+          .status,
+      ).toBe(409);
+      expect(
+        (await startCheckout({ ...input, adBudgetCents: 250100 }, firstParty))
+          .status,
+      ).toBe(422);
+      for (const invalid of [100, 400, 499, 501]) {
+        expect(
+          (
+            await startCheckout(
+              { ...input, adBudgetCents: invalid },
+              firstParty,
+            )
+          ).status,
+        ).toBe(422);
+      }
+      expect((await startCheckout(input, firstParty)).status).toBe(200);
+      expect(m.requireAdsOwner).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: PROJECT_ID, userId: "user-1" }),
+      );
+      expect(m.createPolarCheckout).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          productIds: ["combined"],
+          metadata: expect.objectContaining({ marketingRefill: "true" }),
+          units,
+          allowDiscountCodes: false,
+        }),
+      );
+    },
+  );
+
   it("offers the yearly plans for a yearly checkout", async () => {
     await startCheckout({
       interval: "year",
@@ -409,6 +492,7 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
   });
 
   it("answers 404 to a person outside the Cuso's organization", async () => {
+    m.prisma.sokoBot.findFirst.mockResolvedValue(null);
     m.prisma.member.findFirst.mockResolvedValue(null);
     const response = await startCheckout({
       interval: "month",

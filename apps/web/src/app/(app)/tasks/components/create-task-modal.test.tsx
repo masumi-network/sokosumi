@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -11,18 +12,22 @@ import { getStoredTasksReturnPath } from "./task-navigation";
 
 const {
   taskFormPropsSpy,
+  taskFormModalPropsSpy,
   routerReplaceMock,
   routerRefreshMock,
   loadCreateTaskModalDataMock,
+  pathnameRef,
 } = vi.hoisted(() => ({
   taskFormPropsSpy: vi.fn(),
+  taskFormModalPropsSpy: vi.fn(),
   routerRefreshMock: vi.fn(),
   routerReplaceMock: vi.fn(),
   loadCreateTaskModalDataMock: vi.fn(),
+  pathnameRef: { current: "/calendar" },
 }));
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/calendar",
+  usePathname: () => pathnameRef.current,
   useRouter: () => ({
     push: vi.fn(),
     replace: routerReplaceMock,
@@ -48,9 +53,13 @@ vi.mock("@/app/tasks/actions", () => ({
 }));
 
 vi.mock("./task-form-modal", () => ({
-  TaskFormModal: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+  TaskFormModal: (props: {
+    children: React.ReactNode;
+    cancelLabel: string;
+  }) => {
+    taskFormModalPropsSpy(props);
+    return <div data-cancel-label={props.cancelLabel}>{props.children}</div>;
+  },
 }));
 
 vi.mock("./task-form", () => ({
@@ -68,7 +77,11 @@ const RUN_AT = {
 function CalendarSlotButton({
   defaults,
 }: {
-  defaults: { projectId?: string | null };
+  defaults: {
+    projectId?: string | null;
+    followUp?: { name: string; prompt: string };
+    returnFocus?: () => HTMLElement | null;
+  };
 }) {
   const { handleOpenWithDefaults } = useCreateTaskModal();
 
@@ -79,6 +92,18 @@ function CalendarSlotButton({
     >
       open
     </button>
+  );
+}
+
+function OpenState() {
+  const { open, handleOpen } = useCreateTaskModal();
+  return (
+    <>
+      <span data-testid="open-state">{open ? "open" : "closed"}</span>
+      <button type="button" onClick={handleOpen}>
+        reopen
+      </button>
+    </>
   );
 }
 
@@ -97,7 +122,7 @@ function getLatestProjectId() {
 }
 
 async function openFromCalendar(
-  defaults: { projectId?: string | null },
+  defaults: Parameters<typeof CalendarSlotButton>[0]["defaults"],
   { initialProjectId }: { initialProjectId?: string | null } = {},
 ) {
   const user = userEvent.setup();
@@ -115,6 +140,8 @@ describe("CreateTaskModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
+    pathnameRef.current = "/calendar";
+    window.history.replaceState(null, "", "/calendar");
     loadCreateTaskModalDataMock.mockResolvedValue({
       agentNameById: { "agent-1": "Agent One" },
       designMdAttachment: null,
@@ -195,6 +222,58 @@ describe("CreateTaskModal", () => {
       initialValues: { runAt?: string | null };
     };
     expect(props.initialValues.runAt).toBe("2030-01-02T09:00:00.000Z");
+  });
+
+  it("opens a meeting follow-up Private and a Draft, with its name and brief", async () => {
+    await openFromCalendar({
+      followUp: {
+        name: "Follow up: Board call",
+        prompt: "Follow-up from the meeting",
+      },
+    });
+
+    const props = taskFormPropsSpy.mock.calls.at(-1)?.[0] as {
+      initialValues: Record<string, unknown>;
+    };
+    expect(props.initialValues).toMatchObject({
+      name: "Follow up: Board call",
+      description: "Follow-up from the meeting",
+      visibility: "PRIVATE",
+      status: "DRAFT",
+    });
+  });
+
+  it("returns focus to the caller's target when the modal closes", async () => {
+    const target = document.createElement("button");
+    document.body.append(target);
+    await openFromCalendar({
+      followUp: { name: "n", prompt: "p" },
+      returnFocus: () => target,
+    });
+
+    const { onCloseAutoFocus } = taskFormModalPropsSpy.mock.calls.at(
+      -1,
+    )?.[0] as {
+      onCloseAutoFocus: (event: Event) => void;
+    };
+    const event = new Event("focusout", { cancelable: true });
+    onCloseAutoFocus(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(target);
+    target.remove();
+  });
+
+  it("leaves focus to the dialog when no target is given", async () => {
+    await openFromCalendar({});
+
+    const { onCloseAutoFocus } = taskFormModalPropsSpy.mock.calls.at(
+      -1,
+    )?.[0] as {
+      onCloseAutoFocus: (event: Event) => void;
+    };
+    const event = new Event("focusout", { cancelable: true });
+    onCloseAutoFocus(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it("keeps the Workspace default when a caller omits the project", async () => {
@@ -364,5 +443,96 @@ describe("CreateTaskModal", () => {
       screen.getByRole("status", { name: "Actions.loading" }),
     ).toBeInTheDocument();
     expect(taskFormPropsSpy).not.toHaveBeenCalled();
+  });
+
+  it("closes when back navigation changes the path under an open modal", () => {
+    const onClose = vi.fn();
+    const tree = () => (
+      <CreateTaskModalProvider initialOpen onClose={onClose}>
+        <OpenState />
+      </CreateTaskModalProvider>
+    );
+    const { rerender } = render(tree());
+    expect(screen.getByTestId("open-state")).toHaveTextContent("open");
+
+    pathnameRef.current = "/agents";
+    rerender(tree());
+
+    expect(screen.getByTestId("open-state")).toHaveTextContent("closed");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("is closed when a page kept in Activity is shown again after back", () => {
+    const tree = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <CreateTaskModalProvider initialOpen>
+          <OpenState />
+        </CreateTaskModalProvider>
+      </Activity>
+    );
+    const { rerender } = render(tree("visible"));
+    expect(screen.getByTestId("open-state")).toHaveTextContent("open");
+
+    window.history.replaceState(null, "", "/chat");
+    act(() => rerender(tree("hidden")));
+    window.history.replaceState(null, "", "/calendar");
+    act(() => rerender(tree("visible")));
+
+    expect(screen.getByTestId("open-state")).toHaveTextContent("closed");
+  });
+
+  it("stays open when hidden and shown without leaving the page", () => {
+    const tree = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <CreateTaskModalProvider initialOpen>
+          <OpenState />
+        </CreateTaskModalProvider>
+      </Activity>
+    );
+    const { rerender } = render(tree("visible"));
+    act(() => rerender(tree("hidden")));
+    act(() => rerender(tree("visible")));
+
+    expect(screen.getByTestId("open-state")).toHaveTextContent("open");
+  });
+
+  it("stays open under StrictMode when the address bar differs from the router path", () => {
+    window.history.replaceState(null, "", "/tasks/SOK-12-canonical-slug");
+    render(
+      <StrictMode>
+        <CreateTaskModalProvider initialOpen>
+          <OpenState />
+        </CreateTaskModalProvider>
+      </StrictMode>,
+    );
+
+    expect(screen.getByTestId("open-state")).toHaveTextContent("open");
+  });
+
+  it("starts a fresh form after a route close that followed a created task", async () => {
+    const user = userEvent.setup();
+    const tree = () => (
+      <CreateTaskModalProvider initialOpen>
+        <OpenState />
+        <CreateTaskModal coworkerOptions={[]} projectOptions={[]} />
+      </CreateTaskModalProvider>
+    );
+    const { container, rerender } = render(tree());
+    const cancelLabel = () =>
+      container
+        .querySelector("[data-cancel-label]")
+        ?.getAttribute("data-cancel-label");
+    const { onCreatedChange } = taskFormPropsSpy.mock.calls.at(-1)?.[0] as {
+      onCreatedChange: (created: boolean) => void;
+    };
+    act(() => onCreatedChange(true));
+    expect(cancelLabel()).toBe("close");
+
+    pathnameRef.current = "/agents";
+    rerender(tree());
+    expect(screen.getByTestId("open-state")).toHaveTextContent("closed");
+
+    await user.click(screen.getByRole("button", { name: "reopen" }));
+    expect(cancelLabel()).toBe("cancel");
   });
 });

@@ -38,6 +38,16 @@ describe("creditsPerTalkingVideoCents", () => {
     expect(creditsPerTalkingVideoCents(price, "a".repeat(130))).toBe(52);
   });
 
+  it("leaves the captions out of a video delivered without them", () => {
+    // 10 s: 50 cents of video and 1.04 of voice.
+    expect(
+      creditsPerTalkingVideoCents(price, "a".repeat(130), { captions: false }),
+    ).toBe(52);
+    expect(
+      creditsPerTalkingVideoCents(price, "a".repeat(200), { captions: false }),
+    ).toBeLessThan(creditsPerTalkingVideoCents(price, "a".repeat(200)));
+  });
+
   it("charges a short video by its seconds, with no minimum", () => {
     // 3 s: 15 cents of video, 0.31 of voice, 0.15 of captions.
     expect(creditsPerTalkingVideoCents(price, "a".repeat(39))).toBe(16);

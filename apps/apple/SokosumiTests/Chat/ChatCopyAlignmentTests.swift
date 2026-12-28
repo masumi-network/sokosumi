@@ -11,7 +11,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 41: the chat's own words follow web's catalogue (`apps/web/messages/en.json`). Each view is the real one,
+    /// The chat's own words follow web's catalogue (`apps/web/messages/en.json`). Each view is the real one,
     /// hosted over the window background in light and dark and recorded as a render; its words are read from the
     /// hosted view (`hostedTexts`), never from the pixels.
     @MainActor struct ChatCopyAlignmentTests {

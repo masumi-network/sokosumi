@@ -207,13 +207,16 @@ export async function loadResultWindow(input: {
    * window into a bulk selection. The actor and epoch checks still apply.
    */
   bindingDigest?: string;
-  epochVector: string;
+  epochVector: string | Promise<string>;
   now?: Date;
 }): Promise<{ window: LoadedWindow } | { failure: LoadWindowFailure }> {
   const now = input.now ?? new Date();
-  const record = await prisma.fileResultWindow.findUnique({
-    where: { id: input.windowId },
-  });
+  const [record, epochVector] = await Promise.all([
+    prisma.fileResultWindow.findUnique({
+      where: { id: input.windowId },
+    }),
+    input.epochVector,
+  ]);
 
   if (!record) return { failure: "unknown" };
   if (record.expiresAt <= now) return { failure: "expired" };
@@ -231,13 +234,14 @@ export async function loadResultWindow(input: {
   ) {
     return { failure: "binding-mismatch" };
   }
-  if (record.epochVector !== input.epochVector) {
+  if (record.epochVector !== epochVector) {
     return { failure: "epoch-changed" };
   }
 
   return {
     window: {
       id: record.id,
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       entries: record.entries as unknown as WindowEntry[],
       truncated: record.truncated,
       bindingDigest: record.bindingDigest,

@@ -7,6 +7,7 @@ import { chatRoomMessageEventDataSchema } from "@/lib/ably/schema";
 
 import type { RoomComposerHandle } from "../room-composer";
 import { RoomsClient } from "../rooms-client";
+import type { ThreadPanel } from "../thread-panel";
 import {
   listThreadMessagesAction,
   listUnreadThreadReplyCountsAction,
@@ -91,22 +92,16 @@ vi.mock("../thread-panel", () => ({
     isLoading,
     replies,
     olderLoadStatus,
+    olderNextCursor,
     onLoadOlder,
     onClose,
     onSendReply,
-  }: {
-    isLoading: boolean;
-    replies: ChatRoomMessage[];
-    olderLoadStatus?: string;
-    onLoadOlder: () => void;
-    onClose: () => void;
-    onSendReply: (request: {
-      content: string;
-      clientMessageId: string;
-      mentionedIds: string[];
-    }) => void;
-  }) => (
-    <div data-testid="thread-panel" data-older-status={olderLoadStatus}>
+  }: React.ComponentProps<typeof ThreadPanel>) => (
+    <div
+      data-testid="thread-panel"
+      data-older-status={olderLoadStatus}
+      data-older-cursor={olderNextCursor}
+    >
       <span data-testid="thread-loading">{String(isLoading)}</span>
       <span data-testid="thread-reply-count">{replies.length}</span>
       <span data-testid="thread-state">
@@ -126,11 +121,15 @@ vi.mock("../thread-panel", () => ({
         type="button"
         data-testid="thread-send"
         onClick={() =>
-          onSendReply({
-            content: "Sent while loading",
-            clientMessageId: "turn-1",
-            mentionedIds: [],
-          })
+          onSendReply(
+            {
+              content: "Sent while loading",
+              clientMessageId: crypto.randomUUID(),
+              attachments: [],
+              mentionedIds: [],
+            },
+            null,
+          )
         }
       >
         send
@@ -214,6 +213,7 @@ describe("RoomsClient thread open loading race", () => {
       ok: true;
       value: { lookedAt: string };
     }) => void;
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     markThreadReadAction.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -229,6 +229,10 @@ describe("RoomsClient thread open loading race", () => {
     });
 
     renderWithQueryClient(<RoomsClient {...baseProps} />);
+    await waitFor(() =>
+      expect(markOrganizationChatRoomReadAction).toHaveBeenCalledTimes(1),
+    );
+    markOrganizationChatRoomReadAction.mockClear();
 
     fireEvent.click(screen.getByTestId("open-thread-parent-1"));
 
@@ -239,7 +243,12 @@ describe("RoomsClient thread open loading race", () => {
     expect(screen.getByTestId("thread-reply-count").textContent).toBe("0");
     // mark-read still in flight — list must not have been called yet either
     // if sequencing kept mark first, but loading must already be true.
-    expect(markThreadReadAction).toHaveBeenCalled();
+    expect(markThreadReadAction).toHaveBeenCalledWith(
+      "room-channel",
+      "parent-1",
+    );
+    expect(markOrganizationChatRoomReadAction).not.toHaveBeenCalled();
+    expect(listThreadMessagesAction).not.toHaveBeenCalled();
 
     await act(async () => {
       resolveMark({
@@ -253,6 +262,9 @@ describe("RoomsClient thread open loading race", () => {
     });
     expect(screen.getByTestId("thread-loading").textContent).toBe("false");
     expect(screen.getByTestId("thread-reply-count").textContent).toBe("2");
+    expect(markOrganizationChatRoomReadAction).toHaveBeenCalledWith(
+      "room-channel",
+    );
   });
 
   it("keeps a reply sent while the thread loads once the list lands", async () => {
@@ -475,6 +487,42 @@ describe("RoomsClient thread open loading race", () => {
     expect(screen.queryByTestId("thread-panel")).toBeNull();
   });
 
+  it("drops a queued reply when the thread closes with a reply in flight", async () => {
+    markThreadReadAction.mockResolvedValue({
+      ok: true as const,
+      value: { lookedAt: new Date().toISOString() },
+    });
+    listThreadMessagesAction.mockResolvedValue({
+      ok: true as const,
+      value: { messages: [], nextCursor: null },
+    });
+    const inFlight =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof sendRoomMessageAction>>
+      >();
+    sendRoomMessageAction
+      .mockReset()
+      .mockReturnValueOnce(inFlight.promise)
+      .mockReturnValue(new Promise(() => {}));
+
+    renderWithQueryClient(<RoomsClient {...baseProps} />);
+    fireEvent.click(screen.getByTestId("open-thread-parent-1"));
+    await waitFor(() => {
+      expect(screen.getByTestId("thread-loading").textContent).toBe("false");
+    });
+    fireEvent.click(screen.getByTestId("thread-send"));
+    fireEvent.click(screen.getByTestId("thread-send"));
+    expect(sendRoomMessageAction).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("thread-close"));
+    await act(async () =>
+      inFlight.resolve({ ok: true as const, value: replyMessage("r-sent") }),
+    );
+
+    // No outbox: the queued reply never posts after the thread closed.
+    expect(sendRoomMessageAction).toHaveBeenCalledTimes(1);
+  });
+
   it("marks the older-thread boundary failed after a failed page", async () => {
     markThreadReadAction.mockResolvedValue({
       ok: true as const,
@@ -573,6 +621,11 @@ describe("RoomsClient thread open loading race", () => {
     });
 
     fireEvent.click(screen.getByTestId("thread-load-older"));
+    expect(listThreadMessagesAction).toHaveBeenCalledWith(
+      "room-channel",
+      "parent-1",
+      { cursor: "cursor-1" },
+    );
 
     await act(async () => {
       resolveAround({
@@ -585,7 +638,10 @@ describe("RoomsClient thread open loading race", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByTestId("thread-reply-count").textContent).toBe("1");
+      expect(screen.getByTestId("thread-panel")).toHaveAttribute(
+        "data-older-cursor",
+        "around-cursor",
+      );
     });
     expect(screen.getByTestId("thread-panel")).toHaveAttribute(
       "data-older-status",
@@ -602,5 +658,19 @@ describe("RoomsClient thread open loading race", () => {
       "idle",
     );
     expect(screen.getByTestId("thread-reply-count").textContent).toBe("1");
+
+    listThreadMessagesAction.mockResolvedValueOnce({
+      ok: true,
+      value: { messages: [replyMessage("r-older")], nextCursor: null },
+    });
+    fireEvent.click(screen.getByTestId("thread-load-older"));
+    expect(listThreadMessagesAction).toHaveBeenLastCalledWith(
+      "room-channel",
+      "parent-1",
+      { cursor: "around-cursor" },
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("thread-reply-count").textContent).toBe("2");
+    });
   });
 });

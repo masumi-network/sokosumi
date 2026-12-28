@@ -1,9 +1,11 @@
 "use client";
 
+import { CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
 import { taskHref } from "@/app/tasks/utils/task-href";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -14,6 +16,7 @@ import {
 } from "@/components/ui/table";
 import { SeoReportFiles } from "./seo-report-files";
 import type { SeoRunBatch, SeoRunBatchCheck } from "./seo-runs-model";
+import { SeoFoldSummary } from "./seo-shared";
 import type { SeoReportFileProps } from "./use-seo-report-files";
 
 /** A Task link inside a line that scrolls sideways: the line clips a hit-area outside the link, so the link itself is the target. */
@@ -49,6 +52,25 @@ function SeoBatchTaskLink({
 }
 
 /**
+ * Core still waits for a late check: it keeps its status and the card says it takes long. A check whose Task waits
+ * for its owner says so instead: the owner moves it on. A failed check keeps its status: its open Task can still deliver.
+ */
+function useSeoBatchStatusLabel() {
+  const t = useTranslations("App.Seo.runs.batch");
+  const setup = useTranslations("App.Seo.setup");
+  return (check: SeoRunBatchCheck) =>
+    check.needsAttention
+      ? [
+          ...(check.status === "failed" ? [t("checkStatus.failed")] : []),
+          setup("checkAttentionBadge"),
+        ].join(" · ")
+      : [
+          t(`checkStatus.${check.status}`),
+          ...(check.late ? [setup("checkLate")] : []),
+        ].join(" · ");
+}
+
+/**
  * The checks one request started together: a row per full audit with its site, status, issues and report, then the
  * pages the free page check read.
  */
@@ -60,7 +82,7 @@ export function SeoRunBatchSummary({
   model: SeoReportFileProps["model"];
 }) {
   const t = useTranslations("App.Seo.runs.batch");
-  const setup = useTranslations("App.Seo.setup");
+  const runs = useTranslations("App.Seo.runs");
   const titleId = useId();
   const issuesOf = (check: SeoRunBatchCheck) =>
     check.issues !== null
@@ -68,25 +90,14 @@ export function SeoRunBatchSummary({
       : check.status === "requested" || check.status === "running"
         ? t("noResultYet")
         : t("noResult");
-  // Core still waits for a late check: it keeps its status and the card says it takes long. A check whose Task waits
-  // for its owner says so instead: the owner moves it on. A failed check keeps its status: its open Task can still deliver.
-  const statusOf = (check: SeoRunBatchCheck) =>
-    check.needsAttention
-      ? [
-          ...(check.status === "failed" ? [t("checkStatus.failed")] : []),
-          setup("checkAttentionBadge"),
-        ].join(" · ")
-      : [
-          t(`checkStatus.${check.status}`),
-          ...(check.late ? [setup("checkLate")] : []),
-        ].join(" · ");
+  const statusOf = useSeoBatchStatusLabel();
   const { audits, pageCheck } = batch;
   return (
     <section
       aria-labelledby={titleId}
       className="bg-background basis-full space-y-3 rounded-lg p-3"
     >
-      <h4 id={titleId} className="text-sm font-medium">
+      <h3 id={titleId} className="text-sm font-medium">
         {audits.length ? t("title", { count: audits.length }) : t("pageCheck")}
         <span className="text-muted-foreground font-normal">
           {" · "}
@@ -96,7 +107,7 @@ export function SeoRunBatchSummary({
             audits: audits.length || 1,
           })}
         </span>
-      </h4>
+      </h3>
       {audits.length ? (
         <Table>
           <TableHeader>
@@ -114,14 +125,16 @@ export function SeoRunBatchSummary({
               const { site } = audit;
               return (
                 <TableRow key={audit.analysisId}>
-                  <TableCell className="max-w-48 truncate" title={site}>
+                  <TableCell className="max-w-48 whitespace-normal [overflow-wrap:anywhere]">
                     {site}
                   </TableCell>
                   <TableCell>
                     {statusOf(audit)}
                     <SeoBatchTaskLink check={audit} site={site} />
                   </TableCell>
-                  <TableCell>{issuesOf(audit)}</TableCell>
+                  <TableCell className="tabular-nums">
+                    {issuesOf(audit)}
+                  </TableCell>
                   <TableCell className="text-end">
                     <SeoReportFiles
                       model={model}
@@ -137,31 +150,128 @@ export function SeoRunBatchSummary({
         </Table>
       ) : null}
       {pageCheck ? (
-        <Table className="caption-top">
-          <caption className="text-muted-foreground px-2 py-1 text-start text-xs">
+        <div className="space-y-1.5">
+          <p className="text-muted-foreground text-xs">
             {[t("pageCheck"), statusOf(pageCheck), issuesOf(pageCheck)].join(
               " · ",
             )}
             <SeoBatchTaskLink check={pageCheck} site={t("pageCheck")} />
-          </caption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("page")}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {pageCheck.pageUrls.map((url) => (
-              <TableRow key={url}>
-                <TableCell
-                  className="max-w-64 truncate sm:max-w-md"
-                  title={url}
-                >
-                  {url}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+          </p>
+          {pageCheck.pageUrls.length ? (
+            <details className="group border-border rounded-md border text-xs">
+              <SeoFoldSummary className="text-muted-foreground hover:text-foreground min-h-10 justify-between px-2.5 py-2 font-medium md:min-h-8">
+                <span>
+                  {runs("pagesChecked", { count: pageCheck.pageUrls.length })}
+                </span>
+              </SeoFoldSummary>
+              <ul className="text-muted-foreground border-border space-y-1 border-t px-2.5 py-2 break-all">
+                {pageCheck.pageUrls.map((url) => (
+                  <li key={url} title={url}>
+                    {url}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * Compact 1-line inline status/alert strip shown above the tabs ONLY when a batch needs attention,
+ * runs multiple sites in parallel, runs late, or failed before the first timeline stop.
+ */
+export function SeoRunBatchAlertLine({
+  batch,
+  day,
+  onDetails,
+}: {
+  batch: SeoRunBatch;
+  /** The batch's start, when more than one alert shows. */
+  day?: string;
+  onDetails?: (trigger: HTMLButtonElement) => void;
+}) {
+  const t = useTranslations("App.Seo.runs.batch");
+  const runs = useTranslations("App.Seo.runs");
+  const titleId = useId();
+  const { audits, pageCheck } = batch;
+  const statusOf = useSeoBatchStatusLabel();
+  const hasAttention = [...audits, ...(pageCheck ? [pageCheck] : [])].some(
+    (check) => check.needsAttention || check.status === "failed",
+  );
+  return (
+    <section
+      aria-labelledby={titleId}
+      data-testid="seo-run-batch-alert"
+      className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 text-xs"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+        {hasAttention ? (
+          <CircleAlert
+            aria-hidden
+            className="bg-semantic-warning text-semantic-warning-foreground size-4 shrink-0 rounded-full"
+          />
+        ) : null}
+        <h3 id={titleId} className="text-foreground font-medium">
+          {day ? `${day} · ` : null}
+          {audits.length
+            ? t("title", { count: audits.length })
+            : t("pageCheck")}
+          <span className="text-muted-foreground font-normal">
+            {" · "}
+            {t(`state.${batch.state}`, {
+              count: batch.failed,
+              audits: audits.length || 1,
+            })}
+          </span>
+        </h3>
+        {audits.map((audit) => (
+          <span
+            key={audit.analysisId}
+            className="text-muted-foreground inline-flex flex-wrap items-center gap-1"
+          >
+            <span className="text-foreground font-medium">{audit.site}</span>
+            {/* The title already states the state of a batch with one audit. */}
+            {audits.length > 1 ? <span>· {statusOf(audit)}</span> : null}
+            {audit.issues !== null ? (
+              <span className="tabular-nums">
+                · {t("issueCount", { count: audit.issues })}
+              </span>
+            ) : null}
+            <SeoBatchTaskLink check={audit} site={audit.site} />
+          </span>
+        ))}
+        {pageCheck &&
+        (pageCheck.needsAttention ||
+          pageCheck.status === "failed" ||
+          pageCheck.late ||
+          audits.length === 0) ? (
+          <span className="text-muted-foreground inline-flex flex-wrap items-center gap-1">
+            <span>
+              {[
+                t("pageCheck"),
+                statusOf(pageCheck),
+                pageCheck.issues !== null
+                  ? t("issueCount", { count: pageCheck.issues })
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            <SeoBatchTaskLink check={pageCheck} site={t("pageCheck")} />
+          </span>
+        ) : null}
+      </div>
+      {onDetails ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={(event) => onDetails(event.currentTarget)}
+        >
+          {runs("viewDetails")}
+        </Button>
       ) : null}
     </section>
   );

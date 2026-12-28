@@ -375,6 +375,37 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
     });
   });
 
+  it("accepts only one concurrent send with a signup captcha pass", async () => {
+    const verify = passCaptcha();
+    const email = `otp-pass-${randomUUID()}@example.test`;
+    try {
+      const status = await post(
+        "/sign-up/email-status",
+        { email },
+        captchaHeaders,
+      );
+      expect(status.status).toBe(200);
+      const { captchaPass } = await status.json();
+      const send = () =>
+        post(
+          "/email-otp/send-verification-otp",
+          { email, type: "sign-in" },
+          { [AUTH_CAPTCHA_HEADER]: captchaPass },
+        );
+
+      const responses = await Promise.all([send(), send()]);
+
+      expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 403,
+      ]);
+      expect(verify).toHaveBeenCalledTimes(1);
+    } finally {
+      await prisma.verification.deleteMany({
+        where: { OR: [{ identifier: { endsWith: email } }, { value: email }] },
+      });
+    }
+  });
+
   it("creates a verified user and session with an emailed code", async () => {
     passCaptcha();
     const lines: string[] = [];
@@ -819,7 +850,7 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
     );
 
     it(
-      "reserves private Coworker registration for platform admins",
+      "gives a Vendor admin only a chat Coworker they own, and a platform admin the rest",
       async () => {
         vi.stubEnv("NETWORK", "Preprod");
         vi.stubEnv("NETWORK_PREPROD_ENABLED", String(onSplitLayout));
@@ -857,6 +888,7 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
             cookie: string,
             name: string,
             network = "mainnet",
+            fields: object = {},
           ) =>
             app.request("/v1/coworkers", {
               method: "POST",
@@ -865,23 +897,33 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
                 "content-type": "application/json",
                 "X-Sokosumi-Network": network,
               },
-              body: JSON.stringify({ vendorId: vendor.id, name }),
+              body: JSON.stringify({ vendorId: vendor.id, name, ...fields }),
             });
 
           expect((await register("", "Missing session")).status).toBe(401);
           for (const network of NETWORKS) {
             const name = `Register ${userId} ${network}`;
-            const refused = await register(vendorCookie, name, network);
+            const refused = await register(vendorCookie, name, network, {
+              capabilities: ["tasks"],
+            });
             expect(refused.status).toBe(403);
-            expect((await refused.json()).message).toBe(
-              "Coworker self-service creation is Preprod only",
-            );
+            expect((await refused.json()).message).toContain("chat only");
             expect(
               await prisma.coworker.count({
                 where: { vendorId: vendor.id, name },
               }),
             ).toBe(0);
-            const created = await register(adminCookie, name, network);
+            const own = await register(vendorCookie, `${name} chat`, network);
+            expect(own.status).toBe(201);
+            expect((await own.json()).data).toMatchObject({
+              capabilities: ["chat"],
+              baseURL: null,
+              isWhitelisted: false,
+              chatRuntimeOwnerUserId: userId,
+            });
+            const created = await register(adminCookie, name, network, {
+              capabilities: ["tasks"],
+            });
             expect(created.status).toBe(201);
             const row = await prisma.coworker.findUniqueOrThrow({
               where: { slug: name.toLowerCase().replaceAll(" ", "-") },

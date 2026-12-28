@@ -16,8 +16,8 @@ import {
   requestCmoArticle,
   requestCmoArticleDraft,
   requestCmoArticleIdeas,
-  searchCmoKeywords,
 } from "@/services/cmo-seo.service";
+import { searchCmoKeywords } from "@/services/cmo-seo-research.service";
 import {
   addTrackedCompetitor,
   removeTrackedCompetitor,
@@ -46,8 +46,6 @@ import {
   clipUntrustedText,
   requireCmoMcpCuso,
 } from "./status";
-
-export { clipUntrustedText };
 
 export const CMO_MCP_TREND_REFRESH_BUDGET_MS = 24_000;
 export const CMO_MCP_TREND_REFRESH_MAX_EXTRACTIONS = 5;
@@ -316,7 +314,7 @@ function serializeCompetitorMoves(
 }
 
 /**
- * Registers Phase 2 CMO.xyz MCP intelligence and self-serve capabilities with
+ * Registers CMO.xyz MCP intelligence and self-serve capabilities with
  * clean read-only vs write/destructive tool boundaries:
  * - Trend Radar (`cuso_trends_watchlist_list`, `cuso_trends_watchlist_manage`,
  *   `cuso_trends_breakouts`, `cuso_trends_post_detail`, `cuso_trends_refresh`)
@@ -351,6 +349,7 @@ export function registerCmoMcpIntelligenceSurface(
         projectId: z.string().uuid(),
       }),
       annotations: {
+        title: "List Trend Radar watched accounts",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -418,6 +417,7 @@ export function registerCmoMcpIntelligenceSurface(
           .describe("Watchlist source ID. Required for action='remove'."),
       }),
       annotations: {
+        title: "Add or remove Trend Radar watched accounts",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
@@ -519,6 +519,7 @@ export function registerCmoMcpIntelligenceSurface(
           ),
       }),
       annotations: {
+        title: "Read Trend Radar breakouts and rising formats",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -575,6 +576,7 @@ export function registerCmoMcpIntelligenceSurface(
         postId: z.string().uuid(),
       }),
       annotations: {
+        title: "Read one Trend Radar breakout post detail",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -631,6 +633,7 @@ export function registerCmoMcpIntelligenceSurface(
         projectId: z.string().uuid(),
       }),
       annotations: {
+        title: "Refresh Trend Radar watchlist accounts",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -735,6 +738,7 @@ export function registerCmoMcpIntelligenceSurface(
           ),
       }),
       annotations: {
+        title: "Read tracked competitors or weekly moves",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -813,6 +817,7 @@ export function registerCmoMcpIntelligenceSurface(
           .describe("Tracked competitor ID. Required when action='remove'."),
       }),
       annotations: {
+        title: "Add or remove a tracked competitor",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
@@ -889,6 +894,7 @@ export function registerCmoMcpIntelligenceSurface(
           ),
       }),
       annotations: {
+        title: "Read SEO audit, Search Console, and articles",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -916,6 +922,8 @@ export function registerCmoMcpIntelligenceSurface(
           countryCode: seo.countryCode,
           languageCode: seo.languageCode,
           audit: seo.audit,
+          brief: seo.brief,
+          outcomes: seo.outcomes,
           searchConsole: seo.searchConsole,
           counts: {
             articles: seo.articles.length,
@@ -956,6 +964,7 @@ export function registerCmoMcpIntelligenceSurface(
           ),
       }),
       annotations: {
+        title: "Run SEO keyword search or request SEO drafts",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1031,6 +1040,7 @@ export function registerCmoMcpIntelligenceSurface(
         projectId: z.string().uuid(),
       }),
       annotations: {
+        title: "Get Polar billing customer portal link",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1064,7 +1074,7 @@ export function registerCmoMcpIntelligenceSurface(
   );
 
   // ===========================================================================
-  // Live read-only Phase 2 MCP Resources (`cuso://`) via shared helper
+  // Live read-only MCP Resources (`cuso://`) via shared helper
   // ===========================================================================
   server.registerResource(
     "cmo-project-trends-breakouts",

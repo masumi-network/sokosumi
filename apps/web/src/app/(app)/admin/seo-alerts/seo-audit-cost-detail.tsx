@@ -10,8 +10,8 @@ type Translate = Awaited<
 >;
 type Format = Awaited<ReturnType<typeof getFormatter>>;
 
-const CELL = "py-1 pr-3";
-const NUMBER_CELL = "py-1 pr-3 text-right tabular-nums";
+const CELL = "py-1 pe-3";
+const NUMBER_CELL = "py-1 pe-3 text-end tabular-nums";
 
 function DetailTable({
   title,
@@ -29,8 +29,8 @@ function DetailTable({
       tabIndex={0}
       className="overflow-x-auto rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
-      <table className="w-full whitespace-nowrap text-left text-xs">
-        <caption className="text-muted-foreground caption-top pb-1 text-left">
+      <table className="w-full whitespace-nowrap text-start text-xs">
+        <caption className="text-muted-foreground caption-top pb-1 text-start">
           {title}
         </caption>
         <thead className="text-muted-foreground">

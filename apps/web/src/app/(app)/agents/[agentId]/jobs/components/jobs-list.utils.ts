@@ -10,7 +10,7 @@ export function buildJobDayGroups(
   jobs: JobSummary[],
   locale: string,
 ): JobsByDayGroup[] {
-  const sortedJobs = [...jobs].sort(
+  const sortedJobs = jobs.toSorted(
     (firstJob, secondJob) =>
       new Date(secondJob.createdAt).getTime() -
       new Date(firstJob.createdAt).getTime(),

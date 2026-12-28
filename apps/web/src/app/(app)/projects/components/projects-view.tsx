@@ -2,24 +2,27 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState, useTransition } from "react";
+import { useQueryState } from "nuqs";
+import { type ReactNode, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ListMobileCreateFab } from "@/app/components/list-mobile-create-fab";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
 import { loadMoreProjects } from "@/app/projects/actions";
 import {
-  PROJECTS_BROWSE_CARD_CLASS,
-  PROJECTS_BROWSE_HEADER_ROW_CLASS,
-  PROJECTS_BROWSE_LIST_CLASS,
-  PROJECTS_LIST_CARD_MIN_H_CLASS,
-  PROJECTS_OPEN_LAYOUT_CLASS,
   type ProjectsListProject,
   type ProjectsListState,
 } from "@/app/projects/constants";
-import { PageSearchActions } from "@/components/page-search-actions";
+import { PageEmpty } from "@/components/common/page-empty";
+import { ListTable } from "@/components/list-table";
+import { PageHeader } from "@/components/page-header";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import { ButtonLoadingBar } from "@/components/ui/button-loading-bar";
 import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 
 import { AddProjectButton } from "./add-project-button";
 import {
@@ -28,7 +31,7 @@ import {
   useCreateProjectModal,
 } from "./create-project-modal";
 import type { ProjectDetailActionsLabels } from "./project-detail-actions";
-import { ProjectListItem } from "./project-list-item";
+import { type ProjectListColumn, ProjectListItem } from "./project-list-item";
 import { ProjectsFilter, type ProjectsFilterLabels } from "./projects-filter";
 import {
   ProjectsStateToggle,
@@ -62,17 +65,13 @@ export interface ProjectsViewLabels {
   };
   loadMore: string;
   loadMoreError: string;
-  counts: {
-    tasks: string;
-    jobs: string;
-  };
   lastActivity: string;
   created: string;
   pinned: string;
   closed: string;
   cmo: string;
   /**
-   * Each card's menu: Pin or Unpin, Hide or Show, and Close. Its writes
+   * Each project's menu: Pin or Unpin, Hide or Show, and Close. Its writes
    * revalidate the page, so a new Pin re-sorts the Open view.
    */
   actions: Omit<ProjectDetailActionsLabels, "edit">;
@@ -103,7 +102,7 @@ interface ProjectsViewProps {
   initialCreateProjectOpen: boolean;
   createProjectModalResetKey: string;
   labels: ProjectsViewLabels;
-  /** The Workspace column, beside the grid. The page passes it for Open only. */
+  /** Recent activity, under the list. The page passes it for Open only. */
   column?: ReactNode;
 }
 
@@ -145,13 +144,26 @@ export function ProjectsView({
   labels,
   column,
 }: ProjectsViewProps) {
+  const t = useTranslations("App.Projects");
+  const columns: ProjectListColumn[] = [
+    {
+      id: "tasks",
+      label: t("list.stats.tasks"),
+      className: "hidden w-36 @5xl/list:table-cell",
+    },
+    {
+      id: "activity",
+      label: labels.lastActivity,
+      className: "hidden w-48 @xl/list:table-cell",
+    },
+  ];
   const listKey = browseListKey(query, state, projects);
   const [items, setItems] = useState(projects);
   const [cursor, setCursor] = useState(nextCursor);
   const [itemsKey, setItemsKey] = useState(listKey);
   const [isPending, startTransition] = useTransition();
   // The Open/Hidden/Closed switch and the filter refetch on the server; until
-  // the new list arrives the old cards stay, so mark them as stale.
+  // the new list arrives the old rows stay, so mark them as stale.
   const [isSwitching, startSwitch] = useTransition();
   // Reset appended pages when the server list changes, without remounting
   // the filter (a `key` on this view was stealing focus after every `q`).
@@ -160,17 +172,31 @@ export function ProjectsView({
     setItems(projects);
     setCursor(nextCursor);
   }
-  const hasLoadedProjects = items.length > 0;
+  // The typed text leads the URL by the debounce; until the server list for it
+  // lands, narrow the rows already loaded.
+  const [typed] = useQueryState("q", { defaultValue: "" });
+  const stale = typed.trim() !== query.trim();
+  const shown = useMemo(
+    () =>
+      previewSearchHits(items, typed, stale, (project) => ({
+        primary: [project.name],
+        secondary: [project.identifier, project.briefing],
+      })),
+    [items, typed, stale],
+  );
+  const hasLoadedProjects = shown.length > 0;
   const staleClass = cn(
     "transition-opacity duration-150 motion-reduce:transition-none",
     isSwitching && "pointer-events-none opacity-50",
+    searchResultsClass(stale && !isSwitching),
   );
-  const isFiltering = query.length > 0;
-  const showEmptyState = !hasLoadedProjects && cursor === null;
+  const isFiltering = query.length > 0 || typed.trim().length > 0;
+  // While the typed text leads the server list, an empty preview means no loaded match, not the end of the list.
+  const showEmptyState = !hasLoadedProjects && (cursor === null || stale);
   const emptyMessage: ListMessage | null = !showEmptyState
     ? null
     : isFiltering
-      ? otherMatches.length > 0
+      ? otherMatches.length > 0 && !stale
         ? {
             title: labels.noMatchesIn[state],
             description: labels.elsewhere,
@@ -204,6 +230,9 @@ export function ProjectsView({
                   ],
                 };
 
+  // Nothing in any view: there is nothing to search or switch between yet.
+  const isFirstUse = emptyMessage === labels.empty;
+
   function handleLoadMore() {
     if (!cursor || isPending) return;
 
@@ -223,142 +252,116 @@ export function ProjectsView({
       key={createProjectModalResetKey}
       initialOpen={initialCreateProjectOpen}
     >
-      <div
-        className={cn("flex flex-col gap-5", LIST_MOBILE_CREATE_FAB_CLEARANCE)}
-      >
-        <div
-          data-testid="projects-toolbar"
-          className={PROJECTS_BROWSE_HEADER_ROW_CLASS}
-        >
-          <ProjectsStateToggle
-            labels={labels.state}
-            pending={isSwitching}
-            startTransition={startSwitch}
-          />
-          <PageSearchActions>
-            <ProjectsFilter
-              labels={labels.filter}
-              startTransition={startSwitch}
-            />
-            <AddProjectButton
-              label={labels.newProject}
-              className="hidden md:inline-flex"
-            />
-          </PageSearchActions>
-        </div>
-        {/* The column comes first in source and on screen: stacked above the
-            grid when narrow, on its leading side from xl. */}
-        <div className={column ? PROJECTS_OPEN_LAYOUT_CLASS : "contents"}>
-          {column}
-          <div className="flex min-w-0 flex-col gap-5">
-            {/* One panel for the grid and for every empty state, so switching
-                views or filtering never swaps the surface under the toolbar. */}
-            <div
-              data-testid="projects-browse"
-              aria-busy={isSwitching || undefined}
-              className={cn(
-                PROJECTS_BROWSE_CARD_CLASS,
-                "relative",
-                // Only while there are no cards: a short grid sits in a card that
-                // ends with it, as Transactions does, not in a mostly empty well.
-                !hasLoadedProjects &&
-                  cn(PROJECTS_LIST_CARD_MIN_H_CLASS, "flex flex-col"),
-              )}
-            >
-              {isSwitching ? (
-                <ButtonLoadingBar label="" className="top-0 bottom-auto" />
-              ) : null}
-              {hasLoadedProjects ? (
-                <div className={cn(PROJECTS_BROWSE_LIST_CLASS, staleClass)}>
-                  {items.map((project) => (
-                    <ProjectListItem
-                      key={project.id}
-                      project={project}
-                      hidden={state === "hidden"}
-                      labels={{
-                        counts: labels.counts,
-                        lastActivity: labels.lastActivity,
-                        created: labels.created,
-                        pinned: labels.pinned,
-                        closed: labels.closed,
-                        cmo: labels.cmo,
-                        actions: labels.actions,
-                      }}
-                    />
-                  ))}
-                </div>
-              ) : emptyMessage ? (
-                <ProjectsListMessage
-                  testId={
-                    isFiltering ? "projects-no-matches" : "projects-empty"
+      <div className={LIST_MOBILE_CREATE_FAB_CLEARANCE}>
+        <PageHeader
+          title={t("title")}
+          // The first empty page holds the button itself.
+          actions={
+            isFirstUse ? null : (
+              <AddProjectButton
+                label={labels.newProject}
+                className="hidden md:inline-flex"
+              />
+            )
+          }
+          search={
+            hasLoadedProjects || isFiltering ? (
+              <ProjectsFilter
+                labels={labels.filter}
+                startTransition={startSwitch}
+                loading={isSwitching}
+              />
+            ) : null
+          }
+          tabs={
+            isFirstUse ? null : (
+              <ProjectsStateToggle
+                labels={labels.state}
+                pending={isSwitching}
+                startTransition={startSwitch}
+              />
+            )
+          }
+        />
+        <div className="flex min-w-0 flex-col gap-5">
+          <div
+            data-testid="projects-browse"
+            aria-busy={isSwitching || undefined}
+            className="relative"
+          >
+            {isSwitching ? (
+              <ButtonLoadingBar label="" className="top-0 bottom-auto" />
+            ) : (
+              <SearchResultsLoadingBar loading={stale} />
+            )}
+            {hasLoadedProjects ? (
+              <ListTable
+                label={t("title")}
+                title={t("list.columns.name")}
+                columns={columns}
+                actionsLabel={labels.actions.moreActions}
+                className={staleClass}
+                footer={
+                  cursor ? (
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      onClick={handleLoadMore}
+                      loading={isPending}
+                    >
+                      {labels.loadMore}
+                    </Button>
+                  ) : null
+                }
+              >
+                {shown.map((project) => (
+                  <ProjectListItem
+                    key={project.id}
+                    project={project}
+                    columns={columns}
+                    hidden={state === "hidden"}
+                    labels={labels}
+                  />
+                ))}
+              </ListTable>
+            ) : emptyMessage ? (
+              <div
+                data-testid={
+                  isFiltering ? "projects-no-matches" : "projects-empty"
+                }
+                className={staleClass}
+              >
+                <PageEmpty
+                  kind={isFiltering ? "none" : "first"}
+                  title={emptyMessage.title}
+                  description={
+                    emptyMessage.description ??
+                    t("list.filter.noMatchesDescription")
                   }
-                  message={emptyMessage}
-                  className={staleClass}
+                  action={
+                    isFirstUse ? (
+                      <AddProjectButton
+                        label={labels.newProject}
+                        variant="primary"
+                      />
+                    ) : (
+                      emptyMessage.actions?.map((action) => (
+                        <Button key={action.href} asChild variant="outline">
+                          <Link href={action.href}>{action.label}</Link>
+                        </Button>
+                      ))
+                    )
+                  }
                 />
-              ) : null}
-            </div>
-
-            {cursor ? (
-              <div className="flex justify-center">
-                <Button
-                  variant="outline"
-                  onClick={handleLoadMore}
-                  loading={isPending}
-                >
-                  {labels.loadMore}
-                </Button>
               </div>
             ) : null}
           </div>
+          {isFirstUse ? null : column}
         </div>
       </div>
-      <ProjectsMobileCreateFabSlot />
+      {isFirstUse ? null : <ProjectsMobileCreateFabSlot />}
       <CreateProjectModal />
     </CreateProjectModalProvider>
-  );
-}
-
-/**
- * Empty and no-match feedback, centred in the grid's own panel; the toolbar
- * above keeps search, the view switch and create reachable.
- */
-function ProjectsListMessage({
-  testId,
-  message,
-  className,
-}: {
-  testId: string;
-  message: ListMessage;
-  className?: string;
-}) {
-  return (
-    <div
-      data-testid={testId}
-      className={cn(
-        "flex flex-1 flex-col items-center justify-center gap-4 px-6 py-12 text-center",
-        className,
-      )}
-    >
-      <div className="max-w-sm">
-        <h2 className="text-foreground text-base font-semibold text-balance">
-          {message.title}
-        </h2>
-        {message.description ? (
-          <p className="text-muted-foreground mt-2 text-sm text-pretty">
-            {message.description}
-          </p>
-        ) : null}
-      </div>
-      {message.actions?.length ? (
-        <div className="flex flex-wrap justify-center gap-2">
-          {message.actions.map((action) => (
-            <Button key={action.href} asChild variant="outline">
-              <Link href={action.href}>{action.label}</Link>
-            </Button>
-          ))}
-        </div>
-      ) : null}
-    </div>
   );
 }
 

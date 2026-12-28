@@ -366,11 +366,13 @@ export function SeoReportPlan({
                 plan.followOrigin,
                 t("reportPlan.then", { step: plan.follow.title }),
               )}
-            {(["fixes", "content"] as const).map((section) => {
-              const rows = plan.more.filter((row) => row.section === section);
-              if (!rows.length) return null;
+            {plan.groups.map(({ section, rows }, index, groups) => {
+              // A fold keeps its key when an earlier fold goes away, so an open fold stays open.
+              const repeat = groups
+                .slice(0, index)
+                .filter((group) => group.section === section).length;
               return (
-                <details key={section} className="min-w-0">
+                <details key={`${section}:${repeat}`} className="min-w-0">
                   <SeoFoldSummary className={cn(FOLD_ROW_CLASS, "font-medium")}>
                     {t(`reportPlan.groups.${section}`, { count: rows.length })}
                   </SeoFoldSummary>

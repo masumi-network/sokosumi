@@ -1,5 +1,8 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import type { SokosumiProviderCallOptions } from "@sokosumi/ai-provider";
+import {
+  createSokosumi,
+  type SokosumiProviderCallOptions,
+} from "@sokosumi/ai-provider";
 import { isOwnedUserChatRoomFileUrl } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import {
@@ -67,7 +70,6 @@ import {
   isUiStreamResumptionConfigured,
 } from "@/lib/resumable-ui-stream-context";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import { getSokosumiProvider } from "@/lib/sokosumi-ai-provider";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { throwCoworkerRemoteConversationHttpError } from "@/routes/v1/chats/stream/coworker-conversation";
 import { mapChatRequestToUiMessages } from "@/routes/v1/chats/stream/map-chat-request-to-ui-messages.js";
@@ -83,29 +85,16 @@ import {
   resolveThreadParentMessageId,
   resolveWorkspaceIdForChatRoom,
 } from "../../helpers";
+import { roomParamsSchema } from "../../params";
 import { ensureCoworkerProviderConversationForRoom } from "./coworker-provider-conversation";
 
 /**
- * Room-keyed coworker 1:1 stream (MVP).
- *
- * Deferred to follow-up (parity with legacy conversation stream):
- * - Image generation / OpenRouter paths
- * - Web search
+ * Room-keyed coworker 1:1 stream.
  *
  * Attachments arrive as `file` parts on the last user message (public Blob
  * URLs) and reach the model as image/file input; the persisted room message
  * keeps the markdown links from the text part.
  */
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 async function validateUiMessagesOrBadRequest(
   messages: UIMessage[],
@@ -151,7 +140,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Stream a coworker 1:1 reply into a chat room (AI SDK SSE). Persists to chat_room_message; does not write conversation* rows. Optional parentMessageId scopes the turn as a thread reply under that top-level message. Optional quote snapshots another same-room message into metadata.quote without setting parentMessageId. Requires a direct room with exactly one user member (the caller) and one coworker member.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         content: {
           "application/json": {
@@ -533,15 +522,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       const coworkerBaseUrl = coworker.baseURL.trim();
       const sokosumiProviderOptions: SokosumiProviderCallOptions = {
-        mode: "coworker",
         coworkerBaseUrl,
         coworkerSlug: coworker.slug,
         sokosumiUserId: userContext.userId,
         sokosumiOrganizationId: roomOrganizationId,
         previousResponseId: null,
         providerConversationId,
-        imageGenerationModel: null,
-        webSearchEnabled: false,
         getAuthorization: () =>
           getCoworkerAuthorizationHeader({
             coworkerBaseUrl,
@@ -571,10 +557,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       const result = streamText({
         telemetry: { functionId: "chat-room-stream" },
-        model: getSokosumiProvider()(null),
+        model: createSokosumi()(null),
         messages: modelMessages,
         allowSystemInMessages: true,
         maxRetries: 0,
+        // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         providerOptions: {
           sokosumi: sokosumiProviderOptions,
         } as unknown as Parameters<typeof streamText>[0]["providerOptions"],

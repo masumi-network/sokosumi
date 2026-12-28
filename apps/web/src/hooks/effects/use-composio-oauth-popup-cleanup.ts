@@ -29,18 +29,24 @@ export function useComposioOAuthPopupCleanup(
   activeFlowRef: RefObject<ActiveComposioPopupFlow | null>,
   inFlightRef: RefObject<boolean>,
 ) {
-  const cleanupFlow = useCallback((flow: ActiveComposioPopupFlow | null) => {
-    if (!flow) return;
-    flow.cancelled = true;
-    flow.cancelWait?.();
-    closePopup(flow.popup);
-    if (activeFlowRef.current === flow) {
-      activeFlowRef.current = null;
-      inFlightRef.current = false;
-    }
-  }, []);
+  const cleanupFlow = useCallback(
+    (flow: ActiveComposioPopupFlow | null) => {
+      if (!flow) return;
+      flow.cancelled = true;
+      flow.cancelWait?.();
+      closePopup(flow.popup);
+      if (activeFlowRef.current === flow) {
+        activeFlowRef.current = null;
+        inFlightRef.current = false;
+      }
+    },
+    [activeFlowRef, inFlightRef],
+  );
 
-  useEffect(() => () => cleanupFlow(activeFlowRef.current), []);
+  useEffect(
+    () => () => cleanupFlow(activeFlowRef.current),
+    [activeFlowRef, cleanupFlow],
+  );
 
   return cleanupFlow;
 }

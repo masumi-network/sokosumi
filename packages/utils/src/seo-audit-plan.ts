@@ -1,6 +1,25 @@
 /** The most focus pages, and so full audits, one request starts. */
 export const SEO_MAX_FOCUS_PAGES = 3;
 
+/**
+ * A report can add more pages than the next check or statistics request accepts.
+ * Start with primary pages, then the oldest related pages. Pages imported together
+ * can share a timestamp, so Web and Core break ties by ID.
+ */
+export function seoDefaultTargetPages<
+  T extends { id: string; relationship: string; createdAt: Date | string },
+>(pages: readonly T[], limit: number): T[] {
+  return [...pages]
+    .sort(
+      (a, b) =>
+        Number(b.relationship === "primary") -
+          Number(a.relationship === "primary") ||
+        +new Date(a.createdAt) - +new Date(b.createdAt) ||
+        a.id.localeCompare(b.id),
+    )
+    .slice(0, limit);
+}
+
 export type SeoAuditPlanPage = {
   id: string;
   url: string;
@@ -15,17 +34,23 @@ export type SeoAuditPlan = {
   pageCheckPageIds: string[];
 };
 
-const hostOf = (url: string): string | null => {
+/**
+ * Site host used to group pages into one full audit. Strips a leading `www.` only when at least one dot remains
+ * (so `www.example.com` matches `example.com`, while `www.com` does not merge with `com`).
+ */
+export function seoAuditSiteHost(url: string): string | null {
   try {
-    return new URL(url).host;
+    return new URL(url).host.toLowerCase().replace(/^www\.(?=[^.]+\.)/, "");
   } catch {
     return null;
   }
-};
+}
+
+const hostOf = seoAuditSiteHost;
 
 /**
  * Splits selected pages into one full audit per focus page and one page check for the rest. A full audit reads pages
- * of one host only, so each secondary page joins exactly one focus page on its exact host: the one it names as related,
+ * of one site host only, so each secondary page joins exactly one focus page on its same site host (combining apex and www.): the one it names as related,
  * else the first of them in focus order. A page with no focus page on its host goes to the page check. With no focus
  * page there is no full audit: a request without focus pages is a single audit that does not use this plan.
  */

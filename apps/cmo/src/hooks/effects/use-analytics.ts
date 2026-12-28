@@ -2,7 +2,6 @@
 
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
 import { useEffect, useMemo, useRef, useState } from "react";
-
 import {
   type AnalyticsConsent,
   appEvents,
@@ -16,6 +15,7 @@ import {
   viewPlans,
   withEvents,
 } from "../../lib/analytics";
+import { useLatestRef } from "./use-latest-ref";
 
 const CONSENT_MAX_AGE_S = 180 * 24 * 60 * 60;
 const USER_KEY = "cmo-analytics-user";
@@ -79,6 +79,12 @@ function takeSignInMarker(): boolean {
 }
 
 /**
+ * Pages whose address carries a secret (the unsubscribe token): no tag
+ * loads there, so the page_view never sends it to Google.
+ */
+const UNTRACKED_PATHS = /^\/unsubscribe(?:\/|$)/;
+
+/**
  * Loads the tag once analytics is granted and no Global Privacy Control
  * signal is on, with the Core user id when signed in; the first page after a
  * sign-in sends sign_up or login. Returns whether the GPC signal is on.
@@ -97,6 +103,7 @@ export function useAnalyticsTag(
     const signal = hasGpc();
     setGpc(signal);
     if (choice !== "granted" || signal) return;
+    if (UNTRACKED_PATHS.test(location.pathname)) return;
     if (!signedIn) {
       sessionStorage.removeItem(USER_KEY);
       loadGtag(null);
@@ -135,17 +142,14 @@ export function useAppEvents<T extends object>(
   actions: T,
   overview: CmoOverview,
 ): T {
-  const latest = useRef(overview);
-  useEffect(() => {
-    latest.current = overview;
-  }, [overview]);
+  const latest = useLatestRef(overview);
   return useMemo(
     () =>
       withEvents(
         actions,
         appEvents(() => latest.current),
       ),
-    [actions],
+    [actions, latest],
   );
 }
 

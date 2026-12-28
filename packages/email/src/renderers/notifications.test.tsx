@@ -5,6 +5,7 @@ import {
   renderChatDirectMessageEmail,
   renderChatMentionEmail,
   renderChatRoomMessageEmail,
+  renderMailboxAssignedEmail,
   renderProjectUpdateEmail,
   renderTaskAttentionEmail,
   renderTaskCompletedEmail,
@@ -432,6 +433,27 @@ describe("calendar email templates", () => {
         expect(email.html).not.toContain("notifications.event");
         expect(email.html).not.toContain("{projectName}");
       }
+    },
+  );
+
+  it.each(["en", "de", "es"])(
+    "names the teammate and the Mailbox of an assigned thread in %s",
+    async (locale) => {
+      const actionUrl = "https://app.sokosumi.com/mailboxes/m1/threads/t1";
+      const email = await renderMailboxAssignedEmail({
+        actionUrl,
+        assignedBy: "Andreas",
+        locale,
+        mailboxName: "Sales",
+      });
+      expect(email.html).toContain("Andreas");
+      expect(email.html).toContain("Sales");
+      expect(email.html).toContain(actionUrl);
+      const unnamed = await renderMailboxAssignedEmail({ actionUrl, locale });
+      for (const { subject, html } of [email, unnamed])
+        expect(subject + html).not.toMatch(
+          /notifications\.(event|shared)|\{\w+\}/,
+        );
     },
   );
 

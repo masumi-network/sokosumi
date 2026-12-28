@@ -62,6 +62,7 @@ import {
   FileSourceScope,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import prisma from "@/lib/db/prisma";
@@ -124,7 +125,7 @@ async function seedDoc(name: string, chunks: number): Promise<string> {
     // `search_vector` is not a generated column; the indexer writes it, so
     // the fixture has to as well, with the same configuration.
     await prisma.$executeRaw(PrismaRaw.sql`
-      INSERT INTO file_chunk (id,"createdAt","versionId","chunkId",ordinal,text,
+      INSERT INTO ${sharedTable("file_chunk")} (id,"createdAt","versionId","chunkId",ordinal,text,
         "evidenceScopeId","scopeVersion","inputDigest",search_vector)
       VALUES (gen_random_uuid(), now(), ${version.id}::uuid, ${`c${i}`}, ${i},
         ${text}, ${scopeId}::uuid, 1, 'repro',

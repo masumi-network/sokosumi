@@ -52,7 +52,7 @@ export function HistorySokoBotGroup({
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger
         className={cn(
-          "group bg-background border-border hover:bg-accent press grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg border px-4 py-3 text-left transition-colors",
+          "group hover:bg-accent focus-visible:ring-ring grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset",
           showOwner
             ? "sm:grid-cols-[100px_minmax(0,1fr)_32px_110px_130px] sm:items-center sm:gap-4"
             : "sm:grid-cols-[100px_minmax(0,1fr)_110px_130px] sm:items-center sm:gap-4",
@@ -102,7 +102,7 @@ export function HistorySokoBotGroup({
       <CollapsibleContent>
         <ul
           aria-label={t("sokoBotTurnsList", { name: newest.title })}
-          className="border-border mt-2 ml-4 flex flex-col gap-2 border-l pl-3"
+          className="divide-border border-border divide-y border-t ps-4"
         >
           {items.map((item) => (
             <li key={item.id}>

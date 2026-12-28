@@ -1,5 +1,5 @@
 import type { ProjectSeoStrategy } from "@sokosumi/core-client";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { useTranslations } from "next-intl";
 import { SeoPageLink } from "./seo-shared";
 
 const SEARCH_INTENTS = ["buyer", "informational", "other"] as const;
@@ -9,7 +9,7 @@ export function SeoStrategyPurpose({
 }: {
   strategy: ProjectSeoStrategy;
 }) {
-  const t = useSeoResultTranslations("App.Seo.strategy.purpose");
+  const t = useTranslations("App.Seo.strategy.purpose");
   const {
     purpose,
     purposeSource,
@@ -19,11 +19,7 @@ export function SeoStrategyPurpose({
   } = strategy;
   if (!purpose) return null;
   return (
-    <section
-      lang="en"
-      aria-label={t("title")}
-      className="space-y-3 border-b pb-3"
-    >
+    <section aria-label={t("title")} className="space-y-3 border-b pb-3">
       <p>
         <strong className="font-medium">{t(`goal.${purpose}`)}</strong>{" "}
         <span className="text-muted-foreground">
@@ -46,6 +42,7 @@ export function SeoStrategyPurpose({
       {demandByIntent && (
         <div className="space-y-1">
           <h3 className="font-medium">{t("demand")}</h3>
+          <p className="text-muted-foreground text-xs">{t("meaning")}</p>
           <dl className="space-y-1">
             {SEARCH_INTENTS.map((intent) => {
               const value = demandByIntent[intent];
@@ -68,6 +65,12 @@ export function SeoStrategyPurpose({
               );
             })}
           </dl>
+          <details>
+            <summary className="min-h-9 cursor-pointer py-2 font-medium">
+              {t("method")}
+            </summary>
+            <p className="text-muted-foreground">{t("calculation")}</p>
+          </details>
         </div>
       )}
     </section>

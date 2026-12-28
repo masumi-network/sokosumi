@@ -3,6 +3,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { defaultValidationHook, OpenAPIHonoWithAuth } from "@/lib/hono";
 
 import mountGetAgentById from "./[id]/get.js";
+import mountGetAgentInferableInputs from "./[id]/inferable-inputs/get.js";
 import mountGetAgentInputSchema from "./[id]/input-schema/get.js";
 import mountGetJobsByAgentId from "./[id]/jobs/get.js";
 import mountPostAgentJob from "./[id]/jobs/post.js";
@@ -24,6 +25,7 @@ mountGetAgents(publicRoutes);
 // Agent by-id and nested routes remain authenticated.
 const authedRoutes = new OpenAPIHonoWithAuth({
   includeWorkspaceContext: true,
+  coworkerRouteGroup: "agents",
 });
 
 mountGetAgentById(authedRoutes);
@@ -32,6 +34,7 @@ mountGetMyAgentReview(authedRoutes);
 mountGetAgentRatingEligibility(authedRoutes);
 mountPostAgentRating(authedRoutes);
 mountGetAgentInputSchema(authedRoutes);
+mountGetAgentInferableInputs(authedRoutes);
 mountGetJobsByAgentId(authedRoutes);
 mountPostAgentJob(authedRoutes);
 mountPostAgentX402Job(authedRoutes);

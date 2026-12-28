@@ -13,9 +13,10 @@ export interface ScheduledTimeout {
 
 /**
  * Imperative single-slot timeout started from an event handler or async step,
- * with synchronous cancellation and automatic cleanup on unmount.
+ * with synchronous cancellation and cleanup on unmount, Activity hide,
+ * or a change to `resetKey`.
  */
-export function useScheduledTimeout(): ScheduledTimeout {
+export function useScheduledTimeout(resetKey?: unknown): ScheduledTimeout {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handle = useMemo<ScheduledTimeout>(
@@ -42,7 +43,10 @@ export function useScheduledTimeout(): ScheduledTimeout {
     [],
   );
 
-  useEffect(() => () => handle.cancel(), [handle]);
+  useEffect(() => {
+    void resetKey;
+    return () => handle.cancel();
+  }, [handle, resetKey]);
 
   return handle;
 }

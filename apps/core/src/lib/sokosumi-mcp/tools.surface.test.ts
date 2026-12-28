@@ -107,6 +107,11 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     id: TASK_ID,
     body: { filename: "brief.pdf", contentType: "application/pdf", size: 2048 },
   },
+  tasks_deny_spend_approval: {
+    id: TASK_ID,
+    approvalId: "01a20919-0000-7000-8000-000000000099",
+    body: { reason: "Over budget" },
+  },
   jobs_list: { workspace: "acme", status: "COMPLETED" },
   jobs_get: { id: "job-1" },
   jobs_input_request: { id: "job-1" },
@@ -176,6 +181,8 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   image_studio_catalog: {},
   image_studio_state: {},
   image_studio_recent_projects: {},
+  cmo_ads_tuning: { projectId: "p-1" },
+  cmo_ads_meta: { projectId: "p-1", entryId: "m1" },
   projects_ads_accounts: { id: "p-1" },
   projects_ads_campaigns: { id: "p-1", accountId: "acc-1" },
   projects_ads_campaign: { id: "p-1", accountId: "acc-1", campaignId: "42" },
@@ -190,6 +197,15 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   projects_image_studio_video: {
     id: "p-1",
     body: { prompt: "A red vase turning", idempotencyKey: "intent-0002" },
+  },
+  projects_image_studio_commercial_video: {
+    id: "p-1",
+    body: {
+      prompt: "Show a late diner finding a table",
+      aspectRatio: "16:9",
+      durationSeconds: 30,
+      idempotencyKey: "dinner-01",
+    },
   },
   projects_image_studio_short_video: {
     id: "p-1",
@@ -277,13 +293,17 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     id: "p-1",
     from: "2026-11-01T00:00:00.000Z",
     to: "2026-12-01T00:00:00.000Z",
+    limit: 3000,
   },
   workspaces_calendar: {
     from: "2026-11-01T00:00:00.000Z",
     to: "2026-12-01T00:00:00.000Z",
+    limit: 3000,
   },
   workspaces_calendar_sources: {},
   workspaces_calendar_connections: {},
+  workspaces_refresh_calendar: { id: "11111111-1111-7111-8111-111111111111" },
+  workspaces_search_calendar_events: { q: "standup" },
   workspaces_create_calendar_event: {
     body: {
       connectionId: "11111111-1111-7111-8111-111111111111",
@@ -350,6 +370,18 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   users_delete_workspace: { id: "me", workspaceId: "ws-1" },
   workspaces_get: { id: "ws-1" },
   workspaces_ad_data_consent: { id: "ws-1" },
+  workspaces_coworker_grants: { id: "01a20919-0000-7000-8000-000000000098" },
+  workspaces_pause_coworker_grant: {
+    id: "01a20919-0000-7000-8000-000000000098",
+    coworkerId: "cw-1",
+  },
+  workspaces_revoke_coworker_grant: {
+    id: "01a20919-0000-7000-8000-000000000098",
+    coworkerId: "cw-1",
+  },
+  workspaces_third_party_coworker_policy: {
+    id: "01a20919-0000-7000-8000-000000000098",
+  },
   workspaces_calendar_labels: { id: "ws-1", body: { refs: ["ref-1"] } },
   workspaces_design_md: { workspace: "acme" },
   workspaces_adhoc_design_md: {
@@ -479,10 +511,6 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
         channels: [],
       },
     },
-  },
-  projects_answer_brand_brain: {
-    id: "p-1",
-    body: { questionId: "q-1", answer: "yes" },
   },
   projects_competitors: { id: "p-1" },
   projects_add_competitor: { id: "p-1", body: { name: "Acme" } },
@@ -1265,6 +1293,11 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     body: { enabled: false },
   },
   soko_bots_delete_my_schedule: { scheduleId: "schedule-1" },
+  soko_bots_my_uncertain_actions: {},
+  soko_bots_resolve_my_uncertain_action: {
+    actionId: "action-1",
+    body: { outcome: "RAN" },
+  },
   soko_bots_introduce_mine: { body: { roomId: "room-1" } },
   soko_bots_rename_mine: { body: { name: "Pebble" } },
   soko_bots_set_my_avatar: { body: { code: "ab12" } },

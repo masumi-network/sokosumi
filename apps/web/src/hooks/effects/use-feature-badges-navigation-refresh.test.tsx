@@ -1,5 +1,4 @@
 import { renderHook } from "@testing-library/react";
-import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CAMPAIGNS_STALE_MS,
@@ -28,10 +27,8 @@ describe("useFeatureBadgesNavigationRefresh", () => {
         pathname: string;
         dataUpdatedAt: number;
       }) => {
-        const lastPathname = useRef(pathname);
         useFeatureBadgesNavigationRefresh({
           pathname,
-          lastPathname,
           dataUpdatedAt,
           refetch,
         });
@@ -53,7 +50,7 @@ describe("useFeatureBadgesNavigationRefresh", () => {
     expect(refetch).toHaveBeenCalledTimes(1);
 
     // Re-rendering on the same pathname does not refetch again.
-    rerender({ pathname: "/drive", dataUpdatedAt: updatedAt });
+    rerender({ pathname: "/drive", dataUpdatedAt: updatedAt + 1 });
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 });

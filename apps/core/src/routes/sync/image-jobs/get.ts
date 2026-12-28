@@ -24,8 +24,12 @@ export default function mount(app: Hono) {
           scope,
           olderThanMs: STALE_AFTER_MS,
           limit: BATCH,
+          shouldContinue: context.shouldContinue,
         });
-        const folders = await moveLegacyStudioFolderTasks(5);
+        // After the sync deadline, leave the folders to the next run.
+        const folders = context.shouldContinue()
+          ? await moveLegacyStudioFolderTasks(5)
+          : { moved: 0, failed: 0 };
         context.log.set({ result: { ...result, folders } });
       },
       // Image Studio is Mainnet only.

@@ -1115,7 +1115,7 @@ export function NewMetaCampaignWizard({
   ...props
 }: NewMetaCampaignWizardProps) {
   const t = useTranslations("App.Ads.newCampaign");
-  const { budget, shape } = useBasics(props.currency);
+  const { budget, shape } = useBasics(props.currency, "meta_ads");
   const form = useForm<MetaValues>({
     resolver: zodResolver(
       z.object({

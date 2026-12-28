@@ -2,6 +2,10 @@
 
 This directory contains documentation for the Sokosumi monorepo.
 
+## Product experiments
+
+- [A/B test framework and product adapter checklist](./experiments.md)
+
 ## Coworker integrators
 
 - [`coworker/vendor-workspace-grants-api.md`](./coworker/vendor-workspace-grants-api.md) — Core API behavior for vendor workspace grants (`GRANT_PENDING`, delegated create, 403 kinds)
@@ -19,10 +23,6 @@ This directory contains documentation for the Sokosumi monorepo.
 
 Root [`AGENTS.md`](../AGENTS.md) is the loading table and trigger list. Task-specific files live in [`agents/`](./agents/). Do not restate that list here.
 
-## Core HTTP API
-
-- [`core-http-api-review.md`](./core-http-api-review.md) — `/v1` checked against MDN HTTP semantics: gaps, deliberate exceptions, and the Biome + OpenAPI test plan to keep new routes compliant
-
 ## Soko Bot
 
 - [`soko-bot/`](./soko-bot/) — sandbox loop, Core as the control plane, in-process as the eval adapter
@@ -39,6 +39,8 @@ Root [`AGENTS.md`](../AGENTS.md) is the loading table and trigger list. Task-spe
 
 - Task tag vocabulary, workspace presets, and limits on queued classification. [Task tags](./features/task-tags.md)
 - [`features/ads-management.md`](./features/ads-management.md) — Project Google Ads and Meta Ads through Composio, plus market keywords
+- [`features/cmo-recovery-emails.md`](./features/cmo-recovery-emails.md) — spec: emails Cuso sends a founder who stopped partway through hiring him or stopped opening CMO
+- [`features/mailboxes/spec.md`](./features/mailboxes/spec.md) — shared team Mailboxes on `cmo.xyz` (threats, data, API, access), its [tickets](./features/mailboxes/tickets/) and [ADR 0098](./adr/0098-mailboxes-are-resend-inboxes-with-a-core-roster.md)
 - [`intelligent-files/implementation-plan.md`](./intelligent-files/implementation-plan.md) — shipped Files catalog (`FileResource` / `FileVersion` / `FileChunk`; Core Jev; `FILES_JEV_ENABLED` default `"true"`)
 
 ## Social statistics
@@ -51,7 +53,7 @@ Root [`AGENTS.md`](../AGENTS.md) is the loading table and trigger list. Task-spe
 
 ## Wayfinder
 
-- [`wayfinder/x402-evm/PR2-SPEC.md`](./wayfinder/x402-evm/PR2-SPEC.md) — remaining x402/EVM implementer spec (`Job.paymentRail` / `JobX402Payment`); substrate [`adr/0001-x402-evm-payment-rail.md`](./adr/0001-x402-evm-payment-rail.md)
+- [`wayfinder/x402-evm/PR2-SPEC.md`](./wayfinder/x402-evm/PR2-SPEC.md) — hiring listed x402 agents as Jobs; substrate [`adr/0001-x402-evm-payment-rail.md`](./adr/0001-x402-evm-payment-rail.md)
 
 ## Architecture decisions
 

@@ -107,7 +107,12 @@ vi.mock("@/lib/ably/client", async () =>
   (await import("@/test/ably-client")).fakeAblyClientModule(),
 );
 vi.mock("@vercel/sandbox", () => ({
-  Sandbox: { get: async () => ({ stop: async () => undefined }) },
+  Sandbox: {
+    get: async () => ({
+      status: "running",
+      stop: async () => ({ status: "stopped" }),
+    }),
+  },
   Drive: {},
 }));
 vi.mock("@sokosumi/masumi", async (load) => ({
@@ -533,6 +538,7 @@ function packetInput(networkScope: NetworkScope): BuildContextPacketInput {
     networkScope,
     classification,
     source: "CHAT",
+    askedByKind: "OWNER",
   };
 }
 
@@ -1641,12 +1647,8 @@ describe.runIf(Boolean(privateDatabase))(
         expect(owner.packet.jobs.map(({ id }) => id)).toContain(
           ownerPrivateJob,
         );
-        expect(teammate.packet.jobs.map(({ id }) => id)).toContain(
-          otherProjectJob,
-        );
-        expect(teammate.packet.jobs.map(({ id }) => id)).not.toContain(
-          ownerPrivateJob,
-        );
+        // A guest packet holds no Jobs at all.
+        expect(teammate.packet.jobs).toEqual([]);
       });
 
       it("round-trips a split Job attachment size above JavaScript's safe integer range", async () => {

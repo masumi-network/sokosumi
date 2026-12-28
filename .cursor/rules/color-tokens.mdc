@@ -56,15 +56,6 @@ Neutral 950 (Neutral 50 in dark), so `text-semantic-destructive` is legal and
 reads as plain foreground text. `--semantic-destructive-solid` is the matching
 fill under a `--semantic-destructive-foreground` label.
 
-`src-walk-guards.test.ts` enforces this: it fails on `text-`, `border-`,
-`ring-`, `fill-`, `stroke-`, `decoration-`, `outline-` or `divide-` followed by
-`semantic-success`, `semantic-warning`, `status-working` or `risk-high`, with
-any variant prefix. `bg-semantic-success` and `text-semantic-success-foreground`
-stay legal. The design system preview is exempt.
-
-The rule is absolute. A modifier on any colour utility is a bug, including on
-the neutrals, and `src-walk-guards.test.ts` fails on it.
-
 Where a surface genuinely has to show what sits behind it, the alpha lives in
 the token, not at the call site:
 
@@ -158,34 +149,4 @@ pickers are data, not UI color. Those keep their literals.
 
 ### Guard
 
-`apps/web/src/lib/utils/__tests__/src-walk-guards.test.ts` fails the build on
-eight things. Each is its own test case, and a call-site failure prints the
-file, the line number, and the offending line:
-
-1. A raw Tailwind palette class on any colour utility, `ring-offset` included.
-2. An opacity modifier on any colour utility. The rule is absolute; the only
-   exemption is a line height after a font size, and it is scoped to `text-`,
-   because `shadow` takes the same size words and a real alpha.
-3. A colour literal in a component.
-4. A bridged token that nothing defines.
-5. A token defined in one theme block but not the other.
-6. A fill-only status colour (`semantic-success`, `semantic-warning`,
-   `status-working`, `risk-high`) used as text or an edge.
-7. A `backdrop-blur` or `blur-*` utility anywhere in `src`. The guide bans glow
-   and blur (5.5); an overlay is the `--overlay` scrim, nothing more.
-8. A text or edge use of the primary (`text-` / `border-` / `ring-` / `fill-` /
-   `stroke-` / `decoration-` / `outline-` / `caret-` / `divide-primary…`). Iris
-   Flower is fill-only; thin marks and labels take a foreground role. Fill-side
-   steps (`text-primary-foreground`, `border-primary-tertiary`,
-   `bg-primary-solid`) stay legal.
-
-A hex counts only when it is quote-delimited or sits inside an arbitrary
-Tailwind value, so an issue number in a comment is not a color. The allowlist
-is the set of places that cannot read a custom property: third-party brand
-marks, the color picker's own swatches, two canvas painters and a canvas
-fallback that reads `--primary` first, the error page that renders when the
-stylesheet failed, an iframe `srcdoc`, the two surfaces the OS reads
-rather than CSS, and the design system preview's value table, which is the
-source of its custom properties and prints each hex as a swatch label. It is named file by file, and it exempts literals only. No
-file is exempt from the palette rule. A new modifier or palette class is a
-build failure.
+`apps/web/src/lib/utils/__tests__/src-walk-guards.test.ts` enforces the three bans, the fill-only status and primary colours, the both-theme and bridge halves of a token, and no blur. Each failure prints the file and line. Its literal allowlist names, file by file, the places that cannot read a custom property; no file is exempt from the palette rule.

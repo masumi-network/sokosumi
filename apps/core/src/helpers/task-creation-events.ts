@@ -8,6 +8,7 @@ import { type Channel, type Prisma, TaskStatus } from "@sokosumi/database";
 export function taskCreationEvents(input: {
   status: TaskStatus;
   channel: Channel;
+  agentName?: string;
   actorFields: Pick<
     Prisma.TaskEventUncheckedCreateWithoutTaskInput,
     "userId" | "coworkerId" | "sokoBotId"
@@ -17,6 +18,7 @@ export function taskCreationEvents(input: {
   const createdAt = new Date();
   const common = {
     channel: input.channel,
+    ...(input.agentName !== undefined && { agentName: input.agentName }),
     ...input.actorFields,
     comment: null,
   };

@@ -225,20 +225,40 @@ export async function resolveSeoStatisticsIntegration(
     : null;
 }
 
-export async function lockSeoSearchConsoleIntegration(
+/** A CMO audit can use only its approved project account, including when collecting its report. */
+export async function resolveAuditSearchConsole(
+  actor: SeoActor,
+  access: { cmo?: true; propertyId: string; connectionVersion: string },
+  tx: Prisma.TransactionClient = prisma,
+) {
+  if (access.cmo)
+    return (await import("./cmo-audit-access")).approvedCmoAccount(
+      actor,
+      "search_console",
+      access,
+      tx,
+    );
+  return resolveSeoStatisticsIntegration(actor, "search_console", tx);
+}
+
+export function lockSeoSearchConsoleIntegration(
   actor: SeoConnectionOwner,
+  tx: Prisma.TransactionClient,
+) {
+  return lockSeoStatisticsIntegration(actor, "search_console", tx);
+}
+
+export async function lockSeoStatisticsIntegration(
+  actor: SeoConnectionOwner,
+  provider: SeoConnectionProvider,
   tx: Prisma.TransactionClient,
 ) {
   // These no-op writes serialize disconnect/replacement and inherited account revocation with the final save.
   await tx.$executeRaw`
     UPDATE ${sharedTable("seo_connection")} SET "updatedAt" = "updatedAt"
-    WHERE "workspaceId" = ${actor.workspaceId}::uuid AND "userId" = ${actor.userId} AND provider = 'search_console'
+    WHERE "workspaceId" = ${actor.workspaceId}::uuid AND "userId" = ${actor.userId} AND provider = ${provider}
   `;
-  let integration = await resolveSeoStatisticsIntegration(
-    actor,
-    "search_console",
-    tx,
-  );
+  let integration = await resolveSeoStatisticsIntegration(actor, provider, tx);
   if (integration?.connectionRevision.startsWith("personal:")) {
     await tx.$executeRaw`
       UPDATE ${sharedTable("soko_bot_integration")} SET "updatedAt" = "updatedAt"
@@ -249,11 +269,7 @@ export async function lockSeoSearchConsoleIntegration(
         SELECT "sokoBotId" FROM ${sharedTable("soko_bot_integration")} WHERE "composioAccountId" = ${integration.composioAccountId}
       )
     `;
-    integration = await resolveSeoStatisticsIntegration(
-      actor,
-      "search_console",
-      tx,
-    );
+    integration = await resolveSeoStatisticsIntegration(actor, provider, tx);
   }
   return integration;
 }
@@ -364,8 +380,10 @@ export async function getSeoConnection(
 export async function recordSeoConnectionFailure(
   owner: SeoConnectionOwner,
   provider: SeoConnectionProvider,
-  integration: ComposioIntegrationAccount,
+  integration: ComposioIntegrationAccount & { connectionRevision?: string },
 ) {
+  // A project account failure must never mark a member's workspace connection as revoked.
+  if (integration.connectionRevision?.startsWith("cmo:")) return;
   try {
     const account = await getComposioConnectedAccount(
       integration.composioAccountId,

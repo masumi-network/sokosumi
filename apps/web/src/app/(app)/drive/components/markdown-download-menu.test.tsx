@@ -116,12 +116,10 @@ describe("MarkdownDownloadMenu", () => {
   });
 
   it("does not send a PDF whose rendered page is over the limit", async () => {
-    // Under the limit as Markdown, over it once every cell becomes HTML.
-    const row = "| a | b | c | d |\n";
-    const table = `| h | h | h | h |\n| - | - | - | - |\n${row.repeat(
-      Math.floor((EXPORT_MAX_BYTES * 0.9) / row.length),
-    )}`;
-    const fetchMock = stubExport(table);
+    // Under the limit as Markdown, over it once every "<" becomes "&lt;". One
+    // code block: many elements (a long table) take seconds on a busy runner.
+    const code = `\`\`\`\n${"<".repeat(EXPORT_MAX_BYTES / 3)}\n\`\`\``;
+    const fetchMock = stubExport(code);
     await choose("exportAsPdf");
 
     await waitFor(() =>

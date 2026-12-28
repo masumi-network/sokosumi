@@ -10,6 +10,7 @@ import { RoomComposer } from "../room-composer";
 
 const transcribeVoiceRecording = vi.hoisted(() => vi.fn());
 const insertText = vi.hoisted(() => vi.fn());
+const uploadComposeAttachments = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() =>
   Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 );
@@ -23,6 +24,10 @@ vi.mock("sonner", () => ({ toast }));
 
 vi.mock("@/lib/services/voice-transcription.browser", () => ({
   transcribeVoiceRecording,
+}));
+
+vi.mock("@/lib/utils/compose-upload.client", () => ({
+  uploadComposeAttachments,
 }));
 
 vi.mock("@/components/chat/composer-wysiwyg-editor", () => ({
@@ -56,18 +61,21 @@ vi.mock("@/components/chat/room-message-composer", () => ({
   RoomComposerEmojiPicker: () => null,
   RoomMessageComposer: ({
     children,
+    toolbarStart,
     toolbarEnd,
     sendDisabled,
     onSubmit,
     formRef,
   }: {
     children?: ReactNode;
+    toolbarStart?: ReactNode;
     toolbarEnd?: ReactNode;
     sendDisabled?: boolean;
     onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
     formRef?: Ref<HTMLFormElement>;
   }) => (
     <form ref={formRef} onSubmit={onSubmit}>
+      {toolbarStart}
       {children}
       <span data-testid="beside-send">{toolbarEnd}</span>
       <button type="submit" disabled={sendDisabled}>
@@ -211,5 +219,45 @@ describe("RoomComposer dictation", () => {
       expect(toast.error).toHaveBeenCalledWith("dictationFailed"),
     );
     expect(insertText).not.toHaveBeenCalled();
+  });
+});
+
+describe("RoomComposer upload", () => {
+  it("holds Enter until the picked files are attached", async () => {
+    let finish: (uploaded: unknown[]) => void = () => undefined;
+    uploadComposeAttachments.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) =>
+      event.preventDefault(),
+    );
+    const { container } = renderComposer({ onSubmit });
+    const input =
+      container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("file input missing");
+
+    fireEvent.change(input, {
+      target: { files: [new File(["x"], "notes.txt", { type: "text/plain" })] },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "send" })).toBeDisabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "enter" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    finish([
+      {
+        publicUrl: "https://x/notes.txt",
+        fileName: "notes.txt",
+        mediaType: null,
+      },
+    ]);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "send" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "enter" }));
+    expect(onSubmit).toHaveBeenCalledOnce();
   });
 });

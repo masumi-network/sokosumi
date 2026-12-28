@@ -1,5 +1,6 @@
-import { act, render, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { Activity } from "react";
+import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/ably/realtime-channel-environment", () => ({
@@ -9,21 +10,19 @@ vi.mock("@/lib/ably/realtime-channel-environment", () => ({
   }),
 }));
 
-const { ablyState, refreshMock, replaceMock } = vi.hoisted(() => {
-  interface TestChannel {
-    attach: ReturnType<typeof vi.fn>;
-    detach: ReturnType<typeof vi.fn>;
-    subscribe: ReturnType<typeof vi.fn>;
-    unsubscribe: ReturnType<typeof vi.fn>;
-  }
+const { ablyState, createTestClient, refreshMock, replaceMock } = vi.hoisted(
+  () => {
+    interface TestChannel {
+      attach: ReturnType<typeof vi.fn>;
+      detach: ReturnType<typeof vi.fn>;
+      subscribe: ReturnType<typeof vi.fn>;
+      unsubscribe: ReturnType<typeof vi.fn>;
+    }
 
-  const channels = new Map<string, TestChannel>();
-  const authorize = vi.fn();
-  return {
-    ablyState: {
-      authorize,
-      channels,
-      client: {
+    const channels = new Map<string, TestChannel>();
+    const authorize = vi.fn();
+    function createClient() {
+      return {
         auth: { authorize },
         channels: {
           get: (name: string) => {
@@ -46,12 +45,21 @@ const { ablyState, refreshMock, replaceMock } = vi.hoisted(() => {
           on: vi.fn(),
           off: vi.fn(),
         },
+      };
+    }
+
+    return {
+      ablyState: {
+        authorize,
+        channels,
+        client: createClient(),
       },
-    },
-    refreshMock: vi.fn(),
-    replaceMock: vi.fn(),
-  };
-});
+      createTestClient: createClient,
+      refreshMock: vi.fn(),
+      replaceMock: vi.fn(),
+    };
+  },
+);
 
 vi.mock("ably/react", () => ({
   useAbly: () => ablyState.client,
@@ -96,6 +104,7 @@ describe("useCalendarRealtime", () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     ablyState.channels.clear();
+    ablyState.client = createTestClient();
     ablyState.authorize.mockResolvedValue({
       capability: JSON.stringify({
         [CALENDAR_CHANNEL_A]: ["subscribe"],
@@ -106,11 +115,13 @@ describe("useCalendarRealtime", () => {
   });
 
   afterEach(() => {
+    // Unmount first: React removes its own portals from the body.
+    cleanup();
+    document.body.replaceChildren();
     vi.useRealTimers();
   });
 
   it("detaches the old workspace channel and subscribes to the new one on workspace switch", async () => {
-    const onResync = vi.fn();
     const { rerender } = renderHook(
       ({ workspaceId }: { workspaceId: string }) =>
         useCalendarRealtime({
@@ -118,7 +129,6 @@ describe("useCalendarRealtime", () => {
           workspaceId,
           onAccessRevoked: vi.fn(),
           onInvalidated: vi.fn(),
-          onResync,
         }),
       { initialProps: { workspaceId: WORKSPACE_A } },
     );
@@ -127,7 +137,7 @@ describe("useCalendarRealtime", () => {
     expect(
       ablyState.channels.get(CALENDAR_CHANNEL_A)?.subscribe,
     ).toHaveBeenCalledTimes(1);
-    expect(onResync).toHaveBeenCalledTimes(1);
+    expect(refreshMock).not.toHaveBeenCalled();
 
     rerender({ workspaceId: WORKSPACE_B });
     await flushAsync();
@@ -141,19 +151,16 @@ describe("useCalendarRealtime", () => {
     expect(
       ablyState.channels.get(CALENDAR_CHANNEL_B)?.subscribe,
     ).toHaveBeenCalledTimes(1);
-    expect(onResync).toHaveBeenCalledTimes(2);
+    expect(refreshMock).toHaveBeenCalledOnce();
   });
 
   it("detaches on React Activity hide and resyncs on reveal", async () => {
-    const onResync = vi.fn();
-
     function Probe() {
       useCalendarRealtime({
         currentUserId: USER_ID,
         workspaceId: WORKSPACE_A,
         onAccessRevoked: vi.fn(),
         onInvalidated: vi.fn(),
-        onResync,
       });
       return null;
     }
@@ -168,7 +175,7 @@ describe("useCalendarRealtime", () => {
     expect(
       ablyState.channels.get(CALENDAR_CHANNEL_A)?.subscribe,
     ).toHaveBeenCalledTimes(1);
-    expect(onResync).toHaveBeenCalledTimes(1);
+    expect(refreshMock).not.toHaveBeenCalled();
 
     rerender(
       <Activity mode="hidden">
@@ -196,7 +203,7 @@ describe("useCalendarRealtime", () => {
     expect(
       ablyState.channels.get(CALENDAR_CHANNEL_A)?.subscribe,
     ).toHaveBeenCalledTimes(2);
-    expect(onResync).toHaveBeenCalledTimes(2);
+    expect(refreshMock).toHaveBeenCalledOnce();
   });
 
   it("dispatches calendar_invalidated and calendar_access_revoked events to refresh and revoke", async () => {
@@ -209,7 +216,6 @@ describe("useCalendarRealtime", () => {
         workspaceId: WORKSPACE_A,
         onAccessRevoked,
         onInvalidated,
-        onResync: vi.fn(),
       }),
     );
 
@@ -264,5 +270,124 @@ describe("useCalendarRealtime", () => {
     expect(onAccessRevoked).toHaveBeenCalledTimes(1);
     expect(replaceMock).toHaveBeenCalledWith("/");
     expect(refreshMock).toHaveBeenCalledTimes(2);
+  });
+
+  async function returnToTab() {
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await flushAsync();
+  }
+
+  async function mountCalendar() {
+    renderHook(() =>
+      useCalendarRealtime({
+        currentUserId: USER_ID,
+        workspaceId: WORKSPACE_A,
+        onInvalidated: vi.fn(),
+      }),
+    );
+    await flushAsync();
+  }
+
+  it("refreshes on a return to the tab at most once per 30 seconds", async () => {
+    await mountCalendar();
+
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledOnce();
+
+    act(() => {
+      vi.advanceTimersByTime(29_999);
+    });
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledOnce();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["dialog", "input"],
+    ["dialog", "textarea"],
+    ["alertdialog", "input"],
+  ])(
+    "does not refresh on return while a %s with an %s is open",
+    async (role, field) => {
+      await mountCalendar();
+      const surface = document.createElement("div");
+      surface.setAttribute("role", role);
+      surface.append(document.createElement(field));
+      document.body.append(surface);
+
+      await returnToTab();
+      expect(refreshMock).not.toHaveBeenCalled();
+
+      surface.remove();
+      await returnToTab();
+      expect(refreshMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("refreshes on return while an open popover has nothing to type in", async () => {
+    await mountCalendar();
+    const details = document.createElement("div");
+    details.setAttribute("role", "dialog");
+    details.append(document.createElement("button"));
+    document.body.append(details);
+
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes on return past a form that a hidden Activity keeps in the DOM", async () => {
+    await mountCalendar();
+    // Next keeps a left route like this: its portals stay, not displayed.
+    const form = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        {createPortal(
+          <div role="dialog">
+            <input />
+          </div>,
+          document.body,
+        )}
+      </Activity>
+    );
+    const { rerender } = render(form("visible"));
+    rerender(form("hidden"));
+    expect(document.querySelector('[role="dialog"] input')).not.toBeNull();
+
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "a closing popover",
+      '<div role="dialog" data-state="closed"><input></div>',
+    ],
+    ["a hidden wrapper", '<div hidden><div role="dialog"><input></div></div>'],
+    [
+      "a dialog with a hidden input only",
+      '<div role="dialog"><input type="hidden"></div>',
+    ],
+  ])("refreshes on return past %s", async (_name, html) => {
+    await mountCalendar();
+    document.body.innerHTML = html;
+
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not refresh on return while a dialog holds a bare contenteditable", async () => {
+    await mountCalendar();
+    document.body.innerHTML =
+      '<div role="dialog"><div contenteditable=""></div></div>';
+
+    await returnToTab();
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 });

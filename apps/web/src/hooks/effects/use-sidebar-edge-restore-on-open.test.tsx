@@ -26,12 +26,12 @@ describe("useSidebarEdgeRestoreOnOpen", () => {
       controls: null,
     };
 
-    function Probe({ open }: { open: boolean }) {
+    function Probe({ open, tick: _tick }: { open: boolean; tick?: number }) {
       captured.controls = useSidebarEdgeRestoreOnOpen(open);
       return null;
     }
 
-    const { rerender, unmount } = render(<Probe open={false} />);
+    const { rerender, unmount } = render(<Probe open={false} tick={1} />);
 
     act(() => {
       captured.controls?.restoreAfterSlideOut();
@@ -41,8 +41,15 @@ describe("useSidebarEdgeRestoreOnOpen", () => {
       document.documentElement.style.getPropertyValue(SIDEBAR_USER_WIDTH_VAR),
     ).toBe("140px");
 
+    // Unrelated rerender while still closed leaves the slide-out timer running.
+    rerender(<Probe open={false} tick={2} />);
+    expect(captured.controls?.restoreTimer.current).not.toBeNull();
+    expect(
+      document.documentElement.style.getPropertyValue(SIDEBAR_USER_WIDTH_VAR),
+    ).toBe("140px");
+
     // Reopening before the 250ms slide-out finishes cancels the timer and restores stored width immediately.
-    rerender(<Probe open={true} />);
+    rerender(<Probe open={true} tick={2} />);
     expect(captured.controls?.restoreTimer.current).toBeNull();
     expect(
       document.documentElement.style.getPropertyValue(SIDEBAR_USER_WIDTH_VAR),

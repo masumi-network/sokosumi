@@ -15,6 +15,8 @@ import {
 /** These effects cannot be repeated safely after an ambiguous transport failure. */
 export const EXTERNAL_EFFECT_CAPABILITIES = new Set([
   "hire_agent",
+  // Pays a seller; the idempotency key covers a retry, a blind repeat does not.
+  "call_x402_resource",
   "provide_job_input",
   "run_integration_tool",
   "run_mcp_tool",
@@ -30,6 +32,7 @@ export const EXTERNAL_EFFECT_CAPABILITIES = new Set([
   "find_investors",
   "generate_image",
   "generate_video",
+  "generate_edited_video",
   "generate_talking_video",
   "generate_voiceover",
   "draft_email",
@@ -48,10 +51,46 @@ export function isExternalEffectToolCall(
   rawInput: unknown,
 ): boolean {
   if (EXTERNAL_EFFECT_CAPABILITIES.has(capability)) return true;
+  if (capability === "investor_warm_paths") {
+    return (
+      SOKO_BOT_TOOL_INPUT_SCHEMAS.investor_warm_paths.safeParse(rawInput).data
+        ?.research === true
+    );
+  }
+  return false;
+}
+
+/**
+ * Input-aware write check for `manage_trend_watchlist`. Fails closed: any
+ * non-`list` action (`add`, `remove`) or invalid input counts as a write,
+ * while remaining a local DB mutation (never an external provider effect).
+ */
+export function isTrendWatchlistWrite(rawInput: unknown): boolean {
   return (
-    capability === "investor_warm_paths" &&
-    SOKO_BOT_TOOL_INPUT_SCHEMAS.investor_warm_paths.safeParse(rawInput).data
-      ?.research === true
+    SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_trend_watchlist.safeParse(rawInput).data
+      ?.action !== "list"
+  );
+}
+
+/**
+ * Input-aware write check for `manage_brand_pictures`: every action but
+ * `list`, and invalid input, changes the brand's pictures or logo.
+ */
+export function isBrandPictureWrite(rawInput: unknown): boolean {
+  return (
+    SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_brand_pictures.safeParse(rawInput).data
+      ?.action !== "list"
+  );
+}
+
+/**
+ * Input-aware write check for `pause_production`: `pause` and `resume`, and
+ * invalid input, change whether the month is made.
+ */
+export function isProductionPauseWrite(rawInput: unknown): boolean {
+  return (
+    SOKO_BOT_TOOL_INPUT_SCHEMAS.pause_production.safeParse(rawInput).data
+      ?.action !== "status"
   );
 }
 
@@ -151,6 +190,8 @@ const FREE_READ_ONLY_CAPABILITIES: ReadonlySet<string> = new Set(
     "find_coworkers",
     "get_agent_input_schema",
     "list_social_comments",
+    // Sends the seller one unpaid request; nothing is paid or written.
+    "quote_x402_resource",
     "read_seo",
     "read_skill",
     "read_writing_skill",
@@ -185,6 +226,15 @@ export function isRetrySafeReadToolCall(
       SOKO_BOT_TOOL_INPUT_SCHEMAS.investor_warm_paths.safeParse(rawInput);
     return parsed.success && !isExternalEffectToolCall(capability, rawInput);
   }
+  if (capability === "manage_trend_watchlist") {
+    const parsed =
+      SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_trend_watchlist.safeParse(rawInput);
+    return parsed.success && !isTrendWatchlistWrite(rawInput);
+  }
+  if (capability === "manage_brand_pictures")
+    return !isBrandPictureWrite(rawInput);
+  if (capability === "pause_production")
+    return !isProductionPauseWrite(rawInput);
   return false;
 }
 

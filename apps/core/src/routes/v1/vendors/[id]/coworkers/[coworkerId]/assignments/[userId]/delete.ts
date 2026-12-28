@@ -1,6 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
-
 import { jsonErrorResponse } from "@/helpers/openapi";
+import { empty } from "@/helpers/response";
 import {
   requireCoworkerBelongsToVendor,
   requireVendorAdminMembership,
@@ -63,6 +63,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
     });
 
-    return c.body(null, 204);
+    return empty(c);
   });
 }

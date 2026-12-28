@@ -2,7 +2,7 @@ import SokosumiChat
 import SwiftUI
 
 /// One thread row, web's `ThreadListRowContent` inside `threadListRowClassName`: shared by the room's thread
-/// overview and the chat-level Threads view, as web shares it (SOK-1158, SOK-1159), so the two cannot drift.
+/// overview and the chat-level Threads view, as web shares it, so the two cannot drift.
 /// The mark, the thread's name over its details, the time on the right. An unread row sits on a
 /// neutral wash, deepening on hover; a read row only shows the neutral hover.
 struct ThreadListRow: View {
@@ -16,7 +16,7 @@ struct ThreadListRow: View {
   let meta: String
   /// Unread replies naming the reader: the `@` mark and pill.
   var mentionCount = 0
-  /// The 24b muted marker beside the time.
+  /// The muted marker beside the time.
   var isMuted = false
   let open: () -> Void
   @State private var isHovered = false

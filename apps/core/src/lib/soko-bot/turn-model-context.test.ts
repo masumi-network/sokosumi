@@ -4,7 +4,7 @@ import * as env from "@/config/env";
 import {
   CONTEXT_PACKET_END_DELIMITER,
   contextBlock,
-  latestExchange,
+  latestExchangeParts,
   modelContextBlock,
   modelUserMessage,
   TURN_PROMPT_DELIMITER,
@@ -20,6 +20,10 @@ vi.mock("@/services/chat-message-skills.service", () => ({
 
 vi.mock("./active-background-runs", () => ({
   withActiveBackgroundRuns: async (_turnId: string, text: string) => text,
+}));
+
+vi.mock("@/services/soko-bot-runtime/x402-lookup-first", () => ({
+  withX402ResearchNote: async (_turnId: string, text: string) => text,
 }));
 
 describe("contextBlock with a small packet (v38 on)", () => {
@@ -149,7 +153,9 @@ describe("modelContextBlock", () => {
   });
 });
 
-describe("latestExchange", () => {
+describe("latestExchangeParts", () => {
+  const latestExchange = (packet: unknown, at: number) =>
+    latestExchangeParts(packet, at).lines;
   const now = Date.parse("2026-09-30T18:05:14Z");
   const offer = {
     source: "CHAT",

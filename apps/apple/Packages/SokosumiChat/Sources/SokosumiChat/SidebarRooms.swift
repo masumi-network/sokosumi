@@ -35,7 +35,7 @@ public struct RoomAttention: Equatable, Sendable {
     self.unreadTextCount = unreadTextCount
   }
 
-  /// What the mention badge prints (web `MentionCountPill`, capped like every Apple chat count, 26b):
+  /// What the mention badge prints (web `MentionCountPill`, capped like every Apple chat count):
   /// nothing at zero or below, otherwise the count through the shared `roomCountLabel` cap.
   public var badgeLabel: String? {
     mentionCount > 0 ? roomCountLabel(mentionCount) : nil
@@ -157,7 +157,7 @@ private func compareParticipants(
 /// external rooms use the stored name; a named group Direct shows its Group
 /// name (ADR-0040); other Directs list the participants with yourself
 /// excluded (humans by name-or-email, then coworkers, then bots).
-/// A Self Direct is "You" before anything else (row 27c). With nobody else
+/// A Self Direct is "You" before anything else. With nobody else
 /// left, a Direct is named after its Former members, never the reader, and
 /// finally the stored name.
 public func roomDisplayName(

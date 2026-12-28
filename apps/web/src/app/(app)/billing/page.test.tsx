@@ -1,4 +1,7 @@
+import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createFormats } from "@/i18n/time-format";
+import en from "@/messages/en.json";
 
 vi.mock("server-only", () => ({}));
 
@@ -32,6 +35,16 @@ const creditsCheckoutReturnMock = vi.fn();
 const subscriptionCheckoutReturnMock = vi.fn();
 const getMyMembersWithOrganizationsMock = vi.fn();
 const autoContextSwitchMock = vi.fn();
+const getRequestNetworkMock = vi.fn();
+const setNetworkActionMock = vi.fn();
+
+vi.mock("@/lib/network/request-network.server", () => ({
+  getRequestNetwork: (...args: unknown[]) => getRequestNetworkMock(...args),
+}));
+
+vi.mock("@/lib/actions/network/set-network-action", () => ({
+  setNetworkAction: (...args: unknown[]) => setNetworkActionMock(...args),
+}));
 
 vi.mock("@/app/components/auto-context-switch", () => ({
   AutoContextSwitch: (props: unknown) => {
@@ -279,6 +292,14 @@ const coworkersPromise = Promise.resolve([]);
 describe("BillingPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    document.cookie = "sokosumi_network=; path=/; max-age=0";
+    document.documentElement.removeAttribute("data-preprod-reset-attempted");
+    getRequestNetworkMock.mockResolvedValue({
+      network: "mainnet",
+      workspaceId: null,
+      status: "mainnet",
+    });
+    setNetworkActionMock.mockResolvedValue(undefined);
 
     getWorkspaceAccessMock.mockResolvedValue({ hasPersonalWorkspace: true });
 
@@ -1083,5 +1104,137 @@ describe("BillingPage", () => {
     expect(view.queryByTestId("balance-section")).toBeNull();
     expect(balanceBillingPortalLinkMock).not.toHaveBeenCalled();
     expect(view.queryByTestId("balance-billing-portal-link")).toBeNull();
+  });
+
+  it("renders the billing reset gate without billing content or reads on Preprod", async () => {
+    getRequestNetworkMock.mockResolvedValue({
+      network: "preprod",
+      workspaceId: "ws-1",
+      status: "preprod",
+    });
+
+    const { default: BillingPage } = await import("./page");
+    const view = render(
+      <NextIntlClientProvider
+        locale="en"
+        messages={en}
+        formats={createFormats("h23")}
+      >
+        {
+          await BillingPage({
+            searchParams: Promise.resolve({ tab: "credits" }),
+          })
+        }
+      </NextIntlClientProvider>,
+    );
+
+    expect(view.getByTestId("preprod-billing-fallback")).toBeInTheDocument();
+    expect(view.queryByTestId("balance-section")).toBeNull();
+    expect(view.queryByTestId("billing-tabs")).toBeNull();
+    expect(getActiveOrganizationMock).not.toHaveBeenCalled();
+    expect(getFeaturedCoworkersMock).not.toHaveBeenCalled();
+    expect(getCreditTopUpPriceCatalogMock).not.toHaveBeenCalled();
+    expect(getSubscriptionCatalogMock).not.toHaveBeenCalled();
+    expect(getMyCreditsMock).not.toHaveBeenCalled();
+  });
+
+  it("renders MainnetOnlyNotice with Open Mainnet billing and no automatic reset on /billing?network=preprod when effective Network is Preprod", async () => {
+    getRequestNetworkMock.mockResolvedValue({
+      network: "preprod",
+      workspaceId: "ws-1",
+      status: "preprod",
+    });
+    document.cookie =
+      "sokosumi_network=preprod%3A0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01; path=/";
+
+    const { default: BillingPage } = await import("./page");
+    const view = render(
+      <NextIntlClientProvider
+        locale="en"
+        messages={en}
+        formats={createFormats("h23")}
+      >
+        {
+          await BillingPage({
+            searchParams: Promise.resolve({ network: "preprod" }),
+          })
+        }
+      </NextIntlClientProvider>,
+    );
+
+    expect(view.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "billing",
+    );
+    expect(view.getByTestId("mainnet-only-notice")).toBeInTheDocument();
+    expect(
+      view.getByRole("button", { name: "Open Mainnet billing" }),
+    ).toBeInTheDocument();
+    expect(view.queryByTestId("preprod-billing-fallback")).toBeNull();
+    expect(setNetworkActionMock).not.toHaveBeenCalled();
+    expect(getActiveOrganizationMock).not.toHaveBeenCalled();
+    expect(getFeaturedCoworkersMock).not.toHaveBeenCalled();
+    expect(getCreditTopUpPriceCatalogMock).not.toHaveBeenCalled();
+    expect(getSubscriptionCatalogMock).not.toHaveBeenCalled();
+  });
+
+  it("renders normal billing with the same Core calls on Mainnet regardless of network=preprod query or non-preprod status", async () => {
+    getActiveOrganizationMock.mockResolvedValue(null);
+    const recordCoreCalls = () =>
+      [
+        ["getCreditTopUpPriceCatalog", getCreditTopUpPriceCatalogMock],
+        ["getMyCredits", getMyCreditsMock],
+        ["getMyActiveSubscription", getMyActiveSubscriptionMock],
+        ["getSubscriptionCatalog", getSubscriptionCatalogMock],
+        ["getMyStripeCustomer", getMyStripeCustomerMock],
+      ]
+        .filter(
+          ([, mock]) =>
+            (mock as ReturnType<typeof vi.fn>).mock.calls.length > 0,
+        )
+        .map(([name]) => name);
+
+    const { default: BillingPage } = await import("./page");
+
+    const baselineView = render(
+      <NextIntlClientProvider
+        locale="en"
+        messages={en}
+        formats={createFormats("h23")}
+      >
+        {await BillingPage({ searchParams: Promise.resolve({}) })}
+      </NextIntlClientProvider>,
+    );
+    const baselineCalls = recordCoreCalls();
+    expect(baselineCalls.length).toBeGreaterThan(0);
+    baselineView.unmount();
+
+    for (const status of ["mainnet", "stale", "unavailable"] as const) {
+      vi.clearAllMocks();
+      getRequestNetworkMock.mockResolvedValue({
+        network: "mainnet",
+        workspaceId: null,
+        status,
+      });
+      getActiveOrganizationMock.mockResolvedValue(null);
+
+      const view = render(
+        <NextIntlClientProvider
+          locale="en"
+          messages={en}
+          formats={createFormats("h23")}
+        >
+          {
+            await BillingPage({
+              searchParams: Promise.resolve({ network: "preprod" }),
+            })
+          }
+        </NextIntlClientProvider>,
+      );
+      expect(view.queryByTestId("mainnet-only-notice")).toBeNull();
+      expect(view.queryByTestId("preprod-billing-fallback")).toBeNull();
+      expect(view.getByTestId("balance-section")).toBeInTheDocument();
+      expect(recordCoreCalls()).toEqual(baselineCalls);
+      view.unmount();
+    }
   });
 });

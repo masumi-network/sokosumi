@@ -20,7 +20,6 @@ import {
   intersectScheduleRouteCapabilities,
   isCapabilityWebTaintSensitive,
   isOwnerAuthorityRevoked,
-  isReadOnlyToolCall,
   isScheduleRowRevoked,
   isToolCallAllowedByAuthority,
   loadRevokedAuthoritySources,
@@ -751,25 +750,6 @@ describe("intersectOwnerAuthority", () => {
   });
 
   it("excludes investor_warm_paths from read-only grants and blocks paid research mode outside clean owner_writes", () => {
-    // Input-aware read-only helper reuses Core's external-effect check for research: true.
-    expect(
-      isReadOnlyToolCall("investor_warm_paths", {
-        contactId: CONTACT_ID,
-        research: true,
-      }),
-    ).toBe(false);
-    expect(
-      isReadOnlyToolCall("investor_warm_paths", {
-        contactId: CONTACT_ID,
-        research: false,
-      }),
-    ).toBe(true);
-    expect(
-      isReadOnlyToolCall("investor_warm_paths", { contactId: CONTACT_ID }),
-    ).toBe(true);
-    expect(isReadOnlyToolCall("investor_warm_paths", {})).toBe(false);
-    expect(isReadOnlyToolCall("investor_warm_paths", undefined)).toBe(false);
-
     // System / read-only grants never receive investor_warm_paths unconditionally.
     const systemAuth = mintTurnOwnerAuthority({
       turn: {
@@ -845,6 +825,87 @@ describe("intersectOwnerAuthority", () => {
         research: false,
       }),
     ).toBe(true);
+
+    const untaintedWatchlist = intersectOwnerAuthority(root, {
+      ...baseLive,
+      offeredCapabilities: ["manage_trend_watchlist"],
+    });
+    expect(
+      isToolCallAllowedByAuthority(
+        untaintedWatchlist,
+        "manage_trend_watchlist",
+        { action: "list" },
+      ),
+    ).toBe(true);
+    expect(
+      isToolCallAllowedByAuthority(
+        untaintedWatchlist,
+        "manage_trend_watchlist",
+        { action: "add", sources: [{ platform: "x", handle: "@linear" }] },
+      ),
+    ).toBe(true);
+
+    const taintedWatchlist = intersectOwnerAuthority(root, {
+      ...baseLive,
+      offeredCapabilities: ["manage_trend_watchlist"],
+      webTainted: true,
+    });
+    expect(
+      isToolCallAllowedByAuthority(taintedWatchlist, "manage_trend_watchlist", {
+        action: "list",
+      }),
+    ).toBe(true);
+    expect(
+      isToolCallAllowedByAuthority(taintedWatchlist, "manage_trend_watchlist", {
+        action: "add",
+        sources: [{ platform: "x", handle: "@linear" }],
+      }),
+    ).toBe(false);
+    expect(
+      isToolCallAllowedByAuthority(taintedWatchlist, "manage_trend_watchlist", {
+        action: "remove",
+        platform: "x",
+        handle: "@linear",
+      }),
+    ).toBe(false);
+  });
+
+  it("changes brand pictures only in a clean owner turn", () => {
+    const logo = { action: "set_logo", fileId: CONTACT_ID };
+    for (const webTainted of [false, true]) {
+      const live = intersectOwnerAuthority(root, {
+        ...baseLive,
+        offeredCapabilities: ["manage_brand_pictures"],
+        webTainted,
+      });
+      expect(
+        isToolCallAllowedByAuthority(live, "manage_brand_pictures", {
+          action: "list",
+        }),
+      ).toBe(true);
+      expect(
+        isToolCallAllowedByAuthority(live, "manage_brand_pictures", logo),
+      ).toBe(!webTainted);
+    }
+  });
+
+  it("pauses or resumes the month only in a clean owner turn", () => {
+    for (const webTainted of [false, true]) {
+      const live = intersectOwnerAuthority(root, {
+        ...baseLive,
+        offeredCapabilities: ["pause_production"],
+        webTainted,
+      });
+      expect(
+        isToolCallAllowedByAuthority(live, "pause_production", {
+          action: "status",
+        }),
+      ).toBe(true);
+      for (const action of ["pause", "resume"])
+        expect(
+          isToolCallAllowedByAuthority(live, "pause_production", { action }),
+        ).toBe(!webTainted);
+    }
   });
 
   it("enforces web taint and carried untrusted content while keeping private room privacy orthogonal", () => {

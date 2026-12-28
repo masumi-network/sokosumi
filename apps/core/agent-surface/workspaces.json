@@ -13,6 +13,37 @@
       "mcp": false,
       "reason": "Consent to ad data use is the person's own choice."
     },
+    "GET /workspaces/{id}/coworker-grants": {
+      "cli": "workspaces coworker-grants",
+      "mcp": "workspaces_coworker_grants"
+    },
+    "PUT /workspaces/{id}/coworker-grants/{coworkerId}": {
+      "cli": false,
+      "mcp": false,
+      "reason": "A person grants or raises Coworker spend authority in Sokosumi (ADR 0077)."
+    },
+    "POST /workspaces/{id}/coworker-grants/{coworkerId}/pause": {
+      "cli": "workspaces pause-coworker-grant",
+      "mcp": "workspaces_pause_coworker_grant"
+    },
+    "POST /workspaces/{id}/coworker-grants/{coworkerId}/resume": {
+      "cli": false,
+      "mcp": false,
+      "reason": "A person resumes a paused Coworker grant in Sokosumi (ADR 0077)."
+    },
+    "POST /workspaces/{id}/coworker-grants/{coworkerId}/revoke": {
+      "cli": "workspaces revoke-coworker-grant",
+      "mcp": "workspaces_revoke_coworker_grant"
+    },
+    "GET /workspaces/{id}/third-party-coworker-policy": {
+      "cli": "workspaces third-party-coworker-policy",
+      "mcp": "workspaces_third_party_coworker_policy"
+    },
+    "PATCH /workspaces/{id}/third-party-coworker-policy": {
+      "cli": false,
+      "mcp": false,
+      "reason": "A person changes third-party Coworker workspace policy in Sokosumi (ADR 0077)."
+    },
     "GET /workspaces/design-md": {
       "cli": "workspaces design-md",
       "mcp": "workspaces_design_md"
@@ -42,6 +73,14 @@
       "cli": "workspaces hide-calendar-event",
       "mcp": false,
       "reason": "Hiding one of a person's own events is that person's own choice."
+    },
+    "POST /workspaces/calendar/connections/{id}/refresh": {
+      "cli": "workspaces refresh-calendar",
+      "mcp": "workspaces_refresh_calendar"
+    },
+    "GET /workspaces/calendar/events": {
+      "cli": "workspaces search-calendar-events",
+      "mcp": "workspaces_search_calendar_events"
     },
     "POST /workspaces/calendar/events": {
       "cli": "workspaces create-calendar-event",

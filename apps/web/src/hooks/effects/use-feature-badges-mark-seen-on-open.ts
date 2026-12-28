@@ -56,6 +56,7 @@ export function useFeatureBadgesMarkSeenOnOpen({
   seenIds,
   latestCampaigns,
 }: UseFeatureBadgesMarkSeenOnOpenOptions): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies(dataUpdatedAt): Retry marking seen after a refetch even if React Query reuses the campaign data.
   useEffect(() => {
     latestCampaigns.current = resolved;
     for (const campaign of resolved) {

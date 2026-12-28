@@ -408,7 +408,7 @@ export function serializeOAuthSearchParams(
 }
 
 export function buildSignedOAuthQueryFromSearchParams(
-  searchParams: URLSearchParams,
+  searchParams: Pick<URLSearchParams, "has" | "getAll" | "entries">,
 ): string | undefined {
   if (
     !searchParams.has("client_id") ||

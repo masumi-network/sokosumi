@@ -3,7 +3,6 @@
 import type {
   CalendarConnection,
   CalendarTeamPerson,
-  WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
 import { ChevronLeft, ChevronRight, Ellipsis, Plus } from "lucide-react";
 import Link from "next/link";
@@ -26,8 +25,6 @@ import { cn } from "@/lib/utils";
 const PEOPLE_SHOWN = 6;
 
 export interface CalendarRailProps {
-  /** The entries of the days in view, for the busy dots. */
-  entries: readonly WorkspaceCalendarEntry[];
   people: readonly CalendarTeamPerson[];
   shownPeople: readonly string[];
   /** What each person shares, as a short phrase. */
@@ -64,7 +61,6 @@ function Heading({ children }: { children: string }) {
 
 /** What the sidebar shows under the Calendar row: a mini month, the viewer's calendars, the people. */
 export function CalendarRail({
-  entries,
   people,
   shownPeople,
   hints,
@@ -127,10 +123,10 @@ export function CalendarRail({
               timeZone: "UTC",
             })}
           </span>
-          <span className="flex">
+          <span className="flex gap-1">
             <button
               aria-label={t("rail.previousMonth")}
-              className="text-muted-foreground hover:text-foreground px-1"
+              className="text-muted-foreground hover:text-foreground hit-area focus-visible:ring-ring inline-grid size-6 place-items-center rounded-sm outline-hidden focus-visible:ring-2"
               onClick={() => onMiniMonth(monthOf(miniMonth, -1))}
               type="button"
             >
@@ -138,7 +134,7 @@ export function CalendarRail({
             </button>
             <button
               aria-label={t("rail.nextMonth")}
-              className="text-muted-foreground hover:text-foreground px-1"
+              className="text-muted-foreground hover:text-foreground hit-area focus-visible:ring-ring inline-grid size-6 place-items-center rounded-sm outline-hidden focus-visible:ring-2"
               onClick={() => onMiniMonth(monthOf(miniMonth, 1))}
               type="button"
             >
@@ -166,7 +162,7 @@ export function CalendarRail({
                 aria-current={today ? "date" : undefined}
                 aria-pressed={selected}
                 className={cn(
-                  "hover:bg-quinary relative h-5.5 w-full rounded-md text-xs",
+                  "hover:bg-sidebar-hover focus-visible:ring-ring relative h-6 w-full rounded-md text-xs outline-hidden focus-visible:ring-2",
                   out && "text-muted-foreground",
                   today && !selected && "font-medium",
                   selected &&
@@ -187,7 +183,7 @@ export function CalendarRail({
         <Heading>{t("rail.calendars")}</Heading>
         {connections.map((connection) => (
           <div
-            className="hover:bg-quinary group flex min-h-8 items-center gap-2 rounded-md px-2 text-sm"
+            className="hover:bg-sidebar-hover group flex min-h-8 items-center gap-2 rounded-md px-2 text-sm"
             key={connection.id}
           >
             <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
@@ -206,7 +202,7 @@ export function CalendarRail({
                 <DropdownMenuTrigger asChild>
                   <button
                     aria-label={t("visibility.title")}
-                    className="text-muted-foreground hover:text-foreground rounded-sm p-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                    className="text-muted-foreground hover:text-foreground hit-area focus-visible:ring-ring pointer-coarse:opacity-100 rounded-sm p-0.5 opacity-0 outline-hidden group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 data-[state=open]:opacity-100"
                     type="button"
                   >
                     <Ellipsis aria-hidden className="size-4" />
@@ -234,7 +230,7 @@ export function CalendarRail({
           </div>
         ))}
         <Link
-          className="text-muted-foreground hover:text-foreground hover:bg-quinary flex min-h-8 items-center gap-2 rounded-md px-2 text-sm"
+          className="text-muted-foreground hover:text-foreground hover:bg-sidebar-hover flex min-h-8 items-center gap-2 rounded-md px-2 text-sm"
           href="/calendar/connections"
         >
           <Plus aria-hidden className="size-4" />
@@ -260,7 +256,7 @@ export function CalendarRail({
           ) : null}
           {listed.map((person) => (
             <label
-              className="hover:bg-quinary flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm"
+              className="hover:bg-sidebar-hover flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm"
               key={person.id}
             >
               <Checkbox

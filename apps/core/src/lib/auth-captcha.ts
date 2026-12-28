@@ -66,7 +66,7 @@ export function createAuthCaptchaPlugin(secretKey: string | undefined) {
         return turnstile.onRequest(request, ctx);
       }
       const email = await readSignInCodeEmail(request);
-      if (email && (await consumeCaptchaPass(ctx, pass, email))) return;
+      if (email && (await consumeCaptchaPass(pass, email))) return;
       return {
         response: Response.json(
           {

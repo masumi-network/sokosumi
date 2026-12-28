@@ -3,7 +3,7 @@ import Foundation
 import SokosumiChat
 import Testing
 
-/// Web `SkillPickerPanel` (`skill-picker.tsx`, row 42): the top skills at once, a 200 ms debounce after that,
+/// Web `SkillPickerPanel` (`skill-picker.tsx`): the top skills at once, a 200 ms debounce after that,
 /// the last answer kept while a new one loads, and Enter picking only from the answer to what is typed.
 @MainActor struct SkillSearchTests {
   private static func item(_ id: String, installs: Int = 10) -> Components.Schemas.ChatSkillCatalogItem {

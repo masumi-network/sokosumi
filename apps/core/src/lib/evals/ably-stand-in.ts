@@ -32,6 +32,7 @@ export function evalAblyStandIn(): Rest {
       status: { occupancy: { metrics: { presenceMembers: 0 } } },
     }),
   };
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   return {
     channels: { get: () => channel },
     batchPublish: async ({ channels }: { channels: string[] }) => {

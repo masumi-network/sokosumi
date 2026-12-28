@@ -1,19 +1,15 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { z } from "zod";
+import type { ViewContext } from "../../shell/BrandedShell.tsx";
+import { isUnderBase } from "../../shell/links.ts";
 import {
   type InputData,
   InputSchema,
   SchemaForm,
 } from "../../shell/SchemaForm.tsx";
-import type { ViewContext } from "../../shell/Shell.tsx";
-import {
-  formatNumber,
-  isPlainReference,
-  isUnderBase,
-  t,
-} from "../../shell/text.ts";
+import { formatNumber, isPlainReference, t } from "../../shell/text.ts";
 import { Badge, Button, PrimaryButton, StateMessage } from "../../shell/ui.tsx";
 
 /** `agents_input_schema`'s result, which `agents_show_hire` returns unchanged. */
@@ -82,10 +78,12 @@ export function AgentsHire({
   // Set before the call leaves, so a second click in the same frame is a no-op.
   const hiring = useRef(false);
 
-  const warn = (what: string) => (error: unknown) =>
+  const warn = (what: string) => (error: unknown) => {
+    // Host logging is best effort, including when the host has disconnected.
     app
       .sendLog({ level: "warning", data: `${what} failed: ${String(error)}` })
       .catch(() => {});
+  };
   const call = (name: string, args: Record<string, unknown>) =>
     app.callServerTool({ name, arguments: args });
 
@@ -111,9 +109,10 @@ export function AgentsHire({
   };
 
   // The name for the title; the price is fetched again at review.
-  useEffect(() => {
+  const loadName = useEffectEvent(() => {
     if (canCall) void quote();
-  }, []);
+  });
+  useEffect(() => loadName(), []);
 
   const review = async (values: InputData) => {
     setAnswers(values);

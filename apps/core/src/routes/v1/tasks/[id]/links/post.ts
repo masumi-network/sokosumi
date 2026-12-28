@@ -1,12 +1,11 @@
-import { createRoute, z } from "@hono/zod-openapi";
-
+import { createRoute } from "@hono/zod-openapi";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   buildTaskWriteAccessWhere,
   requireMutableTaskWriteAccess,
 } from "@/helpers/access-control";
 import { conflict, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { created } from "@/helpers/response";
 import {
   assertTaskLinkAllowed,
@@ -23,13 +22,7 @@ import {
   taskLinkSchema,
 } from "@/schemas/task-link.schema";
 import { taskLinkPeerTaskSelect } from "@/types/task-link";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "post",
@@ -38,7 +31,7 @@ const route = createRoute({
     "Create a link between this task and another task. A parent or child relation returns 400: a parent is now a sub-task, set with POST /v1/tasks/{id}/move.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
     body: {
       content: {
         "application/json": {

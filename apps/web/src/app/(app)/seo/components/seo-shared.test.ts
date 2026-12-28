@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  seoFoldCount,
-  seoMarketName,
-  seoPageName,
-  seoPagePath,
-} from "./seo-shared";
+import { seoFoldCount } from "./seo-list-model";
+import { seoMarketName, seoPageName, seoPagePath } from "./seo-shared";
 
 describe("seoFoldCount", () => {
   it("folds a list only when the fold hides more than one row", () => {
@@ -35,6 +31,16 @@ describe("seoPagePath", () => {
       "/guides/a?lang=de",
     );
     expect(seoPagePath("https://example.com", site)).toBe("/");
+  });
+
+  it("treats apex and www hosts on the same port as the same site", () => {
+    expect(seoPagePath("https://www.example.com/guides/a", site)).toBe(
+      "/guides/a",
+    );
+    expect(
+      seoPagePath("https://example.com/guides/a", "https://www.example.com/"),
+    ).toBe("/guides/a");
+    expect(seoPagePath("https://www.example.com:8443/a", site)).toBeNull();
   });
 
   it("keeps the whole address of a page on another host", () => {

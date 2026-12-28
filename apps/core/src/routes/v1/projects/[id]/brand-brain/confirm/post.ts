@@ -1,11 +1,11 @@
 import { createRoute } from "@hono/zod-openapi";
-import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
+import { requireFirstPartyUserAuthContext } from "@/middleware/auth";
 import {
   brandBrainProjectParamsSchema,
   brandBrainSchema,
@@ -36,7 +36,7 @@ const route = withCoworkerContextHeaderParameters(
 
 export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
   app.openapi(route, async (c) => {
-    const { userId } = await requireAuthorizedUserContext(c.var.authContext);
+    const { userId } = requireFirstPartyUserAuthContext(c.var.authContext);
     const { projectId } = await requireWorkspaceProject(
       c,
       c.req.valid("param").id,

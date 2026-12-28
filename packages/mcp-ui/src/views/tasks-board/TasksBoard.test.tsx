@@ -240,6 +240,34 @@ describe("TasksBoard inline", () => {
     expect(screen.queryByText(/^Showing/)).toBeNull();
   });
 
+  it("follows the width media query as it changes", async () => {
+    const listeners = new Set<() => void>();
+    let wide = true;
+    vi.stubGlobal("matchMedia", () => ({
+      get matches() {
+        return wide;
+      },
+      addEventListener: (_type: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) =>
+        listeners.delete(listener),
+    }));
+    try {
+      await openBoard(BOARD.result);
+      expect(screen.getAllByRole("region").length).toBeGreaterThan(0);
+      expect(listeners.size).toBe(1);
+
+      wide = false;
+      await act(async () => listeners.forEach((notify) => notify()));
+      expect(screen.queryAllByRole("region")).toHaveLength(0);
+
+      cleanup();
+      expect(listeners.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows the empty state", async () => {
     await openBoard(BOARD.empty);
 
@@ -283,6 +311,21 @@ describe("TasksBoard fullscreen", () => {
     );
     expect(screen.queryByText("1 more")).toBeNull();
     expect(screen.getByRole("button", { name: "Exit full screen" }));
+  });
+
+  it("returns to inline when the host leaves full screen on its own", async () => {
+    const { bridge } = await openBoard(BOARD.result);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Exit full screen" })),
+    );
+
+    await act(() => bridge.sendHostContextChange({ displayMode: "inline" }));
+
+    expect(screen.getByRole("button", { name: "Full screen" })).toBeTruthy();
+    expect(screen.queryByText("1 more")).not.toBeNull();
   });
 
   it("offers no full screen when the host has none", async () => {

@@ -11,8 +11,10 @@ import { useFocusFirstInvalid } from "../hooks/effects/use-focus-first-invalid";
 import { AGENT_NAME } from "../lib/agent";
 import { track } from "../lib/analytics";
 import { AccountMenu } from "./account-menu";
-import { CusoVideo } from "./cuso";
+import { CusoVideo } from "./cuso-video";
+import { ONBOARDING_CUSO_SIZE } from "./onboarding/cuso-scene";
 import { StepMarkers } from "./onboarding/step-markers";
+import { RetryPageButton } from "./retry-page-button";
 
 const subscribeNoop = () => () => {};
 const getBrowserTimeZone = () =>
@@ -23,7 +25,7 @@ interface OnboardingProps {
   /** The website a CMO sign-up link carried, to start the field with. */
   websiteUrl?: string | undefined;
   /** The person's organizations, which Cuso may go into instead of a new one. */
-  organizations?: { id: string; name: string }[];
+  organizations?: { id: string; name: string }[] | null;
   signOut?: () => Promise<void>;
   /** False without a Cuso: the picker would only reload this form. */
   cusoPicker?: boolean;
@@ -78,25 +80,24 @@ export function Onboarding({
           {testCopyOf ? (
             <input type="hidden" name="testCopyOf" value={testCopyOf} />
           ) : null}
-          <CusoVideo
-            clip="idle"
-            fallback="walking"
-            alt={`${AGENT_NAME} waving hello`}
-            size={184}
-            className="ob-hire-cuso"
-          />
-          <h1 className="ob-display">
-            Give me your website. I'll show you a plan and the first posts.
-          </h1>
-          <p className="muted ob-hire-lead">
-            {AGENT_NAME} is your AI CMO. He reads your site, plans your month
-            and runs it.
-          </p>
-          <ul className="ob-hire-pills" aria-label={`What ${AGENT_NAME} does`}>
-            <li>Reads your site</li>
-            <li>Spots your competitors</li>
-            <li>Drafts your first posts</li>
-          </ul>
+          <div className="ob-hire-intro">
+            <CusoVideo
+              clip="idle"
+              fallback="walking"
+              alt={`${AGENT_NAME} waving hello`}
+              size={ONBOARDING_CUSO_SIZE}
+              className="ob-hire-cuso"
+            />
+            <h1 className="ob-display">Let’s start with your website.</h1>
+            <ul
+              className="ob-hire-pills"
+              aria-label={`What ${AGENT_NAME} does`}
+            >
+              <li>Reads your site</li>
+              <li>Spots your competitors</li>
+              <li>Drafts your first posts</li>
+            </ul>
+          </div>
           {testCopyOf ? (
             <p className="muted">
               Test copy. He uses the accounts of the {AGENT_NAME} he copies, and
@@ -142,23 +143,35 @@ export function Onboarding({
               </span>
             )}
           </div>
-          {organizations.length > 0 && !testCopyOf ? (
+          {(organizations === null || organizations.length > 0) &&
+          !testCopyOf ? (
             <fieldset className="ob-where">
               <legend>Where</legend>
+              {organizations === null ? (
+                <div className="actions">
+                  <span className="note" role="alert">
+                    We couldn’t load your organizations.
+                  </span>
+                  <RetryPageButton />
+                </div>
+              ) : null}
               {[
                 {
                   id: "",
                   name: "New organization (named after your website)",
                 },
-                ...organizations,
+                ...(organizations ?? []),
               ].map((organization) => (
                 <label key={organization.id}>
                   <input
                     type="radio"
                     name="organizationId"
                     value={organization.id}
+                    required
                     defaultChecked={
-                      organization.id === (state.organizationId ?? "")
+                      organizations === null
+                        ? state.organizationId === ""
+                        : organization.id === (state.organizationId ?? "")
                     }
                   />
                   {organization.name}

@@ -34,6 +34,9 @@ function Harness({
   // Runs in the same layout phase immediately after `useStudioWallPaint`,
   // proving transforms and `wallRef` are committed before paint (not in a
   // passive `useEffect`).
+  // biome-ignore lint/correctness/useExhaustiveDependencies(wall): Sample committed transforms after a layout change.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(offset.x): Sample committed transforms after a horizontal offset change.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(offset.y): Sample committed transforms after a vertical offset change.
   useLayoutEffect(() => {
     onLayoutProbe({
       rowTransform: rowRef.current?.style.transform,

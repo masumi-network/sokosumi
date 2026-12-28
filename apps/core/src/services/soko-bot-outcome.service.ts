@@ -7,12 +7,11 @@ import type {
 import { z } from "zod";
 import { sokoBotTurnReaderOf } from "@/helpers/soko-bot-owner";
 import { buildSokoBotReaderTaskWhere } from "@/helpers/task-visibility";
-
 import {
-  ACTION_CAPABILITIES,
   actionInputHash,
   verifyTaskArchiveReceipt,
 } from "@/lib/soko-bot/action-receipts";
+import { ACTION_CAPABILITIES } from "@/lib/soko-bot/tool-effects";
 
 const VERIFIER_VERSION = "transactional-receipts-v1";
 const TASK_DELEGATION_CAPABILITIES = new Set(["create_task", "assign_task"]);

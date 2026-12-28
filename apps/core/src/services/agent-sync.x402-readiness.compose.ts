@@ -14,7 +14,7 @@ import {
   getTrustedX402ExactEvmDomain,
   trimEvmWalletId,
   type X402ReadySource,
-} from "@/helpers/x402-readiness";
+} from "@/lib/agent-catalog/x402";
 import { emitCoreWarning } from "@/lib/evlog";
 
 const OPERATION = "agent_x402_readiness";
@@ -186,7 +186,7 @@ export function computeEnabledPricedNetworks(
             message:
               "An enabled, priced x402 chain is not payable because its asset has no trusted EIP-712 domain",
             why: "X402_TRUSTED_EXACT_EVM_DOMAINS has no entry for this chain and asset",
-            fix: "Add the chain and asset under x402 to X402_TRUSTED_EXACT_EVM_DOMAINS (apps/core/src/helpers/x402-readiness.ts) to make it payable",
+            fix: "Add the chain and asset under x402 to X402_TRUSTED_EXACT_EVM_DOMAINS (apps/core/src/lib/agent-catalog/x402.ts) to make it payable",
           },
         );
       }

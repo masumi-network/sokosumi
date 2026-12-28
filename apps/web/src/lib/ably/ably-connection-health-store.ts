@@ -80,6 +80,76 @@ function getServerSnapshot(): boolean {
   return false;
 }
 
+const DROPPED_CONNECTION_STATES = new Set([
+  "disconnected",
+  "suspended",
+  "failed",
+  "closing",
+  "closed",
+]);
+
+interface AblyClientRecoveryState {
+  seenConnected: boolean;
+  dropped: boolean;
+  recoveryEpoch: number;
+  lastChange?: object;
+}
+
+const clientRecoveryStates = new WeakMap<object, AblyClientRecoveryState>();
+
+function getClientRecoveryState(client: object): AblyClientRecoveryState {
+  let state = clientRecoveryStates.get(client);
+  if (!state) {
+    state = { seenConnected: false, dropped: false, recoveryEpoch: 0 };
+    clientRecoveryStates.set(client, state);
+  }
+  return state;
+}
+
+/**
+ * Advances a client's connection recovery state machine and returns its
+ * monotonic recovery epoch (incremented once per real transition into
+ * `connected` after a drop or prior connection loss). Passing the same
+ * `change` object from multiple listeners classifies that event once.
+ */
+export function recordAblyConnectionState(
+  client: object,
+  current: string | undefined,
+  change?: { previous?: string; current?: string },
+): number {
+  const state = getClientRecoveryState(client);
+  if (change && state.lastChange === change) {
+    return state.recoveryEpoch;
+  }
+  if (change) {
+    state.lastChange = change;
+  }
+
+  const next = change?.current ?? current;
+  const previous = change?.previous;
+  if (!next || (previous !== undefined && previous === next)) {
+    return state.recoveryEpoch;
+  }
+
+  if (previous && DROPPED_CONNECTION_STATES.has(previous)) {
+    state.dropped = true;
+  }
+
+  if (next === "connected") {
+    if (state.dropped) {
+      state.dropped = false;
+      state.recoveryEpoch += 1;
+    }
+    state.seenConnected = true;
+    return state.recoveryEpoch;
+  }
+
+  if (DROPPED_CONNECTION_STATES.has(next) || state.seenConnected) {
+    state.dropped = true;
+  }
+  return state.recoveryEpoch;
+}
+
 export function useAblyConnectionHealthy(): boolean {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }

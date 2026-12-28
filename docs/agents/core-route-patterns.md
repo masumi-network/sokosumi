@@ -93,7 +93,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
 ## Testing a Route
 
-- **Mocked Prisma beside the route.** Cover a route with `post.test.ts` (or the method's name) next to it, mocking `@/lib/db/prisma` and only the helpers the test must control, so access checks and mappers still run for real. `src/routes/v1/chats/rooms/[id]/messages/[messageId]/pin/post.test.ts` is the pattern. Add new cases there, not to the database-backed `*.integration.test.ts` files: those skip silently when their database env is unset, so they look like coverage while nothing runs (`admin.integration.test.ts` is the exception, a mocked router test that always runs; see `apps/core/vitest.config.ts`). A `*.postgres.test.ts` is the exception when real PostgreSQL behaviour is the point (Data and Concurrency in [coding-conventions.md](./coding-conventions.md)); CI runs those.
+- **Mocked Prisma beside the route.** Cover a route with `post.test.ts` (or the method's name) next to it, mocking `@/lib/db/prisma` and only the helpers the test must control, so access checks and mappers still run for real. `src/routes/v1/chats/rooms/[id]/messages/[messageId]/pin/post.test.ts` is the pattern. Add new cases there, not to the database-backed `*.integration.test.ts` files: those skip silently when their database env is unset, so they look like coverage while nothing runs (`admin.integration.test.ts` is the exception, a mocked router test that always runs; see `apps/core/vitest.config.ts`). A `*.postgres.test.ts` is the exception when real PostgreSQL behaviour is the point, and required for money and permission queries ([PostgreSQL tests](./concurrency.md#postgresql-tests)); CI runs those.
 - **Seams when the logic is raw SQL.** Mocked Prisma supplies the rows, so no test proves a `$queryRaw` query; review establishes it once. Test, highest first: the route contract (assert the response body), the pure decision function, then thin component tests. Skip broad `expect(sql).toContain(…)` assertions, which pass on a wrong query that keeps the literal and block refactors; one narrow assertion that a named ADR predicate is still present is fine as a tripwire.
 - **Keep the Prisma double free of Hono.** A `vi.mock("@/lib/db/prisma", async () => (await import(…)).double)` factory hangs Vitest with no output when that fixture transitively imports `@/lib/hono`, `@/helpers/error-handler` or anything else that imports Prisma: the factory awaits a module that awaits the mock. Put the double in a file that imports `@/` modules only as types, and the app helper in another (`src/test-fixtures/task-schedule.ts` and `task-schedule-app.ts`).
 
@@ -361,6 +361,14 @@ A request whose body, query, or params fail the route's Zod schema returns **422
 - All error responses use `error` + `message` + `meta` structure
 - Don't create custom response formats
 
+### Deliberate HTTP exceptions
+
+Keep these departures from RFC 9110:
+
+- 426 `client_update_required` sends no `Upgrade` header. It means the Apple build is too old, and installed builds depend on it ([ADR 0053](../adr/0053-core-turns-away-outdated-apple-builds.md)).
+- `created()` sets no `Location`. Clients read `data.id`.
+- `GET /v1/chats/invitations/{id}` marks a stale invitation `EXPIRED` on read. The write is idempotent and only records elapsed time.
+
 ## Datetime Schemas
 
 Use the reusable datetime schema for consistent date handling:
@@ -395,10 +403,17 @@ For internal async-ack sync routes (immediate `200` response + background execut
 
 ## Page reads
 
-**Page reads load ahead of the click.** Web loads a list or detail page's content before the user clicks: on a hover, on a predicted approach, and from back links. For that, web wraps the page's Core reads in `"use cache: private"`. So when you design a `GET` that a Web page renders, make it a pure read: no writes or side effects, and a result that depends only on the caller's session and the request. Keep the reads for the page's first view few, so one cached Web loader covers them (the tasks page's loader is `loadTasksPageData` in `apps/web/src/app/(app)/tasks/utils/tasks-page-data.ts`). The Web half of this rule is "Navigation opens a loaded page, not its skeleton" in [`apps/web/AGENTS.md`](../../apps/web/AGENTS.md).
+**Page reads load ahead of the click.** Web loads a list or detail page's content before the user clicks: on a hover, on a predicted approach, and from back links. For that, web wraps the page's Core reads in `"use cache: private"`. So when you design a `GET` that a Web page renders, make it a pure read: no writes or side effects, and a result that depends only on the caller's session and the request. Keep the reads for the page's first view few, so one cached Web loader covers them (the tasks page's loader is `loadTasksPageData` in `apps/web/src/app/(app)/tasks/utils/tasks-page-data.ts`). The Web half of this rule is "Navigation opens a loaded page, not its skeleton" in [Web navigation](../../apps/web/web-reference.md#navigation-opens-a-loaded-page-not-its-skeleton).
 
 ## Authentication gotchas
 
 - Session cookies must be forwarded with requests (`credentials: "include"`) and rely on Core's Better Auth configuration ([Core origins and IDs](./auth.md#core-origins-and-ids))
 - Coworker and Soko Bot tokens may only `GET` `/users/{id}`, its `/credits`, `/organizations`, `/organizations/{id}/credits`, `/workspaces`, and `/workspaces/preferred` (`src/routes/v1/users/user-coworker-route-allowlist.ts`); every other `/users` route answers them 403. Both workspace reads skip the context binding and narrow their result instead (`AGENT_SELF_FILTERING_USER_SUBPATH_PATTERNS`). Mounting a new user route for agents means extending that allowlist
 - API-key and OAuth requests set `organizationId: null` (`src/middleware/auth.ts`), so `workspaceMiddleware` resolves their personal workspace. To widen an owner-only write to organization members, filter `ownerId` OR `workspaceId`; a `workspaceId` filter alone locks those callers out of their organization's rows. Web can gate the same action separately (`readOnly` in `load-job-details.ts`), so check the loader too
+
+## Route write behaviour
+
+Paths in this section are relative to the repository root.
+
+- **Refuse a write nothing honors.** A setting the worker ignores for some values (Cuso parks and dismisses social channels only) is rejected for those values with the worker's own predicate (`isMarketingFilePiece`), and readers skip values already stored. An accepted one hides work that still gets made.
+- **A router wrapper is not a pass-through.** Each `OpenAPIHonoWithAuth` instance runs auth again, and each pass spends a slot of a user API key's rate limit, so removing a router that only mounts others changes when the caller gets a 429. Routes and OpenAPI output staying equal does not show that.

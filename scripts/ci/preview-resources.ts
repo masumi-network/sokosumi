@@ -1,18 +1,35 @@
 import {
   assertBranchConnectionUrls,
   assertPreviewBranchResettable,
+  branchPlaced,
   createBranch,
   deleteBranch,
   findBranchByName,
   getBranchConnectionUrls,
   listBranches,
   neonErrorReason,
+  previewParentDigest,
+  readWriteEndpointHost,
   refreshBranchExpiration,
   waitForOperations,
 } from "../agent-db/neon-api.mjs";
 
 export const NEON_API_KEY_VARIABLE = "NEON_API_KEY";
 export const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000;
+export const PLACED_PREVIEW_CORE_FAILURE_HINT =
+  "This preview database is a copy of production after the Network switch. If this pull request has not merged main since the switch, merge main, then comment `/deploy`.";
+
+const PLACED_ENVS = {
+  DATABASE_SCHEMA_SHARED: "shared",
+  DATABASE_SCHEMA_MAINNET: "mainnet",
+  DATABASE_SCHEMA_PREPROD: "preprod",
+  NETWORK_PREPROD_ENABLED: "false",
+};
+const PLACED_KEYS = [
+  ...Object.keys(PLACED_ENVS),
+  "NETWORK_PREVIEW_PARENT_DIGEST",
+];
+const MANAGED_KEYS = ["DATABASE_URL", "DATABASE_URL_UNPOOLED", ...PLACED_KEYS];
 
 export interface PreviewIdentity {
   repoId: number;
@@ -82,6 +99,16 @@ function envComment(identity: PreviewIdentity) {
   return `GitHub-managed ${previewBranchName(identity)}`;
 }
 
+function isOwned(identity: PreviewIdentity, env: Record<string, unknown>) {
+  return (
+    env.comment === envComment(identity) &&
+    Array.isArray(env.target) &&
+    env.target.length === 1 &&
+    env.target[0] === "preview" &&
+    !env.configurationId
+  );
+}
+
 export function previewNeonConfigs(
   options: Pick<PreviewOptions, "neonEnv" | "neonFetchImpl">,
   networks: string[],
@@ -94,7 +121,7 @@ export function previewNeonConfigs(
         fetchImpl: (url: string | URL | Request, init?: RequestInit) =>
           (options.neonFetchImpl ?? fetch)(url, {
             ...init,
-            signal: AbortSignal.timeout(30_000),
+            signal: init?.signal ?? AbortSignal.timeout(30_000),
           }),
       },
     }),
@@ -165,7 +192,7 @@ export async function preparePreviewResources(
   targets: Target[],
 ) {
   try {
-    await provisionPreviewResources(options, targets);
+    return await provisionPreviewResources(options, targets);
   } catch (error) {
     throw publicError(error);
   }
@@ -184,8 +211,7 @@ async function provisionPreviewResources(
   // Validate every project before creating a branch. The integration must stop
   // owning preview credentials before Actions takes over; production is untouched.
   for (const core of cores) {
-    const envs = await projectEnvs(options, core.projectId);
-    for (const env of envs) {
+    for (const env of await projectEnvs(options, core.projectId)) {
       if (!env.target?.includes("preview")) continue;
       if (
         /^(DATABASE_URL|POSTGRES_)/.test(env.key) &&
@@ -207,6 +233,7 @@ async function provisionPreviewResources(
       }
     }
   }
+  let anyPlaced = false;
   for (const { network, config } of configs) {
     const core = cores.find((target) => target.network === network);
     if (!core) throw new Error("Core preview target is missing");
@@ -254,12 +281,37 @@ async function provisionPreviewResources(
       throw new Error("Preview branch has an unexpected parent");
     await refreshBranchExpiration(config, branch.id, { expiresAt });
     const urls = await getBranchConnectionUrls(config, branch.id);
-    await assertBranchConnectionUrls(config, branch, urls);
-    const values = {
+    const branchHost = await assertBranchConnectionUrls(config, branch, urls);
+    const placed = await branchPlaced(urls.databaseUrlUnpooled, config);
+    const values: Record<string, string> = {
       DATABASE_URL: urls.databaseUrl,
       DATABASE_URL_UNPOOLED: urls.databaseUrlUnpooled,
     };
+    if (placed) {
+      for (const env of await projectEnvs(options, core.projectId)) {
+        if (
+          PLACED_KEYS.includes(env.key) &&
+          env.target?.includes("preview") &&
+          (!env.gitBranch || env.gitBranch === options.ref) &&
+          !isOwned(options, env)
+        )
+          throw new Error(
+            "Preview database environment variables are owned by another workflow; resolve them before deploying",
+          );
+      }
+      const parentHost = await readWriteEndpointHost(config, parent).catch(
+        () => "",
+      );
+      if (!parentHost) throw new Error("Preview parent endpoint lookup failed");
+      if (parentHost === branchHost)
+        throw new Error("Preview branch shares its parent endpoint");
+      Object.assign(values, PLACED_ENVS, {
+        NETWORK_PREVIEW_PARENT_DIGEST: previewParentDigest(parentHost),
+      });
+      anyPlaced = true;
+    }
     for (const [key, value] of Object.entries(values)) {
+      const isPlacedKey = PLACED_KEYS.includes(key);
       const result = await vercelRequest(
         options,
         `/v10/projects/${core.projectId}/env?upsert=true`,
@@ -274,13 +326,19 @@ async function provisionPreviewResources(
             comment: envComment(options),
           }),
         },
-      );
+      ).catch((error) => {
+        if (!isPlacedKey) throw error;
+        return { error: true };
+      });
       if (result?.error || result?.failed?.length)
         throw new Error(
-          "Vercel rejected preview database environment variables",
+          isPlacedKey
+            ? "Vercel failed to write preview schema environment variables"
+            : "Vercel rejected preview database environment variables",
         );
     }
   }
+  return { placed: anyPlaced };
 }
 
 export async function cleanupPreviewResources(
@@ -337,13 +395,7 @@ export async function cleanupPreviewResources(
   for (const target of targets.filter((target) => target.app === "core")) {
     for (const env of await projectEnvs(options, target.projectId)) {
       // Comment is the ownership mark. gitBranch is not: a rename leaves the old name.
-      if (
-        env.comment === envComment(options) &&
-        env.target?.length === 1 &&
-        env.target[0] === "preview" &&
-        !env.configurationId &&
-        ["DATABASE_URL", "DATABASE_URL_UNPOOLED"].includes(env.key)
-      ) {
+      if (isOwned(options, env) && MANAGED_KEYS.includes(env.key)) {
         await vercelRequest(
           options,
           `/v9/projects/${target.projectId}/env/${encodeURIComponent(env.id)}`,

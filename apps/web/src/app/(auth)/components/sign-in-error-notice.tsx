@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import type { OAuthRequestBrand } from "@/lib/auth/auth.utils";
 
 type SignInErrorMessageKey =
   | "accountNotLinked"
@@ -36,16 +37,23 @@ const SIGN_IN_ERROR_MESSAGE_KEYS = new Map<string, SignInErrorMessageKey>([
 
 interface SignInErrorNoticeProps {
   error: string | undefined;
+  /** CMO.xyz's Log in names neither Sokosumi nor X. */
+  brand?: OAuthRequestBrand | undefined;
 }
 
 /** Explains why a sign-in brought the person back. */
-export default function SignInErrorNotice({ error }: SignInErrorNoticeProps) {
+export default function SignInErrorNotice({
+  error,
+  brand,
+}: SignInErrorNoticeProps) {
   const t = useTranslations("Auth.SignInError");
   if (!error) {
     return null;
   }
 
-  const messageKey = SIGN_IN_ERROR_MESSAGE_KEYS.get(error) ?? "generic";
+  const key = SIGN_IN_ERROR_MESSAGE_KEYS.get(error) ?? "generic";
+  const messageKey =
+    brand === "cmo" && key === "xAccountExists" ? "accountExistsCmo" : key;
 
   return (
     <Alert variant="destructive">

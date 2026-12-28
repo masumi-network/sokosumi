@@ -11,7 +11,7 @@ import {
   OWNER_CLOSEOUT_HYGIENE_RULE,
   SOKO_BOT_VERSIONS,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("v41", () => {
   const v40 = getSokoBotVersion("v40");

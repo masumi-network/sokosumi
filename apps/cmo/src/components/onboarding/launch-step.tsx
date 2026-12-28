@@ -2,14 +2,14 @@
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import { cmoMonthFloor } from "@sokosumi/utils";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Calendar, Check, Loader2 } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import { AGENT_NAME } from "../../lib/agent";
+import { firstWeekPosts } from "../../lib/by-hand";
 import {
   channelLabel,
   isSocialProvider,
-  SOCIAL_PROVIDERS,
   type SocialProvider,
 } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
@@ -22,92 +22,31 @@ import {
   stoppedNote,
 } from "../../lib/production";
 import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
+import { dayIn } from "../../lib/today";
 import type { AdActions } from "../ads";
 import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
-import { type CusoArt, CusoVideo } from "../cuso";
+import {
+  AutoPublishSwitch,
+  type SetChannelMode,
+  type SetPostingMode,
+} from "../channel-review";
 import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
-import { money } from "../strategy-core";
+import { money, SOURCE_ICONS } from "../strategy-core";
 import { CusoScene } from "./cuso-scene";
-import { PresenterCard } from "./presenter-card";
-
-/** Every channel in the strategy that Cuso runs, by its key. */
-function strategyChannels(overview: CmoOverview): string[] {
-  return [
-    ...new Set(
-      (overview.strategy?.channels ?? [])
-        .map((channel) => channelKey(channel.channel))
-        .filter(
-          (key): key is NonNullable<typeof key> =>
-            key !== null && channelInfo(key)?.status === "live",
-        ),
-    ),
-  ];
-}
-
-/** The social networks in the strategy, which Cuso can post to once connected. */
-export function strategySocialChannels(
-  overview: CmoOverview,
-): SocialProvider[] {
-  return strategyChannels(overview).filter(isSocialProvider);
-}
-
-/** SEO has nothing to connect and the newsletter is not set up while hiring. */
-const isOptionalKey = (key: string) => key !== "seo" && key !== "newsletter";
-
-/**
- * What the founder may add but need not: every channel CMO can connect that
- * the strategy's networks above do not cover. The plan's ads and the channels
- * Cuso proposed come first, with how much each would bring a month, then the
- * other social networks (TikTok where Core lets this Project connect it) and
- * both ad accounts. The newsletter is not set up while hiring.
- */
-export function optionalChannels(
-  overview: CmoOverview,
-): { key: string; perMonth: number | null }[] {
-  const planned = strategyChannels(overview);
-  const calendar = overview.strategy?.calendar ?? [];
-  // A channel the plan names but gives no pieces has nothing to offer here.
-  const own = planned
-    .filter(
-      (key) =>
-        !isSocialProvider(key) &&
-        isOptionalKey(key) &&
-        calendar.some((entry) => channelKey(entry.channel) === key),
-    )
-    .map((key) => ({ key, perMonth: null }));
-  const proposed = (overview.strategy?.proposals ?? []).flatMap((proposal) => {
-    const key = channelKey(proposal.channel);
-    return key &&
-      channelInfo(key)?.status === "live" &&
-      !planned.includes(key) &&
-      isOptionalKey(key)
-      ? [{ key, perMonth: proposal.perMonth }]
-      : [];
-  });
-  const everything = [
-    // TikTok only where Core can connect it.
-    ...SOCIAL_PROVIDERS.filter(
-      (key) => key !== "tiktok" || overview.tiktokEnabled,
-    ),
-    "google_ads",
-    "meta_ads",
-  ]
-    .filter((key) => !planned.includes(key) || !isSocialProvider(key))
-    .map((key) => ({ key, perMonth: null }));
-  return [...own, ...proposed, ...everything].filter(
-    (channel, index, all) =>
-      all.findIndex((other) => other.key === channel.key) === index,
-  );
-}
+import {
+  optionalChannels,
+  strategyChannels,
+  strategySocialChannels,
+} from "./launch-channels";
 
 type Source = CmoOverview["measurement"][number];
 
 /** Where Cuso reads the numbers, not connected yet. */
 export function measurementToConnect(overview: CmoOverview): Source[] {
   return (overview.measurement ?? []).filter(
-    (source) => source.status !== "connected",
+    (source) => !source.readOnly && source.status !== "connected",
   );
 }
 
@@ -115,6 +54,10 @@ const isAds = (key: string): key is "google_ads" | "meta_ads" =>
   key === "google_ads" || key === "meta_ads";
 
 interface LaunchStepProps {
+  setChannelMode?: SetChannelMode;
+  /** Saves who posts: Cuso, or the owner by hand. */
+  setPostingMode?: SetPostingMode;
+  onChange?: (overview: CmoOverview) => void;
   overview: CmoOverview;
   onConnect: (
     provider: SocialProvider | "tiktok",
@@ -124,8 +67,6 @@ interface LaunchStepProps {
   onConnectMeasurement?: (
     provider: Source["provider"],
   ) => Promise<{ url: string | null; error: string | null }>;
-  onSetPresenter: (photo: string) => Promise<{ error: string | null }>;
-  onClearPresenter: () => Promise<{ error: string | null }>;
   /** Records the finish and opens the app. */
   onGoToday: () => void | Promise<void>;
   /** Reports when the launch celebration screen opens or closes. */
@@ -145,8 +86,6 @@ function isNextRedirectError(error: unknown): boolean {
 }
 
 interface LaunchCelebrationCopy {
-  art: CusoArt;
-  alt: string;
   heading: string;
   intro: string;
   statusBox: { title: string; detail: string } | null;
@@ -186,8 +125,6 @@ function launchCelebrationCopy(
   if (pause) {
     const fixPayment = pause === "fixPayment";
     return {
-      art: "pointing",
-      alt: `${AGENT_NAME} pointing`,
       heading: `${AGENT_NAME} is paused.`,
       intro: fixPayment
         ? `Your last payment failed, so ${AGENT_NAME} cannot plan or post until it goes through.`
@@ -204,8 +141,6 @@ function launchCelebrationCopy(
 
   if (overview.billing.availableCredits <= 0) {
     return {
-      art: "pointing",
-      alt: `${AGENT_NAME} pointing`,
       heading: `${AGENT_NAME} is paused.`,
       intro: `${AGENT_NAME} is out of credits, so new planning and post generation wait until you top up. Already-scheduled posts can still go out.`,
       statusBox: {
@@ -225,16 +160,12 @@ function launchCelebrationCopy(
         ? `Planning stopped before your month was written. ${AGENT_NAME} tries again ${retryWhen(production.retryAt, overview.timeZone)}.`
         : stoppedNote(production, production.total, overview.timeZone);
     return {
-      art: "thinking",
-      alt: `${AGENT_NAME} thinking`,
-      heading: givenUp
-        ? "Month planning stopped."
-        : `${AGENT_NAME} paused for now.`,
+      heading: givenUp ? "Month planning stopped." : "Your month is delayed.",
       intro: givenUp
         ? `${AGENT_NAME} couldn't finish planning your month yet. Open Today to check status; our team has been told.`
         : `${AGENT_NAME} hit a snag before finishing your month. Open Today to check status; he will try again automatically.`,
       statusBox: {
-        title: givenUp ? "Month planning stopped" : "Month generation paused",
+        title: givenUp ? "Month planning stopped" : "Month delayed",
         detail,
       },
       thisMonthValue: formatMonth(
@@ -246,8 +177,6 @@ function launchCelebrationCopy(
 
   if (production.state === "blocked") {
     return {
-      art: "thinking",
-      alt: `${AGENT_NAME} thinking`,
       heading: "Waiting to start your month.",
       intro: `${AGENT_NAME} could not start your month yet. Open Today to check status.`,
       statusBox: {
@@ -266,8 +195,6 @@ function launchCelebrationCopy(
   if (production.state === "waiting" && !hasApproved) {
     const detail = `Approve your strategy so ${AGENT_NAME} can plan and schedule your month.`;
     return {
-      art: "pointing",
-      alt: `${AGENT_NAME} pointing`,
       heading: `${AGENT_NAME} is waiting for your strategy.`,
       intro: detail,
       statusBox: {
@@ -282,10 +209,11 @@ function launchCelebrationCopy(
   }
 
   return {
-    art: "correct",
-    alt: `${AGENT_NAME} holding up a check mark`,
     heading: `${AGENT_NAME} is on it.`,
-    intro: `${AGENT_NAME} makes your month now and posts on your strategy's schedule. Pause or change any post from the calendar.`,
+    intro:
+      overview.postingMode === "self"
+        ? `${AGENT_NAME} makes your month now. Each day's posts wait on your Today page for you to post.`
+        : `${AGENT_NAME} makes your month now and posts on your strategy's schedule. Pause or change any post from the calendar.`,
     statusBox: null,
     thisMonthValue: planningMonth
       ? liveProgress || production.state === "planning"
@@ -307,13 +235,51 @@ function launchCelebrationCopy(
  * Launch shows the celebration; Go to Today records the finish and opens the
  * app.
  */
+/** One of Launch's two answers: a whole-card radio with a check once picked. */
+function ChoiceCard({
+  selected,
+  title,
+  tag,
+  detail,
+  disabled,
+  onSelect,
+}: {
+  selected: boolean;
+  title: string;
+  tag?: string;
+  detail: string;
+  disabled: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      className="ob-choice-card"
+      disabled={disabled}
+      onClick={onSelect}
+    >
+      <span className="ob-choice-check" aria-hidden="true">
+        {selected ? <Check size={12} /> : null}
+      </span>
+      <b>
+        {title}
+        {tag ? <span className="ob-choice-tag">{tag}</span> : null}
+      </b>
+      <span className="ob-small muted">{detail}</span>
+    </button>
+  );
+}
+
 export function LaunchStep({
+  setChannelMode,
+  setPostingMode,
+  onChange,
   overview,
   onConnect,
   onConnectAds,
   onConnectMeasurement,
-  onSetPresenter,
-  onClearPresenter,
   onGoToday,
   onCelebratingChange,
   notice = null,
@@ -335,16 +301,15 @@ export function LaunchStep({
   // Undefined until the founder acts: then the return notice no longer shows.
   const [error, setError] = useState<string | null | undefined>(undefined);
   const shownError = error === undefined ? notice : error;
-  // The reason shows below the networks, often off screen from the row the
-  // founder pressed: bring it into view when a connection fails.
-  const alertRef = useRef<HTMLParagraphElement>(null);
-  useScrollIntoViewWhen(alertRef, Boolean(error), {
-    block: "nearest",
-    resetKey: error,
-  });
   const [celebrating, setCelebrating] = useState(false);
   const [openingToday, setOpeningToday] = useState(false);
   const [openTodayError, setOpenTodayError] = useState<string | null>(null);
+  // Bring any connection error (inline or returning from OAuth) into view.
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  useScrollIntoViewWhen(alertRef, Boolean(shownError || openTodayError), {
+    block: "nearest",
+    resetKey: shownError ?? openTodayError,
+  });
   const [, startTransition] = useTransition();
   const updateCelebrating = (next: boolean) => {
     if (next && (pending !== null || openingToday)) return;
@@ -367,6 +332,40 @@ export function LaunchStep({
         monthFloor.byNetwork.map(({ network, posts }) => [network, posts]),
       )
     : null;
+  // While none of the plan's networks is connected the owner picks who posts.
+  const choosing =
+    Boolean(setPostingMode) &&
+    required.length > 0 &&
+    !required.some((key) => connected.has(key));
+  const [mode, setMode] = useState<CmoOverview["postingMode"] | null>(
+    overview.postingMode === "self" ? "self" : null,
+  );
+  const [launching, setLaunching] = useState(false);
+  const week = firstWeekPosts(calendar, required, dayIn(overview.timeZone));
+  const weekTotal = [...week.values()].reduce((sum, count) => sum + count, 0);
+  const showRows = !choosing || mode === "cuso";
+
+  async function launch() {
+    if (!choosing || mode !== "self" || !setPostingMode) {
+      updateCelebrating(true);
+      return;
+    }
+    setLaunching(true);
+    setError(null);
+    try {
+      const result = await setPostingMode("self");
+      if (result.overview) {
+        onChange?.(result.overview);
+        updateCelebrating(true);
+      } else {
+        setError(result.error ?? "Could not save your choice. Try again.");
+      }
+    } catch {
+      setError("Could not save your choice. Try again.");
+    } finally {
+      setLaunching(false);
+    }
+  }
 
   async function openToday() {
     if (openingToday || pending !== null) return;
@@ -390,13 +389,14 @@ export function LaunchStep({
     startTransition(async () => {
       try {
         const source = sources.find((item) => item.provider === key);
-        const result = isAds(key)
-          ? await onConnectAds(key, "onboarding")
-          : isSocialProvider(key) || key === "tiktok"
-            ? await onConnect(key)
-            : source && onConnectMeasurement
-              ? await onConnectMeasurement(source.provider)
-              : { url: null, error: null };
+        const result =
+          key === "meta_ads"
+            ? await onConnectAds(key, "onboarding")
+            : isSocialProvider(key) || key === "tiktok"
+              ? await onConnect(key)
+              : source && onConnectMeasurement
+                ? await onConnectMeasurement(source.provider)
+                : { url: null, error: null };
         if (result.url) {
           window.location.assign(result.url);
           return;
@@ -424,16 +424,28 @@ export function LaunchStep({
       liveProgress,
     );
     const parkedCount = (production.parkedForChannel ?? []).length;
+    const upcomingCount = (production.upcomingForHorizon ?? []).length;
+    const horizonDays = production.horizonDays ?? 7;
     const summary = [
       {
-        term: "This month",
-        value: celebration.thisMonthValue,
+        term: upcomingCount > 0 ? `Next ${horizonDays} days` : "This month",
+        value:
+          upcomingCount > 0 && production.total > 0
+            ? `${production.total} ${production.total === 1 ? "post" : "posts"} generating now`
+            : celebration.thisMonthValue,
+      },
+      {
+        term: "Planned ahead",
+        value:
+          upcomingCount > 0
+            ? `${upcomingCount} ${upcomingCount === 1 ? "post" : "posts"} (generated automatically ${horizonDays} days ahead)`
+            : "",
       },
       {
         term: "Parked for later",
         value:
           parkedCount > 0
-            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"} (0 credits until connected)`
+            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"}`
             : "",
       },
       {
@@ -450,91 +462,138 @@ export function LaunchStep({
           required.filter((key) => connected.has(key)).map(channelLabel),
         ),
       },
+      {
+        term: "Who posts",
+        value:
+          overview.postingMode === "self"
+            ? "You, from your Today page. Connect any time and I take over."
+            : "",
+      },
     ].filter((row) => row.value);
     return (
       <section className="ob-launch ob-launch-done">
-        <div className="ob-celebration-panel">
-          <div className="ob-celebration">
-            <CusoVideo
-              clip={celebration.art === "correct" ? "correct" : "backflip"}
-              fallback={celebration.art}
-              alt={celebration.alt}
-              size={260}
-              className="ob-celebration-cuso"
-            />
-          </div>
-        </div>
-        <div className="ob-celebration-copy">
+        <div className="ob-lead">
+          <CusoScene
+            scene="launch"
+            clip={celebration.statusBox ? "confused" : "backflip"}
+            fallback={celebration.statusBox ? "confused" : "correct"}
+          />
           <h1 className="ob-h1">{celebration.heading}</h1>
           <p className="muted">{celebration.intro}</p>
-          {liveProgress ? (
-            <MonthProgressBox progress={liveProgress} />
-          ) : celebration.statusBox ? (
-            <div className="card live-gen-inline" role="status">
-              <div className="live-gen-head">
-                <span className="live-gen-title">
-                  <b>{celebration.statusBox.title}</b>
-                </span>
-              </div>
-              <p className="ob-small muted">{celebration.statusBox.detail}</p>
+        </div>
+        <div className="ob-celebration">
+          <div className="ob-welcome-card">
+            <div className="ob-welcome-video-frame">
+              <video
+                className="ob-welcome-video"
+                src="/welcome/founder-welcome.mp4"
+                poster="/welcome/founder-welcome-poster.jpg"
+                controls
+                playsInline
+                preload="metadata"
+                aria-label="A quick welcome from Patrick, founder of CMO.XYZ"
+              >
+                <track kind="captions" />
+              </video>
             </div>
-          ) : null}
-          {summary.length > 0 ? (
-            <dl className="ob-summary">
-              {summary.map((row) => (
-                <div key={row.term}>
-                  <dt>{row.term}</dt>
-                  <dd>{row.value}</dd>
+            <div className="ob-welcome-note">
+              <p className="ob-welcome-kicker">A quick hello from Patrick</p>
+              <p className="ob-small muted">
+                You&apos;re one of our first users, and that means a lot to us.
+                If anything feels off, you have an idea, or you just want to
+                talk through your marketing, we&apos;d genuinely love to hear
+                from you.
+              </p>
+              <div className="ob-welcome-links">
+                <a
+                  href="https://cal.com/patricktobler"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="button button-secondary button-small"
+                >
+                  <Calendar size={14} aria-hidden="true" />
+                  Book a quick chat
+                </a>
+                <a
+                  href="mailto:patrick@sumico.io"
+                  className="ob-welcome-email ob-small muted"
+                >
+                  patrick@sumico.io
+                </a>
+              </div>
+            </div>
+          </div>
+          <div className="ob-celebration-copy">
+            {liveProgress ? (
+              <MonthProgressBox progress={liveProgress} />
+            ) : celebration.statusBox ? (
+              <div className="card live-gen-inline" role="status">
+                <div className="live-gen-head">
+                  <span className="live-gen-title">
+                    <b>{celebration.statusBox.title}</b>
+                  </span>
                 </div>
-              ))}
-            </dl>
-          ) : null}
-          {openTodayError ? (
-            <p className="alert" role="alert">
-              {openTodayError}
-            </p>
-          ) : null}
-          <button
-            type="button"
-            className="button ob-wide"
-            disabled={openingToday || pending !== null}
-            aria-busy={openingToday || undefined}
-            onClick={() => void openToday()}
-          >
-            {openingToday ? (
-              <>
-                <Loader2 size={16} className="spin" aria-hidden="true" />
-                Opening Today…
-              </>
-            ) : (
-              <>
-                Go to Today
-                <ArrowRight size={16} aria-hidden="true" />
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            className="button button-ghost button-small"
-            disabled={openingToday}
-            onClick={() => updateCelebrating(false)}
-          >
-            Change settings
-          </button>
+                <p className="ob-small muted">{celebration.statusBox.detail}</p>
+              </div>
+            ) : null}
+            {summary.length > 0 ? (
+              <dl className="ob-summary">
+                {summary.map((row) => (
+                  <div key={row.term}>
+                    <dt>{row.term}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+            {openTodayError ? (
+              <p className="alert" role="alert">
+                {openTodayError}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              className="button ob-wide"
+              disabled={openingToday || pending !== null}
+              aria-busy={openingToday || undefined}
+              onClick={() => void openToday()}
+            >
+              {openingToday ? (
+                <>
+                  <Loader2 size={16} className="spin" aria-hidden="true" />
+                  Opening Today…
+                </>
+              ) : (
+                <>
+                  Go to Today
+                  <ArrowRight size={16} aria-hidden="true" />
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              disabled={openingToday}
+              onClick={() => updateCelebrating(false)}
+            >
+              Change settings
+            </button>
+          </div>
         </div>
       </section>
     );
   }
 
   const rows = [...required, ...(searchOnly ? ["seo"] : [])];
+  // A no to ads on the strategy: no ad account is offered here.
+  const noAds = plan?.ads?.monthly === 0;
   // Ads and channels Cuso proposed: add them now or later.
-  const later = optional.filter(({ key }) =>
-    isAds(key) ? !overview.adProviders.includes(key) : !connected.has(key),
-  );
-  // The selfie offer is for a month with talking videos in it.
-  const talkingVideos = calendar.some(
-    (entry) => entry.format === "talking_video",
-  );
+  const later = optional.filter(({ key }) => {
+    if (isAds(key) && noAds) return false;
+    return isAds(key)
+      ? !overview.adProviders.includes(key)
+      : !connected.has(key);
+  });
   // Only a social network of the plan needs connecting before Launch.
   const accounts = required.length > 0;
 
@@ -543,16 +602,68 @@ export function LaunchStep({
       <div className="ob-lead">
         <CusoScene scene="launch" />
         <h1 className="ob-h1">
-          {accounts ? "One thing, then I start." : "Ready when you are."}
+          {choosing
+            ? "Who posts your first week?"
+            : accounts
+              ? "One thing, then I start."
+              : "Ready when you are."}
         </h1>
         <p className="muted">
-          {accounts
-            ? "Connect the channels you want active. I only generate posts for connected channels, so you save credits on the rest."
-            : "I'm making your month now."}
+          {choosing
+            ? weekTotal > 0
+              ? `I make all ${weekTotal} ${weekTotal === 1 ? "post" : "posts"} either way, pictures and videos included.`
+              : "I make every post either way, pictures and videos included."
+            : accounts
+              ? "Connect a network and I start posting. Turn Auto-publish off to approve each post first."
+              : "I'm making your month now."}
         </p>
       </div>
 
-      {rows.length > 0 ? (
+      {choosing ? (
+        <fieldset className="ob-choice">
+          <legend className="sr-only">Who posts your first week</legend>
+          <ChoiceCard
+            selected={mode === "cuso"}
+            title={`${AGENT_NAME} posts for you`}
+            tag="Recommended"
+            detail="Connect your accounts. Each post goes out on time by itself."
+            disabled={launching || openingToday}
+            onSelect={() => setMode("cuso")}
+          />
+          <ChoiceCard
+            selected={mode === "self"}
+            title="Post them yourself"
+            detail={`No accounts needed. Connect any time and ${AGENT_NAME} takes over.`}
+            disabled={launching || openingToday}
+            onSelect={() => setMode("self")}
+          />
+        </fieldset>
+      ) : null}
+
+      {choosing && mode === "self" ? (
+        <ul className="card ob-self">
+          <li>
+            <Check size={16} aria-hidden="true" />
+            <span>
+              Each day&apos;s posts wait on your Today page, each with its
+              picture or video.
+            </span>
+          </li>
+          <li>
+            <Check size={16} aria-hidden="true" />
+            <span>
+              Post on X opens X with the text. Instagram and TikTok go to your
+              phone in one tap.
+            </span>
+          </li>
+          <li>
+            <Check size={16} aria-hidden="true" />
+            <span>Each morning I email you what to post that day.</span>
+          </li>
+        </ul>
+      ) : null}
+
+      {rows.length > 0 && showRows ? (
         <div className="ob-networks-panel">
           <ul className="card ob-networks">
             {rows.map((key) => {
@@ -569,19 +680,45 @@ export function LaunchStep({
                     <p className="ob-small muted">
                       {key === "seo"
                         ? "Page fixes and articles you paste into your site."
-                        : done
-                          ? plannedCount === 0
-                            ? "Generates right away"
-                            : floor
-                              ? `At least ${plannedCount} posts a month · generates right away`
-                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} · generates right away`
-                          : plannedCount === 0
-                            ? "Parked until connected (0 credits)"
-                            : floor
-                              ? `At least ${plannedCount} posts parked until connected (0 credits)`
-                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} parked until connected (0 credits)`}
+                        : choosing && weekTotal > 0
+                          ? `${week.get(key) ?? 0} ${(week.get(key) ?? 0) === 1 ? "post" : "posts"} this week`
+                          : done
+                            ? plannedCount === 0
+                              ? "Generates right away"
+                              : floor
+                                ? `At least ${plannedCount} posts a month · generates right away`
+                                : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} · generates right away`
+                            : plannedCount === 0
+                              ? "Paused until connected"
+                              : floor
+                                ? `At least ${plannedCount} posts paused until connected`
+                                : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected`}
                     </p>
                   </div>
+                  {isSocialProvider(key) && setChannelMode ? (
+                    <AutoPublishSwitch
+                      provider={key}
+                      overview={overview}
+                      busy={openingToday}
+                      save={async (mode) => {
+                        setError(null);
+                        try {
+                          const result = await setChannelMode(key, mode);
+                          if (result.overview) {
+                            onChange?.(result.overview);
+                            return true;
+                          }
+                          setError(
+                            result.error ??
+                              "Could not save your choice. Try again.",
+                          );
+                        } catch {
+                          setError("Could not save your choice. Try again.");
+                        }
+                        return false;
+                      }}
+                    />
+                  ) : null}
                   {key === "seo" ? (
                     <span className="ob-small muted">Nothing to connect</span>
                   ) : done ? (
@@ -620,15 +757,55 @@ export function LaunchStep({
         </div>
       ) : null}
 
-      {talkingVideos ? (
-        <PresenterCard
-          initiallySet={overview.presenterSet}
-          onSet={onSetPresenter}
-          onClear={onClearPresenter}
-        />
+      {shownError || openTodayError ? (
+        <p ref={alertRef} className="alert" role="alert">
+          {shownError
+            ? /configured|unavailable|set up/i.test(shownError)
+              ? "Connecting accounts isn't available here yet."
+              : shownError
+            : openTodayError}
+        </p>
       ) : null}
 
-      {later.length > 0 || sources.length > 0 || newsletter ? (
+      {sources.length > 0 ? (
+        <div className="ob-networks-panel">
+          <p className="ob-small muted ob-networks-head">
+            Optional: show me your numbers, so I learn what works
+          </p>
+          <ul className="card ob-networks">
+            {sources.map((source) => {
+              const Icon = SOURCE_ICONS[source.provider];
+              return (
+                <li key={source.provider} className="ob-network">
+                  <span className="ob-network-mark">
+                    <Icon size={16} aria-hidden="true" />
+                  </span>
+                  <div className="ob-network-text">
+                    <p className="ob-network-name">{source.name}</p>
+                    <p className="ob-small muted">{source.measures}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    aria-label={`Connect ${source.name}`}
+                    disabled={pending !== null || openingToday}
+                    onClick={() => connect(source.provider)}
+                  >
+                    {pending === source.provider ? (
+                      <Loader2 size={14} className="spin" aria-hidden="true" />
+                    ) : null}
+                    {source.status === "pending"
+                      ? "Finish connecting"
+                      : "Connect"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
+      {later.length > 0 || newsletter ? (
         <div className="ob-later">
           <p className="ob-small muted">
             Add later, here or on the Channels page
@@ -668,57 +845,38 @@ export function LaunchStep({
                 </button>
               );
             })}
-            {sources.map((source) => (
-              <button
-                key={source.provider}
-                type="button"
-                className="button button-secondary button-small"
-                disabled={pending !== null || openingToday}
-                onClick={() => connect(source.provider)}
-              >
-                {source.name}
-              </button>
-            ))}
           </div>
         </div>
       ) : null}
 
-      {shownError || openTodayError ? (
-        <p ref={alertRef} className="alert" role="alert">
-          {shownError
-            ? /configured|unavailable|set up/i.test(shownError)
-              ? "Connecting accounts isn't available here yet."
-              : shownError
-            : openTodayError}
-        </p>
-      ) : null}
-
-      <button
-        type="button"
-        className="button ob-wide"
-        disabled={waiting || pending !== null || openingToday}
-        onClick={() => updateCelebrating(true)}
-      >
-        Launch {AGENT_NAME}
-        <ArrowRight size={16} aria-hidden="true" />
-      </button>
-      {waiting ? (
+      <p className="ob-small muted">
+        {choosing && mode === null
+          ? "Pick one. You can change it any time on the Channels page."
+          : choosing && mode === "self"
+            ? `${AGENT_NAME} only does what your approved strategy says. Nothing goes out without you.`
+            : waiting
+              ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch.`
+              : `${AGENT_NAME} only does what your approved strategy says, and you can disconnect any time.`}
+      </p>
+      <div className="ob-bar">
         <button
           type="button"
-          className="button button-ghost button-small"
-          disabled={openingToday || pending !== null}
-          onClick={() => void openToday()}
+          className="button"
+          disabled={
+            (choosing
+              ? mode === null || (mode === "cuso" && waiting)
+              : waiting) ||
+            launching ||
+            pending !== null ||
+            openingToday
+          }
+          aria-busy={launching || undefined}
+          onClick={() => void launch()}
         >
-          {openingToday
-            ? "Opening Today…"
-            : "Skip for now, I'll connect inside"}
+          Launch {AGENT_NAME}
+          <ArrowRight size={16} aria-hidden="true" />
         </button>
-      ) : null}
-      <p className="ob-small muted">
-        {waiting
-          ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch, or skip for now and I'll still make 2 sample posts right away.`
-          : `${AGENT_NAME} only does what your approved strategy says, and you can disconnect any time.`}
-      </p>
+      </div>
     </section>
   );
 }

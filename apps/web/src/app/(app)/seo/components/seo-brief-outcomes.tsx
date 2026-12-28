@@ -1,6 +1,6 @@
 import type { SeoAuditBrief } from "@sokosumi/core-client";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
-import { SeoPeriod } from "./seo-shared";
+import { SeoPeriod } from "./seo-date";
 
 type FollowUp = SeoAuditBrief["followUps"][number];
 type Observation = NonNullable<FollowUp["outcomes"]>[number]["latest"];

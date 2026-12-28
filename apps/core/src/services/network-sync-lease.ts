@@ -3,7 +3,7 @@ import { sharedTable } from "@sokosumi/database/sql-tables";
 import { v7 as uuidv7 } from "uuid";
 import { getEnv } from "@/config/env";
 import type { NetworkDb, NetworkScope, SharedDb } from "@/lib/db/network-scope";
-import { type Network, networkKey } from "@/lib/network";
+import { type Network, networkCursorKey } from "@/lib/network";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network-refusal";
 import type { AcquiredSyncLock } from "@/services/sync-lock.service";
 
@@ -103,7 +103,7 @@ export function networkSyncLease(
     return writeShared(async () => undefined);
   }
 
-  const cursorKey = (name: string) => networkKey(scope.network, name);
+  const cursorKey = (name: string) => networkCursorKey(scope.network, name);
   return {
     network: scope.network,
     /** The Preprod generation the tick was admitted at; null on Mainnet. */

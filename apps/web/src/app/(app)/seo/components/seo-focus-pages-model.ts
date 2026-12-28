@@ -3,6 +3,7 @@ import {
   SEO_FULL_AUDIT_CREDITS,
   SEO_MAX_FOCUS_PAGES,
   seoAuditPlan,
+  seoAuditSiteHost,
 } from "@sokosumi/utils";
 
 type SeoFocusWorkspace = Pick<ProjectSeoWorkspace, "pages" | "scope">;
@@ -108,7 +109,9 @@ export function seoSendsFocusPages(
   focus: readonly string[],
 ) {
   const pages = selectedPages(workspace);
-  const hosts = new Set(pages.map((page) => seoPageHost(page.url)));
+  const hosts = new Set(
+    pages.map((page) => seoAuditSiteHost(page.url) ?? seoPageHost(page.url)),
+  );
   return hosts.size > 1 || focus.length !== 1 || focus[0] !== pages[0]?.id;
 }
 
@@ -116,7 +119,7 @@ export function seoSendsFocusPages(
 export function seoPagesByHost(workspace: SeoFocusWorkspace) {
   const groups = new Map<string, SeoFocusPage[]>();
   for (const page of selectedPages(workspace)) {
-    const host = seoPageHost(page.url);
+    const host = seoAuditSiteHost(page.url) ?? seoPageHost(page.url);
     groups.set(host, [...(groups.get(host) ?? []), page]);
   }
   return [...groups].map(([host, pages]) => ({ host, pages }));

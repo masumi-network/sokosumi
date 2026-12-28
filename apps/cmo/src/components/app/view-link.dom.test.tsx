@@ -89,3 +89,17 @@ it("warms the Calendar from Today's Whole month before the press", async () => {
   });
   await vi.waitFor(() => expect(chunks.calendar).toBe(1));
 });
+
+it("pins ?project= on href when rendered inside CmoProjectIdContext", async () => {
+  const { CmoProjectIdContext, ViewLink } = await import("./view-link");
+  act(() =>
+    root.render(
+      <CmoProjectIdContext.Provider value="project-2">
+        <ViewLink view="calendar" open={() => {}}>
+          Calendar
+        </ViewLink>
+      </CmoProjectIdContext.Provider>,
+    ),
+  );
+  expect(link().getAttribute("href")).toBe("/calendar?project=project-2");
+});

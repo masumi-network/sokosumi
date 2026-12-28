@@ -1,3 +1,8 @@
+import {
+  CMO_SOKO_BOT_VERSION_ID,
+  CMO_SOKO_BOT_VERSION_IDS,
+  SOKO_BOT_PRODUCT_VERSIONS,
+} from "@sokosumi/soko-bot";
 import { ArrowLeft, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -28,9 +33,24 @@ export default async function AdminSokoBotVersionsPage() {
     adminSokoBotService.versionUsage(),
   ]);
 
+  const cmoVersionSet = new Set<string>(CMO_SOKO_BOT_VERSION_IDS);
+  const sokoBotInUse = usage.versions.filter(
+    (entry) => !cmoVersionSet.has(entry.versionId),
+  );
+  const cmoInUse = usage.versions.filter((entry) =>
+    cmoVersionSet.has(entry.versionId),
+  );
+  const cmoVersions = SOKO_BOT_PRODUCT_VERSIONS.filter((version) =>
+    cmoVersionSet.has(version.id),
+  ).map((version) => ({
+    id: version.id,
+    name: version.name,
+    euPinned: version.inferenceRegion === "eu",
+  }));
+
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-2">
+      <div className="w-full space-y-6 py-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <Button asChild variant="ghost" size="sm" className="-ml-2">
@@ -60,8 +80,15 @@ export default async function AdminSokoBotVersionsPage() {
             euPinned: version.inferenceRegion === "eu",
           }))}
           defaultVersionId={catalog.defaultVersionId}
-          inUse={usage.versions}
+          inUse={sokoBotInUse}
         />
+        {cmoInUse.length > 0 && (
+          <SokoBotVersionMigration
+            versions={cmoVersions}
+            defaultVersionId={CMO_SOKO_BOT_VERSION_ID}
+            inUse={cmoInUse}
+          />
+        )}
       </div>
     </div>
   );

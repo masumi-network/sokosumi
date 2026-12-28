@@ -8,6 +8,7 @@ export const MUTATING_TOOLS = new Set([
   "link_tasks",
   "set_task_parent",
   "hire_agent",
+  "call_x402_resource",
   "post_chat",
   "ask_coworker",
   "send_message",

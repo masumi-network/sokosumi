@@ -13,6 +13,8 @@ import { listTaskAssigneeMemberOptions } from "./task-assignee-members";
 import { dayInTimeZone, shiftDay } from "./task-due";
 import { listTaskScheduleAssigneeOptions } from "./task-schedule-assignee-options";
 
+export const ASSIGNEE_LEAVE_LIMIT = 100;
+
 /**
  * Members on Company leave on `day` (`YYYY-MM-DD`), as Core's Calendar shows
  * it to the viewer: dates for everyone with an account, the kind only to
@@ -28,7 +30,7 @@ export const listAwayOn = cache(
         from: new Date(`${day}T00:00:00.000Z`),
         to: new Date(`${shiftDay(day, 1)}T00:00:00.000Z`),
         types: "leave",
-        limit: 100,
+        limit: ASSIGNEE_LEAVE_LIMIT,
       });
       return awayByUser(page.items);
     } catch (error) {
@@ -65,15 +67,18 @@ async function listAwayToday(
  */
 export async function listTaskAssigneeOptions(
   organizationId: string | null,
-  memberOptions?: CoworkerOption[],
+  options: {
+    members?: CoworkerOption[] | Promise<CoworkerOption[]>;
+    away?: Promise<ReadonlyMap<string, AwayStretch>>;
+  } = {},
 ): Promise<CoworkerOption[]> {
   const [members, agentOptions, away] = await Promise.all([
-    memberOptions ?? listTaskAssigneeMemberOptions(organizationId),
+    options.members ?? listTaskAssigneeMemberOptions(organizationId),
     listTaskScheduleAssigneeOptions().catch((error: unknown) => {
       unstable_rethrow(error);
       return [];
     }),
-    listAwayToday(organizationId),
+    options.away ?? listAwayToday(organizationId),
   ]);
 
   return [

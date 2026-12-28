@@ -41,10 +41,8 @@ export function HistoryMetaTime({
 
 export function HistoryOwnerAvatar({
   owner,
-  className,
 }: {
   owner: TransactionHistoryItem["owner"];
-  className?: string;
 }) {
   if (!owner) {
     return null;
@@ -56,7 +54,6 @@ export function HistoryOwnerAvatar({
       image={owner.image}
       size="sm"
       showTooltip
-      className={className}
     />
   );
 }

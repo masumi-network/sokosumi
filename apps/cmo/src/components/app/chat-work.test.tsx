@@ -57,6 +57,14 @@ describe("MadeInChat", () => {
       "For the search &quot;cardano nft marketplace&quot;",
     );
     expect(html).toContain("Open SEO");
+
+    const written = card({
+      ...saved,
+      suggestions: (saved.suggestions ?? []).map((item) =>
+        item.kind === "article" ? { ...item, hasDraft: true } : item,
+      ),
+    });
+    expect(written).toContain("Written, ready to copy.");
   });
 
   it("says a picture is being made, and where it will show", () => {
@@ -84,6 +92,47 @@ describe("MadeInChat", () => {
     expect(
       card(work({ kind: "audio", state: "ready", url: "https://blob/a.mp3" })),
     ).toContain('<audio class="made-audio" src="https://blob/a.mp3" controls');
+  });
+
+  it("links a weekly commercial draft in Chat straight to Calendar", () => {
+    const html = renderToStaticMarkup(
+      <MadeInChat
+        work={work({
+          id: "job-commercial-1",
+          kind: "video",
+          state: "ready",
+          title: "Weekly commercial draft",
+          url: "https://blob/commercial.mp4",
+          sourceTurnId: null,
+          commercialId: "job-commercial-1",
+        })}
+        compose={() => {}}
+        loadText={async () => null}
+        loadTable={async () => null}
+        openCalendar={() => {}}
+      />,
+    );
+    expect(html).toContain("View on Calendar");
+    expect(html).toContain("/calendar?commercial=job-commercial-1");
+    expect(html).toContain("Download");
+    expect(html).toContain(
+      '<video class="made-media" src="https://blob/commercial.mp4" controls',
+    );
+  });
+
+  it("directs a failed weekly commercial to its Calendar retry instead of requesting an extra video", () => {
+    const html = renderToStaticMarkup(
+      <MadeInChat
+        work={work({ kind: "video", state: "failed", commercialId: "job-1" })}
+        compose={() => {}}
+        loadText={async () => null}
+        loadTable={async () => null}
+        openCalendar={() => {}}
+      />,
+    );
+    expect(html).toContain("View on Calendar");
+    expect(html).toContain("Check Calendar for details.");
+    expect(html).not.toContain("Ask Cuso to try again");
   });
 
   it("offers another try when it did not work out", () => {
@@ -145,15 +194,24 @@ describe("MadeInChat", () => {
     const running = card(work(audit));
     expect(running).toContain("The SEO specialist is working on this");
     expect(running).toContain("What it finds shows in your SEO tab.");
-    expect(
-      card(
-        work({
+    const done = renderToStaticMarkup(
+      <MadeInChat
+        work={work({
           ...audit,
           state: "ready",
-          text: "86 of 110 checks passed. 5 things to fix are in your SEO tab.",
-        }),
-      ),
-    ).toContain("5 things to fix are in your SEO tab.");
+          text: "86 of 110 checks passed. 5 things to fix, starting with:\nShorten the homepage title\nAdd a meta description",
+        })}
+        compose={() => {}}
+        loadText={async () => null}
+        loadTable={async () => null}
+        openSeo={() => {}}
+      />,
+    );
+    // How it went, each fix by name, and one button to where they are fixed.
+    expect(done).toContain("5 things to fix, starting with:</p>");
+    expect(done).toContain("<li>Shorten the homepage title</li>");
+    expect(done).toContain("See what to fix");
+    expect(running).not.toContain("See what to fix");
     const failed = card(
       work({ ...audit, state: "failed", text: "No charge." }),
     );
@@ -435,5 +493,31 @@ describe("thread", () => {
       [work({ at: new Date("2026-10-30T09:00:00Z") })],
     );
     expect(thread.map((item) => item.kind)).not.toContain("work");
+  });
+
+  it("falls back to Boolean(item.draft) when hasDraft is absent on old Core", () => {
+    const html = card(
+      work({
+        kind: "seo_saved",
+        state: "ready",
+        title: "Saved to your SEO page",
+        suggestions: [
+          {
+            id: "01a1f0eb-1488-76ff-835f-5d99fc1b0099",
+            kind: "article",
+            title: "Legacy article",
+            keyword: "legacy keyword",
+            pageUrl: null,
+            why: "Fallback reason",
+            newText: null,
+            currentText: null,
+            element: null,
+            draft: "# Full draft from old Core",
+          },
+        ],
+      }),
+    );
+    expect(html).toContain("Written, ready to copy.");
+    expect(html).not.toContain("Fallback reason");
   });
 });

@@ -14,7 +14,7 @@ export interface ManagedSokoBot {
  * Actions on a shared bot that only an Organization OWNER or ADMIN may take.
  * Configuring needs only access, which resolving the bot already proved.
  */
-export const SOKO_BOT_ADMIN_ACTIONS = {
+const SOKO_BOT_ADMIN_ACTIONS = {
   archive: "archive",
   delete: "delete",
   resetMemory: "reset the memory of",

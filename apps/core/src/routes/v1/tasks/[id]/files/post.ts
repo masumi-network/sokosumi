@@ -7,6 +7,9 @@ import {
 
 import { getEnv } from "@/config/env";
 import { requireTaskCollaboration } from "@/helpers/access-control";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
+import { assertCoworkerGrantNotBlocked } from "@/helpers/coworker-spend-guard";
 import {
   badRequest,
   payloadTooLarge,
@@ -42,13 +45,7 @@ import {
   type TaskFileWorkerBinding,
   taskWorkerContextSchema,
 } from "@/schemas/task-worker-context.schema";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   mountTaskFileRoute(app, false);
@@ -77,7 +74,7 @@ function mountTaskFileRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
       "",
       "Agent / REST:",
       "1. POST this endpoint with `filename`, `contentType`, and `size`.",
-      "2. PUT raw bytes to `data.uploadUrl` with `Content-Type` from `data.headers`.",
+      "2. PUT raw bytes to `data.uploadUrl` with the headers in `data.headers` (`Content-Type` and `x-content-type`).",
       "3. Done — no register call. TaskFile appears via webhook; refresh the task if you need the row.",
       "",
       `Max size: ${TASK_FILE_MAX_SIZE_BYTES} bytes. MIME allowlist matches user uploads except image/svg+xml.`,
@@ -85,7 +82,7 @@ function mountTaskFileRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
     ].join("\n"),
     tags: ["Tasks"],
     request: {
-      params: paramsSchema,
+      params: taskParamsSchema,
       body: {
         required: true,
         content: {
@@ -114,6 +111,13 @@ function mountTaskFileRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
     const { id: taskId } = c.req.valid("param");
     const { authContext } = c.var;
 
+    const resolveRequestNetwork = () => {
+      try {
+        return c.var.networkScope?.network ?? ("preprod" as const);
+      } catch {
+        return "preprod" as const;
+      }
+    };
     const body = c.req.valid("json");
     let contextBinding: TaskFileWorkerBinding | undefined;
     if (contextBound) {
@@ -122,12 +126,30 @@ function mountTaskFileRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
         "expectedContext" in body ? body.expectedContext : undefined,
       );
       await serializableTransaction(async (tx) => {
-        await requireTaskWorkerContext(
+        const task = await requireTaskWorkerContext(
           authContext,
           taskId,
           expectedContext,
           tx,
         );
+        const requestNetwork = resolveRequestNetwork();
+        if (isRestrictedThirdPartyCoworker(authContext, requestNetwork)) {
+          const billingWorkspaceId = await resolveBillingWorkspaceId(
+            {
+              ownerId: task.ownerId,
+              organizationId: task.organizationId,
+              fallbackWorkspaceId: task.workspaceId,
+            },
+            tx,
+          );
+          await assertCoworkerGrantNotBlocked({
+            authContext,
+            workspaceId: task.workspaceId,
+            billingWorkspaceId,
+            network: requestNetwork,
+            tx,
+          });
+        }
       }, "Task changed before upload authorization. Please retry.");
       contextBinding = {
         contextVersion: TASK_WORKER_CONTEXT_VERSION,
@@ -137,8 +159,26 @@ function mountTaskFileRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
       };
     } else if (isCoworkerAuthContext(authContext)) {
       await serializableTransaction(async (tx) => {
-        await requireTaskCollaboration(authContext, taskId, tx);
+        const task = await requireTaskCollaboration(authContext, taskId, tx);
         await requireNativeSeoWorkerAccess(authContext, taskId, tx);
+        const requestNetwork = resolveRequestNetwork();
+        if (isRestrictedThirdPartyCoworker(authContext, requestNetwork)) {
+          const billingWorkspaceId = await resolveBillingWorkspaceId(
+            {
+              ownerId: task.ownerId,
+              organizationId: task.organizationId,
+              fallbackWorkspaceId: task.workspaceId,
+            },
+            tx,
+          );
+          await assertCoworkerGrantNotBlocked({
+            authContext,
+            workspaceId: task.workspaceId,
+            billingWorkspaceId,
+            network: requestNetwork,
+            tx,
+          });
+        }
       }, "Task changed before upload authorization. Please retry.");
     } else {
       await requireTaskCollaboration(authContext, taskId);

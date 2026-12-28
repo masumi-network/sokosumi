@@ -1,0 +1,11 @@
+language js
+
+JsImportCallExpression() as $load where {
+  $load <: `import($path)`,
+  $path <: r"^[\"'](?:\.{1,2}/|@/routes/)(?:[^\"']*/)?index(?:\.[jt]s)?[\"']$",
+  $load <: within or {
+    JsFunctionBody(),
+    JsArrowFunctionExpression()
+  },
+  register_diagnostic(span=$load, message="Load this Core route graph during test collection with a static import or a top-level await import(). A timed-out test or hook can leave the import running in the next file.", severity="error")
+}

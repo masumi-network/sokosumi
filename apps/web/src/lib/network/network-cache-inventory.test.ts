@@ -354,14 +354,21 @@ src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#loadJobDetails|quer
 src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#loadJobDetails|query-client|dehydrate|1
 src/app/(app)/agents/[agentId]/jobs/components/jobs-list.tsx#NetworkJobsList/<callback>|map|Map|1
 src/app/(app)/agents/[agentId]/jobs/components/jobs-list.tsx#NetworkJobsList/handleStatusUpdate/<callback>|map|Map|1
+src/app/(app)/components/activity/use-activity.ts#read|storage|getItem|1
+src/app/(app)/components/activity/use-activity.ts#save|storage|removeItem|1
+src/app/(app)/components/activity/use-activity.ts#save|storage|setItem|1
 src/app/(app)/components/project-scope/project-scope-activity.tsx#ProjectScopeActivity|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useHasAnyScopeProject|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#usePrefetchScopeProjects/<callback>|query-client|prefetchQuery|1
+src/app/(app)/components/project-scope/use-scope-projects.ts#useProjectSuggestion|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|query|useQuery|2
 src/app/(app)/components/project-scope/use-scope-projects.ts#useSelectedProjectQuery|query-client|getQueryData|1
 src/app/(app)/components/use-history-search-corpus.ts#useHistorySearchCorpus|query|useQuery|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query|useQuery|1
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|1
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|2
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|3
 src/app/(app)/tasks/components/similar-tasks-hint.tsx#SimilarTasksHint|query|useQuery|1
 src/components/jobs/job-details/download-button.tsx#exportMarkdownFile|fetch|fetch|1
 src/components/jobs/job-details/download-button.tsx#fetchSvgAsPngDataUrl|fetch|fetch|1
@@ -372,7 +379,11 @@ src/components/jobs/job-details/job-details.tsx#JobDetails|query-wrapper|getJobQ
 src/components/jobs/job-details/job-details.tsx#JobDetails|query|useQuery|1
 src/components/jobs/job-details/job-share-modal.tsx#JobShareModal/syncJobShare|query-client|getQueryState|1
 src/components/jobs/job-details/job-share-modal.tsx#JobShareModal/syncJobShare|query-client|setQueryData|1
+src/components/jobs/job-details/move-job-to-workspace-dialog.tsx#MoveJobToWorkspaceDialog/handleSubmit/<callback>|query-client|invalidateQueries|1
 src/components/jobs/job-details/provide-input.tsx#ProvideInputForm/onSuccess|query-client|invalidateQueries|1
+src/components/jobs/job-details/refund-request.tsx#RequestRefundButton/handleRefundRequest|query-client|getQueryState|1
+src/components/jobs/job-details/refund-request.tsx#RequestRefundButton/handleRefundRequest|query-client|invalidateQueries|1
+src/components/jobs/job-details/refund-request.tsx#RequestRefundButton/handleRefundRequest|query-client|setQueryData|1
 src/components/notifications/notification-waiting-tasks.tsx#NeedsYouTasksRealtimeRefresh/<callback>|query-client|invalidateQueries|1
 src/components/notifications/notification-waiting-tasks.tsx#NotificationWaitingTasks|query-wrapper|useNeedsYouTasks|1
 src/components/notifications/notification-waiting-tasks.tsx#WaitingTaskAnswer/queryFn|query-client|invalidateQueries|1
@@ -384,6 +395,8 @@ src/queries/jobs.ts#getJobQueryOptions|query|queryOptions|1
 src/queries/needs-you-tasks.ts#needsYouTasksQueryOptions|query|queryOptions|1
 `,
   shared: `
+src/app/(app)/components/activity/activity-model.ts#readActivity|fetch|fetch|1
+src/app/(app)/components/sidebar/components/mailbox-unread.client.tsx#MailboxUnreadProvider|query-wrapper|useScopedQuery|1
 src/components/documents/document-page.tsx#DocumentPage/fetchRemote|fetch|fetch|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query-wrapper|useWorkspaceTags|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|map|Map|1
@@ -406,10 +419,11 @@ src/app/(app)/account/components/use-push-devices.ts#usePushDevices|query-wrappe
 src/app/(app)/account/components/use-push-devices.ts#usePushDevices|query|useQuery|1
 src/app/(app)/ads/components/ads-new-campaign-dialog.tsx#AdsNewCampaignDialog|query|useQuery|1
 src/app/(app)/agents/page.tsx#SokoBotsSection|map|Map|1
+src/app/(app)/projects/[projectId]/page.tsx#ProjectDetailPage/<callback>|map|Map|1
+src/app/(app)/projects/[projectId]/page.tsx#ProjectDetailPage/<callback>|map|Map|2
 src/app/(app)/calendar/calendar-model.ts#foldCounts|map|Map|1
 src/app/(app)/calendar/calendar-model.ts#majorityMonth|map|Map|1
 src/app/(app)/calendar/calendar-model.ts#recurringMeetingIds|map|Map|1
-src/app/(app)/calendar/calendar-model.ts#stitchCollapsed|map|Map|1
 src/app/(app)/calendar/components/calendar-month.tsx#CalendarMonth|map|Map|1
 src/app/(app)/calendar/components/calendar-week.tsx#CalendarWeek|map|Map|1
 src/app/(app)/calendar/components/use-run-changes.ts#useRunChanges|map|Map|1
@@ -458,16 +472,13 @@ src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|3
 src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|4
 src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|5
 src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|6
-src/app/(app)/chat/components/rooms-client.tsx#RoomView/handleToggleReaction/<callback>/<callback>|map|Map|1
-src/app/(app)/chat/components/rooms-client.tsx#RoomView/handleToggleReaction/<callback>|map|Map|1
-src/app/(app)/chat/components/rooms-client.tsx#RoomView|map|Map|1
-src/app/(app)/chat/components/rooms-client.tsx#RoomView|map|Map|2
-src/app/(app)/chat/components/rooms-client.tsx#RoomView|map|Map|3
 src/app/(app)/chat/components/rooms-client.tsx#RoomView|query|useQuery|1
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#SokoBotConnectPrompt/dismiss|storage|setItem|1
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#SokoBotConnectPrompt|query|useQuery|1
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#fetchPrompt|fetch|fetch|1
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#readDismissed|storage|getItem|1
+src/app/(app)/chat/components/soko-bot-uncertain-actions.tsx#SokoBotUncertainActions/handleSettle|query-client|invalidateQueries|1
+src/app/(app)/chat/components/soko-bot-uncertain-actions.tsx#SokoBotUncertainActions|query|useQuery|1
 src/app/(app)/chat/components/thread-list-panel.tsx#ThreadListPanel/handleMarkAllRead/isTargetActive|query-client|find|1
 src/app/(app)/chat/components/thread-list-panel.tsx#ThreadListPanel/handleMarkAllRead/isTargetActive|query-client|getQueryCache|1
 src/app/(app)/chat/components/thread-list-panel.tsx#ThreadListPanel/handleMarkAllRead|query-client|cancelQueries|1
@@ -480,8 +491,12 @@ src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#readStoredStreamPare
 src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#useCoworkerDirectRoomStream|map|Map|1
 src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#writeStoredStreamParentMessageId|storage|removeItem|1
 src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#writeStoredStreamParentMessageId|storage|setItem|1
+src/app/(app)/chat/hooks/use-room-classic-outbound.ts#createQueueRefs|map|Map|1
 src/app/(app)/chat/hooks/use-room-message-mutations.ts#useRoomMessageMutations/<callback>|map|Map|1
 src/app/(app)/chat/hooks/use-room-message-mutations.ts#useRoomMessageMutations/<callback>|map|Map|2
+src/app/(app)/chat/hooks/use-room-message-reactions.ts#useRoomMessageReactions/<callback>|map|Map|1
+src/app/(app)/chat/hooks/use-room-message-reactions.ts#useRoomMessageReactions/handleToggleReaction/<callback>|map|Map|1
+src/app/(app)/chat/hooks/use-room-message-reactions.ts#useRoomMessageReactions/handleToggleReaction|map|Map|1
 src/app/(app)/chat/hooks/use-room-notification-deep-link.ts#useRoomNotificationDeepLink|map|Map|1
 src/app/(app)/chat/hooks/use-room-read-receipts.ts#useRoomReadReceipts/<callback>/<callback>|map|Map|1
 src/app/(app)/chat/hooks/use-room-read-receipts.ts#useRoomReadReceipts/<callback>|map|Map|1
@@ -534,6 +549,7 @@ src/app/(app)/components/go-to-search-groups.tsx#useScheduleAndCoworkerSearch|qu
 src/app/(app)/components/notification-browser-permission-primer.tsx#NotificationBrowserPermissionPrimer|query-wrapper|getMyPreferencesQueryOptions|1
 src/app/(app)/components/notification-browser-permission-primer.tsx#NotificationBrowserPermissionPrimer|query|useQuery|1
 src/app/(app)/components/project-scope/project-scope-menu.tsx#ProjectScopeMenu|query-wrapper|useScopeProjects|1
+src/app/(app)/components/project-scope/project-scope-picker.tsx#ProjectScopePicker|query-wrapper|useScopeProjects|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useHasAnyScopeProject|query-wrapper|usePinnedProjects|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|query-wrapper|usePinnedProjects|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useSelectedProjectQuery|query|useQuery|1
@@ -544,6 +560,7 @@ src/app/(app)/components/sidebar/components/feature-badges.tsx#MarkSeenOnOpen|qu
 src/app/(app)/components/sidebar/components/feature-badges.tsx#useCampaigns|query|useQuery|1
 src/app/(app)/components/sidebar/components/feature-badges.tsx#useNewBadgeState|query-wrapper|useCampaigns|1
 src/app/(app)/components/sidebar/components/order-sidebar-projects.ts#orderSidebarProjects|map|Map|1
+src/app/(app)/components/use-calendar-event-search-group.ts#useCalendarEventSearchGroup|query|useQuery|1
 src/app/(app)/components/use-contact-search-group.ts#useContactSearchGroup|query|useQuery|1
 src/app/(app)/components/use-file-search-group.ts#useFileSearchGroup|query|useQuery|1
 src/app/(app)/account/components/authorized-clients.tsx#OAuthAuthorizedClients/handleRevoke|query-client|cancelQueries|1
@@ -553,11 +570,11 @@ src/app/(app)/account/components/authorized-clients.tsx#OAuthAuthorizedClients|q
 src/app/(app)/connections/components/connections-list.client.tsx#ConnectionsList|map|Map|1
 src/hooks/effects/use-remember-calendar-view.ts#lastCalendarPath|storage|getItem|1
 src/hooks/effects/use-remember-calendar-view.ts#useRememberCalendarView/<callback>|storage|setItem|1
-src/app/(app)/contacts/components/companies-view.tsx#CompaniesView/refresh|query-client|invalidateQueries|1
-src/app/(app)/contacts/components/companies-view.tsx#CompaniesView/refresh|query-client|invalidateQueries|2
-src/app/(app)/contacts/components/companies-view.tsx#CompaniesView|map|Map|1
-src/app/(app)/contacts/components/companies-view.tsx#CompaniesView|query-wrapper|useCompanies|1
-src/app/(app)/contacts/components/companies-view.tsx#CompaniesView|query-wrapper|useCompanyLists|1
+src/app/(app)/contacts/components/use-companies-state.ts#useCompaniesState/refresh|query-client|invalidateQueries|1
+src/app/(app)/contacts/components/use-companies-state.ts#useCompaniesState/refresh|query-client|invalidateQueries|2
+src/app/(app)/contacts/components/use-companies-state.ts#useCompaniesState|map|Map|1
+src/app/(app)/contacts/components/use-companies-state.ts#useCompaniesState|query-wrapper|useCompanies|1
+src/app/(app)/contacts/components/use-companies-state.ts#useCompaniesState|query-wrapper|useCompanyLists|1
 src/app/(app)/contacts/components/company-header.tsx#CompanyHeader|query-wrapper|useContactCompany|1
 src/app/(app)/contacts/components/company-header.tsx#CompanyListsMenu/toggle|query-client|invalidateQueries|1
 src/app/(app)/contacts/components/company-header.tsx#CompanyListsMenu/toggle|query-client|invalidateQueries|2
@@ -634,7 +651,8 @@ src/app/(app)/contacts/components/use-contacts-data.ts#writeContact|query-client
 src/app/(app)/contacts/components/use-contacts-data.ts#writeContact|query-client|setQueriesData|2
 src/app/(app)/contacts/contacts-view.ts#<module>|map|Map|1
 src/app/(app)/contacts/contacts-view.ts#contactEmails|map|Map|1
-src/app/(app)/drive/components/drive-all-files-panel.tsx#DriveAllFilesPanel|query-wrapper|useScopedInfiniteQuery|1
+src/app/(app)/drive/components/drive-all-files-panel.tsx#DriveAllFilesPanel|query-wrapper|useDriveCatalog|1
+src/app/(app)/drive/components/drive-all-files-panel.tsx#DriveAllFilesPanel|query-wrapper|useDriveCatalog|2
 src/app/(app)/drive/components/drive-all-files-panel.tsx#DriveAllFilesPanel|query-wrapper|useScopedQuery|1
 src/app/(app)/drive/components/drive-all-files-panel.tsx#DriveAllFilesPanel|query-wrapper|useScopedQuery|2
 src/app/(app)/drive/components/drive-all-files-panel.tsx#DriveAllFilesPanel|query-wrapper|useScopedQuery|3
@@ -642,7 +660,9 @@ src/app/(app)/drive/components/drive-folder-readme.tsx#DriveFolderReadme|query-w
 src/app/(app)/drive/components/drive-make-transcript.tsx#DriveMakeTranscript|query-wrapper|useScopedQuery|1
 src/app/(app)/drive/components/drive-recents-list.utils.ts#buildDriveRecentsDayGroups|map|Map|1
 src/app/(app)/drive/components/drive-recents-panel.tsx#DriveRecentsPanel|query-wrapper|useScopedInfiniteQuery|1
+src/app/(app)/(welcome)/components/home-continue.client.tsx#HomeContinue|query-wrapper|useScopedQuery|1
 src/app/(app)/drive/components/drive-recents-tag-filter.tsx#DriveRecentsTagFilter|query-wrapper|useWorkspaceTags|1
+src/app/(app)/drive/components/use-drive-catalog.ts#useDriveCatalog|query-wrapper|useScopedInfiniteQuery|1
 src/app/(app)/drive/components/drive-tasks-filters.tsx#DriveTasksFilters|query-wrapper|useScopedInfiniteQuery|1
 src/app/(app)/drive/components/drive-tasks-filters.tsx#DriveTasksFilters|query-wrapper|useScopedInfiniteQuery|2
 src/app/(app)/drive/components/google-sheet-bar.tsx#GoogleSheetBar|query-wrapper|useScopedQuery|1
@@ -700,6 +720,7 @@ src/app/(app)/fundraising/use-fundraising.ts#useProspectUpdate/run|query-client|
 src/app/(app)/fundraising/use-fundraising.ts#useProspectUpdate/run|query-client|setQueryData|1
 src/app/(app)/fundraising/use-fundraising.ts#useProspectUpdate/write|query-client|setQueryData|1
 src/app/(app)/history/utils/group-soko-bot-turns.ts#groupSokoBotTurns|map|Map|1
+src/app/(app)/mailboxes/[id]/threads/[threadId]/email-actions.client.tsx#EmailActionsProvider|map|Map|1
 src/app/(app)/newsletter/issues/issue-preview.tsx#NewsletterIssuePreview/queryFn|fetch|fetch|1
 src/app/(app)/newsletter/issues/issue-preview.tsx#NewsletterIssuePreview|query|useQuery|1
 src/app/(app)/newsletter/sending-domain-card.tsx#ConnectedDomain|query-wrapper|useDomainConnect|1
@@ -710,6 +731,7 @@ src/app/(app)/newsletter/use-domain-connect.ts#useDomainConnect|query|useQuery|1
 src/app/(app)/personal-assistant/components/chat/message-row.tsx#collapseDelegations|map|Map|1
 src/app/(app)/personal-assistant/components/chat/turn-explain.tsx#TurnExplain/queryFn|fetch|fetch|1
 src/app/(app)/personal-assistant/components/chat/turn-explain.tsx#TurnExplain|query|useQuery|1
+src/app/(app)/personal-assistant/components/chat/use-soko-bot-state.ts#useSokoBotState/<callback>|fetch|fetch|1
 src/app/(app)/personal-assistant/components/console/tool-connectors.client.tsx#ToolConnectors|map|Map|1
 src/app/(app)/personal-assistant/components/console/tool-connectors.client.tsx#ToolConnectors|query-wrapper|useCatalog|1
 src/app/(app)/personal-assistant/components/console/tool-connectors.client.tsx#useCatalog|query|useQuery|1
@@ -732,6 +754,9 @@ src/app/(app)/projects/components/image-studio/studio-gallery.tsx#StudioGallery|
 src/app/(app)/projects/components/image-studio/studio-image.tsx#StudioImage/classify|fetch|fetch|1
 src/app/(app)/projects/components/image-studio/studio-model-scoreboard.tsx#ModelScores|query|useQuery|1
 src/app/(app)/projects/components/image-studio/studio-wall-layout.ts#orderColumnCards|map|Map|1
+src/app/(app)/projects/components/image-studio/use-studio-chat-intent.ts#readIntent|storage|getItem|1
+src/app/(app)/projects/components/image-studio/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|removeItem|1
+src/app/(app)/projects/components/image-studio/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|setItem|1
 src/app/(app)/projects/components/image-studio/use-studio-state.ts#useStudioState/<callback>|fetch|fetch|1
 src/app/(app)/projects/components/image-studio/use-studio-state.ts#useStudioState/<callback>|fetch|fetch|2
 src/app/(app)/projects/components/project-detail-pin-button.tsx#ProjectDetailPinButton|query-wrapper|usePinnedProjects|1
@@ -763,6 +788,7 @@ src/app/(app)/projects/project-brand-job.ts#readRaw|storage|getItem|1
 src/app/(app)/projects/project-brand-job.ts#removeStored|storage|removeItem|1
 src/app/(app)/projects/project-brand-job.ts#saveFailedProjectBrandGeneration|storage|setItem|1
 src/app/(app)/projects/project-brand-job.ts#savePendingProjectBrandJob|storage|setItem|1
+src/app/(app)/seo/components/seo-action-counts.ts#seoFixesQueue|map|Map|1
 src/app/(app)/seo/components/seo-action-impact-model.ts#withFreshSeoActionImpact|map|Map|1
 src/app/(app)/seo/components/seo-agent-steps.tsx#SeoStepRow|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/seo-analysis-market-model.ts#editSeoAnalysisKeywords|map|Map|1
@@ -773,6 +799,9 @@ src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Ma
 src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Map|2
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|1
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|2
+src/app/(app)/seo/components/seo-competitors-model.ts#competitorKeywordOptions|map|Map|1
+src/app/(app)/seo/components/seo-competitors-model.ts#competitorPageOptions|map|Map|1
+src/app/(app)/seo/components/seo-competitors-model.ts#mergeSiteKeywords|map|Map|1
 src/app/(app)/seo/components/seo-focus-pages-model.ts#seoPagesByHost|map|Map|1
 src/app/(app)/seo/components/seo-focus-pages.tsx#SeoFocusPages|map|Map|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|1
@@ -782,7 +811,9 @@ src/app/(app)/seo/components/seo-index-triage-model.ts#seoIndexAssessments|map|M
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups/<callback>|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|2
+src/app/(app)/seo/components/seo-keyword-shortlist.ts#activeSeasonalStatusByKeyword|map|Map|1
 src/app/(app)/seo/components/seo-keyword-shortlist.ts#assessKeywordIdeas|map|Map|1
+src/app/(app)/seo/components/seo-market-suggestions.ts#keywordDemand|map|Map|1
 src/app/(app)/seo/components/seo-markets-model.ts#seoMarketEvidence|map|Map|1
 src/app/(app)/seo/components/seo-measurements.tsx#SeoMeasurements|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/seo-overview-model.ts#measuresOutsideToolRanges|map|Map|1
@@ -792,13 +823,20 @@ src/app/(app)/seo/components/seo-overview-model.ts#pageDetailItems|map|Map|1
 src/app/(app)/seo/components/seo-overview-model.ts#pageDetailReferences|map|Map|1
 src/app/(app)/seo/components/seo-overview-model.ts#seoOverviewModel|map|Map|1
 src/app/(app)/seo/components/seo-overview-model.ts#seoOverviewModel|map|Map|2
-src/app/(app)/seo/components/seo-overview-model.ts#seoPageSummaries|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoPeriodChange|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoWeekOverWeek/weighted|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoWeekOverWeek|map|Map|1
+src/app/(app)/seo/components/seo-plan-handoff.tsx#SeoPlanHandoff|map|Map|1
+src/app/(app)/seo/components/seo-plan-message-model.ts#seoComparePlanSteps|map|Map|1
 src/app/(app)/seo/components/seo-plan-message-model.ts#seoPlanMessage|map|Map|1
+src/app/(app)/seo/components/seo-plan-message-model.ts#seoStepLeverMap|map|Map|1
+src/app/(app)/seo/components/seo-product-competitors.tsx#SeoProductCompetitors|map|Map|1
+src/app/(app)/seo/components/seo-promotion-places-model.ts#seoCommonEase|map|Map|1
+src/app/(app)/seo/components/seo-promotion-places-model.ts#seoPromotionGroups|map|Map|1
 src/app/(app)/seo/components/seo-rank-history-model.ts#seoRankHistory|map|Map|1
 src/app/(app)/seo/components/seo-rank-history-model.ts#seoRankHistory|map|Map|2
+src/app/(app)/seo/components/seo-ranking-extras.tsx#dismissed|storage|getItem|1
+src/app/(app)/seo/components/seo-ranking-extras.tsx#useRankingExtras/setHidden|storage|setItem|1
 src/app/(app)/seo/components/seo-report-files-model.ts#seoReportVersions|map|Map|1
 src/app/(app)/seo/components/seo-report-files-model.ts#seoTaskReportFiles|map|Map|1
 src/app/(app)/seo/components/seo-report-history.ts#reportHypotheses|map|Map|1
@@ -840,6 +878,8 @@ src/app/(app)/seo/components/seo-trend-model.ts#seoTrendModel|map|Map|1
 src/app/(app)/seo/components/use-archive-seo-audit.ts#<module>|map|Map|1
 src/app/(app)/seo/components/use-create-seo-audit.ts#useCreateSeoAudit|map|Map|1
 src/app/(app)/seo/components/use-seo-analytics-line.ts#useSeoAnalyticsLine|query-wrapper|useSeoConnectionStatus|1
+src/app/(app)/seo/components/use-seo-analytics-line.ts#useSeoAnalyticsLine|query-wrapper|useSeoConnectionStatus|2
+src/app/(app)/seo/components/use-seo-audit-analytics.ts#useSeoAuditAnalytics|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList/queryFn|map|Map|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList/read|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList|query|useQuery|1
@@ -849,6 +889,8 @@ src/app/(app)/seo/components/use-seo-autopilot.ts#useAutomaticProvider|query-wra
 src/app/(app)/seo/components/use-seo-autopilot.ts#useAutomaticProvider|query|useQuery|1
 src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/invalidate|query-client|invalidateQueries|1
 src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/queryFn|fetch|fetch|1
+src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/refreshSuggestions|query-client|cancelQueries|1
+src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/refreshSuggestions|query-client|invalidateQueries|1
 src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/saveWithRevision|query-client|cancelQueries|1
 src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief/saveWithRevision|query-client|setQueryData|1
 src/app/(app)/seo/components/use-seo-brief.ts#useSeoBrief|query|useQuery|1
@@ -877,6 +919,8 @@ src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles/mutationF
 src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles/mutationFn|query-client|setQueriesData|1
 src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles|map|Map|1
 src/app/(app)/seo/components/use-seo-report-files.ts#useSeoReportFiles|query|useQuery|1
+src/app/(app)/seo/components/use-seo-setup-detection.ts#useSeoSetupCheck|query-wrapper|useSeoConnectionStatus|1
+src/app/(app)/seo/components/use-seo-setup-detection.ts#useSeoSetupCheck|query-wrapper|useSeoConnectionStatus|2
 src/app/(app)/seo/components/use-seo-site-traffic.ts#useSeoSiteTraffic/queryFn|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-site-traffic.ts#useSeoSiteTraffic|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/use-seo-site-traffic.ts#useSeoSiteTraffic|query|useQuery|1
@@ -947,8 +991,13 @@ src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel|map|Ma
 src/app/(app)/tasks/components/use-tasks-view-model.ts#withoutPendingArchiveColumn|map|Map|1
 src/app/(app)/tasks/utils/agent-names.ts#buildAgentNameById|map|Map|1
 src/app/(app)/tasks/utils/assignee-away.ts#awayByUser|map|Map|1
+src/app/(app)/tasks/utils/board-card-reread.ts#applyBoardCardReread|map|Map|1
+src/app/(app)/tasks/utils/board-card-reread.ts#applyBoardCardReread|map|Map|2
+src/app/(app)/tasks/utils/board-card-reread.ts#findDoubtfulBoardCards|map|Map|1
+src/app/(app)/tasks/utils/board-card-reread.ts#findDoubtfulBoardCards|map|Map|2
 src/app/(app)/tasks/utils/mentioned-agents.ts#resolveMentionedAgentsById|map|Map|1
 src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|1
+src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|2
 src/app/(app)/tasks/utils/task-activity-feed.ts#mergeTaskActivityEvents|map|Map|1
 src/app/(app)/tasks/utils/task-assignee-options.ts#<callback>|map|Map|1
 src/app/(app)/tasks/utils/task-assignee-options.ts#listAwayToday|map|Map|1
@@ -966,7 +1015,9 @@ src/app/(app)/tiktok-studio/components/use-talking-video-history.ts#useTalkingVi
 src/app/(app)/tiktok-studio/components/use-talking-video-history.ts#useTalkingVideoHistory/<callback>|map|Map|2
 src/app/(app)/tiktok-studio/components/use-talking-video-history.ts#useTalkingVideoHistory|query|useInfiniteQuery|1
 src/app/(app)/tiktok-studio/components/use-talking-video-history.ts#useTalkingVideoHistory|query|useQueries|1
-src/app/(app)/tiktok-studio/components/use-talking-video-history.ts#useTalkingVideoHistory|query|useQuery|1
+src/app/(app)/tiktok-studio/components/use-talking-video-history.ts#useRecentTalkingVideos|query|useQuery|1
+src/app/(app)/tiktok-studio/components/use-talking-video-history.ts#useTalkingVideoHistory|query-wrapper|useRecentTalkingVideos|1
+src/app/(app)/tiktok-studio/components/tiktok-studio-search.tsx#TikTokStudioSearch|query-wrapper|useRecentTalkingVideos|1
 src/app/(auth)/components/sign-in-error-notice.tsx#<module>|map|Map|1
 src/app/(auth)/oauth/callback/page.tsx#OAuthCallbackPage/handleTokenExchange|fetch|fetch|1
 src/app/api/chat/[roomId]/stream/route.ts#GET|fetch|fetch|1
@@ -996,6 +1047,11 @@ src/components/billing/get-featured-coworkers.ts#getFeaturedCoworkers|map|Map|1
 src/components/billing/organization-seats-card.tsx#SeatChangeDialogContent|query|useQuery|1
 src/components/chat/chat-list-store.ts#createActiveChatRoomsStore/replaceListedRooms|map|Map|1
 src/components/chat/chat-room-activity-sort.ts#withPinnedOrder|map|Map|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider/<callback>|map|Map|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider/queryFn|fetch|fetch|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider|query|useQuery|1
+src/components/chat/cmo-room-context.tsx#loadCmoChatWorkTable|fetch|fetch|1
+src/components/chat/cmo-room-context.tsx#loadCmoChatWorkText|fetch|fetch|1
 src/components/chat/composer-wysiwyg-editor.tsx#ComposerWysiwygEditor/<callback>|map|Map|1
 src/components/chat/composer-wysiwyg-editor.tsx#ComposerWysiwygEditor/<callback>|map|Map|2
 src/components/chat/earlier-threads-list.tsx#EarlierThreadsList|query|useInfiniteQuery|1
@@ -1026,6 +1082,8 @@ src/components/chat/signals/room-summary-popover.tsx#RoomSummaryPopover|query-wr
 src/components/chat/signals/room-summary-popover.tsx#useRoomSummary|query|useQuery|1
 src/components/chat/skill-picker.tsx#SkillPickerPanel|query|useQuery|1
 src/components/chat/sticker-picker.tsx#StickerPickerPanel/handleUpload|query-client|cancelQueries|1
+src/components/chat/sticker-picker.tsx#StickerPickerPanel/handleUpload|query-client|getQueryState|1
+src/components/chat/sticker-picker.tsx#StickerPickerPanel/handleUpload|query-client|invalidateQueries|1
 src/components/chat/sticker-picker.tsx#StickerPickerPanel/handleUpload|query-client|setQueryData|1
 src/components/chat/sticker-picker.tsx#StickerPickerPanel|query|useQuery|1
 src/components/chat/unread-threads-list.tsx#UnreadThreadsList|query-wrapper|useUnreadThreadsQuery|1
@@ -1045,8 +1103,8 @@ src/components/mermaid/markdown-mermaid.ts#prepareMermaidMarkdown|map|Map|2
 src/components/mermaid/render-mermaid.ts#<module>|map|Map|1
 src/components/notifications/notification-center-list.tsx#NotificationCenterList|query-wrapper|useNeedsYouDataRoomQuestions|1
 src/components/notifications/notification-center-list.tsx#NotificationCenterList|query-wrapper|useNeedsYouTasks|1
-src/components/notifications/notification-center-view-filter.tsx#NotificationCenterViewFilter|query-wrapper|useNeedsYouDataRoomQuestions|1
-src/components/notifications/notification-center-view-filter.tsx#NotificationCenterViewFilter|query-wrapper|useNeedsYouTasks|1
+src/components/notifications/notification-center-view-filter.tsx#useNeedsYouCount|query-wrapper|useNeedsYouDataRoomQuestions|1
+src/components/notifications/notification-center-view-filter.tsx#useNeedsYouCount|query-wrapper|useNeedsYouTasks|1
 src/components/notifications/notification-data-room-questions.tsx#NotificationDataRoomQuestions|query-wrapper|useNeedsYouDataRoomQuestions|1
 src/components/notifications/notification-data-room-questions.tsx#useNeedsYouDataRoomQuestions|query-wrapper|needsYouDataRoomQuestionsQueryOptions|1
 src/components/notifications/notification-data-room-questions.tsx#useNeedsYouDataRoomQuestions|query|useInfiniteQuery|1
@@ -1064,6 +1122,8 @@ src/contexts/notification-state.ts#mergeNotificationList|map|Map|1
 src/contexts/notification-state.ts#mergeUnreadCount|map|Map|1
 src/hooks/effects/use-account-notice-toast.ts#useAccountNoticeToast/<callback>|storage|getItem|1
 src/hooks/effects/use-account-notice-toast.ts#useAccountNoticeToast/<callback>|storage|setItem|1
+src/hooks/effects/use-board-card-reread.ts#useBoardCardReread/<callback>|map|Map|1
+src/hooks/effects/use-board-card-reread.ts#useBoardCardReread|map|Map|1
 src/hooks/effects/use-cap-table-file.ts#useCapTableFile/<callback>|fetch|fetch|1
 src/hooks/effects/use-chat-room-realtime.tsx#useChatRoomRealtime|map|Map|1
 src/hooks/effects/use-create-task-modal-data.ts#useCreateTaskModalData/<callback>/<callback>|map|Map|1
@@ -1074,6 +1134,7 @@ src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|getItem|1
 src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|removeItem|1
 src/hooks/effects/use-invalidate-project-scope-on-navigation.ts#useInvalidateProjectScopeOnNavigation/<callback>|query-client|invalidateQueries|1
 src/hooks/effects/use-live-soko-bot-poll.ts#useLiveSokoBotPoll/<callback>/ask|fetch|fetch|1
+src/hooks/effects/use-omi-auto-sync.ts#useOmiAutoSync/<callback>|fetch|fetch|1
 src/hooks/effects/use-org-presence-map.ts#<module>|map|Map|1
 src/hooks/effects/use-org-presence-map.ts#useOrgPresenceMapSync/<callback>/hydrate|map|Map|1
 src/hooks/effects/use-org-presence-map.ts#useOrgPresenceMapSync/<callback>/tearDownSubscription|map|Map|1
@@ -1099,14 +1160,10 @@ src/hooks/effects/use-room-questions.ts#useRoomQuestions/<callback>|fetch|fetch|
 src/hooks/effects/use-room-route-bootstrap.ts#useRoomRouteBootstrap/<callback>|query-client|setQueryData|1
 src/hooks/effects/use-scheduled-timeout.ts#useScheduledTimeoutMap|map|Map|1
 src/hooks/effects/use-soko-bot-activity-probe.ts#useSokoBotActivityProbe/<callback>/probe|fetch|fetch|1
-src/hooks/effects/use-soko-bot-state-sync.ts#useSokoBotStateSync/<callback>|fetch|fetch|1
 src/hooks/effects/use-spreadsheet-file.ts#useSpreadsheetFile/<callback>|fetch|fetch|1
 src/hooks/effects/use-studio-chat-draft.ts#useStudioChatDraft/<callback>|storage|getItem|1
 src/hooks/effects/use-studio-chat-draft.ts#useStudioChatDraft/handleDraftChange|storage|setItem|1
 src/hooks/effects/use-studio-chat-draft.ts#useStudioChatDraft/restoreFailedMessage|storage|setItem|1
-src/hooks/effects/use-studio-chat-intent.ts#readIntent|storage|getItem|1
-src/hooks/effects/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|removeItem|1
-src/hooks/effects/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|setItem|1
 src/hooks/effects/use-talking-video-history-cancel.ts#useTalkingVideoHistoryCancel/<callback>|query-client|cancelQueries|1
 src/hooks/effects/use-task-follow-after-setup.ts#rememberFollowAfterSetup|storage|setItem|1
 src/hooks/effects/use-task-follow-after-setup.ts#takeFollowAfterSetup|storage|getItem|1
@@ -1132,8 +1189,8 @@ src/hooks/effects/use-unread-thread-reply-counts.ts#useUnreadThreadReplyCounts/<
 src/hooks/use-frequently-used-emojis.ts#readRaw|storage|getItem|1
 src/hooks/use-frequently-used-emojis.ts#recordEmojiUse|storage|setItem|1
 src/hooks/use-pinned-projects.ts#usePinnedProjects|query|useQuery|1
-src/hooks/use-recent-projects.ts#readRaw|storage|getItem|1
-src/hooks/use-recent-projects.ts#recordProjectVisit|storage|setItem|1
+src/hooks/visit-log.ts#createVisitLog/readRaw|storage|getItem|1
+src/hooks/visit-log.ts#createVisitLog/record|storage|setItem|1
 src/hooks/use-remembered-image-size.ts#<module>|map|Map|1
 src/lib/ably/ably-client-instance-id.ts#getOrCreateAblyClientInstanceId|storage|getItem|1
 src/lib/ably/ably-client-instance-id.ts#getOrCreateAblyClientInstanceId|storage|setItem|1
@@ -1184,7 +1241,9 @@ src/lib/auth/social-providers-cache.ts#getCachedCoreSocialProviders|use cache: r
 src/lib/bot-avatar/load.ts#<module>|map|Map|1
 src/lib/clients/utils/proxy-core-file-content.ts#proxyCoreFileContent|fetch|fetch|1
 src/lib/composio/oauth-popup-protocol.ts#rememberComposioBotId|storage|removeItem|1
+src/lib/composio/oauth-popup-protocol.ts#rememberComposioBotId|storage|removeItem|2
 src/lib/composio/oauth-popup-protocol.ts#rememberComposioBotId|storage|setItem|1
+src/lib/composio/use-composio-oauth-popup.ts#useComposioOAuthPopup/<callback>|storage|removeItem|1
 src/lib/composio/use-composio-oauth-popup.ts#useComposioOAuthPopup/<callback>|storage|setItem|1
 src/lib/files-archive.ts#createFilesArchive|fetch|fetch|1
 src/lib/project-scope-list.client.ts#fetchScopeList|fetch|fetch|1
@@ -1225,6 +1284,8 @@ src/queries/push-devices.ts#refreshPushDevices|query-client|invalidateQueries|1
 src/queries/scoped-queries.ts#useScopedInfiniteQuery|query|useInfiniteQuery|1
 src/queries/scoped-queries.ts#useScopedQuery|query|useQuery|1
 src/queries/workspace-tags.ts#useWorkspaceTags|query-wrapper|useScopedQuery|1
+src/app/(app)/drive/components/use-drive-tasks-filter-coworkers.ts#useDriveTasksFilterCoworkers|query-wrapper|useScopedQuery|1
+src/components/drive/use-drive-organization-name.ts#useDriveOrganizationName|query-wrapper|useScopedQuery|1
 `,
   request: `
 src/app/(app)/documents/[id]/_lib/private-cached-document.ts#getPrivateCachedDocument|use cache: private|use cache: private|1
@@ -1236,9 +1297,9 @@ src/app/(app)/agents/[agentId]/jobs/_lib/get-cached-my-jobs.ts#<module>|request-
 src/app/(app)/agents/[agentId]/jobs/_lib/get-cached-my-jobs.ts#<module>|request-cache|cache|2
 src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#<module>|request-cache|cache|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedBotDirectory|use cache: private|use cache: private|1
+src/app/(app)/agents/agents-page-data.ts#readPrivateCachedBotManagement|use cache: private|use cache: private|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedCatalog|use cache: private|use cache: private|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedCoworkers|use cache: private|use cache: private|1
-src/app/(app)/calendar/load-calendar-page.ts#readPrivateCachedWorkspaceCalendarPage|use cache: private|use cache: private|1
 src/app/(app)/components/private-sidebar-cache.ts#<module>|request-cache|cache|1
 src/app/(app)/components/private-sidebar-cache.ts#getPrivateCachedChatListArchivedAndMembers|use cache: private|use cache: private|1
 src/app/(app)/components/private-sidebar-cache.ts#getPrivateCachedElsewherePins|use cache: private|use cache: private|1
@@ -1252,6 +1313,7 @@ src/app/(app)/social/social-page-data.ts#readPrivateCachedSocialPageData|use cac
 src/app/(app)/studio/studio-page-data.ts#readPrivateCachedStudioPageData|use cache: private|use cache: private|1
 src/app/(app)/tasks/archived/[taskId]/page.tsx#<module>|request-cache|cache|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedAssignedSeat|use cache: private|use cache: private|1
+src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedAvailableAgents|use cache: private|use cache: private|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedMentionableMembers|use cache: private|use cache: private|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedProject|use cache: private|use cache: private|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedViewerPlan|use cache: private|use cache: private|1
@@ -1268,6 +1330,7 @@ src/lib/auth/auth.server.ts#readPrivateCachedSession|use cache: private|use cach
 src/lib/auth/auth.server.ts#readRenderSession|use cache: private|use cache: private|1
 src/lib/auth/organization-product-layout.tsx#isPrivateCachedProductLocked|use cache: private|use cache: private|1
 src/lib/network/request-network.server.ts#<module>|request-cache|cache|1
+src/lib/network/request-network.server.ts#<module>|request-cache|cache|2
 src/lib/newsletter-access.server.ts#<module>|request-cache|cache|1
 src/lib/services/chat-room.service.ts#<callback>|request-cache|cache|1
 src/lib/services/chat-room.service.ts#<callback>|request-cache|cache|10
@@ -1282,6 +1345,8 @@ src/lib/services/chat-room.service.ts#<callback>|request-cache|cache|9
 src/lib/services/data-room-viewer.server.ts#<module>|request-cache|cache|1
 src/lib/services/design-md.service.ts#<callback>|request-cache|cache|1
 src/lib/services/drive-share.server.ts#<module>|request-cache|cache|1
+src/lib/services/mailbox.service.ts#<module>|request-cache|cache|1
+src/lib/services/mailbox.service.ts#<module>|request-cache|cache|2
 src/lib/services/newsletter.service.ts#<module>|request-cache|cache|1
 src/lib/services/newsletter.service.ts#<module>|request-cache|cache|2
 src/lib/services/newsletter.service.ts#<module>|request-cache|cache|3
@@ -1432,10 +1497,6 @@ const SCRATCH: Record<string, string> = {
 const isScratch = (id: string) =>
   Object.keys(SCRATCH).some((name) => id.startsWith(`${name}#`));
 
-// Before the cutover the list is the Network switch's to-do list, not a merge
-// gate: pull requests only print the gaps; the nightly
-// network-cache-inventory workflow sets NETWORK_CACHE_INVENTORY=1 to fail on them.
-const EXACT = process.env.NETWORK_CACHE_INVENTORY === "1";
 const NOTE_CAP = 20;
 
 function inventoryLines(problems: ReturnType<typeof reviewProblems>) {
@@ -1479,20 +1540,11 @@ describe("exact cache-site inventory", () => {
       );
     }
     const problems = reviewProblems(live, checked);
-    if (EXACT) {
-      expect(problems, inventoryFailure(problems)).toEqual({
-        missing: [],
-        stale: [],
-        duplicate: [],
-      });
-    } else {
-      const lines = inventoryLines(problems);
-      if (lines.length > 0) {
-        console.log(
-          `Network cache inventory (not a merge gate; NETWORK_CACHE_INVENTORY=1 enforces it):\n${lines.join("\n")}`,
-        );
-      }
-    }
+    expect(problems, inventoryFailure(problems)).toEqual({
+      missing: [],
+      stale: [],
+      duplicate: [],
+    });
     for (const site of live) {
       expect(site.retained).not.toBe("");
       expect(site.requestSource).not.toBe("");

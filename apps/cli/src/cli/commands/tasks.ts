@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { asRecord } from "../../api/models/parse-helpers.js";
+import type { Task } from "../../api/models/task.js";
 import {
   fetchPersonalWorkspaceAccess,
   verifyPersonalWorkspace,
@@ -21,6 +23,13 @@ import {
 } from "../../api/services/task-service.js";
 import { fetchUserIdentity } from "../../api/services/user-identity-service.js";
 import {
+  normalizeLabelName,
+  resolveLabelIds,
+  resolveOrganizationId,
+} from "../../api/services/workspace-label-service.js";
+import { CliError, classifyError } from "../errors.js";
+import {
+  asArray,
   type CommandContext,
   type CommandOptions,
   formatDate,
@@ -28,12 +37,14 @@ import {
   optionBoolean,
   optionString,
   parsePositiveInteger,
-  record,
+  shellSingleQuote,
+  targetFlags,
   truncate,
   validateChoice,
   writeJson,
   writeText,
 } from "./command-helpers.js";
+import { eventByline, projectEvent, runTasksWait } from "./tasks-wait.js";
 
 const PRIORITIES = ["URGENT", "HIGH", "MEDIUM", "LOW", "NONE"] as const;
 const LINK_RELATIONS = [
@@ -100,7 +111,7 @@ const TASK_ID_COMMANDS = [
   "move",
 ];
 
-export interface TasksCommandContext extends CommandContext {
+interface TasksCommandContext extends CommandContext {
   subcommand?: string;
   positionalId?: string;
   options?: CommandOptions;
@@ -110,9 +121,15 @@ function taskRef(task: Record<string, unknown>): string {
   return String(task.identifier || task.id || "unknown");
 }
 
-/** POSIX single-quote so a pasted restore command cannot expand `$`, backticks, or `$(...)`. */
-function shellSingleQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
+function taskRecoveryCommand(
+  options: CommandOptions | undefined,
+  ...args: string[]
+): string[] {
+  const parts = ["sokosumi", ...targetFlags(options)];
+  const slug = optionString(options, "organization-slug");
+  parts.push("tasks", ...args);
+  if (slug !== undefined) parts.push("--organization-slug", slug);
+  return parts;
 }
 
 /** Rebuild the failed `tasks link` with the same target and Workspace the relink used. */
@@ -123,23 +140,14 @@ function restoreLinkCommand(
   peerId: string,
   note: string | undefined,
 ): string {
-  const parts = ["sokosumi"];
-  if (optionBoolean(options, "preprod")) parts.push("--preprod");
-  else {
-    const apiUrl = optionString(options, "api-url");
-    if (apiUrl !== undefined) parts.push("--api-url", shellSingleQuote(apiUrl));
-  }
-  const slug = optionString(options, "organization-slug");
-  const workspace = slug === undefined ? [] : ["--organization-slug", slug];
-  parts.push(
-    "tasks",
+  const parts = taskRecoveryCommand(
+    options,
     "link",
     id,
     "--relation",
     shellSingleQuote(relation),
     "--to",
     peerId,
-    ...workspace,
   );
   if (note !== undefined) parts.push("--note", shellSingleQuote(note));
   return parts.join(" ");
@@ -151,6 +159,78 @@ function taskAssignee(task: Record<string, unknown>): string {
   );
 }
 
+/**
+ * The organization of the Workspace the Task is in now, or null for a
+ * personal one. A moved Task keeps its billing `organizationId`, so labels
+ * resolve through `workspace`.
+ */
+function taskWorkspaceOrganizationId(data: unknown): string | null {
+  const workspace = asRecord(data).workspace;
+  const organizationId = asRecord(workspace).organizationId;
+  if (
+    !workspace ||
+    typeof workspace !== "object" ||
+    (organizationId !== null && typeof organizationId !== "string")
+  )
+    throw new Error(
+      "Core's Task response has no workspace to resolve labels in",
+    );
+  return organizationId;
+}
+
+/** The names given to a repeatable label flag; a blank one is a usage error. */
+function labelNames(
+  options: CommandOptions | undefined,
+  flag: string,
+): string[] {
+  const names = asArray(option(options, flag));
+  if (names.some((name) => !normalizeLabelName(name)))
+    throw new CliError("VALIDATION", `--${flag} needs a name`);
+  return names;
+}
+
+/**
+ * The tag fields that add and remove labels on `task`. Core replaces the whole
+ * set, so the current set goes along as expected: a concurrent tag change
+ * fails with 409 instead of being lost.
+ */
+async function labelUpdate(
+  client: CommandContext["client"],
+  task: Task,
+  taskData: unknown,
+  add: readonly string[],
+  remove: readonly string[],
+  signal?: AbortSignal,
+): Promise<Pick<TaskFields, "workspaceTagIds" | "expectedWorkspaceTagIds">> {
+  const removeKeys = new Set(remove.map(normalizeLabelName));
+  const added = add.length
+    ? await resolveLabelIds(
+        client,
+        taskWorkspaceOrganizationId(taskData),
+        add,
+        { create: true },
+        signal,
+      )
+    : [];
+  return {
+    workspaceTagIds: [
+      ...new Set([
+        ...task.workspaceTags
+          .filter((tag) => !removeKeys.has(normalizeLabelName(tag.displayName)))
+          .map((tag) => tag.id),
+        ...added,
+      ]),
+    ],
+    expectedWorkspaceTagIds: task.workspaceTags.map((tag) => tag.id),
+  };
+}
+
+function taskLabels(task: Record<string, unknown>): string {
+  return (Array.isArray(task.workspaceTags) ? task.workspaceTags : [])
+    .map((tag) => String(asRecord(tag).displayName))
+    .join(", ");
+}
+
 function printTaskList(
   stdout: CommandContext["stdout"],
   tasks: readonly unknown[],
@@ -158,13 +238,15 @@ function printTaskList(
   if (!tasks.length) return writeText(stdout, ["No tasks found."]);
   const lines = ["Tasks"];
   for (const raw of tasks) {
-    const task = record(raw);
+    const task = asRecord(raw);
     lines.push(
       `${String(task.name || task.identifier || task.id || "Unnamed Task")} [${taskRef(task)}]`,
     );
     lines.push(
       `  status: ${String(task.status || "unknown")} | assignee: ${taskAssignee(task)}`,
     );
+    const labels = taskLabels(task);
+    if (labels) lines.push(`  labels: ${labels}`);
     if (task.updatedAt)
       lines.push(`  updated: ${formatDate(task.updatedAt) || ""}`);
   }
@@ -177,7 +259,7 @@ function printJobList(
   if (!jobs.length) return writeText(stdout, ["No jobs found."]);
   const lines = ["Jobs"];
   for (const raw of jobs) {
-    const job = record(raw);
+    const job = asRecord(raw);
     lines.push(
       `${String(job.name || job.id || "Unnamed Job")} [${String(job.id || "unknown")}]`,
     );
@@ -193,7 +275,7 @@ function printTask(
   task: unknown,
   details: Record<string, unknown>,
 ): void {
-  const value = record(task);
+  const value = asRecord(task);
   const events = Array.isArray(details.events) ? details.events : [];
   writeText(stdout, [
     `Task ${taskRef(value)}`,
@@ -202,6 +284,7 @@ function printTask(
     value.priority ? `priority: ${String(value.priority)}` : undefined,
     `assignee: ${taskAssignee(value)}`,
     value.dueOn ? `due: ${String(value.dueOn)}` : undefined,
+    taskLabels(value) ? `labels: ${taskLabels(value)}` : undefined,
     value.parentTaskId ? `parent: ${String(value.parentTaskId)}` : undefined,
     value.archivedAt
       ? `archived: ${formatDate(value.archivedAt) || String(value.archivedAt)}`
@@ -218,10 +301,10 @@ function printTask(
       ? `events: ${details.events.length}`
       : undefined,
     events.length
-      ? `latest event: ${truncate(record(events.at(-1)).comment || record(events.at(-1)).message || record(events.at(-1)).status || record(events.at(-1)).id, 160)}`
+      ? `latest event: ${truncate(asRecord(events.at(-1)).comment || asRecord(events.at(-1)).message || asRecord(events.at(-1)).status || asRecord(events.at(-1)).id, 160)}`
       : undefined,
     Array.isArray(details.detailsErrors) && details.detailsErrors.length
-      ? `detail errors: ${details.detailsErrors.map((item) => String(record(item).resource)).join(", ")}`
+      ? `detail errors: ${details.detailsErrors.map((item) => String(asRecord(item).resource)).join(", ")}`
       : undefined,
   ]);
 }
@@ -233,8 +316,10 @@ function printEvents(
   if (!events.length) return writeText(stdout, ["No events found."]);
   const lines = ["Events"];
   for (const raw of events) {
-    const event = record(raw);
+    const event = asRecord(raw);
     lines.push(String(event.id || "(event)"));
+    const author = eventByline(projectEvent(event));
+    if (author) lines.push(`  author: ${author}`);
     if (event.createdAt)
       lines.push(`  created: ${formatDate(event.createdAt) || ""}`);
     if (event.status) lines.push(`  status: ${String(event.status)}`);
@@ -252,8 +337,8 @@ function printLinks(
   if (!links.length) return writeText(stdout, ["No links found."]);
   const lines = ["Links"];
   for (const raw of links) {
-    const link = record(raw);
-    const peer = record(link.peerTask);
+    const link = asRecord(raw);
+    const peer = asRecord(link.peerTask);
     lines.push(
       `${String(link.relation || "-")} ${String(peer.identifier || peer.id || "-")} ${String(peer.name || "")}`.trim(),
     );
@@ -271,8 +356,8 @@ function findLink(
   ambiguousHint: string,
 ): Record<string, unknown> {
   const toPeer = links
-    .map(record)
-    .filter((link) => record(link.peerTask).id === peerId);
+    .map(asRecord)
+    .filter((link) => asRecord(link.peerTask).id === peerId);
   const matches = relation
     ? toPeer.filter((link) => link.relation === relation)
     : toPeer;
@@ -367,6 +452,11 @@ export async function runTasksCommand({
   options,
 }: TasksCommandContext): Promise<void> {
   const command = subcommand || "list";
+  if (command !== "update" && option(options, "remove-label") !== undefined)
+    throw new CliError(
+      "VALIDATION",
+      "--remove-label works only with `tasks update`",
+    );
   if (command === "list") {
     const parent = optionString(options, "parent");
     const limit = parsePositiveInteger(option(options, "limit"), "--limit");
@@ -377,6 +467,23 @@ export async function runTasksCommand({
       throw new Error(
         `--sort ${sort} needs --limit because Core's cursor can skip or duplicate rows while the list drains`,
       );
+    const labels = labelNames(options, "label");
+    // Core filters on one workspaceTagId.
+    if (labels.length > 1)
+      throw new CliError("VALIDATION", "tasks list takes one --label");
+    const [workspaceTagId] = labels.length
+      ? await resolveLabelIds(
+          client,
+          await resolveOrganizationId(
+            client,
+            optionString(options, "organization-slug"),
+            signal,
+          ),
+          labels,
+          { create: false },
+          signal,
+        )
+      : [];
     const { tasks } = await fetchTasks(
       client,
       {
@@ -386,6 +493,7 @@ export async function runTasksCommand({
         coworkerId: optionString(options, "coworker-id"),
         assigneeUserId: optionString(options, "assignee-user-id"),
         projectId: optionString(options, "project-id"),
+        workspaceTagId,
         parentTaskId: parent && (await resolveTaskId(client, parent, signal)),
         includeSubtasks: optionBoolean(options, "include-subtasks"),
         sort,
@@ -424,25 +532,27 @@ export async function runTasksCommand({
     const after = taskIdOption(options, "after");
     if (after !== undefined && parent === undefined)
       throw new Error("--after needs --parent");
-    const { task, response } = await createTask(
+    const status = validateChoice(
+      option(options, "status"),
+      ["DRAFT", "READY"],
+      "--status",
+    );
+    const parentTaskId =
+      parent && (await resolveTaskId(client, parent, signal));
+    const afterTaskId = after && (await resolveTaskId(client, after, signal));
+    const labels = labelNames(options, "label");
+    const created = await createTask(
       client,
-      {
-        ...fields,
-        parentTaskId: parent && (await resolveTaskId(client, parent, signal)),
-        afterTaskId: after && (await resolveTaskId(client, after, signal)),
-        status: validateChoice(
-          option(options, "status"),
-          ["DRAFT", "READY"],
-          "--status",
-        ),
-      },
+      { ...fields, parentTaskId, afterTaskId, status },
       signal,
     );
+    const { response } = created;
+    let { task } = created;
     if (
       personalUser &&
-      (record(response.data).ownerId !== personalUser.id ||
-        record(response.data).organizationId !== null ||
-        record(record(response.data).workspace).organizationId !== null)
+      (asRecord(response.data).ownerId !== personalUser.id ||
+        asRecord(response.data).organizationId !== null ||
+        asRecord(asRecord(response.data).workspace).organizationId !== null)
     )
       throw new Error(
         `Task ${task.id ?? "(ID unavailable)"} creation did not confirm your personal Workspace. Creation may have succeeded. Inspect this Task before retrying.`,
@@ -451,7 +561,7 @@ export async function runTasksCommand({
       try {
         await verifyPersonalWorkspace(
           client,
-          String(record(record(response.data).workspace).id ?? ""),
+          String(asRecord(asRecord(response.data).workspace).id ?? ""),
           signal,
         );
       } catch {
@@ -460,7 +570,42 @@ export async function runTasksCommand({
         );
       }
     }
-    const id = record(task).id;
+    // Labels go on only after Core has accepted the Task: a missing name is
+    // created for good, so a refused create must not leave one behind.
+    if (labels.length) {
+      const createdId = task.id;
+      if (!createdId?.trim())
+        throw new CliError(
+          "API_ERROR",
+          "Core returned no Task ID, so labels were not attached. Creation may have succeeded. Inspect your Tasks before retrying.",
+        );
+      try {
+        ({ task } = await updateTask(
+          client,
+          createdId,
+          await labelUpdate(client, task, response.data, labels, [], signal),
+          signal,
+        ));
+      } catch (error) {
+        const retry = taskRecoveryCommand(
+          options,
+          "update",
+          /^[a-zA-Z0-9_-]+$/.test(createdId)
+            ? createdId
+            : shellSingleQuote(createdId),
+        );
+        for (const label of labels)
+          retry.push("--label", shellSingleQuote(label));
+        const message = `Task ${task.identifier ?? createdId} was created, but its labels were not attached: ${error instanceof Error ? error.message : String(error)}. Add them with: ${retry.join(" ")}`;
+        const { code, status } = classifyError(error);
+        if (status === undefined) throw new CliError(code, message);
+        throw Object.assign(new Error(message, { cause: error }), {
+          status,
+          body: asRecord(error).body,
+        });
+      }
+    }
+    const id = asRecord(task).id;
     const details =
       typeof id === "string" && id
         ? await collectTaskDetails(client, id, signal)
@@ -469,6 +614,8 @@ export async function runTasksCommand({
     else printTask(stdout, task, details);
     return;
   }
+  if (command === "wait")
+    return runTasksWait({ client, stdout, json, signal, options });
   if (!TASK_ID_COMMANDS.includes(command))
     throw new Error(`Unknown tasks subcommand: ${command}`);
   const ref = positionalId || optionString(options, "id");
@@ -511,7 +658,8 @@ export async function runTasksCommand({
     if (json) writeJson(stdout, { event });
     else
       writeText(stdout, [
-        `Created task event ${String(record(event).id || "")}`.trim(),
+        `Created task event ${String(asRecord(event).id || "")}`.trim(),
+        eventByline(projectEvent(asRecord(event))) || undefined,
         status ? `status: ${status}` : undefined,
         comment ? `comment: ${truncate(comment, 220)}` : undefined,
       ]);
@@ -535,11 +683,42 @@ export async function runTasksCommand({
         throw new Error("--clear-project cannot be combined with --project-id");
       fields.projectId = null;
     }
-    if (Object.values(fields).every((value) => value === undefined))
+    const addLabels = labelNames(options, "label");
+    const removeLabels = labelNames(options, "remove-label");
+    if (
+      Object.values(fields).every((value) => value === undefined) &&
+      !addLabels.length &&
+      !removeLabels.length
+    )
       throw new Error(
-        "Pass at least one of --name, --description, --description-file, --priority, --project-id, --clear-project, --due, --coworker-id, --assignee-user-id, or --unassign",
+        "Pass at least one of --name, --description, --description-file, --priority, --project-id, --clear-project, --due, --coworker-id, --assignee-user-id, --unassign, --label, or --remove-label",
+      );
+    const removeKeys = new Set(removeLabels.map(normalizeLabelName));
+    const both = addLabels.find((name) =>
+      removeKeys.has(normalizeLabelName(name)),
+    );
+    if (both !== undefined)
+      throw new CliError(
+        "VALIDATION",
+        `"${both}" is in both --label and --remove-label`,
       );
     const id = await resolveTaskId(client, ref, signal);
+    if (addLabels.length || removeLabels.length) {
+      // Core replaces the whole tag set, so send the current set as expected
+      // and let a concurrent tag change fail with 409 instead of being lost.
+      const { task: current, response } = await fetchTask(client, id, signal);
+      Object.assign(
+        fields,
+        await labelUpdate(
+          client,
+          current,
+          response.data,
+          addLabels,
+          removeLabels,
+          signal,
+        ),
+      );
+    }
     const { task } = await updateTask(client, id, fields, signal);
     if (json) writeJson(stdout, { task });
     else printTask(stdout, task, {});

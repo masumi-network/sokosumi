@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   isTaskFollowReturn,
   isWorkspaceReady,
+  needsWorkspaceChoice,
   SETUP_ASSISTANT_PATH,
   setupAssistantConnectPath,
   setupAssistantPath,
@@ -44,6 +45,30 @@ describe("workspace-gate", () => {
       "/chat/join/abc?follow=1",
     );
   });
+
+  it.each([
+    ["the active organization is listed", ["org-1"], "org-1", false],
+    ["there is a personal workspace", [null, "org-1"], null, false],
+    [
+      "personal is the fallback after a removal",
+      [null, "org-1"],
+      "gone",
+      false,
+    ],
+    ["there is no personal workspace", ["org-1"], null, true],
+    ["the active organization is gone", ["org-1"], "gone", true],
+    ["there is no workspace at all", [], null, false],
+  ])(
+    "asks for a workspace only when the session has none: %s",
+    (_label, organizationIds, activeOrganizationId, expected) => {
+      expect(
+        needsWorkspaceChoice(
+          organizationIds.map((organizationId) => ({ organizationId })),
+          activeOrganizationId,
+        ),
+      ).toBe(expected);
+    },
+  );
 
   it("carries a requested page and its query to the gate", () => {
     expect(workspaceGatePath("/chat/join/abc?ref=mail")).toBe(

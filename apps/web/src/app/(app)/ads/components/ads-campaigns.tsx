@@ -3,7 +3,7 @@ import { Megaphone } from "lucide-react";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { campaignDetailsHref, type RangeParam } from "@/app/ads/ads-query";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
 import { PageSearchRows } from "@/components/page-list-search";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -87,13 +87,12 @@ export async function AdsCampaigns({
 
   if (campaigns.length === 0) {
     return (
-      <div className={HOLDER_CLASS}>
-        <EmptyState
-          description={t("noCampaignsBody")}
-          icon={Megaphone}
-          title={t("noCampaignsTitle")}
-        />
-      </div>
+      <PageEmpty
+        kind="first"
+        description={t("noCampaignsBody")}
+        icon={Megaphone}
+        title={t("noCampaignsTitle")}
+      />
     );
   }
 

@@ -78,15 +78,9 @@ export interface FileDetailViewProps {
    * the sheet puts nothing, because a sheet closes rather than navigating back.
    */
   leading?: ReactNode;
-  /** The heading element, so a sheet can satisfy its own labelling contract. */
-  headingAs?: "h1" | "h2";
 }
 
-export function FileDetailView({
-  resourceId,
-  leading,
-  headingAs = "h1",
-}: FileDetailViewProps) {
+export function FileDetailView({ resourceId, leading }: FileDetailViewProps) {
   const t = useTranslations("App.Drive.Files");
   const queryClient = useQueryClient();
   const { data: session, isPending: sessionPending } = useSession();
@@ -201,7 +195,7 @@ export function FileDetailView({
 
   if (unavailable || !resource) {
     return (
-      <div className="bg-card-background rounded-lg border p-10 text-center">
+      <div className="bg-card-background rounded-lg p-10 text-center">
         <p className="text-sm font-medium">{t("unavailableTitle")}</p>
         <p className="text-muted-foreground mt-1 text-sm">
           {t("unavailableDescription")}
@@ -216,7 +210,6 @@ export function FileDetailView({
   // Computed here rather than inline, so the clamp it carries has one
   // place to live and one place to be read.
   const partialPercent = coveragePercent(resource.extractionCoverage);
-  const Heading = headingAs;
 
   return (
     <div className="flex flex-col gap-6" data-testid="file-detail">
@@ -226,9 +219,9 @@ export function FileDetailView({
           <FileTypeIcon extension={fileExtension(resource.displayName)} />
         </span>
         <div className="min-w-0">
-          <Heading className="truncate text-lg font-semibold">
+          <h1 className="truncate text-lg font-semibold">
             {resource.displayName}
-          </Heading>
+          </h1>
           <p className="text-muted-foreground text-xs">
             {resource.mimeType ?? t("unknownType")}
             {resource.sizeBytes !== null
@@ -247,7 +240,7 @@ export function FileDetailView({
         sizeBytes={resource.sizeBytes}
       />
 
-      <section className="bg-card-background flex flex-col gap-4 rounded-lg border p-4">
+      <section className="bg-card-background flex flex-col gap-4 rounded-lg p-4">
         <div>
           <h2 className="text-sm font-medium">{t("detailProcessing")}</h2>
           <p className="text-muted-foreground mt-1 text-sm">
@@ -462,7 +455,7 @@ export function FileDetailView({
             {t("relatedEmpty")}
           </p>
         ) : (
-          <ul className="divide-border bg-card-background mt-2 divide-y rounded-lg border">
+          <ul className="divide-border bg-card-background mt-2 divide-y rounded-lg">
             {related.map((item) => (
               <li key={item.id} className="flex items-start gap-3 p-3">
                 <span className="mt-0.5 size-5 shrink-0">

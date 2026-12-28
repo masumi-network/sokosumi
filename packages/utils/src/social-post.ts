@@ -68,8 +68,6 @@ const X_LONG_POST_SUBSCRIPTION_TYPES = [
   "Premium",
   "PremiumPlus",
 ] as const;
-export type XLongPostSubscriptionType =
-  (typeof X_LONG_POST_SUBSCRIPTION_TYPES)[number];
 
 /** True for the X tiers that allow long posts. */
 export function isXLongPostSubscription(
@@ -733,6 +731,9 @@ function matchesSocialPostPlaceholder(
   if (value === undefined) return false;
   const trimmed = value.trim();
   if (trimmed === "") return false;
+  // Both clips are prefixes of `trimmed`: skip X's weighted length (slow) when
+  // `text` cannot be one.
+  if (!trimmed.startsWith(text)) return false;
   return (
     text === trimmed ||
     text === clipSocialPostText(trimmed, provider) ||

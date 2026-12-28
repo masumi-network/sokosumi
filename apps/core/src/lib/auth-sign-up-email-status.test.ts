@@ -11,10 +11,24 @@ import {
 } from "./auth-sign-up-email-status.js";
 import { betterAuthLogger } from "./evlog-library-logs.js";
 
+const { consumePass } = vi.hoisted(() => ({ consumePass: vi.fn() }));
+vi.mock("@/lib/db/prisma", () => ({
+  default: { $queryRaw: consumePass },
+}));
+
 // A real Better Auth instance with the captcha plugin in front, as in Core.
 function createTestAuth({ rateLimited = false } = {}) {
   const sendEmail = vi.fn();
-  const verification: { identifier: string; expiresAt: Date }[] = [];
+  const verification: { identifier: string; expiresAt: Date; value: string }[] =
+    [];
+  consumePass.mockImplementation(
+    async (_sql: TemplateStringsArray, _table: unknown, identifier: string) => {
+      const position = verification.findIndex(
+        (row) => row.identifier === identifier,
+      );
+      return position < 0 ? [] : verification.splice(position, 1);
+    },
+  );
   const auth = betterAuth({
     logger: betterAuthLogger,
     baseURL: "https://auth.example.com",

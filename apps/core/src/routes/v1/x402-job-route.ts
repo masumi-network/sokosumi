@@ -36,7 +36,8 @@ const x402JobHireSchema = z
     }),
     chargedCredits: z.number().openapi({
       example: 2,
-      description: "The credits this hire charged. 0 where no credits apply.",
+      description:
+        "The credits this hire charged. 0 where no credits apply. On a repeat: 0 once the charge was refunded.",
     }),
     httpStatus: z.number().int().nullable().openapi({
       example: 200,
@@ -63,7 +64,7 @@ export const x402JobResponses = {
   ),
   201: jsonSuccessResponse(
     x402JobHireSchema,
-    "Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.",
+    "Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. When the seller never settles the payment, the charge is refunded within about an hour after the payment authorization expires. A Job left INITIATED for 5 minutes reads as FAILED.",
   ),
   400: jsonErrorResponse(
     "Bad Request. Dynamic pricing needs maxCredits (kind x402_max_credits_required; `quotedCredits` holds the price), the price is above maxCredits, or the balance is too low. Nothing was charged.",

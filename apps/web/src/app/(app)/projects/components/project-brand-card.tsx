@@ -393,9 +393,7 @@ export function ProjectBrandCard({
         data-testid="project-brand-card"
       >
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-muted-foreground text-xs font-medium">
-            {t("brand")}
-          </h2>
+          <h2 className="text-sm font-semibold">{t("brand")}</h2>
           {/* Without a DESIGN.md the actions are buttons below, not a menu. */}
           {designMd ? (
             // Half the menu button's negative margin: the row grows 4px, so a
@@ -604,9 +602,8 @@ export function ProjectBrandCard({
                   : t("brandCard.missingWebsite")}
               </label>
               {/* Field, Generate and Upload read as one tool: one row where
-                they fit; on a phone the field takes its own row and the
-                actions share the next. Long labels wrap a button down
-                instead of overflowing. */}
+                they fit; on a phone each stacks full width so "Generate from
+                website" stays on one line and matches Upload. */}
               <div className="flex flex-wrap gap-2">
                 <Input
                   id="project-brand-website"
@@ -627,14 +624,14 @@ export function ProjectBrandCard({
                   aria-describedby={websiteDescription}
                   className="min-w-0 basis-full sm:h-8 sm:min-w-48 sm:flex-1 sm:basis-0"
                 />
-                <div className="flex grow flex-wrap gap-2 sm:grow-0">
+                <div className="flex grow flex-col gap-2 sm:grow-0 sm:flex-row sm:flex-wrap">
                   <Button
                     type="submit"
                     variant="outline"
                     size="sm"
                     loading={isSavingWebsite}
                     disabled={menuBusy}
-                    className="h-10 grow sm:h-8"
+                    className="h-10 w-full sm:h-8 sm:w-auto"
                   >
                     <RefreshCw aria-hidden />
                     {t("brandCard.generate")}
@@ -646,8 +643,8 @@ export function ProjectBrandCard({
                       size="sm"
                       disabled={menuBusy}
                       onClick={() => setShowUpload(true)}
-                      // Matches Generate beside it: 40px on a phone, 32px up.
-                      className="h-10 grow sm:h-8"
+                      // Matches Generate: 40px full width on a phone, 32px up.
+                      className="h-10 w-full sm:h-8 sm:w-auto"
                     >
                       <Upload aria-hidden />
                       {t("brandCard.upload")}

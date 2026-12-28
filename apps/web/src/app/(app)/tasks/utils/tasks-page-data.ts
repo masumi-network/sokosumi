@@ -98,10 +98,9 @@ async function readTasksPageData(
   const canCreateTaskPromise =
     organizationSeatService.hasAssignedSeat(activeOrganizationId);
   // Core decides schedule eligibility; start that request before loading the board.
-  const coworkerOptionsPromise = listTaskAssigneeOptions(
-    activeOrganizationId,
-    memberOptions,
-  );
+  const coworkerOptionsPromise = listTaskAssigneeOptions(activeOrganizationId, {
+    members: memberOptions,
+  });
   // The saved view fills the view keys the URL left out; the project stays
   // the URL's. The checks below drop assignees and coworkers that went stale
   // since it was saved. A deleted tag stays and shows as a removable chip.

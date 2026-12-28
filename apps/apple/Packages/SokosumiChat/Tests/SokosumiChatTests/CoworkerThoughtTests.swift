@@ -22,7 +22,7 @@ struct CoworkerThoughtTests {
     #expect(thought.durationSeconds == nil)
   }
 
-  /// Row 09c: the trace's paragraphs, as web's `thoughtBeatSteps` splits the joined text on blank lines,
+  /// The trace's paragraphs, as web's `thoughtBeatSteps` splits the joined text on blank lines,
   /// trimmed and without empty ones. The live Thinking body stacks them.
   @Test func stepsAreTheTraceParagraphs() async throws {
     let metadata = #"{"reasoning":[{"type":"reasoning","text":"Reading the thread"},{"type":"reasoning","text":"  "},{"type":"reasoning","text":"Comparing the drafts\n\n\n Weighing the options "}]}"#

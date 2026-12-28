@@ -391,15 +391,3 @@ export function nicheSeedsForGtmModel(
     seed.platforms.some((platform) => wanted.has(platform)),
   );
 }
-
-/** Looks up one curated niche seed by its stable nicheKey. */
-export function trendNicheSeedByKey(
-  nicheKey: string,
-): TrendNicheSeed | undefined {
-  return TREND_NICHE_SEED_CATALOG.find((seed) => seed.nicheKey === nicheKey);
-}
-
-/** Lists every stable nicheKey registered in the curated seed catalog. */
-export function allTrendNicheKeys(): readonly string[] {
-  return TREND_NICHE_SEED_CATALOG.map((seed) => seed.nicheKey);
-}

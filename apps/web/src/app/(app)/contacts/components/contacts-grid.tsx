@@ -1,5 +1,5 @@
 "use client";
-import type { Contact, ContactList } from "@sokosumi/core-client";
+import type { Contact } from "@sokosumi/core-client";
 import { ArrowDown, ArrowUp, Check, Copy, PanelRightOpen } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import {
@@ -129,7 +129,6 @@ function useColumnWidths() {
 
 interface Props {
   contacts: Contact[];
-  lists: ContactList[];
   selected: string[];
   onSelectedChange: (ids: string[]) => void;
   sort: ContactSort;

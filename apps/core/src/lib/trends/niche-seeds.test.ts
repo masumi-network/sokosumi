@@ -4,12 +4,7 @@ import {
   TREND_PLATFORMS,
 } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
-import {
-  allTrendNicheKeys,
-  nicheSeedsForGtmModel,
-  TREND_NICHE_SEED_CATALOG,
-  trendNicheSeedByKey,
-} from "./niche-seeds";
+import { nicheSeedsForGtmModel, TREND_NICHE_SEED_CATALOG } from "./niche-seeds";
 
 describe("CMO Trend Radar curated niche seed catalog", () => {
   it("covers 100% of all 6 CMO_GTM_MODELS with non-empty public niche seeds", () => {
@@ -29,7 +24,7 @@ describe("CMO Trend Radar curated niche seed catalog", () => {
   });
 
   it("keeps nicheKeys unique, uses only canonical platforms and formats, and covers all 7 platforms", () => {
-    const keys = allTrendNicheKeys();
+    const keys = TREND_NICHE_SEED_CATALOG.map((seed) => seed.nicheKey);
     expect(new Set(keys).size).toBe(keys.length);
 
     const validPlatforms = new Set<string>(TREND_PLATFORMS);
@@ -37,7 +32,6 @@ describe("CMO Trend Radar curated niche seed catalog", () => {
     const coveredPlatforms = new Set<string>();
 
     for (const seed of TREND_NICHE_SEED_CATALOG) {
-      expect(trendNicheSeedByKey(seed.nicheKey)).toEqual(seed);
       for (const platform of seed.platforms) {
         expect(validPlatforms.has(platform), platform).toBe(true);
         coveredPlatforms.add(platform);

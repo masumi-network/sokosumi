@@ -74,6 +74,7 @@ import { SOKO_BOT_ROUTE, sokoBotConsoleRoute } from "@/lib/soko-bot/constants";
 import { cn } from "@/lib/utils";
 import { classifyFilePreview } from "@/lib/utils/file-preview";
 import { chatQueryKeys } from "@/queries/chat";
+import { CmoReportPreviewCard } from "./cmo-report-preview-card";
 import { ProjectSelectionMessage } from "./project-selection-message";
 import { loadRoomMessageResults } from "./room-message-results";
 import { selectChatProjectAction } from "./select-project-action";
@@ -150,6 +151,8 @@ export function ResultPreviewCard({
       : null;
   if (result.kind === "project_selection")
     return <ChatProjectSelection result={result} source={source} />;
+  if (result.kind === "cmo_report")
+    return <CmoReportPreviewCard result={result} />;
   if (result.decision)
     return (
       <DecisionCard
@@ -567,7 +570,7 @@ function FileGroupCard({ results }: { results: AvailableResult[] }) {
                 href={output.downloadHref}
                 aria-label={t("downloadLabel", { name: output.name })}
                 download
-                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-sm outline-none focus-visible:ring-2"
+                className="hit-area text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center justify-center rounded-sm outline-none focus-visible:ring-2"
               >
                 <Download aria-hidden className="size-4" />
               </a>
@@ -723,8 +726,10 @@ function AuthorizedResultPreviews({
         >
           {t("loadError")}
           <Button
+            type="button"
             size="sm"
             variant="ghost"
+            loading={query.isFetching}
             onClick={() => void query.refetch()}
           >
             {t("retry")}

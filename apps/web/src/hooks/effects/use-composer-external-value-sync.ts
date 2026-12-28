@@ -70,5 +70,5 @@ export function useComposerExternalValueSync({
       editor.innerHTML = newHtml || "";
     }
     isInternalChange.current = false;
-  }, [channels, resolveMentionDisplay, value]);
+  }, [channels, editorRef, isInternalChange, resolveMentionDisplay, value]);
 }

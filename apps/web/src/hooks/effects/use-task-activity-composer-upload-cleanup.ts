@@ -20,5 +20,5 @@ export function useTaskActivityComposerUploadCleanup(
       }
       controllers.clear();
     };
-  }, []);
+  }, [activeUploadControllersRef, isUnmountingRef]);
 }

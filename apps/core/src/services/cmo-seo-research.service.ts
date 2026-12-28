@@ -40,11 +40,6 @@ import { researchKeywordRun } from "./cmo-keyword-research-run";
 import { latestCmoSeoAudit } from "./cmo-seo-audit.service";
 import { cmoSeoMarket } from "./cmo-seo-market";
 
-export {
-  CMO_KEYWORD_SEARCHES_PER_DAY,
-  keywordSearchesLeft,
-} from "./cmo-keyword-purchases";
-
 const DAY_MS = 86_400_000;
 /** Keyword volumes are monthly: a search for the same topic is read again after a week. */
 const KEYWORD_CACHE_MS = 7 * DAY_MS;
@@ -123,22 +118,27 @@ const gscRowsSchema = z.object({
 // Search Console, through Cuso's own connection
 // ---------------------------------------------------------------------------
 
-export async function searchConsoleAccount(
+export async function measurementAccount(
   cusoBotId: string,
+  provider: "google_analytics" | "shopify" | "google_search_console",
 ): Promise<ComposioIntegrationAccount | null> {
   // A test copy reads its source's Search Console (ADR 0073).
   const sokoBotId = (await testCopySourceBotId(cusoBotId)) ?? cusoBotId;
   const row = await prisma.sokoBotIntegration.findUnique({
-    where: { sokoBotId_provider: { sokoBotId, provider: GSC_PROVIDER } },
+    where: { sokoBotId_provider: { sokoBotId, provider } },
     select: { status: true, composioAccountId: true },
   });
   if (row?.status !== "ACTIVE" || !row.composioAccountId) return null;
   return {
-    provider: resolveProvider(GSC_PROVIDER),
+    provider: resolveProvider(provider),
     composioAccountId: row.composioAccountId,
     entityId: composioEntityId(sokoBotId),
     sokoBotId,
   };
+}
+
+export function searchConsoleAccount(cusoBotId: string) {
+  return measurementAccount(cusoBotId, GSC_PROVIDER);
 }
 
 function isoDay(date: Date): string {
@@ -379,10 +379,11 @@ type SiteSearch = {
  */
 export async function siteSearchesFor(
   projectId: string,
+  latestAudit = latestCmoSeoAudit(projectId),
 ): Promise<Map<string, SiteSearch>> {
   const [gsc, audit] = await Promise.all([
     storedSearchConsole(projectId),
-    latestCmoSeoAudit(projectId),
+    latestAudit,
   ]);
   const searches = new Map<string, SiteSearch>();
   for (const keyword of audit?.payload.keywords ?? [])

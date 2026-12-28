@@ -1,3 +1,4 @@
+import { networkCursorKeys } from "@sokosumi/database/network-rehearsal";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -23,6 +24,38 @@ const PREPROD_ON = {
   DATABASE_SCHEMA_MAINNET: "mainnet",
   DATABASE_SCHEMA_PREPROD: "preprod",
 };
+
+describe("networkCursorKey", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([false, true])(
+    "names cursors for the layout (split %s)",
+    async (split) => {
+      const { networkKey, networkCursorKey } = await freshNetworkModule(
+        split
+          ? PREPROD_ON
+          : {
+              DATABASE_SCHEMA_MAINNET: "public",
+              DATABASE_SCHEMA_SHARED: "public",
+              DATABASE_SCHEMA_PREPROD: "public",
+              NETWORK_PREPROD_ENABLED: "false",
+            },
+      );
+      for (const name of networkCursorKeys) {
+        expect(networkKey("mainnet", name)).toBe(name);
+        for (const network of NETWORKS) {
+          expect(networkCursorKey(network, name)).toBe(
+            split ? `${network}:${name}` : networkKey(network, name),
+          );
+        }
+        expect(
+          new Set([name, `mainnet:${name}`, networkCursorKey("preprod", name)])
+            .size,
+        ).toBe(3);
+      }
+    },
+  );
+});
 
 describe("networkKey", () => {
   it("keeps today's Mainnet key, so locks and cursors written before the move still match", () => {

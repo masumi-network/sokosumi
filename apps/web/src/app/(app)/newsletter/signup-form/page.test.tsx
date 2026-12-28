@@ -63,17 +63,31 @@ vi.mock("@/lib/services/newsletter.service", () => ({
 vi.mock("@/lib/services/project.service", () => ({
   projectService: { getProjectById: mocks.project },
 }));
-vi.mock("@/config/env.public", () => ({
-  getEnvPublicConfig: () => ({
-    NEXT_PUBLIC_SOKOSUMI_URL: "https://preview.example.com",
-  }),
-}));
+vi.mock("@/config/env.public", async (importActual) => {
+  const actual = await importActual<typeof import("@/config/env.public")>();
+  return {
+    ...actual,
+    getEnvPublicConfig: () => ({
+      ...actual.getEnvPublicConfig(),
+      NEXT_PUBLIC_SOKOSUMI_URL: "https://preview.example.com",
+    }),
+  };
+});
 vi.mock("@/app/components/project-scope/sidebar-project-scope-state", () => ({
   openProjectScope: () => undefined,
 }));
-vi.mock("@/app/components/project-scope/use-scope-projects", () => ({
-  usePrefetchScopeProjects: () => () => undefined,
-  useHasAnyScopeProject: () => ({ isPending: false, hasProjects: true }),
+vi.mock("@/app/components/project-scope/use-scope-projects", async () => {
+  const { scopeProjectsState } = await import(
+    "@/app/components/project-scope/project-scope-fixtures"
+  );
+  return {
+    usePrefetchScopeProjects: () => () => undefined,
+    useHasAnyScopeProject: () => ({ isPending: false, hasProjects: true }),
+    useScopeProjects: () => scopeProjectsState(),
+  };
+});
+vi.mock("@/app/components/project-scope/use-project-scope", () => ({
+  useProjectScopeSwitch: () => ({ select: () => undefined }),
 }));
 
 import NewsletterSignupFormPage from "./page";
@@ -161,7 +175,7 @@ describe("newsletter signup form page", () => {
     );
     expect(screen.getByTestId("newsletter-no-project")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Select project" }),
+      screen.getByRole("heading", { level: 2, name: "Select a project" }),
     ).toBeVisible();
     expect(
       screen.queryByText(messages.App.Newsletter.pickUnavailable),
@@ -181,7 +195,7 @@ describe("newsletter signup form page", () => {
       screen.getByText(messages.App.Newsletter.pickUnavailable),
     ).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Select project" }),
+      screen.getByRole("heading", { level: 2, name: "Select a project" }),
     ).toBeVisible();
     expect(mocks.settings).not.toHaveBeenCalled();
   });

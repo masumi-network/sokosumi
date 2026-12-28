@@ -5,7 +5,7 @@ import { type RefObject, useEffect, useEffectEvent } from "react";
 import {
   matchesMediaQuery,
   REDUCED_MOTION_MEDIA_QUERY,
-} from "./use-media-query";
+} from "../use-media-query";
 
 export type ScrollIntoViewTarget =
   | RefObject<Element | null>

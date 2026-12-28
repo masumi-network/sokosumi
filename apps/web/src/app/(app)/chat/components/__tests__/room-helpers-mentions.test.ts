@@ -15,7 +15,6 @@ import {
   partitionRoomMentionSuggestions,
   ROOM_MENTION_ALL_ID,
   ROOM_MENTION_ALL_SLUG,
-  ROOM_MENTION_ALL_TOKEN,
   type RoomMentionParticipant,
   shouldIncludeRoomAllMention,
 } from "../room-helpers";
@@ -173,7 +172,7 @@ describe("formatRoomMarkdownMentions", () => {
 
   it("renders @all:all as a localized chip without member lookup", () => {
     const formatted = formatRoomMarkdownMentions({
-      content: `${ROOM_MENTION_ALL_TOKEN} please look`,
+      content: `@all:all please look`,
       coworkersById: new Map(),
       coworkersBySlug: new Map(),
       usersById: new Map(),

@@ -18,5 +18,5 @@ export function useFeatureBadgesLifecycle(
       for (const ids of timers.values()) ids.forEach(window.clearTimeout);
       timers.clear();
     };
-  }, []);
+  }, [mounted, exitTimers]);
 }

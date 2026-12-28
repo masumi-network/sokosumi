@@ -1,20 +1,68 @@
 import { z } from "@hono/zod-openapi";
 import {
   CMO_BRAND_SECTION_KEYS,
+  CMO_GTM_MODELS,
+  cmoCalendarEntrySchema,
   cmoReportUpdateInputSchema,
+  cmoVideoSettingsSchema,
   marketingStrategyPlanSchema,
   storedBrandBrainSchema,
 } from "@sokosumi/soko-bot";
 
 import { dateTimeSchema } from "@/helpers/datetime";
 import { errorResponseWithExtensionsSchema } from "@/helpers/error";
-import { cmoSeoSuggestionSchema } from "@/schemas/cmo-seo.schema";
+import {
+  cmoSeoOutcomeSchema,
+  cmoSeoSuggestionSchema,
+} from "@/schemas/cmo-seo.schema";
 import { marketingStrategyVersionSchema } from "@/schemas/marketing-strategy.schema";
 import { socialAccountChoiceSchema } from "@/schemas/project-social-connection.schema";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
-import { CMO_ONBOARDING_STEPS } from "@/services/cmo-overview.service";
+import { CMO_COMMERCIAL_SCHEDULE_CHANNELS } from "@/services/cmo-commercials.service";
+import {
+  CMO_ONBOARDING_STEPS,
+  parseCmoCommentCursor,
+} from "@/services/cmo-overview.service";
 
 /** An IANA time zone this server knows, such as "America/New_York". */
+export const cmoVideoSettingsResponseSchema =
+  cmoVideoSettingsSchema.openapi("CmoVideoSettings");
+
+export const cmoVideoSettingsUpdateSchema = z
+  .object({
+    music: z.boolean().optional(),
+    broll: z.boolean().optional(),
+    defaultPresenter: z.string().trim().min(1).max(40).nullable().optional(),
+    defaultVoice: z.string().trim().min(1).max(40).nullable().optional(),
+  })
+  .openapi("CmoVideoSettingsUpdate");
+
+export const cmoPieceTextUpdateSchema = z
+  .object({
+    text: z.string().trim().min(1).max(50_000),
+  })
+  .openapi("CmoPieceTextUpdate");
+
+export const cmoRegenerateMediaBodySchema = z
+  .object({
+    feedback: z.string().trim().max(400).optional(),
+  })
+  .openapi("CmoRegenerateMediaBody");
+
+export const cmoRegenerateMediaResponseSchema = z
+  .object({
+    regenVersion: z.number().int().min(1),
+    affectedEntryIds: z.array(z.string()),
+  })
+  .openapi("CmoRegenerateMediaResponse");
+
+export const cmoGenerateCalendarEntryResponseSchema = z
+  .object({
+    queued: z.boolean(),
+    affectedEntryIds: z.array(z.string()),
+  })
+  .openapi("CmoGenerateCalendarEntryResponse");
+
 export const cmoTimeZoneSchema = z
   .string()
   .trim()
@@ -109,11 +157,76 @@ export const cmoMeasurementSchema = z
     name: z.string(),
     measures: z.string(),
     status: z.enum(["connected", "pending", "none"]),
+    readOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        "A test copy uses the original Cuso’s accounts and cannot connect its own.",
+      ),
   })
   .openapi("CmoMeasurement");
 
+const trackedLinkSchema = z.object({
+  url: z.string(),
+  utmContent: z.string(),
+  placement: z.string(),
+});
+const outcomeSchema = z.object({
+  sessions: z.number().nonnegative().optional(),
+  keyEvents: z.number().nonnegative().optional(),
+  signups: z.number().int().nonnegative().optional(),
+  leads: z.number().int().nonnegative().optional(),
+  qualifiedLeads: z.number().int().nonnegative().optional(),
+  orders: z.number().int().nonnegative().optional(),
+  revenue: z.number().nonnegative().optional(),
+  currency: z.string().optional(),
+});
+
 /** A plan, named once: the overview carries the newest and the approved one. */
-export const cmoPlanSchema = marketingStrategyPlanSchema.openapi("CmoPlan");
+export const cmoPlanSchema = marketingStrategyPlanSchema
+  .extend({
+    calendar: z.array(
+      cmoCalendarEntrySchema.extend({
+        trackedLinks: z.array(trackedLinkSchema).optional(),
+        delivery: z
+          .object({
+            status: z.enum(["SCHEDULED", "NEEDS_APPROVAL"]),
+            scheduledAt: z.iso.datetime(),
+            connectionId: z.string(),
+          })
+          .optional(),
+        firstCommentStatus: z
+          .enum(["sent", "failed", "unknown", "manual"])
+          .optional()
+          .describe(
+            "Delivery of the first comment on a live post. Only a confirmed failure can be retried.",
+          ),
+        publishedUrl: z.string().optional(),
+        firstComment: z
+          .string()
+          .optional()
+          .describe(
+            "The first comment saved with the social post, including any offer or source link.",
+          ),
+      }),
+    ),
+  })
+  .openapi("CmoPlan");
+
+export const cmoPublishingSchema = z
+  .object({
+    scheduled: z.number().int(),
+    scheduledChannels: z.array(z.string()),
+    written: z.number().int(),
+    waitingChannels: z.array(z.string()),
+    needsApproval: z.number().int(),
+    draftId: z.string().nullable(),
+    paused: z.number().int(),
+    pausedChannels: z.array(z.string()),
+  })
+  .openapi("CmoPublishing");
+
+export type CmoPublishing = z.infer<typeof cmoPublishingSchema>;
 
 export const cmoProductionSchema = z
   .object({
@@ -126,9 +239,15 @@ export const cmoProductionSchema = z
         "ready",
         "stuck",
         "blocked",
+        "paused",
       ])
       .describe(
-        "planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.",
+        "planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying. paused: the owner paused the month in chat; nothing new is made until he resumes it, and scheduled posts still go out.",
+      ),
+    publishing: cmoPublishingSchema
+      .optional()
+      .describe(
+        "Upcoming social posts on the approved plan. Scheduled requires an active connection. Written drafts can be copied. Paused posts have not been written.",
       ),
     ready: z.number().int(),
     total: z.number().int(),
@@ -173,15 +292,38 @@ export const cmoProductionSchema = z
       .describe(
         "Upcoming social entries parked as placeholders until their network is connected or opted into manual drafts.",
       ),
+    upcomingForHorizon: z
+      .array(z.string())
+      .default([])
+      .describe(
+        "Planned entries on active channels dated beyond the rolling 7-day generation window. They generate automatically as each day enters the window.",
+      ),
+    horizonDays: z
+      .number()
+      .int()
+      .default(7)
+      .describe("Rolling generation window length in local days."),
+    horizonUntil: z
+      .union([z.string(), z.null()])
+      .default(null)
+      .describe(
+        "Inclusive YYYY-MM-DD local date through which pieces generate right away; null when waiting.",
+      ),
     withoutPicture: z
       .array(z.string())
       .describe(
         "Written entries whose picture failed the brand check on every visual Cuso wrote. They stay drafts without a picture and no longer hold the month back.",
       ),
+    unreadyFrom: z
+      .union([z.string(), z.null()])
+      .default(null)
+      .describe(
+        "Local date (YYYY-MM-DD) of the soonest entry in the window that is not ready yet; null when every entry is.",
+      ),
     retryAt: z
       .union([z.string(), z.null()])
       .describe(
-        "When a stuck month's next production run starts. Null unless state is stuck.",
+        "When a stuck month's next production run starts, or when Core next tries to write a month it is still planning after tries that added no post. Null otherwise.",
       ),
     writerFailed: z
       .boolean()
@@ -209,7 +351,14 @@ export const cmoAdBudgetRequestSchema = z
       .string()
       .trim()
       .regex(/^[A-Za-z]{3}$/)
-      .describe("ISO 4217, such as EUR."),
+      .refine((currency) => currency.toUpperCase() === "USD", {
+        message:
+          "The managed ad budget is in US dollars. Reload CMO and set it again.",
+      })
+      .optional()
+      .describe(
+        "Optional, and only USD: the managed ad budget is always US dollars. A Meta ad account has its own budget.",
+      ),
   })
   .openapi("CmoAdBudgetRequest");
 
@@ -225,9 +374,9 @@ export const cmoChannelParamsSchema = z.object({
 export const cmoChannelModeRequestSchema = z
   .object({
     mode: z
-      .enum(["manual", "dismissed", "parked"])
+      .enum(["manual", "dismissed", "parked", "review", "review-week", "auto"])
       .describe(
-        "manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.",
+        "manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders. Owners and admins can require review always (review), for posts due within seven days (review-week), or auto-publish new posts (auto).",
       ),
   })
   .openapi("CmoChannelModeRequest");
@@ -239,6 +388,13 @@ export const cmoStrategyRequestSchema = z
 /** A CMO plan as Polar sells it (ADR 0068); not the marketing plan above. */
 export const cmoSubscriptionPlanSchema = z
   .object({
+    maxAdBudgetCents: z
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        "Maximum optional monthly Google Ads budget in USD cents. Choose $0 or whole dollars starting at $5.",
+      ),
     tier: z
       .string()
       .min(1)
@@ -393,6 +549,29 @@ export const cmoChatTableSchema = z
   })
   .openapi("CmoChatTable");
 
+export const cmoChatSeoSuggestionSchema = cmoSeoSuggestionSchema
+  .partial({
+    source: true,
+    body: true,
+    draft: true,
+    sources: true,
+    evidence: true,
+    status: true,
+    createdAt: true,
+    doneAt: true,
+    verifiedAt: true,
+  })
+  .extend({
+    hasDraft: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.",
+      ),
+  })
+  .openapi("CmoChatSeoSuggestion");
+export type CmoChatSeoSuggestion = z.infer<typeof cmoChatSeoSuggestionSchema>;
+
 export const cmoChatWorkItemSchema = z
   .object({
     id: z
@@ -472,11 +651,23 @@ export const cmoChatWorkItemSchema = z
       .describe(
         "A background run's own turn: its report in the room is this card.",
       ),
-    suggestions: z
-      .array(cmoSeoSuggestionSchema)
+    sourceTurnId: z
+      .union([z.string(), z.null()])
       .optional()
       .describe(
-        "seo_saved: what Cuso saved to the SEO page, as the page shows it.",
+        "The turn that created this work item, when tied to a turn in Cuso's room.",
+      ),
+    suggestions: z
+      .array(cmoChatSeoSuggestionSchema)
+      .optional()
+      .describe(
+        "seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.",
+      ),
+    commercialId: z
+      .string()
+      .optional()
+      .describe(
+        "Weekly commercial job id when this work item is a weekly commercial shown on the Calendar.",
       ),
   })
   .openapi("CmoChatWorkItem");
@@ -521,6 +712,17 @@ export const cmoDraftSchema = z
     scheduledAt: z.union([dateTimeSchema, z.null()]),
     publishedUrl: z.union([z.string(), z.null()]),
     media: z.array(cmoMediaItemSchema),
+    heldForReview: z
+      .boolean()
+      .describe(
+        "The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.",
+      ),
+    askedIfPosted: z
+      .boolean()
+      .optional()
+      .describe(
+        "The owner posted by hand and connected an account before marking this post of today: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.",
+      ),
   })
   .openapi("CmoDraft");
 
@@ -549,6 +751,35 @@ export const cmoDraftApproveSchema = cmoDraftRevisionSchema
       ),
   })
   .openapi("CmoDraftApprove");
+
+export const cmoPostPostedSchema = z
+  .object({
+    posted: z
+      .boolean()
+      .describe(
+        "true: the owner put the post on its network himself. false: undo a mark the owner made.",
+      ),
+    url: z
+      .string()
+      .trim()
+      .max(2000)
+      .nullable()
+      .optional()
+      .describe(
+        "The post's own link on its network, so Results can find it. Refused when it points at another site.",
+      ),
+  })
+  .openapi("CmoPostPosted");
+
+export const cmoPostingModeSchema = z
+  .object({
+    mode: z
+      .enum(["cuso", "self"])
+      .describe(
+        "cuso: Cuso posts on connected accounts. self: the owner posts by hand; Core makes every post of the plan's networks for the next seven days and never sends them.",
+      ),
+  })
+  .openapi("CmoPostingModeChoice");
 
 export const cmoTikTokCreatorSchema = z
   .object({
@@ -754,6 +985,23 @@ export const cmoBrandMediaSchema = z
       .describe(
         "The large pictures on the brand's pages: products, screens, people.",
       ),
+    videos: z
+      .array(
+        cmoMediaFileSchema.extend({
+          /** Its heading or caption on the page; empty when the site gave none. */
+          title: z.string(),
+          pageUrl: z.string(),
+          contentType: z.string(),
+          durationSec: z.union([z.number(), z.null()]),
+          poster: z
+            .union([cmoMediaFileSchema, z.null()])
+            .describe("A still of the video, a JPEG."),
+        }),
+      )
+      .optional()
+      .describe(
+        "The video files the brand's pages play (product demos, hero loops), each with a still. Absent when the site has none or the capture predates them.",
+      ),
     logos: z
       .object({
         logo: z.union([cmoMediaFileSchema, z.null()]),
@@ -796,6 +1044,204 @@ export const cmoRoutineSchema = z
   })
   .openapi("CmoRoutine");
 
+export const cmoCreditUsageSchema = z
+  .object({
+    since: dateTimeSchema.describe(
+      "Start of the usage window: the active subscription's current period start, or 30 days ago.",
+    ),
+    period: z
+      .enum(["billing_period", "last_30_days"])
+      .describe(
+        "Whether usage covers the active billing period or the last 30 days.",
+      ),
+    allowanceCredits: z
+      .union([z.number(), z.null()])
+      .describe(
+        "Monthly credits included in the active CMO plan, or null when there is no active plan.",
+      ),
+    usedCredits: z
+      .number()
+      .describe(
+        "Total credits charged on this Cuso's Project during the window.",
+      ),
+    writingCredits: z
+      .number()
+      .describe(
+        "Credits charged for Cuso's turns: strategy, writing, reviews, and chat.",
+      ),
+    picturesCredits: z
+      .number()
+      .describe("Credits charged for generated or edited pictures."),
+    picturesCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged pictures made during the window."),
+    shortVideosCredits: z
+      .number()
+      .describe("Credits charged for short videos."),
+    shortVideosCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged short videos made during the window."),
+    talkingVideosCredits: z
+      .number()
+      .describe("Credits charged for talking presenter videos."),
+    talkingVideosCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged talking videos made during the window."),
+    seoCredits: z
+      .number()
+      .describe("Credits charged for completed SEO audits and search checks."),
+    seoCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged SEO audits and checks during the window."),
+    otherCredits: z
+      .number()
+      .describe(
+        "Credits charged for other helper tasks or agents on this Project.",
+      ),
+  })
+  .openapi("CmoCreditUsage");
+
+export const cmoCommentSchema = z
+  .object({
+    id: z.string(),
+    network: z.string(),
+    status: z.enum(["replied", "owner"]),
+    author: z.union([z.string(), z.null()]),
+    text: z.string(),
+    reply: z.union([z.string(), z.null()]),
+    note: z.union([z.string(), z.null()]),
+    handledAt: z.string(),
+    postUrl: z.union([z.string(), z.null()]),
+    commentUrl: z.union([z.string(), z.null()]).optional(),
+    replyUrl: z.union([z.string(), z.null()]).optional(),
+    postText: z.union([z.string(), z.null()]).optional(),
+  })
+  .openapi("CmoComment");
+
+export const cmoCommercialLinkedPostSchema = z
+  .object({
+    id: z.string(),
+    provider: z.string(),
+    status: z.string(),
+    scheduledAt: z.union([dateTimeSchema, z.null()]),
+    publishedUrl: z.union([z.string(), z.null()]),
+    needsConfirmation: z
+      .boolean()
+      .describe(
+        "True when the linked post is on TikTok and waits for owner confirmation before posting.",
+      ),
+  })
+  .openapi("CmoCommercialLinkedPost");
+
+export const cmoCommercialSchema = z
+  .object({
+    id: z.string(),
+    week: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .describe("Monday UTC of the commercial's week (YYYY-MM-DD)."),
+    slotIndex: z
+      .number()
+      .int()
+      .min(0)
+      .max(2)
+      .describe("Weekly slot index: 0=Monday, 1=Wednesday, 2=Friday UTC."),
+    scheduledDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .describe("Calendar day (YYYY-MM-DD UTC) for this weekly commercial."),
+    status: z.enum([
+      "QUEUED",
+      "RUNNING",
+      "CHECKING",
+      "COMPLETED",
+      "UNAVAILABLE",
+      "FAILED",
+      "CANCELLED",
+    ]),
+    canRetry: z.boolean(),
+    title: z.string(),
+    angle: z.union([z.string(), z.null()]),
+    pillar: z.union([z.string(), z.null()]),
+    caption: z
+      .union([z.string(), z.null()])
+      .describe(
+        "The caption Cuso posts this commercial with, from its own script: the problem sentence and the call to action. Null before the script exists.",
+      ),
+    videoUrl: z.union([z.string(), z.null()]),
+    posterUrl: z.union([z.string(), z.null()]),
+    durationSeconds: z.union([z.number().int().positive(), z.null()]),
+    aspectRatio: z.union([z.string(), z.null()]),
+    error: z.union([z.string(), z.null()]),
+    createdAt: dateTimeSchema,
+    linkedPosts: z
+      .array(cmoCommercialLinkedPostSchema)
+      .describe("Social posts already created from this commercial."),
+  })
+  .openapi("CmoCommercial");
+
+export const cmoCommercialParamsSchema = cmoProjectParamsSchema.extend({
+  jobId: z
+    .string()
+    .uuid()
+    .openapi({
+      param: { name: "jobId", in: "path" },
+      example: "cccccccc-cccc-4ccc-cccc-cccccccccccc",
+    }),
+});
+
+export const cmoScheduleCommercialRequestSchema = z
+  .object({
+    channels: z
+      .array(z.enum(CMO_COMMERCIAL_SCHEDULE_CHANNELS))
+      .min(1)
+      .max(4)
+      .refine((channels) => new Set(channels).size === channels.length, {
+        message: "Choose each channel at most once.",
+      })
+      .describe(
+        "Connected video-capable channels to schedule this commercial onto. TikTok posts always stay NEEDS_APPROVAL for owner confirmation.",
+      ),
+    scheduledAt: dateTimeSchema
+      .optional()
+      .describe(
+        "When to publish on auto-schedulable channels (Instagram, YouTube, X). Required when scheduling non-TikTok channels; ignored for TikTok.",
+      ),
+    caption: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2_200)
+      .optional()
+      .describe(
+        "Caption for the created social posts. Defaults to a concise brand caption when omitted.",
+      ),
+  })
+  .openapi("CmoScheduleCommercialRequest");
+
+export const cmoPostMetricsSchema = z
+  .object({
+    views: z.number().int().min(0).nullable(),
+    likes: z.number().int().min(0).nullable(),
+    comments: z.number().int().min(0).nullable(),
+    shares: z.number().int().min(0).nullable(),
+    saves: z.number().int().min(0).nullable(),
+    clicks: z.number().int().min(0).nullable(),
+    reactions: z.number().int().min(0).nullable(),
+    fetchedAt: z.union([dateTimeSchema, z.null()]),
+    publishedUrl: z.union([z.string(), z.null()]),
+  })
+  .openapi("CmoPostMetrics");
+export type CmoPostMetrics = z.infer<typeof cmoPostMetricsSchema>;
+
 export const cmoOverviewSchema = z
   .object({
     businessName: z.string(),
@@ -807,6 +1253,24 @@ export const cmoOverviewSchema = z
     sokoBotId: z.string(),
     projectId: z.string(),
     roomId: z.string(),
+    chatRoomRevision: z
+      .string()
+      .optional()
+      .describe("Opaque room revision for a conditional read acknowledgement."),
+    chatUnreadAt: z
+      .array(z.number())
+      .optional()
+      .describe(
+        "When unread messages became readable, newest first (Unix milliseconds, latest 100).",
+      ),
+    chatUnreadCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe(
+        "Unread top-level messages in this Cuso's room for the current member.",
+      ),
     botStatus: z.string(),
     learning: z
       .enum(["running", "failed", "done"])
@@ -823,6 +1287,12 @@ export const cmoOverviewSchema = z
       .describe(
         "Whether this member may approve the strategy: the organization's owners and admins only. Every other member works with Cuso but cannot.",
       ),
+    canAdminRestart: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the caller is a Sokosumi platform admin who may restart this Cuso's onboarding from scratch in place.",
+      ),
     work: z.union([cmoWorkSchema, z.null()]),
     activity: z
       .union([cmoActivitySchema, z.null()])
@@ -833,22 +1303,34 @@ export const cmoOverviewSchema = z
     projectLogo: z.union([z.string(), z.null()]),
     /** The owner gave their photo, with consent, to front talking videos. */
     presenterSet: z.boolean(),
+    /** Whether the owner can send this Cuso pictures in chat: his version works with them. */
+    chatPictures: z.boolean().optional(),
+    /** Owner defaults for talking and short videos (music, B-roll, presenter, voice). */
+    videoSettings: cmoVideoSettingsSchema.optional(),
+    channelReviews: z
+      .record(z.string(), z.union([z.literal("always"), z.iso.datetime()]))
+      .optional()
+      .describe(
+        "Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.",
+      ),
     upgrade: z
       .union([
         z.object({
           versionId: z.string(),
+          title: z.string().optional(),
           lines: z.array(z.string()),
         }),
         z.null(),
       ])
       .describe(
-        "Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.",
+        "The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.",
       ),
     onboardingStep: z
       .enum(CMO_ONBOARDING_STEPS)
       .describe(
         "Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.",
       ),
+    seoReview: z.object({ id: z.string(), title: z.string() }).optional(),
     routines: z.array(cmoRoutineSchema),
     timeZone: z
       .string()
@@ -896,10 +1378,56 @@ export const cmoOverviewSchema = z
       .describe(
         "The image or video Cuso attached to each calendar piece, by entry id.",
       ),
+    commercials: z
+      .array(cmoCommercialSchema)
+      .optional()
+      .describe(
+        "Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.",
+      ),
     postRevisions: z
       .record(z.string(), z.number().int())
       .describe(
         "The revision of each Social post of the month, by post id: what an owner's edit of its words names (PATCH drafts/{postId}).",
+      ),
+    postMetrics: z
+      .record(z.string(), cmoPostMetricsSchema)
+      .optional()
+      .describe(
+        "Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.",
+      ),
+    humanApprovals: z
+      .record(
+        z.string(),
+        z.object({
+          reviewerName: z.string(),
+          approvedAt: dateTimeSchema,
+          edited: z
+            .literal(true)
+            .optional()
+            .describe(
+              "The reviewer changed the post's words before approving.",
+            ),
+        }),
+      )
+      .optional()
+      .describe(
+        "Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.",
+      ),
+    humanReviewRequests: z
+      .record(
+        z.string(),
+        z.object({
+          reviewerName: z.string(),
+          target: z
+            .enum(["copy", "visual", "both"])
+            .describe(
+              "What the reviewer asked to be made again: the words, the picture or video, or both.",
+            ),
+        }),
+      )
+      .optional()
+      .describe(
+        "Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.",
       ),
     strategyVersion: z
       .union([marketingStrategyVersionSchema, z.null()])
@@ -925,10 +1453,37 @@ export const cmoOverviewSchema = z
     channels: z.array(cmoChannelSchema),
     upNext: z.array(cmoUpNextItemSchema),
     connectChannelUrl: z.string(),
+    emailAsks: z
+      .object({
+        available: z
+          .boolean()
+          .describe("Cuso can send asks by email on this deployment."),
+        enabled: z
+          .boolean()
+          .describe("This member gets Cuso's asks by email too."),
+        recoveryEmails: z
+          .boolean()
+          .describe(
+            "This person gets Cuso's reminders about an unfinished hiring step, for every Cuso they hired. On by default.",
+          ),
+      })
+      .describe(
+        "Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.",
+      ),
     tiktokEnabled: z
       .boolean()
       .describe(
         "TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.",
+      ),
+    postingMode: z
+      .enum(["cuso", "self"])
+      .describe(
+        "self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.",
+      ),
+    postsByHandPaused: z
+      .boolean()
+      .describe(
+        "True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).",
       ),
     adProviders: z.array(z.string()),
     measurement: z
@@ -941,21 +1496,17 @@ export const cmoOverviewSchema = z
     ),
     mailingListSize: z.number().int(),
     comments: z
-      .array(
-        z.object({
-          id: z.string(),
-          network: z.string(),
-          status: z.enum(["replied", "owner"]),
-          author: z.union([z.string(), z.null()]),
-          text: z.string(),
-          reply: z.union([z.string(), z.null()]),
-          note: z.union([z.string(), z.null()]),
-          handledAt: z.string(),
-          postUrl: z.union([z.string(), z.null()]),
-        }),
-      )
+      .array(cmoCommentSchema)
       .describe(
         "Comments on the brand's posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.",
+      ),
+    commentsTotal: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "Total handled comments (replied or left for the owner) across all time on this Cuso's Project.",
       ),
     billing: z
       .object({
@@ -993,6 +1544,11 @@ export const cmoOverviewSchema = z
           .describe(
             "The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.",
           ),
+        usage: cmoCreditUsageSchema
+          .optional()
+          .describe(
+            "Credit spend on this Cuso's Project during the current billing period or last 30 days, split by category.",
+          ),
       })
       .describe(
         "Cuso's CMO plan, read from his Project's CMO subscription that has not ended; the plan fields are null without one.",
@@ -1003,13 +1559,167 @@ export const cmoOverviewSchema = z
       published: z.number(),
       failed: z.number(),
     }),
+    calendarRevision: z
+      .string()
+      .optional()
+      .describe(
+        "Server-computed revision token for strategy, calendar, media, post revisions, and production state.",
+      ),
+    updatesRevision: z
+      .string()
+      .optional()
+      .describe("Server-computed revision token for Cuso's report updates."),
     createdAt: dateTimeSchema,
   })
   .openapi("CmoOverview");
 
+export const cmoOverviewShellSchema = cmoOverviewSchema
+  .omit({
+    strategy: true,
+    approvedStrategy: true,
+    strategyShort: true,
+    strategyCalendarIncomplete: true,
+    media: true,
+    commercials: true,
+    postRevisions: true,
+    postMetrics: true,
+    humanApprovals: true,
+    humanReviewRequests: true,
+    strategyVersions: true,
+    updates: true,
+    brandBrain: true,
+    brandMedia: true,
+    upNext: true,
+    production: true,
+  })
+  .extend({
+    calendarRevision: z
+      .string()
+      .describe(
+        "Server-computed revision token for strategy, calendar, media, post revisions, and production state.",
+      ),
+    updatesRevision: z
+      .string()
+      .describe("Server-computed revision token for Cuso's report updates."),
+  })
+  .openapi("CmoOverviewShell");
+
+export const cmoCalendarQuerySchema = z.object({
+  commercialId: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("Include this commercial even outside the recent list."),
+  from: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe("YYYY-MM-DD inclusive start date for calendar entries."),
+  to: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe("YYYY-MM-DD inclusive end date for calendar entries."),
+});
+
+export const cmoCalendarSchema = z
+  .object({
+    strategy: cmoOverviewSchema.shape.strategy,
+    approvedStrategy: cmoOverviewSchema.shape.approvedStrategy,
+    strategyShort: cmoOverviewSchema.shape.strategyShort,
+    strategyCalendarIncomplete:
+      cmoOverviewSchema.shape.strategyCalendarIncomplete,
+    strategyVersion: cmoOverviewSchema.shape.strategyVersion,
+    strategyVersions: cmoOverviewSchema.shape.strategyVersions,
+    media: cmoOverviewSchema.shape.media,
+    commercials: cmoOverviewSchema.shape.commercials,
+    postRevisions: cmoOverviewSchema.shape.postRevisions,
+    postMetrics: cmoOverviewSchema.shape.postMetrics,
+    humanApprovals: cmoOverviewSchema.shape.humanApprovals,
+    humanReviewRequests: cmoOverviewSchema.shape.humanReviewRequests,
+    production: cmoProductionSchema,
+    upNext: z.array(cmoUpNextItemSchema),
+    calendarRevision: z.string(),
+  })
+  .openapi("CmoCalendar");
+
+export const cmoUpdatesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(60).optional(),
+  before: dateTimeSchema.optional(),
+  beforeId: z.string().uuid().optional(),
+});
+
+export const cmoUpdatesSchema = z
+  .object({
+    updates: z.array(cmoUpdateSchema),
+    nextCursor: z.union([dateTimeSchema, z.null()]),
+    nextCursorId: z.union([z.string().uuid(), z.null()]).optional(),
+    updatesRevision: z.string(),
+  })
+  .openapi("CmoUpdates");
+
+export const cmoCommentsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  cursor: z
+    .string()
+    .trim()
+    .refine((value) => parseCmoCommentCursor(value) !== null, {
+      message: "Invalid comments pagination cursor",
+    })
+    .optional()
+    .describe(
+      "Opaque pagination cursor returned as nextCursor by the previous page.",
+    ),
+  network: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe("Filter by social network key (e.g. x, linkedin, instagram)."),
+  status: z
+    .enum(["replied", "owner"])
+    .optional()
+    .describe(
+      "Filter by outcome: replied (answered by Cuso) or owner (left for the owner).",
+    ),
+});
+
+export const cmoCommentsSchema = z
+  .object({
+    comments: z.array(cmoCommentSchema),
+    total: z
+      .number()
+      .int()
+      .min(0)
+      .describe("Total handled comments matching the active filters."),
+    hasMore: z.boolean(),
+    nextCursor: z.union([z.string(), z.null()]),
+    networks: z
+      .array(z.string())
+      .describe(
+        "Distinct networks with handled comments on this Project, independent of the network filter.",
+      ),
+  })
+  .openapi("CmoComments");
+export type CmoComments = z.infer<typeof cmoCommentsSchema>;
+
+export const cmoBrandMediaResponseSchema = z
+  .object({
+    brandMedia: z.union([cmoBrandMediaSchema, z.null()]),
+  })
+  .openapi("CmoBrandMediaResponse");
+
 export const cmoTurnStartedSchema = z
   .object({ turnId: z.string() })
   .openapi("CmoTurnStarted");
+
+export const cmoAdminRestartResponseSchema = z
+  .object({
+    restarted: z.literal(true),
+    turnId: z.union([z.string(), z.null()]),
+  })
+  .openapi("CmoAdminRestartResponse");
 
 const cmoPictureAlternativeSchema = z
   .object({
@@ -1074,3 +1784,151 @@ export const cmoPicturesQuerySchema = z.object({
 export const cmoPictureParamsSchema = cmoProjectParamsSchema.extend({
   jobId: z.string().uuid(),
 });
+
+export const cmoResultsNetworkSchema = z
+  .object({
+    provider: z.string(),
+    publishedPosts: z.number().int().min(0),
+    measuredPosts: z.number().int().min(0),
+    views: z.number().int().min(0).nullable(),
+    reactions: z.number().int().min(0).nullable(),
+    clicks: z.union([z.number().int().min(0), z.null()]),
+  })
+  .openapi("CmoResultsNetwork");
+
+export const cmoResultsTopPostSchema = z
+  .object({
+    id: z.string(),
+    provider: z.string(),
+    title: z.string(),
+    publishedAt: dateTimeSchema,
+    views: z.number().int().min(0).nullable(),
+    reactions: z.number().int().min(0).nullable(),
+    clicks: z.union([z.number().int().min(0), z.null()]),
+  })
+  .extend({
+    trackedLinks: z
+      .array(trackedLinkSchema.extend(outcomeSchema.shape))
+      .optional(),
+    ...outcomeSchema.shape,
+  })
+  .openapi("CmoResultsTopPost");
+
+export const cmoResultsQuerySchema = z.object({
+  days: z
+    .enum(["30", "90"])
+    .optional()
+    .describe("Daily series window in days (30 or 90, default 90)."),
+});
+
+export const cmoResultsSeriesPointSchema = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    posts: z.number().int().min(0),
+    views: z.number().int().min(0).nullable(),
+    reactions: z.number().int().min(0).nullable(),
+    clicks: z.number().int().min(0).nullable(),
+    followers: z.number().int().min(0).nullable(),
+  })
+  .openapi("CmoResultsSeriesPoint");
+
+export const cmoResultsFollowersNetworkSchema = z
+  .object({
+    provider: z.string(),
+    current: z.number().int().min(0).nullable(),
+    delta: z.number().int().nullable(),
+  })
+  .openapi("CmoResultsFollowersNetwork");
+
+export const cmoResultsFollowersSchema = z
+  .object({
+    current: z.number().int().min(0).nullable(),
+    delta: z.number().int().nullable(),
+    baseline: z
+      .object({
+        total: z.number().int().min(0),
+        observedAt: dateTimeSchema,
+        basis: z.enum(["measured", "estimated"]),
+      })
+      .nullable(),
+    byNetwork: z.array(cmoResultsFollowersNetworkSchema),
+  })
+  .openapi("CmoResultsFollowers");
+
+export const cmoResultsPeriodSummarySchema = z
+  .object({
+    days: z.number().int().min(0),
+    postsPerWeek: z.number().min(0),
+    avgViewsPerPost: z.number().min(0).nullable(),
+    avgReactionsPerPost: z.number().min(0).nullable(),
+    clicksPerWeek: z.number().min(0).nullable(),
+  })
+  .openapi("CmoResultsPeriodSummary");
+
+export const cmoResultsBeforeAfterSchema = z
+  .object({
+    before: cmoResultsPeriodSummarySchema,
+    after: cmoResultsPeriodSummarySchema,
+  })
+  .openapi("CmoResultsBeforeAfter");
+
+export const cmoResultsSchema = z
+  .object({
+    seoOutcomes: z.array(cmoSeoOutcomeSchema).optional(),
+    windowDays: z.number().int().positive(),
+    social: z.object({
+      publishedPosts: z.number().int().min(0),
+      measuredPosts: z.number().int().min(0),
+      totalViews: z.number().int().min(0).nullable(),
+      totalReactions: z.number().int().min(0).nullable(),
+      totalClicks: z.union([z.number().int().min(0), z.null()]),
+      byNetwork: z.array(cmoResultsNetworkSchema),
+      topPosts: z.array(cmoResultsTopPostSchema),
+      posts: z.array(cmoResultsTopPostSchema).optional(),
+    }),
+    search: z.union([
+      z.object({
+        from: z.string(),
+        to: z.string(),
+        clicks: z.number().int().min(0),
+        views: z.number().int().min(0),
+        previousClicks: z.union([z.number().int().min(0), z.null()]),
+        previousViews: z.union([z.number().int().min(0), z.null()]),
+        observedAt: dateTimeSchema,
+      }),
+      z.null(),
+    ]),
+    cmoStartedAt: z.union([dateTimeSchema, z.null()]).optional(),
+    series: z.array(cmoResultsSeriesPointSchema).optional(),
+    followers: cmoResultsFollowersSchema.optional(),
+    beforeAfter: z.union([cmoResultsBeforeAfterSchema, z.null()]).optional(),
+  })
+  .openapi("CmoResults");
+export type CmoResults = z.infer<typeof cmoResultsSchema>;
+
+export const cmoStrategyShareSchema = z
+  .object({
+    token: z.string(),
+    shareUrl: z.string().url(),
+  })
+  .openapi("CmoStrategyShare");
+
+export const sharedCmoStrategySchema = z
+  .object({
+    businessName: z.string(),
+    websiteUrl: z.string(),
+    brandSummary: z.union([z.string(), z.null()]),
+    gtmModel: z.union([z.enum(CMO_GTM_MODELS), z.null()]),
+    alternatives: z.array(
+      z.object({
+        name: z.string(),
+        url: z.string().optional(),
+        note: z.string().optional(),
+      }),
+    ),
+    approved: z.boolean(),
+    createdAt: dateTimeSchema,
+    strategy: cmoPlanSchema,
+  })
+  .openapi("SharedCmoStrategy");
+export type SharedCmoStrategy = z.infer<typeof sharedCmoStrategySchema>;

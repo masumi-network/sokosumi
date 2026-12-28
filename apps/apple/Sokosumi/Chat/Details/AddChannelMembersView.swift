@@ -2,7 +2,7 @@ import CoreAPI
 import SokosumiChat
 import SwiftUI
 
-/// The members panel's Add picker (SOK-1258): people, Coworkers and the caller's own Soko Bot who are not in the
+/// The members panel's Add picker: people, Coworkers and the caller's own Soko Bot who are not in the
 /// Channel yet, added with one confirm. On an External channel a second tab hosts the guest invitations and links.
 struct AddChannelMembersView: View {
   let room: Components.Schemas.ChatRoom

@@ -22,7 +22,7 @@ export function useMarkdownEditorFormatToolbarWidth(
     if (width > 0) {
       setFormatToolbarWidth(width);
     }
-  }, [selectionRect]);
+  }, [formatToolbarRef, selectionRect]);
 
   return formatToolbarWidth;
 }

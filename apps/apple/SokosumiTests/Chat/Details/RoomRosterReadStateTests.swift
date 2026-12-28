@@ -9,7 +9,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 31b2 (web `RoomRosterPanel` with `groupRosterMembers`): the Members inspector lists the people who have
+    /// Web `RoomRosterPanel` with `groupRosterMembers`: the Members inspector lists the people who have
     /// read the room freshest first with their read time, gathers the rest under "Not read yet", and names People,
     /// Guests and Coworkers with counts once two kinds are on the roster. The real `RoomDetailsView` is hosted over
     /// the window background in light and dark; its words and their order come from the hosted view's accessibility

@@ -6,8 +6,11 @@ import {
   BrainCircuit,
   Building,
   Building2,
+  CheckCheck,
+  Clapperboard,
   Coins,
   FlaskConical,
+  Inbox,
   LifeBuoy,
   ListTodo,
   type LucideIcon,
@@ -131,6 +134,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "operations",
   },
   {
+    key: "mailboxes",
+    href: "/admin/mailboxes",
+    Icon: Inbox,
+    group: "operations",
+  },
+  {
     key: "x402Payments",
     href: "/admin/x402-payments",
     Icon: WalletCards,
@@ -155,6 +164,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "operations",
   },
   {
+    key: "cmoReview",
+    href: "/admin/cmo-review",
+    Icon: CheckCheck,
+    group: "operations",
+  },
+  {
     key: "cmoSpend",
     href: "/admin/cmo-spend",
     Icon: Receipt,
@@ -164,6 +179,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     key: "cmoWaitlist",
     href: "/admin/cmo-waitlist",
     Icon: Ticket,
+    group: "operations",
+  },
+  {
+    key: "cmoVideoFormats",
+    href: "/admin/cmo-video-formats",
+    Icon: Clapperboard,
     group: "operations",
   },
   {

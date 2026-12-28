@@ -2,7 +2,7 @@
 
 import { Palette, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -60,6 +60,15 @@ export function DesignMdAdHocDialog({
 }: DesignMdAdHocDialogProps) {
   const t = useTranslations(DESIGN_MD_TRANSLATION_NAMESPACE);
   const [url, setUrl] = useState("");
+  const [prevOpen, setPrevOpen] = useState(open);
+  const resetGenerationRef = useRef<(() => void) | null>(null);
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    if (!open) {
+      setUrl("");
+    }
+  }
 
   const handleCompleted = useCallback(
     (designMd: PersistedDesignMd) => {
@@ -68,6 +77,10 @@ export function DesignMdAdHocDialog({
         label: "DESIGN.md",
         url: designMd.url,
         sourceUrl: normalizeUrl(url),
+      });
+      setUrl("");
+      queueMicrotask(() => {
+        resetGenerationRef.current?.();
       });
       onOpenChange(false);
     },
@@ -83,6 +96,7 @@ export function DesignMdAdHocDialog({
     onCompleted: handleCompleted,
     owner: AD_HOC_OWNER,
   });
+  resetGenerationRef.current = generation.reset;
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -147,7 +161,13 @@ export function DesignMdAdHocDialog({
               value={url}
               onChange={(event) => setUrl(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
+                if (
+                  event.nativeEvent.isComposing ||
+                  event.keyCode === 229 ||
+                  event.key !== "Enter"
+                ) {
+                  return;
+                }
                 event.preventDefault();
                 handleGenerate();
               }}

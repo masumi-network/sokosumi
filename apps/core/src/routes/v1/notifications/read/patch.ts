@@ -113,6 +113,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       const { count, clearedRoomIds } = await markNotificationsRead(
         userContext.userId,
         { id: { in: body.ids } },
+        c.var.authContext,
       );
 
       // Scheduled rather than awaited, for the same reason the single-row
@@ -136,15 +137,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // task or job row has no such banner.
     const jobNetwork =
       body.kind === NotificationKind.JOB ? requestNetwork(c) : undefined;
-    const { count } = await markNotificationsRead(userContext.userId, {
-      kind: body.kind,
-      referenceId: body.referenceId,
-      // The legacy untagged Job rows belong to Mainnet too.
-      ...(jobNetwork === "mainnet" && {
-        AND: [{ OR: [{ network: "mainnet" }, { network: null }] }],
-      }),
-      ...(jobNetwork === "preprod" && { network: jobNetwork }),
-    });
+    const { count } = await markNotificationsRead(
+      userContext.userId,
+      {
+        kind: body.kind,
+        referenceId: body.referenceId,
+        // The legacy untagged Job rows belong to Mainnet too.
+        ...(jobNetwork === "mainnet" && {
+          AND: [{ OR: [{ network: "mainnet" }, { network: null }] }],
+        }),
+        ...(jobNetwork === "preprod" && { network: jobNetwork }),
+      },
+      jobNetwork === "mainnet" ? undefined : c.var.authContext,
+    );
 
     return ok(c, responseSchema.parse({ count }));
   });

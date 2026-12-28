@@ -12,19 +12,20 @@ import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ContactsPage from "@/app/contacts/page";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { ContactPanel } from "./contact-panel";
 
 // The service is a plain delegate, not the spy itself: Vitest fails a test
 // whose spy returned a rejected promise, even when the component catches it.
-const { createList, changeMembers, member, toastError, unarchive } = vi.hoisted(
-  () => ({
+const { createList, changeMembers, enrich, member, toastError, unarchive } =
+  vi.hoisted(() => ({
     createList: vi.fn(),
     unarchive: vi.fn(),
     changeMembers: vi.fn(),
+    enrich: vi.fn(),
     member: { current: (): Promise<unknown> => Promise.resolve() },
     toastError: vi.fn(),
-  }),
-);
+  }));
 
 const sessionScope = vi.hoisted(() => ({
   organizationId: null as string | null,
@@ -66,6 +67,10 @@ vi.mock("@/lib/services/contacts.client", () => ({
     unarchive: (id: string) => {
       unarchive(id);
       return Promise.resolve();
+    },
+    enrich: (id: string) => {
+      enrich(id);
+      return Promise.resolve({ filled: [], sourceUrl: null });
     },
     interactions: () => Promise.resolve({ items: [], nextCursor: null }),
     activity: () => Promise.resolve({ items: [], nextCursor: null }),
@@ -492,5 +497,70 @@ describe("ContactPanel people", () => {
     expect(
       screen.getByText("panel.interactionCount · panel.x.mutual"),
     ).toBeInTheDocument();
+  });
+
+  it("shows MainnetOnlyNotice on Preprod when clicking Enrich without calling Core", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <NuqsTestingAdapter>
+        <CoreNetworkProvider network="preprod">
+          <QueryClientProvider client={client}>
+            <ContactPanel
+              contactId="c-1"
+              lists={[]}
+              teammates={[]}
+              onClose={vi.fn()}
+              onOpenContact={vi.fn()}
+              onMerge={vi.fn()}
+            />
+          </QueryClientProvider>
+        </CoreNetworkProvider>
+      </NuqsTestingAdapter>,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "panel.enrichHint" }),
+    );
+
+    const notice = screen.getByRole("status");
+    expect(notice).toBe(screen.getByTestId("mainnet-only-notice"));
+    expect(within(notice).getByRole("button")).toHaveFocus();
+    expect(enrich).not.toHaveBeenCalled();
+  });
+
+  it("hides the Enrich MainnetOnlyNotice when the active Network switches to Mainnet", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const renderWithNetwork = (network: "mainnet" | "preprod") => (
+      <NuqsTestingAdapter>
+        <CoreNetworkProvider network={network}>
+          <QueryClientProvider client={client}>
+            <ContactPanel
+              contactId="c-1"
+              lists={[]}
+              teammates={[]}
+              onClose={vi.fn()}
+              onOpenContact={vi.fn()}
+              onMerge={vi.fn()}
+            />
+          </QueryClientProvider>
+        </CoreNetworkProvider>
+      </NuqsTestingAdapter>
+    );
+
+    const view = render(renderWithNetwork("preprod"));
+
+    await user.click(
+      await screen.findByRole("button", { name: "panel.enrichHint" }),
+    );
+    expect(screen.getByTestId("mainnet-only-notice")).toBeInTheDocument();
+
+    view.rerender(renderWithNetwork("mainnet"));
+    expect(screen.queryByTestId("mainnet-only-notice")).toBeNull();
   });
 });

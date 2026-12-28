@@ -1,4 +1,5 @@
 "use client";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -12,12 +13,11 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /** Starts a crawl of the next pages after the person confirms its price. Core decides where it goes on from. */
 export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
-  const t = useSeoResultTranslations("App.Seo.siteCrawl.next");
+  const t = useTranslations("App.Seo.siteCrawl.next");
   // One key per confirmation: a second click of the same dialog replays the first request. The crawl it goes on
   // from is the one the dialog opened for, even if a refresh offers another.
   const [confirming, setConfirming] = useState<{
@@ -29,9 +29,10 @@ export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
   return (
     <AlertDialog
       open={confirming !== null}
-      onOpenChange={(open) =>
-        setConfirming(open ? { key: crypto.randomUUID(), continues } : null)
-      }
+      onOpenChange={(open) => {
+        if (!open && model.pending) return;
+        setConfirming(open ? { key: crypto.randomUUID(), continues } : null);
+      }}
     >
       <AlertDialogTrigger asChild>
         <Button
@@ -44,19 +45,27 @@ export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
-        <AlertDialogHeader>
+        <AlertDialogHeader className="text-start">
           <AlertDialogTitle>{t("title")}</AlertDialogTitle>
-          <AlertDialogDescription>{t("body")}</AlertDialogDescription>
+          <AlertDialogDescription asChild>
+            <div className="space-y-2">
+              <p>{t("body")}</p>
+              <p className="text-foreground font-medium">{t("price")}</p>
+            </div>
+          </AlertDialogDescription>
         </AlertDialogHeader>
-        <p className="text-sm">{t("price")}</p>
         <AlertDialogFooter>
-          <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+          <AlertDialogCancel disabled={model.pending}>
+            {t("cancel")}
+          </AlertDialogCancel>
           <AlertDialogAction
             // A dialog opened before other dates began to load still holds the old read's offer.
+            loading={model.pending}
             disabled={model.updating}
-            onClick={() => {
+            onClick={async (event) => {
+              event.preventDefault();
               if (!confirming) return;
-              void model.execute(
+              await model.execute(
                 {
                   kind: "continue_crawl",
                   continues: confirming.continues,
@@ -64,6 +73,7 @@ export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
                 },
                 t("started"),
               );
+              setConfirming(null);
             }}
           >
             {t("confirm")}

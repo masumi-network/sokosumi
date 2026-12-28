@@ -14,8 +14,9 @@ import { LastUsedBadge } from "@/auth/components/last-used-badge";
 import { useOAuthRequestRejectedToast } from "@/auth/components/use-oauth-request-rejected-toast";
 import { useAuthCaptcha } from "@/components/auth-captcha";
 import { Button } from "@/components/ui/button";
+import { useAbortController } from "@/hooks/effects/use-abort-controller";
+import { useActiveRef } from "@/hooks/effects/use-active-ref";
 import { useEmailStepHintAndFocus } from "@/hooks/effects/use-email-step-hint-and-focus";
-import { useEmailStepPendingRequest } from "@/hooks/effects/use-email-step-pending-request";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { authClient } from "@/lib/auth/auth.client";
 import {
@@ -179,8 +180,8 @@ export function EmailStep({
     },
   ];
 
-  const { mountedRef: mounted, pendingRef: pending } =
-    useEmailStepPendingRequest();
+  const mounted = useActiveRef(false);
+  const pending = useAbortController();
   useEmailStepHintAndFocus({
     form,
     emailLocked,
@@ -212,12 +213,11 @@ export function EmailStep({
     follow: NonNullable<EmailStepNoticeDetour["follow"]>,
     account: EmailStepAccount,
   ) {
-    const controller = new AbortController();
-    pending.current = controller;
+    const controller = pending.start();
     isFollowingRef.current = true;
     changeFollowing("preparing");
     await follow(email, controller.signal, account);
-    if (pending.current !== controller) return;
+    if (!pending.release(controller)) return;
     // Done, the page is leaving; keep loading until it has.
     if (!controller.signal.aborted) {
       if (mounted.current) changeFollowing("navigating");
@@ -229,8 +229,7 @@ export function EmailStep({
 
   async function handleSubmit({ email }: EmailFormSchemaType) {
     if (!mounted.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
+    const controller = pending.start();
     function isCurrent() {
       return (
         mounted.current &&
@@ -294,6 +293,7 @@ export function EmailStep({
         await onContinue(email, controller.signal, account);
       });
     } finally {
+      pending.release(controller);
       // Also after Continue has swapped this step out for the next one.
       if (!handedOver) onPendingChange?.(false);
     }
@@ -309,7 +309,7 @@ export function EmailStep({
       onPointerDown={activateCaptcha}
       onChange={() => {
         activateCaptcha();
-        pending.current?.abort();
+        pending.abort();
         isFollowingRef.current = false;
         changeFollowing(null);
         // The answer was about the address as it was.

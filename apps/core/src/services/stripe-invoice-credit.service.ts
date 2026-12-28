@@ -12,11 +12,14 @@ import {
 } from "@sokosumi/database/repositories";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import type Stripe from "stripe";
-
 import { stripeClient } from "@/clients/stripe.client";
 import { getEnv } from "@/config/env";
 import { notifyInvoicePaid } from "@/helpers/billing-notifications";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
+import { isStripeResourceMissing } from "@/helpers/stripe-error";
 import {
   findStripeInvoiceGrant,
   grant,
@@ -371,24 +374,17 @@ type InvoiceCreditOwnerResolveResult =
       reason: PermanentUnknownInvoiceCustomerReason;
     };
 
-function isStripeResourceMissing(error: unknown): boolean {
-  return (
-    error !== null &&
-    typeof error === "object" &&
-    "code" in error &&
-    (error as { code: unknown }).code === "resource_missing"
-  );
-}
-
 async function writeBackUserStripeCustomerId(
   userId: string,
   stripeCustomerId: string,
 ): Promise<boolean> {
   try {
-    await prisma.user.update({
-      where: { id: userId },
-      data: { stripeCustomerId },
-    });
+    requireWrittenRow(
+      await prisma.user.update({
+        where: { id: userId },
+        data: { stripeCustomerId },
+      }),
+    );
     return true;
   } catch (error) {
     if (isPrismaRecordNotFoundError(error)) {
@@ -403,10 +399,12 @@ async function writeBackOrganizationStripeCustomerId(
   stripeCustomerId: string,
 ): Promise<boolean> {
   try {
-    await prisma.organization.update({
-      where: { id: organizationId },
-      data: { stripeCustomerId },
-    });
+    requireWrittenRow(
+      await prisma.organization.update({
+        where: { id: organizationId },
+        data: { stripeCustomerId },
+      }),
+    );
     return true;
   } catch (error) {
     if (isPrismaRecordNotFoundError(error)) {

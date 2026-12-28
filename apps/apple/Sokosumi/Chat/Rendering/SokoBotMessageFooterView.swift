@@ -3,10 +3,10 @@ import SwiftUI
 
 /// Under a settled Soko Bot reply with approvals or Tasks (web `SokoBotMessageFooter`): the approvals the
 /// turn waits on and the Tasks it created; both open on web. The useful / not useful thumbs live in the
-/// message's hover toolbar since web #5554 (row 38b).
+/// message's hover toolbar since web #5554.
 struct SokoBotMessageFooterView: View {
   let turn: SokoBotTurnMetadata
-  /// Tasks a result card already shows; their Task buttons go (web `previewedTaskIds`, row 38e1).
+  /// Tasks a result card already shows; their Task buttons go (web `previewedTaskIds`).
   var previewedTaskIds: Set<String> = []
   @Environment(\.openURL) private var openURL
   @ScaledMetric(relativeTo: .caption) private var taskDotSize = 6.0

@@ -35,7 +35,7 @@ public extension ConversationSidebar {
     }
   }
 
-  /// Drops a room whose membership is gone (SOK-742): a list read in flight and the room's own pending pin or mute
+  /// Drops a room whose membership is gone: a list read in flight and the room's own pending pin or mute
   /// end with it, and the selection clears when the room was selected. Other rooms' pending actions stay.
   func revoke(roomId: String) {
     invalidateRefresh()

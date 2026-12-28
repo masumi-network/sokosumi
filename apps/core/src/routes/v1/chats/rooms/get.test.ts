@@ -30,7 +30,7 @@ const {
   notificationFindManyMock,
   membershipFindManyMock,
   readStateFindManyMock,
-  queryRawUnsafeMock,
+  queryRawMock,
   prismaTransactionMock,
 } = vi.hoisted(() => ({
   roomFindManyMock: vi.fn(),
@@ -44,7 +44,7 @@ const {
   notificationFindManyMock: vi.fn(),
   membershipFindManyMock: vi.fn(),
   readStateFindManyMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
 }));
 
@@ -80,7 +80,7 @@ vi.mock("@/lib/db/prisma", () => ({
     user: {
       findMany: userFindManyMock,
     },
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
     $transaction: prismaTransactionMock,
   },
 }));
@@ -218,7 +218,7 @@ function mockUnreadCounts(
   rows: Array<Record<string, unknown>>,
   threads: Array<Record<string, unknown>> = [],
 ) {
-  answerRoomUnreadReads(queryRawUnsafeMock, rows, threads);
+  answerRoomUnreadReads(queryRawMock, rows, threads);
 }
 
 beforeEach(() => {
@@ -235,7 +235,7 @@ beforeEach(() => {
   notificationFindManyMock.mockResolvedValue([]);
   membershipFindManyMock.mockResolvedValue([]);
   readStateFindManyMock.mockResolvedValue([]);
-  queryRawUnsafeMock.mockResolvedValue([]);
+  queryRawMock.mockResolvedValue([]);
 });
 
 describe("GET /chats/rooms", () => {
@@ -274,7 +274,7 @@ describe("GET /chats/rooms", () => {
     });
     expect(body).not.toHaveProperty("data");
     expect(body.meta).not.toHaveProperty("pagination");
-    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
   });
 
   it("uses the page roster for the viewer's pin and mute", async () => {
@@ -435,9 +435,9 @@ describe("GET /chats/rooms", () => {
     expect(body.data[0].unreadThreadCount).toBe(7);
   });
 
-  // The sidebar polls this route. Most polls find no Thread unread, and then
-  // the second scan of the room's replies has nothing to find.
-  it("skips the unread threads read when no room has Thread unread", async () => {
+  // Channel unread counts, Thread unread counts + previews, and needs-you
+  // counts run in one parallel wave so Thread replies are never scanned twice.
+  it("reads channel unread, thread unread + previews, and needs-you in one wave", async () => {
     const room = guestRoomRow();
     roomFindManyMock.mockResolvedValue([room]);
     roomCountMock.mockResolvedValue(1);
@@ -446,8 +446,8 @@ describe("GET /chats/rooms", () => {
     const response = await createApp(ORG_ID).request("/");
 
     expect(response.status).toBe(200);
-    // The unread count, and the needs-you count beside it; no Threads read.
-    expect(queryRawUnsafeMock).toHaveBeenCalledTimes(2);
+    // Channel unread, thread unread + previews, and needs-you count in parallel.
+    expect(queryRawMock).toHaveBeenCalledTimes(3);
   });
 
   it("lists no threads for a room with no Thread unread", async () => {

@@ -38,6 +38,9 @@ const HASHED_ENV = [
 
 const PASSTHROUGH_ENV = [
   "BETTER_AUTH_SECRET",
+  "SOKOSUMI_OAUTH_CLIENT_ID",
+  "SOKOSUMI_OAUTH_CLIENT_SECRET",
+  "IMAGE_STUDIO_AGENT_SECRET",
   "TURNSTILE_SECRET_KEY",
   "APP_SIGNING_SECRET",
   "RESEND_API_KEY",
@@ -48,9 +51,11 @@ const PASSTHROUGH_ENV = [
   "PREPROD_REGISTRY_API_KEY",
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
+  "COMPOSIO_WEBHOOK_SECRET",
   "SIGNUP_BONUS_CREDITS",
   "SIGNUP_BONUS_TTL_DAYS",
   "STRIPE_CREDIT_PRODUCT_ID",
+  "CMO_AD_POLAR_PRODUCT_ID",
   "STRIPE_STARTER_SUBSCRIPTION_PRODUCT_ID",
   "STRIPE_STANDARD_SUBSCRIPTION_PRODUCT_ID",
   "STRIPE_PRO_SUBSCRIPTION_PRODUCT_ID",
@@ -63,13 +68,34 @@ const PASSTHROUGH_ENV = [
   "GOOGLE_CLIENT_SECRET",
   "MICROSOFT_CLIENT_ID",
   "MICROSOFT_CLIENT_SECRET",
+  "CLAUDE_SIGN_IN_CLIENT_ID",
+  "CLAUDE_SIGN_IN_CLIENT_SECRET",
   "TURBO_TOKEN",
   "TURBO_TEAM",
   "ENABLE_EXPERIMENTAL_COREPACK",
+  "CONNECTED_CALENDAR_SYNC_ENABLED",
+  "CONNECTED_CALENDAR_SYNC_USER_IDS",
+  "COWORKER_CHAT_RUNTIME_ENABLED",
 ];
 
 async function readRepoFile(...segments) {
   return readFile(path.join(repoRoot, ...segments), "utf8");
+}
+
+/**
+ * The workspaces a workflow runs `test:ci` for. A whole-line comment, YAML or
+ * shell, runs nothing, so it is dropped before matching.
+ */
+function testCiFilters(workflow) {
+  const live = workflow
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+  return new Set(
+    [...live.matchAll(/turbo run test:ci ([^\n]+)/g)].flatMap(([, flags]) =>
+      [...flags.matchAll(/--filter=([^\s]+)/g)].map(([, name]) => name),
+    ),
+  );
 }
 
 function jobBlock(yaml, jobId) {
@@ -105,7 +131,10 @@ describe("GitHub OIDC remote cache wiring", () => {
       "action.yml",
     );
     assert.match(setup, /turbo_team:/);
-    assert.match(setup, /vercel\/setup-turborepo-remote-cache-action@v1\.0\.0/);
+    assert.match(
+      setup,
+      /^[ \t]+uses: vercel\/setup-turborepo-remote-cache-action@v\d+\.\d+\.\d+$/m,
+    );
     assert.match(setup, /continue-on-error:\s*true/);
   });
 
@@ -120,7 +149,6 @@ describe("GitHub OIDC remote cache wiring", () => {
     for (const jobId of [
       "core",
       "core-postgres",
-      "core-postgres-split",
       "packages",
       "cli",
       "build",
@@ -134,7 +162,7 @@ describe("GitHub OIDC remote cache wiring", () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(
       jobBlock(test, "web"),
-      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website\n/,
+      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website --filter=@cmo-xyz\/cli --filter=@cmo-xyz\/claude-plugin\n/,
     );
     assert.match(
       jobBlock(test, "core"),
@@ -146,23 +174,108 @@ describe("GitHub OIDC remote cache wiring", () => {
     );
   });
 
-  it("runs the deploy child suite against PostgreSQL in Test Packages", async () => {
+  it("counts no test:ci filter from a commented-out step", () => {
+    const ci = [
+      "      # - name: Run Tests",
+      "      #   run: pnpm exec turbo run test:ci --filter=web",
+      "      - run: |",
+      "          # pnpm exec turbo run test:ci --filter=cmo",
+      "          pnpm exec turbo run test:ci --filter=@sokosumi/core # all of Core",
+    ].join("\n");
+    assert.deepEqual([...testCiFilters(ci)], ["@sokosumi/core"]);
+  });
+
+  it("runs every app's test:ci in some CI job", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const filtered = testCiFilters(ci);
+    const untested = [];
+    for (const dir of await readdir(path.join(repoRoot, "apps"))) {
+      const manifest = await readFile(
+        path.join(repoRoot, "apps", dir, "package.json"),
+        "utf8",
+      ).catch(() => null);
+      if (!manifest) continue;
+      const { name, scripts = {} } = JSON.parse(manifest);
+      if (scripts["test:ci"] && !filtered.has(name)) untested.push(name);
+    }
+    assert.deepEqual(untested, []);
+  });
+
+  it("requires both PostgreSQL suites to pass in Test Packages", async () => {
     const ci = await readRepoFile(".github", "workflows", "ci.yml");
     const steps = jobBlock(ci, "packages").split(/\n+(?: {6}#[^\n]*\n)* {6}- /);
-    const file = "scripts/network-deploy/child.postgres.test.ts";
-    assert.ok(
-      steps.includes(
-        [
-          "name: Test Network deploy child against PostgreSQL",
-          "        env:",
-          '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
-          "        run: |",
-          `          test -f packages/database/${file}`,
-          `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${file}`,
-        ].join("\n"),
+    const deploy = [
+      "scripts/network-deploy/child.postgres.test.ts",
+      "scripts/network-deploy/ledger.postgres.test.ts",
+      "scripts/network-deploy/supervisor.postgres.test.ts",
+      "scripts/network-deploy/recovery.postgres.test.ts",
+      "scripts/network-deploy/bootstrap.postgres.test.ts",
+      "scripts/network-deploy/resolve-move.postgres.test.ts",
+      "scripts/network-deploy/apply-baselines.postgres.test.ts",
+    ];
+    const baselines = [
+      "scripts/network-deploy/baseline-generator.postgres.test.ts",
+      "scripts/network-deploy/drift.postgres.test.ts",
+      "scripts/network-deploy/legacy.postgres.test.ts",
+    ];
+    const step = steps.find((entry) =>
+      entry.startsWith(
+        "name: Test Network deploy and baselines against PostgreSQL\n",
       ),
-      "Test Packages must run the gated deploy child file and fail on a missing match",
     );
+    assert.ok(step);
+    assert.ok(step.includes("        if: env.DATABASE_STEPS == 'true'\n"));
+    assert.ok(
+      step.includes(
+        '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"\n',
+      ),
+    );
+    const script = step.split("        run: |\n")[1];
+    const command =
+      "--filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false";
+    const dir = await mkdtemp(path.join(tmpdir(), "network-ci-"));
+    try {
+      // Exercise the real shell and wait logic with each process failing in turn.
+      function runStep(cwd, deployCode, baselineCode) {
+        const pnpm = `
+          pnpm() {
+            echo "$PSQL|$PG_DUMP|$*"
+            if [[ -n "$PG_DUMP" ]]; then return ${baselineCode}; fi
+            return ${deployCode}
+          }
+        `;
+        return spawnSync("bash", ["-eo", "pipefail", "-c", pnpm + script], {
+          cwd,
+          env: { PATH: process.env.PATH, RUNNER_TEMP: dir },
+          encoding: "utf8",
+        });
+      }
+      for (const [deployCode, baselineCode] of [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ]) {
+        const result = runStep(repoRoot, deployCode, baselineCode);
+        assert.equal(result.status, deployCode || baselineCode, result.stderr);
+        assert.deepEqual(result.stdout.trim().split("\n").sort(), [
+          `docker exec -i postgres psql|docker exec postgres pg_dump|${command} --maxWorkers=1 ${baselines.join(" ")}`,
+          `||${command} ${deploy.join(" ")}`,
+        ]);
+      }
+      // Each missing file must fail before Vitest can silently omit it.
+      await mkdir(path.join(dir, "packages/database/scripts/network-deploy"), {
+        recursive: true,
+      });
+      for (const file of [...deploy, ...baselines]) {
+        const missing = runStep(dir, 0, 0);
+        assert.equal(missing.status, 1);
+        assert.equal(missing.stdout.trim(), `Missing ${file}`);
+        await writeFile(path.join(dir, "packages/database", file), "");
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("advisory jobs cover local env, CI config, and agent-db", async () => {
@@ -298,7 +411,6 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["web", "web"],
       ["core", "core"],
       ["core-postgres", "core"],
-      ["core-postgres-split", "core"],
       ["packages", "packages"],
       ["cli", "cli"],
       ["local-env", "local-env"],
@@ -317,7 +429,9 @@ describe("GitHub OIDC remote cache wiring", () => {
       assert.match(
         jobBlock(ci, "changes"),
         new RegExp(
-          `\\n      ${output}: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' \\|\\| steps\\.filter\\.outputs\\.${output} \\}\\}\\n`,
+          // `packages` also starts on a `packages-database` match, and
+          // `web` on a `cmo-plugin` match.
+          `\\n      ${output}: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' \\|\\| ${{ packages: "steps\\.filter\\.outputs\\.packages-database == 'true' \\|\\| ", web: "steps\\.filter\\.outputs\\.cmo-plugin == 'true' \\|\\| " }[output] ?? ""}steps\\.filter\\.outputs\\.${output} \\}\\}\\n`,
         ),
         `changes must run ${output} on workflow_dispatch`,
       );
@@ -333,6 +447,9 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["packages", "Test Packages"],
       ["cli", "Test CLI"],
       ["ci-config", "Test CI config"],
+      ["biome", "Biome"],
+      ["typecheck", "Typecheck"],
+      ["build", "Build"],
     ]) {
       const block = jobBlock(test, jobId);
       assert.match(block, new RegExp(`\\n    name: ${name}\\n`));
@@ -358,9 +475,8 @@ describe("GitHub OIDC remote cache wiring", () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     for (const [jobId, stepName] of [
       ["core-postgres", "Test against PostgreSQL"],
-      ["core-postgres-split", "Test against PostgreSQL on the split layout"],
       [
-        "core-postgres-split",
+        "core-postgres",
         "Check the pending files still fail on the split layout",
       ],
     ]) {
@@ -381,7 +497,12 @@ describe("GitHub OIDC remote cache wiring", () => {
 
   it("per-leg filters only drop what the leg cannot reach", async () => {
     const filter = await readRepoFile(".github", "js-paths-filter.yml");
-    assert.match(filter, /^web:\n  - \*js\n  - "!apps\/core\/\*\*"\n\n/m);
+    // `web` is `js` minus Core, except that Markdown under apps/web and
+    // packages stays in (web-affected-tests.test.mjs checks it by matching).
+    assert.match(
+      filter,
+      /^web:\n  - "\*\*"\n  - "!apps\/apple\/\*\*"\n  - "!docs\/\*\*"\n  - "!apps\/cli\/\*\*"\n  - "!apps\/core\/\*\*"\n  - "!\{\*\.md,[^"]+\}"\n\n/m,
+    );
     assert.match(
       filter,
       /^core:\n  - \*js\n  - "!apps\/web\/\*\*"\n  - "!apps\/cmo\/\*\*"\n\n/m,
@@ -457,6 +578,15 @@ describe("GitHub OIDC remote cache wiring", () => {
     }
   });
 
+  it("installs workspace dependencies before type-aware Biome lint", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    assert.match(
+      jobBlock(ci, "biome"),
+      /^ {8}run: pnpm install --frozen-lockfile\n[\s\S]*?^ {8}run: pnpm check$/m,
+      "Type-aware lint needs an unfiltered install to resolve workspace imports",
+    );
+  });
+
   it("reads the JS path filters from one shared file", async () => {
     const filter = await readRepoFile(".github", "js-paths-filter.yml");
     assert.match(filter, /^js: &js\s*$/m);
@@ -518,11 +648,11 @@ describe("Vercel web turbo build command", () => {
     const core = JSON.parse(await readRepoFile("apps", "core", "vercel.json"));
     assert.equal(
       web.installCommand,
-      "pnpm install --frozen-lockfile --filter web...",
+      "node ../../scripts/ci/vercel-install.mjs web",
     );
     assert.equal(
       core.installCommand,
-      "pnpm install --frozen-lockfile --filter @sokosumi/core...",
+      "node ../../scripts/ci/vercel-install.mjs @sokosumi/core",
     );
   });
 
@@ -554,7 +684,7 @@ describe("Vercel web turbo build command", () => {
       "pnpm --filter @sokosumi/database prisma:generate",
     );
     const tsupAt = script.lastIndexOf("pnpm run build");
-    const migrateAt = script.indexOf("prisma:migrate:deploy");
+    const migrateAt = script.indexOf("prisma:deploy:network");
     assert.ok(generateAt >= 0, "Core vercel-build must run prisma:generate");
     assert.ok(tsupAt > generateAt, "Core tsup must follow prisma:generate");
     assert.ok(migrateAt > tsupAt, "migrate deploy must follow Core tsup");

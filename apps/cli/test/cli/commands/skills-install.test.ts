@@ -24,8 +24,8 @@ import {
   type SkillsContext,
   type SkillWrite,
 } from "../../../src/cli/commands/skills.js";
-import type { CliOptions } from "../../../src/cli/help.js";
 import { runCli } from "../../../src/cli/index.js";
+import type { CliOptions } from "../../../src/cli/option-names.js";
 
 const bundled = await resolveSkillsDir();
 const BUNDLED = readdirSync(bundled).filter((name) =>
@@ -365,7 +365,7 @@ test("sokosumi skills install runs through the CLI, and its flags work nowhere e
       skills: context(base),
       stdout: { write: () => true },
     }),
-    /--yes only works with sokosumi skills install\./,
+    /--yes only works with sokosumi skills install and coworkers setup\./,
   );
 });
 

@@ -8,7 +8,7 @@ import * as Sentry from "@sentry/nextjs";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { webSentryDataCollection } from "@/lib/sentry/data-collection";
 import { beforeSendServerEvent } from "@/lib/sentry/expected-request-errors";
-import { redactResetPasswordToken } from "@/lib/sentry/reset-password-token-redaction";
+import { redactForSentry } from "@/lib/sentry/redaction";
 
 Sentry.init({
   dsn: getEnvPublicConfig().NEXT_PUBLIC_SENTRY_DSN,
@@ -19,7 +19,7 @@ Sentry.init({
   tracesSampleRate: 0.005,
 
   beforeSend: beforeSendServerEvent,
-  beforeSendSpan: redactResetPasswordToken,
+  beforeSendSpan: redactForSentry,
 
   // Setting this option to true will print useful information to the console while you're setting up Sentry.
   debug: false,

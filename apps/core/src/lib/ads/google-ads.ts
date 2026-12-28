@@ -2519,3 +2519,32 @@ export async function editGoogleCampaign(
     },
   );
 }
+
+const performanceSchema = z.object({
+  clicks: z.number(),
+  impressions: z.number(),
+  spend: z.number(),
+  conversions: z.number(),
+  costPerConversion: z.number().nullable(),
+});
+const searchFindingSchema = performanceSchema.extend({
+  text: z.string(),
+  criterion: z.string().nullable(),
+});
+export const searchReviewSchema = performanceSchema.extend({
+  campaignId: z.string(),
+  name: z.string(),
+  currency: z.string(),
+  dailyBudget: z.number().positive(),
+  qualifiedLeads: z.number(),
+  costPerQualifiedLead: z.number().nullable(),
+  terms: z.array(searchFindingSchema),
+  keywords: z.array(searchFindingSchema),
+  proposals: z.array(
+    searchFindingSchema.extend({
+      action: z.enum(["exclude", "pause", "lower"]),
+      fromMicros: z.number().int().nullable(),
+      toMicros: z.number().int().nullable(),
+    }),
+  ),
+});

@@ -95,5 +95,5 @@ export function useOtherWorkspaceRoomsLiveSync(
       stopRoomsChanged();
       stopRoomRead();
     };
-  }, []);
+  }, [queryClient, requestRead]);
 }

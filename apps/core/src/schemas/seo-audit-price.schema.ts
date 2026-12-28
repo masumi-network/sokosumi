@@ -1,11 +1,14 @@
 import { z } from "@hono/zod-openapi";
 import {
   SEO_CRAWL_NEXT_MIN_CREDITS,
+  SEO_EXTRA_MARKET_LIMIT,
   SEO_FULL_AUDIT_CREDITS,
   SEO_FULL_AUDIT_MARKUP_PERCENT,
   SEO_FULL_AUDIT_MAX_SECONDS,
   SEO_LIGHT_AUDIT_MIN_CREDITS,
+  SEO_MARKET_MIN_CREDITS,
   SEO_MIN_AUDIT_USD,
+  SEO_RANKING_LANGUAGES,
 } from "@sokosumi/utils";
 import { seoSnapshotIdSchema } from "./seo-site-crawl.schema";
 
@@ -17,7 +20,17 @@ export const seoFullAuditLimitsSchema = z
   })
   .strict();
 
-export const seoCostPlusPriceSchema = z.strictObject({
+export const seoRankingMarket = z
+  .strictObject({
+    countryCode: z.string().regex(/^[A-Z]{2}$/),
+    languageCode: z.string().regex(/^[a-z]{2}$/),
+  })
+  .refine(
+    (m) => SEO_RANKING_LANGUAGES[m.countryCode]?.includes(m.languageCode),
+    "Unsupported ranking market",
+  );
+
+const singlePrice = z.strictObject({
   kind: z.literal("cost_plus"),
   version: z.literal(1),
   minimumCredits: z.literal(SEO_FULL_AUDIT_CREDITS),
@@ -25,6 +38,22 @@ export const seoCostPlusPriceSchema = z.strictObject({
   // Only the separately purchased CMO subscription retains its fixed amount.
   maxCredits: z.literal(SEO_FULL_AUDIT_CREDITS).optional(),
 });
+
+export const seoCostPlusPriceSchema = z.union([
+  singlePrice,
+  singlePrice
+    .extend({
+      version: z.literal(2),
+      marketMinimumCredits: z.literal(SEO_MARKET_MIN_CREDITS),
+      markets: z.array(seoRankingMarket).min(1).max(SEO_EXTRA_MARKET_LIMIT),
+    })
+    .refine(
+      (p) =>
+        p.maxCredits === undefined &&
+        new Set(p.markets.map((m) => m.countryCode)).size === p.markets.length,
+      "Extra countries must be distinct and uncapped",
+    ),
+]);
 
 /** A crawl continuation's terms: the bot refuses any other, and there is no cap. */
 export const seoCrawlNextPriceSchema = z.strictObject({
@@ -45,7 +74,7 @@ export const SEO_LIGHT_AUDIT_PRICE = {
   markupPercent: SEO_FULL_AUDIT_MARKUP_PERCENT,
 } as const satisfies SeoLightAuditPrice;
 
-export const storedSeoFullAuditPriceSchema = z.discriminatedUnion("kind", [
+export const storedSeoFullAuditPriceSchema = z.union([
   z.strictObject({
     kind: z.literal("fixed"),
     credits: z.literal(SEO_FULL_AUDIT_CREDITS),
@@ -54,13 +83,29 @@ export const storedSeoFullAuditPriceSchema = z.discriminatedUnion("kind", [
 ]);
 
 const microUsd = z.number().int().nonnegative();
-export const seoFullAuditCostSchema = z.strictObject({
+const singleCost = z.strictObject({
   version: z.literal(1),
   gatewayMicroUsd: microUsd,
   directModelMicroUsd: microUsd,
   dataForSeoMicroUsd: microUsd,
   otherApiMicroUsd: microUsd,
 });
+
+export const seoFullAuditCostSchema = z.union([
+  singleCost,
+  singleCost.extend({
+    version: z.literal(2),
+    markets: z
+      .array(
+        seoRankingMarket.safeExtend({
+          delivered: z.boolean(),
+          microUsd: microUsd,
+        }),
+      )
+      .min(1)
+      .max(SEO_EXTRA_MARKET_LIMIT),
+  }),
+]);
 
 const SEO_COST_DETAIL_MAX_ROWS = 200;
 const SEO_COST_DETAIL_MAX_TEXT = 200;
@@ -127,10 +172,94 @@ export const seoFullAuditRecoverySchema = z.strictObject({
     .max(100),
 });
 
+// Per-call diagnostics for the admin audit view. Keep the worker projection bounded, including public URLs and prices.
+const timelineLabel = z.string().regex(/^[a-zA-Z0-9_.:/@-]{1,120}$/);
+const stepData = z.strictObject({
+  urls: z
+    .array(
+      z
+        .string()
+        .max(180)
+        .regex(/^https?:\/\/[^?#@\s]+$/)
+        .refine((text) => !UNSTORABLE_TEXT.test(text)),
+    )
+    .max(6)
+    .optional(),
+  amounts: z
+    .array(
+      z
+        .string()
+        .regex(
+          /^(?:[$€£]\d{1,6}(?:[.,]\d{1,2})?|\d{1,6}(?:[.,]\d{1,2})?(?:USD|EUR|GBP))$/,
+        ),
+    )
+    .max(12)
+    .optional(),
+  items: count.optional(),
+  refs: count.optional(),
+  steps: count.optional(),
+  keywords: count.optional(),
+  features: count.optional(),
+  topics: count.optional(),
+  actions: count.optional(),
+  pages: count.optional(),
+  competitors: count.optional(),
+  ideas: count.optional(),
+  queries: count.optional(),
+  products: count.optional(),
+  links: count.optional(),
+  candidates: count.optional(),
+  hosts: count.optional(),
+  rows: count.optional(),
+  ok: count.optional(),
+  errors: count.optional(),
+  walls: count.optional(),
+  empty: count.optional(),
+  checks: count.optional(),
+  cases: count.optional(),
+  findings: count.optional(),
+  seeds: count.optional(),
+  forms: count.optional(),
+});
+
+const auditSpan = z
+  .strictObject({
+    step: timelineLabel,
+    snapshot: z
+      .string()
+      .regex(/^(?:[0-9]{1,6}|m[a-f0-9]{64})$/)
+      .optional(),
+    startMs: count,
+    endMs: count,
+    page: count.optional(),
+    failed: z.boolean().optional(),
+    records: count.optional(),
+    gaps: count.optional(),
+    model: timelineLabel.optional(),
+    provider: timelineLabel.optional(),
+    attempt: count.optional(),
+    inputTokens: count.optional(),
+    outputTokens: count.optional(),
+    cacheTokens: count.optional(),
+    microUsd: count.optional(),
+    input: stepData.optional(),
+    results: stepData.optional(),
+  })
+  .refine((row) => row.endMs >= row.startMs);
+
+export const seoAuditTimelineSchema = z
+  .strictObject({
+    spans: z.array(auditSpan).min(1).max(1500),
+    omitted: count,
+  })
+  .refine((value) => Buffer.byteLength(JSON.stringify(value)) <= 1_000_000)
+  .openapi("SeoAuditTimeline");
+
 /** Display-only breakdown of a full-audit receipt. It never changes the charge. */
 export const seoFullAuditCostDetailSchema = z
   .strictObject({
     version: z.literal(1),
+    timeline: seoAuditTimelineSchema.optional(),
     models: detailRows(
       z.strictObject({
         model: detailText,

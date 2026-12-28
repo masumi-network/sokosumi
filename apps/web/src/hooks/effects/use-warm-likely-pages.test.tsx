@@ -78,6 +78,28 @@ describe("useWarmLikelyPages", () => {
     expect(routerPrefetchMock).not.toHaveBeenCalled();
   });
 
+  it("uses the current scope without restarting the warm loop on render", () => {
+    storeVisits({ "/tasks": 4 });
+    const { rerender } = renderHook(
+      ({ projectId }) =>
+        useWarmLikelyPages((href) => `${href}?projectId=${projectId}`),
+      { initialProps: { projectId: "p1" } },
+    );
+
+    vi.advanceTimersByTime(1_000);
+    rerender({ projectId: "p2" });
+    expect(routerPrefetchMock).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1_000);
+    expect(routerPrefetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/tasks?projectId=p2",
+      expect.anything(),
+    );
+
+    vi.advanceTimersByTime(WARM_INTERVAL_MS - 2_000);
+    expect(routerPrefetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("pauses warming after the active window until activity resumes", () => {
     storeVisits({ "/tasks": 4 });
     renderHook(() => useWarmLikelyPages((href) => href));

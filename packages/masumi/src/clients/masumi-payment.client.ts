@@ -11,6 +11,7 @@ import {
   createX402PaymentMethods,
   type PaymentClientRequestOptions,
 } from "./masumi-payment-x402.js";
+import { createX402AttemptMethods } from "./masumi-payment-x402-attempts.js";
 import {
   extractNodeErrorMessage,
   extractNodeErrorMessageForLog,
@@ -54,7 +55,7 @@ export type MasumiPurchaseDiffEntry =
  * A node-owned response must still page when its status also looks like a
  * transient proxy status. `status` is null when no response arrived.
  */
-export interface MasumiPurchaseDiffFailure {
+interface MasumiPurchaseDiffFailure {
   hasNodeErrorEnvelope: boolean;
   message: string;
   status: number | null;
@@ -531,6 +532,7 @@ export function createPaymentClient(
     },
 
     ...createX402PaymentMethods(client, network),
+    ...createX402AttemptMethods(client),
     // The node's permissions and spend caps can change between cron ticks.
     beginX402Readiness: () => createX402PaymentMethods(client, network),
 

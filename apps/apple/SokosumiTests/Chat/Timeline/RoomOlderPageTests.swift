@@ -11,7 +11,7 @@
   extension NativeWindowTests {
     /// M6: inserting rows above the realized ones makes the lazy list measure every realized row again, a dropped frame
     /// in mid-flick. An older page's rows wait for the reader's scroll to rest, then land above the rows on screen
-    /// without moving them (row 04).
+    /// without moving them.
     @MainActor struct RoomOlderPageTests {
       /// The reader rests at the top when the page arrives: it lands at once and the rows on screen stay put.
       @Test func anOlderPageKeepsTheReadingPosition() async throws {

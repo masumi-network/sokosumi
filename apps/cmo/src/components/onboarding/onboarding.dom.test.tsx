@@ -2,7 +2,7 @@
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import { MotionGlobalConfig } from "motion/react";
-import { act } from "react";
+import { Activity, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -96,6 +96,88 @@ function fillSilently(input: HTMLInputElement | null, value: string) {
 }
 
 const noop = async () => {};
+
+it("throttles polling in a hidden tab and restarts the interval after Activity reveal", async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  visibility.mockReturnValue("visible");
+  try {
+    const loadState = vi.fn(async () => ({ overview: null, messages: [] }));
+    const actions = actionsFor({ loadState });
+    const overview = asking({ onboardingStep: "strategy" });
+    const renderFlow = (mode: "visible" | "hidden") =>
+      act(async () =>
+        root.render(
+          <Activity mode={mode}>
+            <OnboardingFlow
+              overview={overview}
+              messages={[]}
+              actions={actions}
+            />
+          </Activity>,
+        ),
+      );
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+    await renderFlow("visible");
+    await advance(2_500);
+    expect(loadState).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue("hidden");
+    await advance(17_500);
+    expect(loadState).toHaveBeenCalledTimes(1);
+    await advance(2_500);
+    expect(loadState).toHaveBeenCalledTimes(2);
+
+    await renderFlow("hidden");
+    await advance(30_000);
+    expect(loadState).toHaveBeenCalledTimes(2);
+    await renderFlow("visible");
+    await advance(2_500);
+    expect(loadState).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(loadState).toHaveBeenCalledTimes(3);
+  } finally {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("never polls from a hidden tab once hired, since each poll renews the session", async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  visibility.mockReturnValue("hidden");
+  try {
+    const loadState = vi.fn(async () => ({ overview: null, messages: [] }));
+    await act(async () =>
+      root.render(
+        <OnboardingFlow
+          overview={{ ...asking(), onboardingStep: "done" }}
+          messages={[]}
+          actions={actionsFor({ loadState })}
+        />,
+      ),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(loadState).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(loadState).toHaveBeenCalledTimes(1);
+  } finally {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  }
+});
 
 it("opens the Cuso picker from the hire form account menu", async () => {
   await act(async () =>
@@ -270,6 +352,146 @@ function actionsFor(overrides: Partial<OnboardingActions> = {}) {
   } satisfies OnboardingActions;
 }
 
+it("does not ask for Google while Cuso reads: that waits for Launch", async () => {
+  const overview = asking();
+  overview.measurement = overview.measurement.map((source) => ({
+    ...source,
+    status: "none",
+  }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={actionsFor()}
+      />,
+    ),
+  );
+  expect(container.querySelector("dialog[open]")).toBeNull();
+  expect(text()).not.toContain("Connect Google");
+});
+
+it("offers both Google sources to a founder back from Google, without blocking the questions", async () => {
+  const overview = asking();
+  overview.measurement = overview.measurement.map((source) => ({
+    ...source,
+    status: "none",
+  }));
+  const connectMeasurement = vi.fn(async () => ({
+    url: null,
+    error: "Try again.",
+  }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        googleSetup={{ error: null }}
+        actions={actionsFor({ connectMeasurement })}
+      />,
+    ),
+  );
+  const dialog = container.querySelector("dialog[open]");
+  expect(dialog?.textContent).not.toContain("Shopify");
+  const choices = dialog?.querySelectorAll<HTMLInputElement>(
+    'input[name="setupGoogle"]',
+  );
+  expect(choices).toHaveLength(2);
+  const submit = dialog?.querySelector<HTMLButtonElement>(
+    'button[type="submit"]',
+  );
+  await act(async () => submit?.click());
+  expect(text()).toContain("Try again.");
+  await act(async () => choices?.[0]?.click());
+  await act(async () => submit?.click());
+  expect(connectMeasurement.mock.calls).toEqual([
+    ["google_analytics", "research", true, "both"],
+    ["google_search_console", "research", false, "search_console"],
+  ]);
+  await press("Back to setup");
+  await press("Yes");
+  expect(text()).toContain("2 of 2");
+});
+
+it("reuses Analytics and offers only the missing Search Console connection", async () => {
+  const overview = asking();
+  overview.measurement = cmoOverview().measurement;
+  const connectMeasurement = vi.fn(async () => ({ url: null, error: null }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        googleSetup={{ error: null }}
+        actions={actionsFor({ connectMeasurement })}
+      />,
+    ),
+  );
+  const dialog = container.querySelector("dialog[open]");
+  expect(dialog?.textContent).toContain("Connected");
+  expect(dialog?.querySelectorAll('input[name="setupGoogle"]')).toHaveLength(1);
+  await act(async () =>
+    dialog?.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(),
+  );
+  expect(connectMeasurement.mock.calls).toEqual([
+    ["google_search_console", "research", false, "both"],
+  ]);
+});
+
+it("does not offer to connect accounts inherited by a test copy", async () => {
+  const overview = asking();
+  overview.measurement = overview.measurement.map((source) => ({
+    ...source,
+    readOnly: true,
+  }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={actionsFor()}
+      />,
+    ),
+  );
+  expect(text()).not.toContain("Connect Google");
+});
+
+it("ignores a late Google redirect once setup is dismissed", async () => {
+  const redirect = vi
+    .spyOn(window.location, "assign")
+    .mockImplementation(() => {});
+  const { promise, resolve } = Promise.withResolvers<{
+    url: string;
+    error: null;
+  }>();
+  try {
+    await act(async () =>
+      root.render(
+        <OnboardingFlow
+          overview={asking()}
+          messages={[]}
+          googleSetup={{ error: null }}
+          actions={actionsFor({ connectMeasurement: () => promise })}
+        />,
+      ),
+    );
+    const connect = container.querySelector<HTMLButtonElement>(
+      '.google-dialog button[type="submit"]',
+    );
+    expect(connect).toBeTruthy();
+    act(() => {
+      connect?.click();
+    });
+    await press("Back to setup");
+    await act(async () =>
+      resolve({ url: "https://example.test/authorize", error: null }),
+    );
+    expect(redirect).not.toHaveBeenCalled();
+  } finally {
+    redirect.mockRestore();
+  }
+});
+
 it("keeps a finished Site on screen until See your brand", async () => {
   const actions = actionsFor();
   await act(async () =>
@@ -371,6 +593,10 @@ it("unlocks See your brand immediately once the reveal lands, even while researc
       polledOverview = runningWithReveal();
       return polledOverview;
     }),
+    approveBrandBrain: vi.fn(async () => {
+      polledOverview = runningWithReveal({ brandBrainConfirmedAt: new Date() });
+      return polledOverview;
+    }),
   });
   await act(async () =>
     root.render(
@@ -387,19 +613,17 @@ it("unlocks See your brand immediately once the reveal lands, even while researc
   expect(text()).toContain("That's all I need.");
   expect(button("See your brand").disabled).toBe(false);
   await press("See your brand");
-  // While research wraps up, Brand opens for reading with Finishing up on the approve button.
+  // The research turn wrapping up (50 seconds on 2026-12-18) does not hold
+  // the founder: they confirm at once and wait on the Plan step.
   expect(text()).toContain("Here's acme.io as I see it.");
-  expect(button("Finishing up").disabled).toBe(true);
-  // Once research finishes (bot becomes IDLE), Looks like us unlocks cleanly.
-  polledOverview = runningWithReveal({
-    botStatus: "IDLE",
-    work: work("research", { status: "done" }),
-  });
-  await act(async () => {
-    document.dispatchEvent(new Event("visibilitychange"));
-    await Promise.resolve();
-  });
+  expect(text()).not.toContain("Finishing up");
   expect(button("Looks like us").disabled).toBe(false);
+  await press("Looks like us");
+  expect(actions.approveBrandBrain).toHaveBeenCalledTimes(1);
+  // One turn per bot: Core starts the plan itself when the research ends.
+  expect(actions.requestStrategy).not.toHaveBeenCalled();
+  expect(text()).not.toContain("Here's acme.io as I see it.");
+  expect(text()).not.toContain("didn't go through");
 });
 
 it("waits on Site with a finishing note when questions finish before the reveal lands", async () => {
@@ -945,7 +1169,7 @@ it("resets the section editor when switching brand tiles", async () => {
 
 async function renderPlan(
   onRequest: (note?: string) => Promise<string | null>,
-  onSetAds: (monthly: number, currency: string) => Promise<string | null>,
+  onSetAds: (monthly: number) => Promise<string | null>,
 ) {
   await act(async () =>
     root.render(
@@ -958,7 +1182,7 @@ async function renderPlan(
             pace: { level: "active", why: "One a day", perWeek: 7 },
             ads: {
               monthly: 300,
-              currency: "EUR",
+              currency: "USD",
               expect: "Some sales",
               without: "Organic only",
             },
@@ -1017,11 +1241,11 @@ it("re-plans on a new ad budget at once, and keeps the amount when it is refused
   await renderPlan(async () => null, core.call);
   // The strategy has ads, so Yes is picked and the amount shows.
   expect(button("Yes").getAttribute("aria-pressed")).toBe("true");
-  const amount = 'input[aria-label="Monthly ad budget in EUR"]';
+  const amount = 'input[aria-label="Monthly ad budget in USD"]';
   typeInto(container.querySelector<HTMLInputElement>(amount), "450");
   await press("Change budget");
 
-  expect(core.call).toHaveBeenCalledWith(450, "EUR");
+  expect(core.call).toHaveBeenCalledWith(450);
   expect(replanning()).toBe(true);
 
   await act(async () => core.answer("Not enough credits"));
@@ -1034,7 +1258,7 @@ it("takes the ads out the moment the owner says No", async () => {
   await renderPlan(async () => null, core.call);
   await press("No");
 
-  expect(core.call).toHaveBeenCalledWith(0, "EUR");
+  expect(core.call).toHaveBeenCalledWith(0);
   expect(replanning()).toBe(true);
   await act(async () => core.answer(null));
 });
@@ -1314,6 +1538,55 @@ it("offers Write my plan again when the request is refused", async () => {
   expect(text()).toContain("Write my strategy");
 });
 
+it("automatically starts writing the strategy on writing-needed without a manual click", async () => {
+  const actions = actionsFor({
+    requestStrategy: vi.fn(async () => ({
+      overview: draft({ strategy: null, work: work("strategy") }),
+      error: null,
+    })),
+  });
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={draft({ strategy: null })}
+        messages={[]}
+        skipped={["questions"]}
+        actions={actions}
+      />,
+    ),
+  );
+  expect(actions.requestStrategy).toHaveBeenCalledTimes(1);
+  expect(text()).toContain("Writing your strategy");
+  expect(text()).not.toContain("Ready to write your strategy");
+});
+
+it("explains final checks clearly when the strategy deck is visible while Cuso finishes", async () => {
+  const actions = actionsFor();
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={draft({
+          strategy: {
+            ...draft().strategy!,
+            changes: ["Tightened the offer."],
+          },
+          work: work("strategy"),
+          strategyCalendarIncomplete: false,
+        })}
+        messages={[]}
+        skipped={["questions"]}
+        actions={actions}
+      />,
+    ),
+  );
+  expect(text()).toContain("Final checks against your brand");
+  expect(text()).toContain(
+    "You can read through your strategy now. Approve unlocks as soon as final checks finish.",
+  );
+  expect(text()).toContain("Final checks running");
+  expect(text()).not.toContain("Cuso is finishing");
+});
+
 it("offers Write my plan again when the request throws", async () => {
   const actions = actionsFor({
     requestStrategy: vi.fn(async () => {
@@ -1513,7 +1786,9 @@ it("updates the plan after a No with details on QuestionCard, and shows it fitti
     answer: "no",
     note: "Every week",
   });
-  expect(text()).toContain("This strategy still shows your old answer.");
+  expect(text()).toContain(
+    "This strategy does not show your latest answer yet.",
+  );
   expect(text()).toContain("Update strategy");
   expect(text()).not.toContain("Approve strategy");
   await press("Update strategy");
@@ -1703,8 +1978,6 @@ it("brings a failed connection's reason into view, below the networks", async ()
           error: "Could not start connecting",
         })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),
@@ -1734,7 +2007,7 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
             pace: { level: "active", why: "One a day", perWeek: 7 },
             ads: {
               monthly: 200,
-              currency: "EUR",
+              currency: "USD",
               expect: "Some sales",
               without: "Organic only",
             },
@@ -1742,8 +2015,6 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
         })}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={goToday}
       />,
     ),
@@ -1754,8 +2025,15 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(text()).not.toContain("Could not launch");
   expect(text()).toContain("Cuso is on it.");
+  expect(text()).toContain("A quick hello from Patrick");
+  expect(
+    container.querySelector('video[src="/welcome/founder-welcome.mp4"]'),
+  ).not.toBeNull();
+  expect(
+    container.querySelector('a[href="https://cal.com/patricktobler"]'),
+  ).not.toBeNull();
   expect(text()).not.toContain("posts a week");
-  expect(text()).toContain("€200 a month");
+  expect(text()).toContain("$200 a month");
   expect(text()).toContain("posts on your strategy's schedule");
   expect(text()).not.toContain("Nothing posts until");
   expect(text()).toContain("LinkedIn and X");
@@ -1811,8 +2089,6 @@ it("shows the real plan floor and live status box on Launch success while planni
         overview={exampleOverview}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={goToday}
       />,
     ),
@@ -1870,7 +2146,7 @@ it("shows stopped status instead of planning now on Launch when Core's writer st
       withoutPicture: [],
       retryAt: null,
       writerFailed: true,
-      floor: { promised: 196, made: 0 },
+      floor: { promised: 128, made: 0 },
     },
   });
   await act(async () =>
@@ -1879,8 +2155,6 @@ it("shows stopped status instead of planning now on Launch when Core's writer st
         overview={stoppedOverview}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),
@@ -1890,7 +2164,7 @@ it("shows stopped status instead of planning now on Launch when Core's writer st
   expect(text()).not.toContain("Cuso is on it.");
   expect(text()).not.toContain("makes your month now");
   expect(text()).toContain("couldn't finish planning your month yet");
-  expect(text()).toContain("At least 196 posts (stopped)");
+  expect(text()).toContain("At least 128 posts (stopped)");
   expect(text()).not.toContain("(planning now)");
   expect(text()).toContain("Month planning stopped");
   expect(text()).toContain("Our team has been told");
@@ -1905,8 +2179,8 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
     strategy: {
       ...strategy,
       channels: [
-        { channel: "x", cadence: "6 a day" },
-        { channel: "linkedin", cadence: "1 a day" },
+        { channel: "x", cadence: "4 a day" },
+        { channel: "linkedin", cadence: "4 a week" },
       ],
       monthWriter: { state: "examples", attempts: 0 },
     },
@@ -1925,7 +2199,7 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,
-      floor: { promised: 196, made: 0 },
+      floor: { promised: 128, made: 0 },
     },
   });
   await act(async () =>
@@ -1934,8 +2208,6 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
         overview={pastDueOverview}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),
@@ -1944,7 +2216,7 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
   expect(text()).toContain("Cuso is paused.");
   expect(text()).toContain("last payment failed");
   expect(text()).toContain("Payment failed");
-  expect(text()).toContain("At least 196 posts (paused)");
+  expect(text()).toContain("At least 128 posts (paused)");
   expect(text()).not.toContain("Cuso is on it.");
   expect(text()).not.toContain("makes your month now");
   expect(text()).not.toContain("(planning now)");
@@ -1961,8 +2233,6 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
         overview={noCreditsOverview}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),
@@ -1972,7 +2242,7 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
   expect(text()).toContain("new planning and post generation wait");
   expect(text()).toContain("Already-scheduled posts can still go out.");
   expect(text()).not.toContain("planning and posting are paused");
-  expect(text()).toContain("At least 196 posts (paused)");
+  expect(text()).toContain("At least 128 posts (paused)");
   expect(text()).not.toContain("makes your month now");
   expect(text()).not.toContain("(planning now)");
 });
@@ -2006,8 +2276,6 @@ it("shows waiting for strategy on Launch when a non-example strategy snapshot is
         overview={unapprovedOverview}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),
@@ -2030,8 +2298,6 @@ it("shows a connected handle that already starts with @ once", async () => {
         })}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onSetPresenter={async () => ({ error: null })}
-        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     ),

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   publish: vi.fn(),
   invalidate: vi.fn(),
   persistChat: vi.fn(),
+  failUndelivered: vi.fn(),
   storedContent: vi.fn(),
   nudge: vi.fn(),
   messageFind: vi.fn(),
@@ -34,6 +35,12 @@ const mocks = vi.hoisted(() => ({
   mentionFind: vi.fn(),
   messageClose: vi.fn(),
   snapshots: vi.fn(),
+  emailThread: vi.fn(),
+  sendReply: vi.fn(),
+}));
+vi.mock("./cuso-email-reply.service", () => ({
+  cusoEmailThreadForTurn: mocks.emailThread,
+  sendCusoEmailReply: mocks.sendReply,
 }));
 vi.mock("@/services/chat-result-preview.service", () => ({
   collectTurnResultSnapshots: mocks.snapshots,
@@ -47,6 +54,7 @@ vi.mock("@/helpers/calendar-invalidation", () => ({
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $queryRaw: vi.fn(async () => [{ updatedAt: new Date() }]),
     chatRoomUserMention: { findMany: mocks.humanMentions },
     sokoBotDelivery: {
       updateMany: mocks.claim,
@@ -58,7 +66,7 @@ vi.mock("@/lib/db/prisma", () => ({
       upsert: mocks.upsertDelivery,
     },
     sokoBotEffectOutbox: { findMany: mocks.effects },
-    sokoBotTurn: { findUniqueOrThrow: mocks.turn },
+    sokoBotTurn: { findUniqueOrThrow: mocks.turn, findUnique: mocks.turn },
     sokoBot: { findFirst: mocks.bot },
     workspace: { findFirst: mocks.workspace },
     taskEvent: { findFirst: mocks.taskEvent },
@@ -92,9 +100,12 @@ vi.mock("./soko-bot-effect-outbox.service", () => ({
 }));
 vi.mock("./soko-bot-chat.service", () => ({
   persistSokoBotChatTurn: mocks.persistChat,
+  failUndeliveredSokoBotChatReply: mocks.failUndelivered,
 }));
 
 import prisma from "@/lib/db/prisma";
+import { guestContextPacket } from "@/lib/soko-bot/context-packet";
+import { expectCoreLog } from "@/test/core-log";
 import {
   deliverSokoBotDelivery,
   deliverSokoBotTurnOutbox,
@@ -102,9 +113,17 @@ import {
   syncSokoBotDeliveries,
 } from "./soko-bot-delivery.service";
 
-function turn(overrides = {}) {
+function turn(
+  overrides: { askedByUserId?: string; [key: string]: unknown } = {},
+) {
   return {
     id: "turn",
+    sokoBot: { userId: "owner" },
+    contextSnapshot: {
+      packet: overrides.askedByUserId
+        ? guestContextPacket({})
+        : { trigger: { askedBy: { kind: "OWNER" } } },
+    },
     clientTurnId: "client-turn",
     source: "SCHEDULE",
     status: "COMPLETED",
@@ -157,7 +176,9 @@ beforeEach(() => {
   mocks.transaction.mockImplementation(async (callback) => callback(prisma));
   mocks.claim.mockResolvedValue({ count: 1 });
   mocks.find.mockResolvedValue(delivery());
-  mocks.findOwned.mockResolvedValue(delivery());
+  mocks.findOwned.mockImplementation(async ({ where }) =>
+    where.status === "PUBLISHED" ? null : delivery(),
+  );
   mocks.turn.mockResolvedValue(turn());
   mocks.bot.mockResolvedValue(botRow());
   mocks.workspace.mockResolvedValue({ id: "workspace" });
@@ -817,7 +838,11 @@ describe("durable delivery", () => {
     expect(mocks.persistChat).not.toHaveBeenCalled();
     expect(mocks.mentionUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "mention", status: { in: ["pending", "sent"] } },
+        where: {
+          id: "mention",
+          responseMessageId: "placeholder",
+          status: { in: ["pending", "sent", "responded"] },
+        },
         data: expect.objectContaining({ status: "failed" }),
       }),
     );
@@ -1076,5 +1101,242 @@ describe("durable delivery", () => {
       status: "DEAD_LETTER",
       reason: "RETRY_EXHAUSTED",
     });
+    expect(mocks.failUndelivered).not.toHaveBeenCalled();
+  });
+
+  it("turns a chat reply into the failed card when its delivery gives up", async () => {
+    const chatTurn = turn({
+      source: "CHAT",
+      parentTurnId: null,
+      status: "FAILED",
+      chatResponseMessageId: "placeholder",
+      chatMentionId: "mention",
+    });
+    mocks.persistChat.mockRejectedValue(new Error("write failed"));
+    mocks.messageFind.mockResolvedValue({ id: "placeholder" });
+    mocks.find.mockResolvedValue(delivery({ turn: chatTurn }));
+    mocks.findOwned.mockResolvedValue(
+      delivery({
+        turn: chatTurn,
+        createdAt: new Date(Date.now() - 25 * 60 * 60_000),
+      }),
+    );
+    mocks.failUndelivered.mockResolvedValue("placeholder");
+    mocks.publish.mockResolvedValue(undefined);
+    mocks.invalidate.mockResolvedValue(undefined);
+    mocks.mentionFind.mockResolvedValue({ messageId: "source" });
+
+    expect(await deliverSokoBotDelivery("delivery")).toBe(false);
+
+    expect(mocks.claim.mock.calls.at(-1)?.[0].data).toMatchObject({
+      status: "DEAD_LETTER",
+    });
+    expect(mocks.failUndelivered).toHaveBeenCalledWith("turn", prisma);
+    expect(mocks.publish).toHaveBeenCalledWith("placeholder", "update", {
+      throwOnError: true,
+    });
+    expect(mocks.mentionFind).toHaveBeenCalledWith({
+      where: { id: "mention" },
+      select: { messageId: true },
+    });
+    expect(mocks.publish).toHaveBeenCalledWith("source", "mention_status", {
+      throwOnError: true,
+    });
+    expect(mocks.invalidate).toHaveBeenCalledWith({
+      roomId: "room",
+      throwOnError: true,
+    });
+  });
+
+  it("still gives up when announcing the failed card throws", async () => {
+    const chatTurn = turn({
+      source: "CHAT",
+      parentTurnId: null,
+      status: "FAILED",
+      chatResponseMessageId: "placeholder",
+      chatMentionId: "mention",
+    });
+    mocks.persistChat.mockRejectedValue(new Error("write failed"));
+    mocks.messageFind.mockResolvedValue({ id: "placeholder" });
+    mocks.find.mockResolvedValue(delivery({ turn: chatTurn }));
+    mocks.findOwned.mockResolvedValue(
+      delivery({
+        turn: chatTurn,
+        createdAt: new Date(Date.now() - 25 * 60 * 60_000),
+      }),
+    );
+    mocks.failUndelivered.mockResolvedValue("placeholder");
+    mocks.publish.mockRejectedValue(new Error("offline"));
+    expectCoreLog("warn", "Could not announce a failed Soko Bot reply");
+
+    expect(await deliverSokoBotDelivery("delivery")).toBe(false);
+    expect(mocks.invalidate).not.toHaveBeenCalled();
+  });
+
+  it("leaves a chat reply alone while its delivery still retries", async () => {
+    const chatTurn = turn({
+      source: "CHAT",
+      parentTurnId: null,
+      status: "FAILED",
+      chatResponseMessageId: "placeholder",
+      chatMentionId: "mention",
+    });
+    mocks.persistChat.mockRejectedValue(new Error("write failed"));
+    mocks.messageFind.mockResolvedValue({ id: "placeholder" });
+    mocks.find.mockResolvedValue(delivery({ turn: chatTurn }));
+    mocks.findOwned.mockResolvedValue(delivery({ turn: chatTurn }));
+
+    await deliverSokoBotDelivery("delivery");
+
+    expect(mocks.failUndelivered).not.toHaveBeenCalled();
+  });
+});
+
+describe("Cuso's email reply (ADR 0093)", () => {
+  const THREAD = "019b0a6e-1d2c-7f00-8000-000000000001";
+  const emailTurn = () =>
+    turn({
+      source: "CHAT",
+      chatResponseMessageId: "placeholder",
+      chatMentionId: "mention",
+    });
+
+  it("queues the email reply when an emailed chat turn's answer is published", async () => {
+    const chatTurn = emailTurn();
+    mocks.find.mockResolvedValue(delivery({ turn: chatTurn }));
+    mocks.update.mockResolvedValue(
+      delivery({ status: "PERSISTED", messageId: "message", turn: chatTurn }),
+    );
+    mocks.emailThread.mockResolvedValue(THREAD);
+    mocks.upsertDelivery.mockResolvedValue({ id: "email-delivery" });
+    mocks.claim.mockResolvedValueOnce({ count: 1 }).mockResolvedValue({
+      count: 1,
+    });
+    mocks.findUnique.mockImplementation(async ({ where }) =>
+      where.id === "email-delivery" ? { destinationKind: "EMAIL" } : null,
+    );
+
+    expect(await deliverSokoBotDelivery("delivery")).toBe(true);
+
+    expect(mocks.emailThread).toHaveBeenCalledWith(prisma, chatTurn);
+    expect(mocks.upsertDelivery).toHaveBeenCalledWith({
+      where: {
+        turnId_destinationKind_destinationId_purpose: {
+          turnId: "turn",
+          destinationKind: "EMAIL",
+          destinationId: THREAD,
+          purpose: "FINAL",
+        },
+      },
+      create: {
+        turnId: "turn",
+        destinationKind: "EMAIL",
+        destinationId: THREAD,
+        roomId: "room",
+        messageId: "message",
+      },
+      update: {},
+      select: { id: true },
+    });
+    // Sent right away rather than on the next sync.
+    expect(mocks.claim).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "email-delivery" }),
+      }),
+    );
+  });
+
+  it("queues no email for an answer that stayed silent", async () => {
+    mocks.update.mockResolvedValue(
+      delivery({
+        status: "PERSISTED",
+        messageId: "message",
+        reason: "SILENT",
+        turn: emailTurn(),
+      }),
+    );
+    mocks.emailThread.mockResolvedValue(THREAD);
+
+    await deliverSokoBotDelivery("delivery");
+
+    expect(mocks.upsertDelivery).not.toHaveBeenCalled();
+  });
+
+  it("sends an email row through the reply sender and publishes it", async () => {
+    mocks.findUnique.mockResolvedValue({ destinationKind: "EMAIL" });
+    mocks.find.mockResolvedValue(
+      delivery({
+        id: "email-delivery",
+        destinationKind: "EMAIL",
+        destinationId: THREAD,
+        messageId: "message",
+        turn: emailTurn(),
+      }),
+    );
+    mocks.sendReply.mockResolvedValue({ status: "sent" });
+
+    expect(await deliverSokoBotDelivery("email-delivery")).toBe(true);
+
+    expect(mocks.sendReply).toHaveBeenCalledWith({
+      deliveryId: "email-delivery",
+      threadId: THREAD,
+      answerMessageId: "message",
+      turn: expect.objectContaining({ chatMentionId: "mention" }),
+    });
+    expect(mocks.claim.mock.calls.at(-1)?.[0]).toMatchObject({
+      where: {
+        id: "email-delivery",
+        leaseToken: expect.any(String),
+        leaseUntil: { gt: expect.any(Date) },
+      },
+      data: { status: "PUBLISHED", leaseToken: null },
+    });
+    expect(mocks.message).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
+
+  it("ends an email row the sender declined, with its reason", async () => {
+    mocks.findUnique.mockResolvedValue({ destinationKind: "EMAIL" });
+    mocks.find.mockResolvedValue(
+      delivery({
+        destinationKind: "EMAIL",
+        destinationId: THREAD,
+        messageId: "message",
+        turn: emailTurn(),
+      }),
+    );
+    mocks.sendReply.mockResolvedValue({
+      status: "suppressed",
+      reason: "REPLY_CAP",
+    });
+
+    expect(await deliverSokoBotDelivery("delivery")).toBe(false);
+    expect(mocks.claim.mock.calls.at(-1)?.[0].data).toMatchObject({
+      status: "SUPPRESSED",
+      reason: "REPLY_CAP",
+    });
+  });
+
+  it("retries an email Resend refused as a transport failure", async () => {
+    mocks.findUnique.mockResolvedValue({ destinationKind: "EMAIL" });
+    mocks.find.mockResolvedValue(
+      delivery({
+        destinationKind: "EMAIL",
+        destinationId: THREAD,
+        messageId: "message",
+        turn: emailTurn(),
+      }),
+    );
+    mocks.findOwned.mockResolvedValue(
+      delivery({ destinationKind: "EMAIL", destinationId: THREAD }),
+    );
+    mocks.sendReply.mockRejectedValue(new Error("Resend is down"));
+
+    expect(await deliverSokoBotDelivery("delivery")).toBe(false);
+    expectCoreLog("warn", "Could not send Cuso's email reply");
+    const retry = mocks.claim.mock.calls.at(-1)?.[0];
+    expect(retry.data.lastErrorCategory).toBe("TRANSPORT_FAILED");
+    expect(retry.data).not.toHaveProperty("status");
+    expect(mocks.nudge).not.toHaveBeenCalled();
   });
 });

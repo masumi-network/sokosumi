@@ -1,7 +1,9 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useSeoResultFormatter } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoTooltip } from "./seo-tooltip";
 
 /** The last position of the first three results and of the first page. */
 const TOP_THREE = 3;
@@ -28,17 +30,39 @@ const BAND_CLASS: Record<ReturnType<typeof seoRankBand>, string> = {
   rest: "text-muted-foreground",
 };
 
-/** A Google position as a small pill in the colour of its band. The number says it all; the colour only helps. */
-export function SeoRankPill({ position }: { position: number }) {
+const BAND_TOOLTIP_KEY = {
+  top3: "rankTop3",
+  page1: "rankPage1",
+  rest: "rankRest",
+} as const;
+
+/** A Google position as a small pill in the colour of its band, with a hover explanation of the rank band. */
+export function SeoRankPill({
+  position,
+  label,
+  tooltip,
+}: {
+  position: number;
+  /** The text in words outside a labelled Position column, for example "Position 3": a bare "#3" needed its tooltip. */
+  label?: string;
+  /** Optional custom hover explanation overriding the default Google rank band description. */
+  tooltip?: string;
+}) {
+  const t = useTranslations("App.Seo.tooltips");
   const format = useSeoResultFormatter();
+  const band = seoRankBand(position);
+  const formatted = format.number(position);
+  const hint = tooltip ?? t(BAND_TOOLTIP_KEY[band], { position: formatted });
   return (
-    <span
-      className={cn(
-        "inline-flex min-w-7 justify-center rounded-full px-2 py-0.5 text-xs font-medium tabular-nums",
-        BAND_CLASS[seoRankBand(position)],
-      )}
-    >
-      {format.number(position)}
-    </span>
+    <SeoTooltip content={hint}>
+      <span
+        className={cn(
+          "inline-flex min-w-7 cursor-default justify-center rounded-full px-2 py-0.5 text-xs font-medium tabular-nums",
+          BAND_CLASS[band],
+        )}
+      >
+        {label ?? formatted}
+      </span>
+    </SeoTooltip>
   );
 }

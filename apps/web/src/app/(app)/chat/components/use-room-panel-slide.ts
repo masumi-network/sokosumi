@@ -1,12 +1,11 @@
 import { useMemo, useRef, useState } from "react";
-
-import { usePrefersReducedMotion } from "@/hooks/effects/use-media-query";
 import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
 import {
   ROOM_PANEL_SLIDE_MS,
   readRoomPanelPaintedOffset,
   readRoomPanelSlideEasing,
 } from "@/hooks/effects/use-room-panel-slide-out";
+import { usePrefersReducedMotion } from "@/hooks/use-media-query";
 
 /** Marks the header's actions, which end at the section's right edge. */
 export const ROOM_HEADER_ACTIONS_SLOT = "room-header-actions";

@@ -5,6 +5,7 @@ import type { Organization } from "@sokosumi/core-client";
 import { Building2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useRef } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import * as z from "zod";
@@ -55,6 +56,7 @@ export default function CouponForm({
 }: CouponFormProps) {
   const t = useTranslations("App.Credits");
   const router = useRouter();
+  const isSubmittingRef = useRef(false);
 
   const form = useForm<CouponFormData>({
     resolver: zodResolver(couponFormSchema(t)),
@@ -87,41 +89,51 @@ export default function CouponForm({
       <Form {...form}>
         <form
           onSubmit={form.handleSubmit(async (data) => {
-            const result = await claimFreeCreditsWithCoupon({
-              organizationId: organization?.id ?? null,
-              couponId: data.coupon,
-              returnPath,
-            });
-
-            if (result.ok) {
-              fireGTMEvent.beginCheckout();
-              window.location.assign(result.value.url);
+            if (isSubmittingRef.current) {
               return;
             }
+            isSubmittingRef.current = true;
+            try {
+              const result = await claimFreeCreditsWithCoupon({
+                organizationId: organization?.id ?? null,
+                couponId: data.coupon,
+                returnPath,
+              });
 
-            switch (result.error.code) {
-              case CommonErrorCode.UNAUTHENTICATED:
-                toast.error(t("Errors.unauthenticated"), {
-                  action: {
-                    label: t("Errors.unauthenticatedAction"),
-                    onClick: () => {
-                      router.push(`/signin`);
+              if (result.ok) {
+                fireGTMEvent.beginCheckout();
+                window.location.assign(result.value.url);
+                return;
+              }
+
+              switch (result.error.code) {
+                case CommonErrorCode.UNAUTHENTICATED:
+                  toast.error(t("Errors.unauthenticated"), {
+                    action: {
+                      label: t("Errors.unauthenticatedAction"),
+                      onClick: () => {
+                        router.push(`/signin`);
+                      },
                     },
-                  },
-                });
-                break;
-              case CreditsErrorCode.INVALID_COUPON:
-                toast.error(t("Errors.invalidCoupon"));
-                break;
-              case CommonErrorCode.UNAUTHORIZED:
-                if (organization) {
-                  toast.error(t("Errors.unauthorizedOrganization"));
-                } else {
-                  toast.error(t("Errors.unauthorizedPersonal"));
-                }
-                break;
-              default:
-                toast.error(t("Error.title"));
+                  });
+                  break;
+                case CreditsErrorCode.INVALID_COUPON:
+                  toast.error(t("Errors.invalidCoupon"));
+                  break;
+                case CommonErrorCode.UNAUTHORIZED:
+                  if (organization) {
+                    toast.error(t("Errors.unauthorizedOrganization"));
+                  } else {
+                    toast.error(t("Errors.unauthorizedPersonal"));
+                  }
+                  break;
+                default:
+                  toast.error(t("Error.title"));
+              }
+            } catch {
+              toast.error(t("Error.title"));
+            } finally {
+              isSubmittingRef.current = false;
             }
           })}
         >

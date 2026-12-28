@@ -15,8 +15,8 @@ import {
 } from "@/app/drive/components/drive-file-preview";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useClipboard } from "@/hooks/effects/use-clipboard";
 import { useDriveFilePreviewText } from "@/hooks/effects/use-drive-file-preview-text";
+import { useClipboard } from "@/hooks/use-clipboard";
 import {
   DriveTranscriptError,
   type FileStore,
@@ -248,7 +248,7 @@ function Panel({
   return (
     <section
       aria-labelledby={headingId}
-      className="bg-card-background w-full self-stretch rounded-lg border"
+      className="bg-card-background w-full self-stretch rounded-lg"
       data-testid="drive-recording-transcript"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">

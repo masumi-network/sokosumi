@@ -165,12 +165,12 @@ describe("pageLead", () => {
       production: {
         ...overview.production,
         state: "planning" as const,
-        floor: { promised: 356, made: 0 },
+        floor: { promised: 216, made: 0 },
       },
     };
     expect(pageLead("calendar", planning, NOW)).toEqual({
       kicker: "Calendar · November",
-      title: "At least 356 posts are being planned.",
+      title: "At least 216 posts are being planned.",
     });
   });
 
@@ -191,10 +191,19 @@ const withoutConsole = {
 
 describe("seoLead", () => {
   it("leads with clicks from Google and their trend once Search Console is in", () => {
-    expect(seoLead(seo, BERLIN, NOW)).toEqual({
+    const { brandClicks: _, ...plain } = seo;
+    expect(seoLead(plain, BERLIN, NOW)).toEqual({
       kicker: "SEO · acme.io on Google",
       title: "412 clicks from Google.",
       line: "In the last 28 days, +12% on the 28 days before.",
+    });
+  });
+
+  it("leads with the name when most clicks come from it, so the count does not read as a win", () => {
+    expect(seoLead(seo, BERLIN, NOW)).toEqual({
+      kicker: "SEO · acme.io on Google",
+      title: "Most people find you by typing your name.",
+      line: "At least 7 in 10 clicks came from searches for your name. 412 clicks in all. In the last 28 days, +12% on the 28 days before.",
     });
   });
 
@@ -331,7 +340,7 @@ describe("trendsLead", () => {
     ).toEqual({
       kicker: "What's working · TikTok · last 7 days",
       title: "3 breakout posts right now.",
-      line: "2 rising formats showing up across multiple accounts right now.",
+      line: "2 rising formats showing up across networks and in your market right now.",
     });
   });
 

@@ -87,13 +87,14 @@ export function LoadErrorState({
   }
 
   return (
-    <div className={className} data-testid={testId} role="alert">
+    <div className={className} data-testid={testId}>
       <EmptyState
         action={retry}
         description={description}
         // Two even lines, not one long line and a stray "try again."
         descriptionClassName="text-balance"
         icon={CloudOff}
+        messageRole="alert"
         title={title}
       />
     </div>

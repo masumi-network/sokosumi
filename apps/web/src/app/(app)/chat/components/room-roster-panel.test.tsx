@@ -27,7 +27,7 @@ vi.mock("next-intl", () => ({
   }),
 }));
 
-vi.mock("@/hooks/effects/use-clipboard", () => ({
+vi.mock("@/hooks/use-clipboard", () => ({
   copyTextWithToast: (...args: unknown[]) => copyTextWithToastMock(...args),
 }));
 

@@ -149,7 +149,12 @@ describe("console panels act on the shared bot in context", () => {
   it("proactive settings", async () => {
     renderShared(
       <ProactiveSettings
-        initial={{ paused: false, dailyLimit: 5, timezone: "UTC" }}
+        initial={{
+          paused: false,
+          dailyLimit: 5,
+          dailyCreditCap: null,
+          timezone: "UTC",
+        }}
         usedToday={null}
         paidByOrganization
       />,

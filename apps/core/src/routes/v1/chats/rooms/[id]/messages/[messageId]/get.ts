@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { assertChatMessageReadBudget } from "@/helpers/chat-message-read-budget";
 import { notFound } from "@/helpers/error";
@@ -18,23 +18,7 @@ import {
   requireChatRoomUserMembership,
   withChatRoomReplyCount,
 } from "../../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-  messageId: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "messageId", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomMessageParamsSchema } from "../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -44,7 +28,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Read one message in a room. A caller holding only a message id, such as a notification deep link, reads it here to learn whether the message is a top-level one or a reply, and which thread it belongs to. Prefer Ably realtime updates for new messages; use HTTP for history and bounded fallback recovery.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomMessageParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(chatRoomMessageSchema, "Room message"),

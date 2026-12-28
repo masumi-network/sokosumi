@@ -9,10 +9,7 @@ import { coworkerCanChat } from "@/app/chat/utils/coworker-utils";
 import { PersonAvatar } from "@/app/contacts/components/contact-visuals";
 import { CreateSokoBotDialog } from "@/app/soko-bots/components/create-soko-bot-dialog.client";
 import { ArchivedBotRows } from "@/app/soko-bots/components/managed-bot-sections";
-import {
-  loadSokoBotsManagement,
-  type ManagedBot,
-} from "@/app/soko-bots/managed-bots";
+import type { ManagedBot } from "@/app/soko-bots/managed-bots";
 import { CoworkerAvatar } from "@/components/agents/coworker-avatar";
 import { AgentStatus } from "@/components/agents/directory/agent-status";
 import {
@@ -20,6 +17,7 @@ import {
   AgentTile,
 } from "@/components/agents/directory/agent-tile";
 import {
+  AgentsNote,
   AgentsSection,
   AgentsSectionLink,
   AgentsTag,
@@ -28,6 +26,7 @@ import {
   AGENTS_PAGE_CLASS,
   AGENTS_SECTION_TARGET_CLASS,
 } from "@/components/agents/directory/agents-page-classes";
+import { PageHeader } from "@/components/page-header";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
 import { BotFace } from "@/components/soko-bot/bot-face";
 import {
@@ -42,6 +41,7 @@ import { cn } from "@/lib/utils";
 
 import {
   loadAgentsBotDirectory,
+  loadAgentsBotManagement,
   loadAgentsCatalog,
   loadAgentsCoworkers,
 } from "./agents-page-data";
@@ -51,6 +51,7 @@ import {
   botPurpose,
   botStatusLabel,
 } from "./bot-labels";
+import { AgentsSearchField } from "./components/agents-search-field.client";
 import { ArchivedFold } from "./components/archived-fold.client";
 import { BotManageMenu } from "./components/bot-manage-menu.client";
 import {
@@ -59,6 +60,7 @@ import {
 } from "./components/card-actions.client";
 import { Marketplace } from "./components/marketplace.client";
 import { NotSetUpLine } from "./components/not-set-up-line";
+import { SearchableTiles } from "./components/searchable-tiles.client";
 import { AgentsSectionNav } from "./components/section-nav.client";
 import type { DirectoryBot } from "./soko-bot-directory";
 
@@ -118,47 +120,52 @@ function BotGroup({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="text-muted-foreground px-2 pt-1 text-xs font-medium">
+      <h3 className="text-muted-foreground pt-1 text-xs font-medium">
         {label}
       </h3>
-      <ul className={AGENT_TILE_GRID_CLASS}>
-        {bots.map((bot) => (
-          <li key={bot.id}>
-            <AgentTile
-              href={`/agents/soko-bots/${encodeURIComponent(bot.id)}`}
-              avatar={
-                <BotFace
-                  imageUrl={bot.avatarImageUrl}
-                  seed={bot.seed}
-                  className="size-10"
-                />
-              }
-              name={botName(bot, t)}
-              purpose={botPurpose(bot, t)}
-              meta={<BotOwner bot={bot} t={t} />}
-              status={
-                <span className="flex items-center gap-1.5">
-                  {managed.get(bot.id)?.paused ? (
-                    <AgentsTag>{pausedLabel}</AgentsTag>
-                  ) : null}
-                  <AgentStatus
-                    status={bot.status}
-                    label={botStatusLabel(bot, t)}
+      <SearchableTiles
+        tiles={bots.map((bot) => ({
+          primary: [botName(bot, t)],
+          secondary: [botPurpose(bot, t), botOwnerLabel(bot, t)],
+          content: (
+            <li key={bot.id}>
+              <AgentTile
+                href={`/agents/soko-bots/${encodeURIComponent(bot.id)}`}
+                avatar={
+                  <BotFace
+                    imageUrl={bot.avatarImageUrl}
+                    seed={bot.seed}
+                    className="size-10"
                   />
-                </span>
-              }
-              action={
-                <BotActions
-                  bot={bot}
-                  managed={managed.get(bot.id)}
-                  name={botName(bot, t)}
-                />
-              }
-            />
-          </li>
-        ))}
+                }
+                name={botName(bot, t)}
+                purpose={botPurpose(bot, t)}
+                meta={<BotOwner bot={bot} t={t} />}
+                status={
+                  <span className="flex items-center gap-1.5">
+                    {managed.get(bot.id)?.paused ? (
+                      <AgentsTag>{pausedLabel}</AgentsTag>
+                    ) : null}
+                    <AgentStatus
+                      status={bot.status}
+                      label={botStatusLabel(bot, t)}
+                    />
+                  </span>
+                }
+                action={
+                  <BotActions
+                    bot={bot}
+                    managed={managed.get(bot.id)}
+                    name={botName(bot, t)}
+                  />
+                }
+              />
+            </li>
+          ),
+        }))}
+      >
         {children}
-      </ul>
+      </SearchableTiles>
     </div>
   );
 }
@@ -203,7 +210,7 @@ async function SokoBotsSection() {
     getTranslations("App.SokoBots"),
     getFormatter(),
     loadAgentsBotDirectory(),
-    loadSokoBotsManagement(),
+    loadAgentsBotManagement(),
   ]);
   const personal = directory?.bots.filter(isPersonal) ?? [];
   const shared = directory?.bots.filter((bot) => !isPersonal(bot)) ?? [];
@@ -232,9 +239,7 @@ async function SokoBotsSection() {
       }
     >
       {!directory ? (
-        <p className="text-muted-foreground px-2 py-6 text-center text-sm">
-          {t("sokoBotsUnavailable")}
-        </p>
+        <AgentsNote>{t("sokoBotsUnavailable")}</AgentsNote>
       ) : (
         <>
           <BotGroup
@@ -308,7 +313,7 @@ async function CoworkersSection() {
     getTranslations("App.Agents.Directory"),
     loadAgentsCoworkers(),
   ]);
-  const sorted = [...coworkers].sort(
+  const sorted = coworkers.toSorted(
     (a, b) =>
       (b.priority ?? 0) - (a.priority ?? 0) || a.name.localeCompare(b.name),
   );
@@ -320,37 +325,43 @@ async function CoworkersSection() {
       note={t("coworkersNote")}
     >
       {sorted.length === 0 ? (
-        <p className="text-muted-foreground px-2 py-6 text-center text-sm">
-          {t("coworkersEmpty")}
-        </p>
+        <AgentsNote>{t("coworkersEmpty")}</AgentsNote>
       ) : (
         <OpenCoworkerRoomProvider>
-          <ul className={AGENT_TILE_GRID_CLASS}>
-            {sorted.map((coworker) => (
-              <li key={coworker.id}>
-                <AgentTile
-                  href={`/agents/coworkers/${encodeURIComponent(coworker.id)}`}
-                  avatar={
-                    <CoworkerAvatar
-                      coworker={coworker}
-                      className="size-10"
-                      sizes="40px"
-                    />
-                  }
-                  name={coworker.name}
-                  purpose={coworker.caption ?? coworker.description ?? null}
-                  meta={coworkerMeta(coworker)}
-                  action={
-                    <CoworkerCardAction
-                      coworkerId={coworker.id}
-                      coworkerName={coworker.name}
-                      canChat={coworkerCanChat(coworker)}
-                    />
-                  }
-                />
-              </li>
-            ))}
-          </ul>
+          <SearchableTiles
+            tiles={sorted.map((coworker) => ({
+              primary: [coworker.name],
+              secondary: [
+                coworker.caption,
+                coworker.description,
+                coworkerMeta(coworker),
+              ],
+              content: (
+                <li key={coworker.id}>
+                  <AgentTile
+                    href={`/agents/coworkers/${encodeURIComponent(coworker.id)}`}
+                    avatar={
+                      <CoworkerAvatar
+                        coworker={coworker}
+                        className="size-10"
+                        sizes="40px"
+                      />
+                    }
+                    name={coworker.name}
+                    purpose={coworker.caption ?? coworker.description ?? null}
+                    meta={coworkerMeta(coworker)}
+                    action={
+                      <CoworkerCardAction
+                        coworkerId={coworker.id}
+                        coworkerName={coworker.name}
+                        canChat={coworkerCanChat(coworker)}
+                      />
+                    }
+                  />
+                </li>
+              ),
+            }))}
+          />
         </OpenCoworkerRoomProvider>
       )}
     </AgentsSection>
@@ -394,13 +405,10 @@ function SectionFallback({
     <section
       aria-labelledby={titleId}
       data-agents-section-loading
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-3"
     >
-      <div className="flex flex-col gap-1 px-1">
-        <h2
-          id={titleId}
-          className="text-foreground text-lg font-semibold tracking-tight"
-        >
+      <div className="flex flex-col gap-1">
+        <h2 id={titleId} className="text-foreground text-base font-semibold">
           {title}
         </h2>
         <Skeleton className="h-4 w-64" />
@@ -445,6 +453,20 @@ function SectionTarget({
   );
 }
 
+/** One search over the three sections, once any of them has a card. */
+async function AgentsSearch() {
+  const [t, directory, coworkers, catalog] = await Promise.all([
+    getTranslations("App.Agents.Directory"),
+    loadAgentsBotDirectory(),
+    loadAgentsCoworkers(),
+    loadAgentsCatalog(),
+  ]);
+  if (!directory?.bots.length && !coworkers.length && !catalog.length) {
+    return null;
+  }
+  return <AgentsSearchField placeholder={t("searchPlaceholder")} />;
+}
+
 /**
  * Three sections, one card: the workspace's Soko Bots, its Coworkers, and
  * the external agents of the marketplace.
@@ -453,19 +475,28 @@ export default async function AgentsPage() {
   const t = await getTranslations("App.Agents.Directory");
 
   return (
-    <div className={AGENTS_PAGE_CLASS}>
+    <>
       <RefreshPrefetchedPage />
-      <h1 className="sr-only">{t("title")}</h1>
-      <AgentsSectionNav />
-      <SectionTarget id="agents-soko-bots" title={t("sokoBotsTitle")}>
-        <SokoBotsSection />
-      </SectionTarget>
-      <SectionTarget id="agents-coworkers" title={t("coworkersTitle")}>
-        <CoworkersSection />
-      </SectionTarget>
-      <SectionTarget id="agents-marketplace" title={t("marketplaceTitle")}>
-        <MarketplaceSection />
-      </SectionTarget>
-    </div>
+      <PageHeader
+        title={t("title")}
+        search={
+          <Suspense fallback={null}>
+            <AgentsSearch />
+          </Suspense>
+        }
+      />
+      <div className={AGENTS_PAGE_CLASS}>
+        <AgentsSectionNav />
+        <SectionTarget id="agents-soko-bots" title={t("sokoBotsTitle")}>
+          <SokoBotsSection />
+        </SectionTarget>
+        <SectionTarget id="agents-coworkers" title={t("coworkersTitle")}>
+          <CoworkersSection />
+        </SectionTarget>
+        <SectionTarget id="agents-marketplace" title={t("marketplaceTitle")}>
+          <MarketplaceSection />
+        </SectionTarget>
+      </div>
+    </>
   );
 }

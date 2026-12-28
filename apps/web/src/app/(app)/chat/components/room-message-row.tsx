@@ -13,6 +13,7 @@ import { replyBesideCards } from "@sokosumi/soko-bot";
 import {
   type ChannelLinkTarget,
   getExtensionFromUrl,
+  readCmoCompetitorWeek,
   unfurlCardHasPreviewContent,
 } from "@sokosumi/utils";
 import {
@@ -72,10 +73,13 @@ import {
 } from "@/app/chat/utils/jumbo-emoji";
 import {
   isOutboundLocalMessage,
+  OUTBOUND_PENDING_SPINNER_DELAY_MS,
   type OutboundDeliveryStatus,
+  outboundPendingAgeMs,
   readClientTurnId,
   readOutboundDeliveryStatus,
   readOutboundErrorMessage,
+  shouldShowOutboundPendingSpinner,
 } from "@/app/chat/utils/outbound-room-message";
 import { isOutboundSentTickActive } from "@/app/chat/utils/outbound-sent-tick";
 import { resolveQuickReactions } from "@/app/chat/utils/quick-reactions";
@@ -86,6 +90,8 @@ import {
   segmentRoomMessageContent,
 } from "@/app/chat/utils/room-message-segments";
 import { AuroraOrb } from "@/components/aurora-orb";
+import { CmoTurnWorkCards } from "@/components/chat/cmo-chat-work-card";
+import { CmoCompetitorWeekCard } from "@/components/chat/cmo-competitor-week-card";
 import type { ComposerChannelOption } from "@/components/chat/composer-suggestions";
 import { EmojiPicker } from "@/components/chat/emoji-picker";
 import {
@@ -135,9 +141,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { copyTextWithToast } from "@/hooks/effects/use-clipboard";
-import { useOutboundPendingSpinner } from "@/hooks/effects/use-outbound-pending-spinner";
 import { useOutboundSentTickFade } from "@/hooks/effects/use-outbound-sent-tick-fade";
+import { useTimeout } from "@/hooks/effects/use-timeout";
+import { copyTextWithToast } from "@/hooks/use-clipboard";
 import {
   recordEmojiUse,
   useFrequentlyUsedEmojis,
@@ -183,6 +189,7 @@ import {
   SokoBotSourceLabel,
   sharedSokoBotId,
 } from "./soko-bot-message-footer";
+import { SokoBotUncertainActions } from "./soko-bot-uncertain-actions";
 
 type RoomMessageQuoteSnapshot = Exclude<ChatRoomMessageQuote, null>;
 
@@ -639,6 +646,7 @@ function MessageUnfurlList({
 function ChannelMarkdownSegment({
   content,
   enableMermaid,
+  embedImageLinks,
   coworkersById,
   coworkersBySlug,
   sokoBotsById,
@@ -653,6 +661,7 @@ function ChannelMarkdownSegment({
 }: {
   content: string;
   enableMermaid: boolean;
+  embedImageLinks: boolean;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
   coworkersBySlug: Map<string, ChatRoomCoworkerParticipant>;
   sokoBotsById?: Map<string, ChatRoomSokoBotParticipant>;
@@ -668,6 +677,7 @@ function ChannelMarkdownSegment({
   return (
     <RoomMessageMarkdown
       enableMermaid={enableMermaid}
+      embedImageLinks={embedImageLinks}
       content={content}
       markdownClassName={ROOM_MESSAGE_MARKDOWN_CLASSNAME}
       coworkersById={coworkersById}
@@ -688,6 +698,7 @@ function ChannelMarkdownSegment({
 export function ChannelMessageText({
   content,
   enableMermaid = true,
+  embedImageLinks = false,
   coworkersById,
   coworkersBySlug,
   sokoBotsById,
@@ -705,6 +716,8 @@ export function ChannelMessageText({
   /** Set when the viewer may edit the message: saves a voice transcript. */
   onSaveTranscript?: (transcript: string) => boolean;
   enableMermaid?: boolean;
+  /** Settled messages only: a streaming reply's URL may still be partial. */
+  embedImageLinks?: boolean;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
   coworkersBySlug: Map<string, ChatRoomCoworkerParticipant>;
   sokoBotsById?: Map<string, ChatRoomSokoBotParticipant>;
@@ -734,6 +747,7 @@ export function ChannelMessageText({
       <ChannelMarkdownSegment
         content={segments[0].content}
         enableMermaid={enableMermaid}
+        embedImageLinks={embedImageLinks}
         coworkersById={coworkersById}
         coworkersBySlug={coworkersBySlug}
         sokoBotsById={sokoBotsById}
@@ -759,6 +773,7 @@ export function ChannelMessageText({
                 key={`text-${i}-${segment.start}`}
                 content={segment.content}
                 enableMermaid={enableMermaid}
+                embedImageLinks={embedImageLinks}
                 coworkersById={coworkersById}
                 coworkersBySlug={coworkersBySlug}
                 sokoBotsById={sokoBotsById}
@@ -835,6 +850,7 @@ export function ChannelMessageText({
 function ChannelMessageBody({
   messageId,
   content,
+  embedImageLinks,
   coworkersById,
   coworkersBySlug,
   sokoBotsById,
@@ -852,6 +868,7 @@ function ChannelMessageBody({
   messageId: string;
   onSaveTranscript?: (transcript: string) => boolean;
   content: string;
+  embedImageLinks: boolean;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
   coworkersBySlug: Map<string, ChatRoomCoworkerParticipant>;
   sokoBotsById?: Map<string, ChatRoomSokoBotParticipant>;
@@ -916,6 +933,7 @@ function ChannelMessageBody({
       >
         <ChannelMessageText
           content={content}
+          embedImageLinks={embedImageLinks}
           coworkersById={coworkersById}
           coworkersBySlug={coworkersBySlug}
           sokoBotsById={sokoBotsById}
@@ -1030,7 +1048,6 @@ function MessageActionControls({
   onOpenThread,
   onQuote,
   onPin,
-  onCopy,
   onCopyLink,
   onSendToSelf,
   onReplyPrivately,
@@ -1041,12 +1058,9 @@ function MessageActionControls({
   showQuoteButton,
   showPinButton,
   isPinned,
-  showCopyButton,
   showCopyLinkButton,
   showEditButton,
   showDeleteButton,
-  collapseSecondary = false,
-  onAfterAction,
   onMoreOpenChange,
 }: {
   message: ChatRoomMessage;
@@ -1056,7 +1070,6 @@ function MessageActionControls({
   onOpenThread?: (message: ChatRoomMessage) => void;
   onQuote?: (message: ChatRoomMessage) => void;
   onPin?: (message: ChatRoomMessage) => void;
-  onCopy?: () => void;
   onCopyLink?: () => void;
   /** Absent when the message cannot be sent to the Self Direct. */
   onSendToSelf?: () => void;
@@ -1070,28 +1083,22 @@ function MessageActionControls({
   showQuoteButton: boolean;
   showPinButton: boolean;
   isPinned: boolean;
-  showCopyButton: boolean;
   showCopyLinkButton: boolean;
   showEditButton: boolean;
   showDeleteButton: boolean;
-  collapseSecondary?: boolean;
-  onAfterAction?: () => void;
   onMoreOpenChange?: (open: boolean) => void;
 }) {
   const t = useTranslations("App.Channels");
   const showPin = Boolean(showPinButton && onPin);
   const showCopyLink = Boolean(showCopyLinkButton && onCopyLink);
-  const showCopy = Boolean(showCopyButton && onCopy);
   const showDelete = Boolean(showDeleteButton && onDelete);
   const showMore =
-    collapseSecondary &&
-    (showPin ||
-      showCopyLink ||
-      Boolean(onSendToSelf) ||
-      Boolean(onReplyPrivately) ||
-      Boolean(onSaveForLater) ||
-      showCopy ||
-      showDelete);
+    showPin ||
+    showCopyLink ||
+    Boolean(onSendToSelf) ||
+    Boolean(onReplyPrivately) ||
+    Boolean(onSaveForLater) ||
+    showDelete;
   const reactedEmojis = readerReactedEmojis(message);
 
   return (
@@ -1121,7 +1128,6 @@ function MessageActionControls({
                 aria-pressed={reacted}
                 onClick={() => {
                   onToggleReaction(message, emoji);
-                  onAfterAction?.();
                 }}
               >
                 {/* Only the glyph grows, so the hover circle keeps its size. */}
@@ -1141,7 +1147,6 @@ function MessageActionControls({
             triggerClassName="size-10 rounded-full md:size-8"
             onPick={(emoji) => {
               onToggleReaction(message, emoji);
-              onAfterAction?.();
             }}
           />
         </>
@@ -1156,7 +1161,6 @@ function MessageActionControls({
           aria-label={t("Edit.action")}
           onClick={() => {
             onEdit(message);
-            onAfterAction?.();
           }}
         >
           <Pencil className="size-4" aria-hidden />
@@ -1172,48 +1176,9 @@ function MessageActionControls({
           aria-label={t("Quote.action")}
           onClick={() => {
             onQuote(message);
-            onAfterAction?.();
           }}
         >
           <Quote className="size-4" aria-hidden />
-        </Button>
-      ) : null}
-      {!collapseSecondary && showPin ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-10 rounded-full md:size-8"
-          title={isPinned ? t("PinnedMessages.unpin") : t("PinnedMessages.pin")}
-          aria-label={
-            isPinned ? t("PinnedMessages.unpin") : t("PinnedMessages.pin")
-          }
-          onClick={() => {
-            onPin?.(message);
-            onAfterAction?.();
-          }}
-        >
-          {isPinned ? (
-            <PinOff className="size-4" aria-hidden />
-          ) : (
-            <Pin className="size-4" aria-hidden />
-          )}
-        </Button>
-      ) : null}
-      {!collapseSecondary && showCopy ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-10 rounded-full md:size-8"
-          title={t("Copy.action")}
-          aria-label={t("Copy.action")}
-          onClick={() => {
-            onCopy?.();
-            onAfterAction?.();
-          }}
-        >
-          <Copy className="size-4" aria-hidden />
         </Button>
       ) : null}
       {showThreadButton && onOpenThread ? (
@@ -1226,26 +1191,9 @@ function MessageActionControls({
           aria-label={t("Thread.open")}
           onClick={() => {
             onOpenThread(message);
-            onAfterAction?.();
           }}
         >
           <MessageCircle className="size-4" aria-hidden />
-        </Button>
-      ) : null}
-      {!collapseSecondary && showDelete ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="text-destructive hover:text-destructive size-10 rounded-full md:size-8"
-          title={t("Message.delete")}
-          aria-label={t("Message.delete")}
-          onClick={() => {
-            onDelete?.(message);
-            onAfterAction?.();
-          }}
-        >
-          <Trash2 className="size-4" aria-hidden />
         </Button>
       ) : null}
       {showMore ? (
@@ -1267,7 +1215,6 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onPin?.(message);
-                  onAfterAction?.();
                 }}
               >
                 {isPinned ? (
@@ -1282,7 +1229,6 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onCopyLink?.();
-                  onAfterAction?.();
                 }}
               >
                 <Link2 className="size-4" aria-hidden />
@@ -1293,7 +1239,6 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onReplyPrivately();
-                  onAfterAction?.();
                 }}
               >
                 <MessageSquareLock className="size-4" aria-hidden />
@@ -1304,7 +1249,6 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onSendToSelf();
-                  onAfterAction?.();
                 }}
               >
                 <Send className="size-4" aria-hidden />
@@ -1315,22 +1259,10 @@ function MessageActionControls({
               <DropdownMenuItem
                 onSelect={() => {
                   onSaveForLater();
-                  onAfterAction?.();
                 }}
               >
                 <Bookmark className="size-4" aria-hidden />
                 {t("SavedMessages.save")}
-              </DropdownMenuItem>
-            ) : null}
-            {showCopy ? (
-              <DropdownMenuItem
-                onSelect={() => {
-                  onCopy?.();
-                  onAfterAction?.();
-                }}
-              >
-                <Copy className="size-4" aria-hidden />
-                {t("Copy.action")}
               </DropdownMenuItem>
             ) : null}
             {showDelete ? (
@@ -1338,7 +1270,6 @@ function MessageActionControls({
                 variant="destructive"
                 onSelect={() => {
                   onDelete?.(message);
-                  onAfterAction?.();
                 }}
               >
                 <Trash2 className="size-4" aria-hidden />
@@ -1397,7 +1328,6 @@ function MessageActions({
   onOpenThread,
   onQuote,
   onPin,
-  onCopy,
   onCopyLink,
   onSendToSelf,
   onReplyPrivately,
@@ -1408,7 +1338,6 @@ function MessageActions({
   showQuoteButton,
   showPinButton,
   isPinned,
-  showCopyButton,
   showCopyLinkButton,
   showEditButton,
   showDeleteButton,
@@ -1419,7 +1348,6 @@ function MessageActions({
   onOpenThread?: (message: ChatRoomMessage) => void;
   onQuote?: (message: ChatRoomMessage) => void;
   onPin?: (message: ChatRoomMessage) => void;
-  onCopy?: () => void;
   onCopyLink?: () => void;
   /** Absent when the message cannot be sent to the Self Direct. */
   onSendToSelf?: () => void;
@@ -1433,7 +1361,6 @@ function MessageActions({
   showQuoteButton: boolean;
   showPinButton: boolean;
   isPinned: boolean;
-  showCopyButton: boolean;
   showCopyLinkButton: boolean;
   showEditButton: boolean;
   showDeleteButton: boolean;
@@ -1496,7 +1423,6 @@ function MessageActions({
         onOpenThread={onOpenThread}
         onQuote={onQuote}
         onPin={onPin}
-        onCopy={onCopy}
         onCopyLink={onCopyLink}
         onSendToSelf={onSendToSelf}
         onReplyPrivately={onReplyPrivately}
@@ -1507,11 +1433,9 @@ function MessageActions({
         showQuoteButton={showQuoteButton}
         showPinButton={showPinButton}
         isPinned={isPinned}
-        showCopyButton={showCopyButton}
         showCopyLinkButton={showCopyLinkButton}
         showEditButton={showEditButton}
         showDeleteButton={showDeleteButton}
-        collapseSecondary
         onMoreOpenChange={setMoreOpen}
       />
     </div>
@@ -2033,10 +1957,23 @@ function MessageTimeOrOutboundStatus({
   outboundContentLength?: number;
 }) {
   const t = useTranslations("App.Channels");
-  const showPendingSpinner = useOutboundPendingSpinner(
-    outboundStatus,
-    createdAt,
+  const pending = outboundStatus === "pending";
+  const [spinnerReady, setSpinnerReady] = useState(
+    () => pending && shouldShowOutboundPendingSpinner(createdAt),
   );
+  const pendingSpinnerDelay = useCallback((): number | "immediate" | null => {
+    if (!pending) {
+      setSpinnerReady(false);
+      return null;
+    }
+    const remaining =
+      OUTBOUND_PENDING_SPINNER_DELAY_MS - outboundPendingAgeMs(createdAt);
+    if (remaining <= 0) return "immediate";
+    setSpinnerReady(false);
+    return remaining;
+  }, [createdAt, pending]);
+  useTimeout(() => setSpinnerReady(true), pendingSpinnerDelay);
+  const showPendingSpinner = pending && spinnerReady;
   const sentFading = useOutboundSentTickFade(showSentTick, createdAt);
   const isGutter = !reserveHeaderWidth;
   const markClass = reserveHeaderWidth
@@ -2145,8 +2082,53 @@ function FailedMentionCard({
       ? failure.kind
       : null;
   const budgetExceeded = failureKind === "ai_budget_exceeded";
+  // A Coworker answering from its owner's computer (`sokosumi runtime serve`).
+  const runtime =
+    failureKind === "runtime_offline"
+      ? { title: "offline", body: "offlineBody" }
+      : failureKind === "runtime_interrupted"
+        ? { title: "interrupted", body: "interruptedBody" }
+        : failureKind === "runtime_owner_only"
+          ? { title: "failed", body: "ownerOnly" }
+          : failureKind === "runtime_failed"
+            ? { title: "failed", body: "agentFailedBody" }
+            : null;
   const showGeneric =
     isSokoBot && !budgetExceeded && failureKind !== "turn_cancelled";
+  if (runtime) {
+    // A started turn may have run, and owner-only is not a failure to retry.
+    const retry =
+      failureKind === "runtime_offline" ? onRetryMention : undefined;
+    return (
+      <div
+        className="border-border flex w-fit max-w-full flex-col gap-1 rounded-lg border px-3 py-2"
+        data-testid="coworker-mention-failed"
+        data-failure-kind={failureKind}
+        role="status"
+      >
+        <p className="text-foreground flex items-center gap-1.5 text-sm font-medium">
+          <CircleAlert
+            aria-hidden
+            className="text-muted-foreground size-4 shrink-0"
+          />
+          {t(`MentionStatus.${runtime.title}`, { name })}
+        </p>
+        <p className="text-muted-foreground text-sm">
+          {t(`MentionStatus.${runtime.body}`, { name })}
+        </p>
+        {retry ? (
+          <button
+            type="button"
+            className="text-foreground press w-fit text-sm font-medium underline underline-offset-4"
+            data-testid="coworker-mention-retry"
+            onClick={retry}
+          >
+            {t("MentionStatus.retry")}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div
       className="border-border flex w-fit max-w-full flex-col gap-1 rounded-lg border px-3 py-2"
@@ -2724,6 +2706,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
     !isDeleted && isSokoBotBriefSource(message.metadata)
       ? parseSokoBotBrief(message.content)
       : null;
+  const competitorWeek =
+    !isDeleted && message.sender.type === "sokoBot"
+      ? readCmoCompetitorWeek(message.metadata)
+      : null;
   const keepsSeenByCornerClear = newestEndsInAttachment && attachmentEndsTheRow;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -3112,6 +3098,11 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                       />
                       {bodyEndsTheRow ? <SeenByInlineReserve /> : null}
                     </>
+                  ) : competitorWeek ? (
+                    <>
+                      <CmoCompetitorWeekCard week={competitorWeek} />
+                      {bodyEndsTheRow ? <SeenByInlineReserve /> : null}
+                    </>
                   ) : backgroundFailure ? (
                     <>
                       {noticeMention ? (
@@ -3148,6 +3139,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   ) : (
                     <ChannelMessageBody
                       messageId={message.id}
+                      embedImageLinks={!isStreamOverlay}
                       content={
                         message.sender.type === "sokoBot"
                           ? replyBesideCards(
@@ -3217,6 +3209,13 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                       />
                     )}
                   />
+                  {message.sender.type === "sokoBot" ? (
+                    <CmoTurnWorkCards metadata={message.metadata} />
+                  ) : null}
+                  {message.sender.type === "sokoBot" &&
+                  message.sender.sokoBot.ownerUserId === currentUserId ? (
+                    <SokoBotUncertainActions metadata={message.metadata} />
+                  ) : null}
                   {hasSignalRow ? (
                     <MessageSignalBar
                       message={message}
@@ -3286,7 +3285,6 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               onOpenThread={onOpenThread}
               onQuote={onQuote}
               onPin={onPin}
-              onCopy={handleCopy}
               onCopyLink={handleCopyLink}
               onSendToSelf={canSendToSelf ? handleSendToSelf : undefined}
               onReplyPrivately={
@@ -3303,7 +3301,6 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               showQuoteButton={canQuote}
               showPinButton={canPin}
               isPinned={isPinned}
-              showCopyButton={false}
               showCopyLinkButton={canCopyLink}
               showEditButton={canEdit}
               showDeleteButton={canDelete}

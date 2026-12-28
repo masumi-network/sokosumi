@@ -42,5 +42,57 @@ describe("CreateApiKeyDialog", () => {
 
     expect(await screen.findByText("coworker_secret")).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(
+      screen.queryByTestId("create-api-key-network-hint"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("states the target Network when provided and stays silent when omitted", () => {
+    const { rerender } = render(
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <CreateApiKeyDialog
+          open
+          onOpenChange={() => {}}
+          onSuccess={() => {}}
+          createApiKey={async () => ({ ok: true, value: { key: "k" } })}
+          targetNetwork="preprod"
+        />
+      </NextIntlClientProvider>,
+    );
+
+    expect(screen.getByTestId("create-api-key-network-hint")).toHaveTextContent(
+      "This API key will work on Preprod.",
+    );
+
+    rerender(
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <CreateApiKeyDialog
+          open
+          onOpenChange={() => {}}
+          onSuccess={() => {}}
+          createApiKey={async () => ({ ok: true, value: { key: "k" } })}
+          targetNetwork="mainnet"
+        />
+      </NextIntlClientProvider>,
+    );
+
+    expect(screen.getByTestId("create-api-key-network-hint")).toHaveTextContent(
+      "This API key will work on Mainnet.",
+    );
+
+    rerender(
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <CreateApiKeyDialog
+          open
+          onOpenChange={() => {}}
+          onSuccess={() => {}}
+          createApiKey={async () => ({ ok: true, value: { key: "k" } })}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    expect(
+      screen.queryByTestId("create-api-key-network-hint"),
+    ).not.toBeInTheDocument();
   });
 });

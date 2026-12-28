@@ -8,7 +8,7 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import { betterAuth } from "better-auth/minimal";
 import { jwt } from "better-auth/plugins";
 import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { asServedOnVercel } from "@/test-fixtures/served-on-vercel";
 import { withPublicScheme } from "./request-scheme";
 
@@ -18,6 +18,15 @@ const USERINFO_URL = `${ISSUER}/auth/oauth2/userinfo`;
 const CLIENT_ID = "dpop-client";
 const USER_ID = "user-1";
 const SEED_REFRESH_TOKEN = "seed-refresh-token";
+
+// `serve()` installs its own global Request and Response, as it does in
+// production. The unit worker runs other files after this one, so put back
+// the constructors this file started with.
+const { Request: RequestBefore, Response: ResponseBefore } = globalThis;
+afterAll(() => {
+  globalThis.Request = RequestBefore;
+  globalThis.Response = ResponseBefore;
+});
 
 describe("withPublicScheme", () => {
   it.each(["production", "preview"] as const)(

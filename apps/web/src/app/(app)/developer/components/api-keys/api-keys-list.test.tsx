@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PageListSearchContext } from "@/components/page-list-search";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, string>) =>
@@ -116,4 +117,82 @@ it("shows when each key was last used, or that no use is recorded", () => {
   expect(table.getByText("Table.lastUsed")).toBeInTheDocument();
   expect(table.getByText("2h ago")).toBeInTheDocument();
   expect(table.getByText("LastUsed.none")).toBeInTheDocument();
+  expect(table.queryByText("Table.network")).not.toBeInTheDocument();
+});
+
+it("hides the Network column and badges on Mainnet even when a Preprod key is listed", () => {
+  render(
+    <CoreNetworkProvider network="mainnet">
+      <ApiKeysList
+        apiKeys={[
+          {
+            ...apiKey,
+            id: "key_main",
+            name: "Mainnet key",
+            network: "mainnet",
+          },
+          {
+            ...apiKey,
+            id: "key_pre",
+            name: "Preprod key",
+            prefix: "soko_preprod_",
+            network: "preprod",
+          },
+        ]}
+        isInitialLoading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onToggleStatus={vi.fn()}
+        onDeleteClick={vi.fn()}
+      />
+    </CoreNetworkProvider>,
+  );
+
+  const table = within(screen.getByRole("table"));
+  expect(table.queryByText("Table.network")).not.toBeInTheDocument();
+  expect(table.queryByText("Network.mainnet")).not.toBeInTheDocument();
+  expect(table.queryByText("Network.preprod")).not.toBeInTheDocument();
+
+  for (const item of screen.getAllByRole("listitem")) {
+    expect(within(item).queryByText("Network.mainnet")).not.toBeInTheDocument();
+    expect(within(item).queryByText("Network.preprod")).not.toBeInTheDocument();
+  }
+});
+
+it("shows each key's Network in the table and mobile list when on Preprod", () => {
+  render(
+    <CoreNetworkProvider network="preprod">
+      <ApiKeysList
+        apiKeys={[
+          {
+            ...apiKey,
+            id: "key_main",
+            name: "Mainnet key",
+            network: "mainnet",
+          },
+          {
+            ...apiKey,
+            id: "key_pre",
+            name: "Preprod key",
+            prefix: "soko_preprod_",
+            network: "preprod",
+          },
+        ]}
+        isInitialLoading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onToggleStatus={vi.fn()}
+        onDeleteClick={vi.fn()}
+      />
+    </CoreNetworkProvider>,
+  );
+
+  const table = within(screen.getByRole("table"));
+  expect(table.getByText("Table.network")).toBeInTheDocument();
+  expect(table.getByText("Network.mainnet")).toBeInTheDocument();
+  expect(table.getByText("Network.preprod")).toBeInTheDocument();
+
+  const items = screen.getAllByRole("listitem");
+  expect(within(items[0]).getByText("Network.mainnet")).toBeInTheDocument();
+  expect(within(items[1]).getByText("Network.preprod")).toBeInTheDocument();
 });

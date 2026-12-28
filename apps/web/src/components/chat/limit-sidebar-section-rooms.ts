@@ -41,7 +41,12 @@ export function limitSidebarChannels<T extends ChatRoomActivitySortKey>(
   options: SectionLimitOptions<T>,
 ): LimitedSectionRooms<T> {
   const limit = options.limit ?? SIDEBAR_SECTION_ROOM_LIMIT;
-  const recent = rooms.toSorted(compareChatRoomTimestamps);
+  // In each group, muted channels come after every unmuted one.
+  const recent = rooms.toSorted(
+    (a, b) =>
+      Number(a.mutedAt != null) - Number(b.mutedAt != null) ||
+      compareChatRoomTimestamps(a, b),
+  );
   const publicRooms = recent.filter(
     (room) => room.discoverability !== "private",
   );
@@ -60,8 +65,8 @@ export function limitSidebarChannels<T extends ChatRoomActivitySortKey>(
     selected.add(room);
   }
 
-  const grouped = [...publicRooms, ...privateRooms];
-  const limited = grouped.filter(
+  // Keep the section's own order, so Show more only adds rows.
+  const limited = rooms.filter(
     (room) => selected.has(room) || options.alwaysShow(room),
   );
   return resolveSectionLimit(rooms, limited, options.showAll);

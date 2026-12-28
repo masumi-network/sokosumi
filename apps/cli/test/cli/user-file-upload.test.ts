@@ -15,6 +15,7 @@ interface Call {
   url: string;
   authorization: string | null;
   contentType: string | null;
+  xContentType: string | null;
   body: unknown;
 }
 
@@ -46,6 +47,7 @@ function fixture(blobStatus = 200) {
         url,
         authorization: headers.get("Authorization"),
         contentType: headers.get("Content-Type"),
+        xContentType: headers.get("x-content-type"),
         body:
           typeof body === "string"
             ? JSON.parse(body)
@@ -91,6 +93,7 @@ test("users file-upload --file asks Core for the upload, then PUTs the bytes to 
       url: "https://fixture.invalid/v1/users/me/files",
       authorization: "Bearer fixture-token",
       contentType: "application/json",
+      xContentType: null,
       body: {
         filename: "e2e-ws.txt",
         contentType: "application/octet-stream",
@@ -102,6 +105,7 @@ test("users file-upload --file asks Core for the upload, then PUTs the bytes to 
       url: UPLOAD_URL,
       authorization: null,
       contentType: "text/plain",
+      xContentType: "text/plain",
       body: "hello e2e workspaces\n",
     },
   ]);

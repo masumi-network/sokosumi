@@ -35,11 +35,6 @@ Core and other server packages that own DB access may import these from `@sokosu
 
 **Do not** add new `@sokosumi/database/helpers/<subpath>` exports only to dodge the barrel—move the shared surface to utils instead.
 
-### No cross-package re-exports
-
-- **`@sokosumi/database/helpers` must not re-export** symbols from `@sokosumi/utils`. Import shared pure helpers from `@sokosumi/utils` at each call site (client or server).
-- Follow [avoid-re-exports.mdc](./avoid-re-exports.mdc) for apps and other packages—no passthrough modules or duplicate type definitions.
-
 ### Example (billing plan names)
 
 - **Utils**: `SelfServeSubscriptionPlanName`, `OrganizationBillingPlanName`, `SubscriptionPlanName`, `PaidSubscriptionPlanName`, `parseSelfServeSubscriptionPlanName` → `packages/utils/src/organization-billing-plan-names.ts`

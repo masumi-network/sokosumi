@@ -12,6 +12,7 @@ import type {
 } from "@/lib/actions/errors/better-auth";
 import { authClient } from "@/lib/auth/auth.client";
 
+// biome-ignore lint/style/noEnum: Existing enum; repo-conventions.test.mjs keeps the count from growing.
 export enum InvitationAction {
   CANCEL = "CANCEL",
 }

@@ -7,8 +7,8 @@ export interface ManagedAbortController {
   start: () => AbortController;
   /** Synchronously aborts any active controller and clears tracking. */
   abort: () => void;
-  /** Clears tracking when `controller` is still the active one. */
-  release: (controller: AbortController) => void;
+  /** Clears tracking when `controller` is still the active one; returns true if cleared. */
+  release: (controller: AbortController) => boolean;
   /** Whether a controller is currently tracked as active. */
   isActive: () => boolean;
 }
@@ -23,19 +23,23 @@ export function useAbortController(resetKey?: unknown): ManagedAbortController {
   const handle = useMemo<ManagedAbortController>(
     () => ({
       start() {
-        activeRef.current?.abort();
+        const previous = activeRef.current;
         const controller = new AbortController();
         activeRef.current = controller;
+        previous?.abort();
         return controller;
       },
       abort() {
-        activeRef.current?.abort();
+        const previous = activeRef.current;
         activeRef.current = null;
+        previous?.abort();
       },
       release(controller) {
         if (activeRef.current === controller) {
           activeRef.current = null;
+          return true;
         }
+        return false;
       },
       isActive() {
         return activeRef.current !== null;

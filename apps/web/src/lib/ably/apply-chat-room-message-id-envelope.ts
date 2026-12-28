@@ -35,11 +35,12 @@ export function chatRoomMessageIdEnvelopeAction(
 /** In-place tombstone matching Core's mapped delete DTO. */
 export function tombstoneChatRoomMessage(
   existing: ChatRoomMessage,
+  deletedAt = new Date(),
 ): ChatRoomMessage {
   return {
     ...existing,
     content: "",
-    deletedAt: existing.deletedAt ?? new Date(),
+    deletedAt: existing.deletedAt ?? deletedAt,
     editedAt: null,
     mentions: [],
     reactions: [],

@@ -188,7 +188,7 @@ TOTAL_STAGES=6
 
 REPO="masumi-network/sokosumi"
 ORG="masumi-network"
-SPARKLE_VERSION="2.10.0"
+SPARKLE_VERSION="2.11.1"
 # A named keychain account, so this key never collides with another app's
 # Sparkle key on the same Mac (generate_keys defaults to one shared account).
 KEY_ACCOUNT="sokosumi-macos"

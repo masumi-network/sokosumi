@@ -22,6 +22,9 @@ design is:
   Job. After the debit the charge stands, also when the replay fails. There
   is no `REFUNDED` status, no refund lever and no `EXPIRED_UNUSED`
   reconciler for x402 Jobs.
+  Amended 2026-12-09: when the payment node reports a Job's payment as never
+  settled (its authorization expired unused), a sync refunds the debit and
+  sets `Job.x402UnsettledAt`. Sokosumi paid nothing, so the charge goes back.
 - **`JobType.X402`** marks the rail, with `Job.x402IdempotencyKey` for
   idempotency. There is no `paymentRail` column and no `JobX402Payment`
   table.

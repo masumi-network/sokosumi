@@ -51,9 +51,11 @@ describe("useContactsGridInfiniteScroll", () => {
     function Probe({
       hasMore,
       onLoadMore,
+      tick: _tick,
     }: {
       hasMore: boolean;
       onLoadMore: () => void;
+      tick?: number;
     }) {
       const sentinel = useRef<HTMLTableRowElement>(null);
       useContactsGridInfiniteScroll(sentinel, hasMore, onLoadMore);
@@ -70,13 +72,18 @@ describe("useContactsGridInfiniteScroll", () => {
     const loadPage2 = vi.fn();
 
     const { rerender, unmount } = render(
-      <Probe hasMore={false} onLoadMore={loadPage1} />,
+      <Probe hasMore={false} onLoadMore={loadPage1} tick={1} />,
     );
     expect(instances).toHaveLength(0);
 
-    rerender(<Probe hasMore={true} onLoadMore={loadPage1} />);
+    rerender(<Probe hasMore={true} onLoadMore={loadPage1} tick={1} />);
     expect(instances).toHaveLength(1);
     expect(instances[0]?.observe).toHaveBeenCalledTimes(1);
+
+    // Unrelated rerender with the same hasMore and onLoadMore keeps the observer intact.
+    rerender(<Probe hasMore={true} onLoadMore={loadPage1} tick={2} />);
+    expect(instances).toHaveLength(1);
+    expect(instances[0]?.disconnect).not.toHaveBeenCalled();
 
     instances[0]?.trigger(false);
     expect(loadPage1).not.toHaveBeenCalled();

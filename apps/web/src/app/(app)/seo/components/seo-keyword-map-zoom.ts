@@ -84,5 +84,18 @@ export function useSeoMapZoom() {
     if (factor === null) behavior.transform(select(element), zoomIdentity);
     else behavior.scaleBy(select(element), factor, at);
   }, []);
-  return { frame, size, transform, zoomBy };
+  /** Pan the zoomed map by screen-pixel deltas, clamped to the frame extent. */
+  const panBy = useCallback((dx: number, dy: number) => {
+    if (!control.current) return;
+    const { behavior, element } = control.current;
+    const { k } = zoomTransform(element);
+    behavior.translateBy(select(element), dx / k, dy / k);
+  }, []);
+  /** Center the zoomed map on an unscaled point within the frame, clamped to the frame extent. */
+  const centerOn = useCallback((px: number, py: number) => {
+    if (!control.current) return;
+    const { behavior, element } = control.current;
+    behavior.translateTo(select(element), px, py);
+  }, []);
+  return { frame, size, transform, zoomBy, panBy, centerOn };
 }

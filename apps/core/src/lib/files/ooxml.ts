@@ -340,18 +340,13 @@ export interface OoxmlExtraction {
  *
  * ## Why this returns more than a string
  *
- * It used to return `string | null`, and the caller passed the string to
- * `resultFromText` with no `source`, which defaults to
- * `{ truncated: false, coverage: 1 }`. So every one of the four caps below
- * could discard content and the document was still recorded as INDEXED at
- * coverage 1.0 with no reason. Measured on a 400-slide deck: the last slide
- * read was 200, and the result was INDEXED, coverage 1, reason null. Half
- * the deck unsearchable, and the interface saying it was fully indexed.
- *
- * `resultFromText`'s own docstring already named this failure for the PDF
- * arm — "a 900-page document read to page 200 would compute coverage 1.0
- * over the 200 pages it received" — and the OOXML arm was doing exactly
- * that.
+ * `resultFromText` with no `source` defaults to
+ * `{ truncated: false, coverage: 1 }`. A bare `string | null` passed that way
+ * would let any of the four caps below discard content and still record the
+ * document as INDEXED at coverage 1.0 with no reason. Measured on a 400-slide
+ * deck: the last slide read was 200, and the result was INDEXED, coverage 1,
+ * reason null. Half the deck unsearchable, and the interface saying it was
+ * fully indexed.
  */
 export async function extractOoxmlText(
   bytes: Uint8Array,

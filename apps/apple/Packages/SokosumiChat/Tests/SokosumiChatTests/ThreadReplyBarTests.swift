@@ -11,8 +11,8 @@ private let unknown = #"{"type":"unknown"}"#
 /// 2026-09-24T12:00:00Z, the fixed clock.
 private let now = Date(timeIntervalSince1970: 1_790_251_200)
 
-/// Row 24h: the reply bar under a thread parent follows web's `ThreadReplyBar` (room-message-row.tsx) and the
-/// counts follow SOK-1151: the room's unread-thread read owns every bar.
+/// The reply bar under a thread parent follows web's `ThreadReplyBar` (room-message-row.tsx) and the
+/// counts follow one rule: the room's unread-thread read owns every bar.
 @MainActor
 struct ThreadReplyBarTests {
   private func row(_ id: String, sender: String = ada) async throws -> Components.Schemas.ChatRoomMessage {

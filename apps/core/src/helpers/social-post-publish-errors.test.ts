@@ -5,7 +5,10 @@ import { ComposioToolError } from "@/clients/social-post-providers/tools";
 
 import {
   classifyPublishError,
+  DAILY_QUOTA_KIND,
+  isConnectionGone,
   shouldRequestReauthorization,
+  YOUTUBE_DAILY_LIMIT_SUMMARY,
 } from "./social-post-publish-errors";
 
 describe("classifyPublishError", () => {
@@ -274,12 +277,60 @@ describe("classifyPublishError", () => {
       classifyPublishError(
         new ComposioToolError({
           message: "YouTube refused the upload",
-          providerMessage: "quotaExceeded",
+          providerMessage: "invalidVideoMetadata",
           providerStatus: 403,
         }),
         "youtube",
       ),
     ).toMatchObject({ kind: "rejected", transient: false });
+  });
+
+  it("waits out YouTube's daily upload quota instead of failing", () => {
+    for (const [providerStatus, providerMessage] of [
+      [
+        429,
+        `YouTube API did not provide upload URL. Status: 429. Response: { "error": { "code": 429, "message": "Quota exceeded for quota metric 'Video Uploads' and limit 'Video Uploads per day'" } }`,
+      ],
+      [403, "quotaExceeded"],
+    ] as const) {
+      expect(
+        classifyPublishError(
+          new ComposioToolError({
+            message: "YouTube refused the upload",
+            providerMessage,
+            providerStatus,
+          }),
+          "youtube",
+        ),
+      ).toEqual({
+        kind: DAILY_QUOTA_KIND,
+        transient: true,
+        summary: YOUTUBE_DAILY_LIMIT_SUMMARY,
+      });
+    }
+    // Google's per-minute limit keeps the short retries.
+    expect(
+      classifyPublishError(
+        new ComposioToolError({
+          message: "YouTube rejected the post",
+          providerMessage:
+            "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute' of service 'youtube.googleapis.com'",
+          providerStatus: 429,
+        }),
+        "youtube",
+      ),
+    ).toMatchObject({ kind: "rate_limited", transient: true });
+    // Another network's rate limit keeps its usual retries.
+    expect(
+      classifyPublishError(
+        new ComposioToolError({
+          message: "X refused the post",
+          providerMessage: "Quota exceeded",
+          providerStatus: 429,
+        }),
+        "x",
+      ),
+    ).toMatchObject({ kind: "rate_limited" });
   });
 
   it("recognizes missing publishing permission without a status", () => {
@@ -314,7 +365,7 @@ describe("classifyPublishError", () => {
         undefined,
         "publish X post failed (400)",
         null,
-        "Connected account is not active",
+        "Tool arguments are invalid",
       ),
       "x",
     );
@@ -322,7 +373,7 @@ describe("classifyPublishError", () => {
     expect(result).toEqual({
       kind: "rejected",
       transient: false,
-      summary: "publish X post failed (400): Connected account is not active",
+      summary: "publish X post failed (400): Tool arguments are invalid",
     });
   });
 
@@ -354,6 +405,139 @@ describe("classifyPublishError", () => {
     );
     expect(classifyPublishError(null, "x").summary).toBe(
       "Unexpected error while publishing",
+    );
+  });
+});
+
+describe("a connected account that is gone", () => {
+  const gone = {
+    kind: "connection_gone",
+    transient: false,
+    summary:
+      "X needs reconnecting in Channels. This post goes out after you reconnect.",
+  };
+
+  it.each([
+    [
+      "the production message",
+      new ComposioApiError(
+        400,
+        undefined,
+        "upload X video or GIF failed (400)",
+        null,
+        "No active connection found for toolkit(s) 'twitter' in this session.",
+      ),
+    ],
+    [
+      "a connected account that was not found",
+      new ComposioApiError(
+        404,
+        undefined,
+        "create X post session failed (404)",
+        null,
+        "Connected account ca_123 not found",
+      ),
+    ],
+    [
+      "Composio's error code",
+      new ComposioApiError(
+        400,
+        undefined,
+        "create X post session failed (400)",
+        null,
+        "ConnectedAccountNotFound",
+      ),
+    ],
+    [
+      "a connected account that is not active",
+      new ComposioApiError(
+        400,
+        undefined,
+        "publish X post failed (400)",
+        null,
+        "Connected account is not active",
+      ),
+    ],
+    [
+      "an expired connected account",
+      new ComposioApiError(
+        400,
+        undefined,
+        "create X post session failed (400)",
+        null,
+        "Connected account is not active (status: EXPIRED). Bearer [redacted]",
+      ),
+    ],
+    [
+      "a disabled connected account reported by the tool",
+      new ComposioToolError({
+        message: "X publish failed",
+        providerMessage: "Connected account is disabled",
+      }),
+    ],
+  ])("%s asks for a reconnect", (_name, error) => {
+    const classified = classifyPublishError(error, "x");
+    expect(classified).toEqual(gone);
+    expect(isConnectionGone(error)).toBe(true);
+    expect(shouldRequestReauthorization(error, classified)).toBe(true);
+  });
+
+  it("names the network in the owner's words", () => {
+    expect(
+      classifyPublishError(
+        new ComposioApiError(
+          400,
+          undefined,
+          "publish LinkedIn post failed (400)",
+          null,
+          "No active connection found for toolkit(s) 'linkedin' in this session.",
+        ),
+        "linkedin",
+      ).summary,
+    ).toBe(
+      "LinkedIn needs reconnecting in Channels. This post goes out after you reconnect.",
+    );
+  });
+
+  it.each([
+    [
+      "an unrelated 400",
+      new ComposioApiError(
+        400,
+        undefined,
+        "publish X post failed (400)",
+        null,
+        "Tweet text is too long",
+      ),
+    ],
+    [
+      "a missing media file",
+      new ComposioApiError(
+        400,
+        undefined,
+        "upload X video or GIF failed (400)",
+        null,
+        "Media not found",
+      ),
+    ],
+    [
+      "a provider rejection",
+      new ComposioToolError({
+        message: "X publish failed",
+        providerMessage: "Unprocessable entity",
+        providerStatus: 422,
+      }),
+    ],
+  ])("%s stays a rejection", (_name, error) => {
+    const classified = classifyPublishError(error, "x");
+    expect(classified).toMatchObject({ kind: "rejected", transient: false });
+    expect(isConnectionGone(error)).toBe(false);
+    expect(shouldRequestReauthorization(error, classified)).toBe(false);
+  });
+
+  it("is not read from an error that is not Composio's", () => {
+    expect(isConnectionGone(new Error("No active connection found"))).toBe(
+      false,
     );
   });
 });

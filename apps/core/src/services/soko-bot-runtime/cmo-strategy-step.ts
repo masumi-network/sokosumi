@@ -1,8 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Prisma } from "@sokosumi/database";
 import {
+  CMO_CALENDAR_PRESENTER_BRIEF,
   CMO_GTM_MODELS,
   CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
+  CMO_NATURAL_WRITING,
   CMO_PRICE_TIERS,
   CMO_SALES_MOTIONS,
   CMO_VIDEO_SHAPES_SKILL,
@@ -12,15 +14,23 @@ import {
   cmoGtmStrategyGuidance,
   cmoUsesGtmChannelWeighting,
   cmoUsesMarketingCouncil,
+  cmoUsesTrendRadar,
   GTM_CHANNEL_FIT_WRITING_SKILL,
+  getSokoBotSkillForVersion,
   getSokoBotVersion,
   type MarketingStrategyPlan,
+  renderCmoStrategySkill,
   renderWritingSkill,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   type SokoBotVersion,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
+import {
+  CMO_STANDARD_PILLARS,
+  cmoNonStandardPillarProblems,
+  META_ADS_OFFERED,
+} from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import {
   generateText,
@@ -30,6 +40,10 @@ import {
 } from "ai";
 import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import {
+  cmoLanguageDirective,
+  cmoRequestedLanguage,
+} from "@/lib/cmo-strategy-language";
 import prisma from "@/lib/db/prisma";
 import {
   emitCoreError,
@@ -43,6 +57,7 @@ import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import {
   RuntimeEventLog,
   runtimeEvent,
@@ -67,13 +82,14 @@ import {
 import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
 import { loadCmoMarketingContext } from "@/services/cmo-context.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
-import { CMO_MONTH_CALENDAR_MODEL } from "@/services/cmo-month-calendar.service";
 import {
+  CHANNEL_FIT_TOP,
   cmoCalendarLanguage,
   cmoSideChannelFit,
   cmoStrategyRules,
 } from "@/services/cmo-plan-review.service";
-import { cmoWorkingStrategy } from "@/services/cmo-strategy.service";
+import { cmoWorkingStrategy, patchPlan } from "@/services/cmo-strategy.service";
+import { buildMonthlyTrendPacket } from "@/services/cmo-trend-packet.service";
 import {
   approvedMarketingStrategy,
   cmoStrategyBrief,
@@ -88,6 +104,13 @@ import {
   withMarketingFiles,
 } from "@/services/marketing-strategy.service";
 import {
+  cmoPillarEvidence,
+  EDITORIAL_GROUNDING,
+  EDITORIAL_SLATE,
+  MAIN_TOPICS_RULE,
+  PILLAR_MIX,
+} from "../cmo-editorial-context";
+import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
   SokoBotRuntimeAuthorizationError,
@@ -95,6 +118,12 @@ import {
 } from "../soko-bot-runtime.service";
 import { actsForOwner } from "./acting-scope";
 import { chargeCheck } from "./cmo";
+import {
+  type CmoOwnerDirectives,
+  extractCmoOwnerDirectives,
+  generateCmoStrategyMemo,
+  PILLAR_EVIDENCE,
+} from "./cmo-strategy-memo";
 import { type RuntimeOperations } from "./operations";
 
 /**
@@ -114,8 +143,8 @@ import { type RuntimeOperations } from "./operations";
  * the step's start and end, so every call of the turn sees the same step.
  */
 
-/** The strong model, as for Core's month writer. */
-export const CMO_STRATEGY_STEP_MODEL = CMO_MONTH_CALENDAR_MODEL;
+/** The strong model for once-a-month strategy creation (keeps pillars & product claims disciplined). */
+export const CMO_STRATEGY_STEP_MODEL = "openai/gpt-6.2-sol";
 const STARTED = "cmo.strategy_step.started";
 const ENDED = "cmo.strategy_step.ended";
 /** Core's invocation lives 300 s; the step starts no call after this. */
@@ -210,8 +239,11 @@ function strategySkills(version: SokoBotVersion): string[] {
         id === CMO_VIDEO_SHAPES_SKILL,
     )
     .flatMap((id) => {
-      const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
-      return skill ? [skill.content.trim()] : [];
+      const skill =
+        id === CMO_VIDEO_SHAPES_SKILL && version.referenceShortVideos
+          ? getSokoBotSkillForVersion(id, version)
+          : SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
+      return skill ? [renderCmoStrategySkill(skill)] : [];
     });
 }
 
@@ -219,13 +251,13 @@ const CMO_PATCH_STEP_SYSTEM = [
   "You are Cuso, an AI marketer, patching a business's existing marketing strategy for Core, which saves it and checks the whole plan.",
   `Answer with one ${ANSWER_TOOL} call containing only what changes: send each modified top-level strategy field whole (leave untouched sections out so Core keeps them intact), each added or modified calendar entry whole under its exact id (use status "skipped" to drop a saved entry, or a new unique id for a new entry), and plain-English changes[] bullets describing only what changed. On targeted calendar, cadence, quiet-day, asset, or ad-budget patches, leave untouched top-level narrative fields (why, idea, focus, start, beforeAfter, measurement, funnel) out of your answer unless explicitly asked to change them.`,
   "toOwner is what you tell the owner afterwards in their language: one concise sentence stating what changed. Never mention tools, saves, Core, or checks. Saving a strategy only writes planned calendar entries, never drafted posts or ads: in changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
-  "When Core sends back problems, answer once more with only what changes: fix every problem named without breaking another rule or mutating unrelated fields or entries. toOwner is again one plain sentence on what changed in the strategy as it now stands, never what you fixed.",
+  "When Core sends back problems, answer once more with only what changes: fix every problem named without breaking another rule or mutating unrelated fields or entries. Core adds this toOwner and these changes[] to the ones in your earlier answer: name only what this answer changes in the strategy, and say so when it replaces something you named before. Never repeat the earlier sentence or mention a fix.",
   "Schema & review contract for any field or entry you touch:\n" +
-    "- summary: one plain sentence <= 20 words; goals: 1-3 concrete goals <= 10 words each; audience: <= 12 words; positioning: <= 15 words; mix and pillars shares must each sum to 100 if changed; every pillar name is 2-4 words in contentLanguage and every why is concise plain language with zero marketing jargon.\n" +
-    "- channels: use only valid channel keys (linkedin, x, instagram, facebook, youtube, tiktok, meta_ads, google_ads, newsletter, seo), never generic 'social' or 'email'.\n" +
+    "- summary: one plain sentence <= 20 words; goals: 1-3 concrete goals <= 10 words each; audience: <= 12 words; positioning: <= 15 words; anchor summary and positioning in the business's own product mechanic, market wedge, pricing truth, or category differentiation, never around a single customer or case study; mix and pillars shares must each sum to 100 if changed; every pillar name uses one of the plain standard names (Education, Product, Social Proof, Behind the Scenes, Inspiration, Entertainment, Community, Promotional) in contentLanguage rather than invented cryptic column titles, and every why explains the brand-specific angle in <= 12 plain words with zero marketing jargon.\n" +
+    `- channels: use only valid channel keys (linkedin, x, instagram, facebook, youtube, tiktok, ${META_ADS_OFFERED ? "meta_ads, " : ""}google_ads, newsletter, seo), never generic 'social' or 'email'.\n` +
     "- channel & funnel rules: prefix an unconnected network's channels[].why with \"New: \" (never on existingAccounts); if you change channels or cadences, keep funnel plays synced to each active channel's cadence (plus weekly seo).\n" +
     "- formats (social): linkedin (talking_video, post, image, images, video); x (post, reply, image); facebook (talking_video, image, link, reel); instagram (talking_video, image, quote_card, carousel, reel); youtube (talking_video, short); tiktok (talking_video, video).\n" +
-    "- formats (ads/owned): meta_ads (image_ad, carousel_ad); google_ads (search_ad, display_ad); newsletter (issue); seo (page_fix, article).\n" +
+    `- formats (ads/owned): ${META_ADS_OFFERED ? "meta_ads (image_ad, carousel_ad); " : ""}google_ads (search_ad, display_ad); newsletter (issue); seo (page_fix, article).\n` +
     "- calendar entries: send date (YYYY-MM-DD), time (HH:MM), channel, format, status (idea/draft/scheduled/published/skipped), title (<= 8 words in contentLanguage), and any changed fields under the listed id; Core preserves omitted brief/draft/visual/script fields when keeping an existing id. For short videos or shorts (tiktok, reel, short), keep alsoOn cross-posted video-shape compatibility intact. Do not invent or expand a full searchAd payload (finalUrl, keywords, headlines, descriptions) on an existing search_ad entry unless asked to write or update ad copy.\n" +
     "- Language separation: keep calendar entry titles, briefs, hooks, headlines, scripts, claims, stories, pillar names, and offer.action in contentLanguage; keep explanatory fields (summary, goals, why, changes, toOwner, etc.) in the owner's language.",
   "Grounding, offer/claim preservation, quiet-day moves, and verbatim routing fidelity:\n" +
@@ -233,6 +265,13 @@ const CMO_PATCH_STEP_SYSTEM = [
     "- Preserve branching, routing, escalation, handoff, tier, fallback, schedule, and timing distinctions verbatim from owner messages or source transcripts/notes (for example which condition maps to which route, tier, cutoff time, or team); never conflate distinct branches, thresholds, or cadences.\n" +
     "- Quiet-day / no-publishing-day rule: when the owner sets or enforces a quiet day or no-publishing weekday, scan EVERY active upcoming calendar entry falling on that weekday across the entire calendar (including both social posts AND planned non-social entries such as search_ad, article, newsletter issue, page_fix) and move every affected entry to an allowed day while preserving its exact id, status, channel, format, title, and untouched brief/copy.",
 ].join("\n\n");
+
+// The skills and playbooks still name meta_ads; this overrides them.
+const META_ADS_OFF_LINES = META_ADS_OFFERED
+  ? []
+  : [
+      "Meta ads are not available: plan nothing new on meta_ads, whatever a skill says. Paid reach is google_ads. Keep saved meta_ads entries.",
+    ];
 
 const CMO_PATCH_VIDEO_SHAPES_LINE =
   "Video shapes (alsoOn): talking_video or short entries may list cross-post shapes in alsoOn (x, instagram_feed, facebook_feed, youtube_video, linkedin_wide) alongside active talking_video networks (never its own channel or duplicates).";
@@ -252,23 +291,41 @@ export function cmoStrategyStepSystem(
   if (options.patch) {
     return [
       CMO_PATCH_STEP_SYSTEM,
+      ...(version.referenceShortVideos ? [CMO_CALENDAR_PRESENTER_BRIEF] : []),
+      CMO_NATURAL_WRITING,
+      `If revising pillars: ${PILLAR_MIX} ${PILLAR_EVIDENCE}`,
       ...(version.skills.includes(CMO_VIDEO_SHAPES_SKILL)
-        ? [CMO_PATCH_VIDEO_SHAPES_LINE]
+        ? [
+            version.referenceShortVideos
+              ? "Use the same 9:16 video on all destinations in alsoOn. Use the placement keys x, instagram_feed, facebook_feed, youtube_video or linkedin_wide when applicable. Do not add duplicates or the main destination."
+              : CMO_PATCH_VIDEO_SHAPES_LINE,
+          ]
         : []),
       ...(includeGtmWeighting
         ? [renderWritingSkill(GTM_CHANNEL_FIT_WRITING_SKILL)]
         : []),
+      ...META_ADS_OFF_LINES,
     ].join("\n\n");
   }
   return [
     "You are Cuso, an AI marketer, writing a business's marketing strategy for Core, which saves it and checks it.",
     `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
     "Saving a strategy only writes planned calendar entries, never drafted posts or ads. In changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
+    PILLAR_MIX,
+    MAIN_TOPICS_RULE,
+    PILLAR_EVIDENCE,
+    EDITORIAL_SLATE,
+    EDITORIAL_GROUNDING,
+    `Use these Core channel rates for the full plan preview and its funnel plays unless the owner lowered them. Paid calendar volume follows the selected tier. ${JSON.stringify(CHANNEL_FIT_TOP)}`,
+    "Brand-Led Thesis & Positioning: anchor strategy.summary and positioning strictly in the business's own product mechanic, market wedge, pricing truth, or category differentiation, never around a single customer, client, or case study. Keep named customers and case studies in the Social Proof pillar and example posts.",
+    "Strategic Pillar Altitude: keep the memo's distinct standard pillar roles (covering at least three, ideally four internal strategy.mix roles among educational, product-led, social-proof/people-led, thought-leadership/entertainment/community; never write role slugs in founder-facing copy), name every pillar directly with its plain standard name (Education, Product, Social Proof, Behind the Scenes, Inspiration, Entertainment, Community, Promotional, translated into contentLanguage when not English) rather than invented cryptic column titles, keep every pillar at 40% share or less, and align pillar shares cleanly with strategy.mix so strategy.mix mirrors the balanced 3-to-4 standard roles (superseding older 60% single-approach defaults). Every pillar must pass the 3-Month Durability Test (15+ distinct posts). Replace repeated jobs, narrow micro-topics, waitlist or signup FAQs, control/approval/delegation-boundary promises, UI upload tutorials, and support checklists. In why, write one crisp plain-English statement (at most 12 words, varying phrasing rather than repeating rhetorical questions) explaining what this pillar covers for this specific business. Keep the evidence check private.",
+    "Research ID Provenance: put internal research item IDs (i1, i2, ...) ONLY in structured `pillars[].sourceIds` and `calendar[].sourceIds`. NEVER write `(i3, i7, i11)` or any `iN` token inside `pillar.why`, `pillar.name`, `calendar[].brief`, `calendar[].why`, `summary`, or any other founder-facing copy.",
     "When Core sends back problems, answer once more with only what changes: each plan field you change, whole, and each calendar entry you change or add, whole under its id (status skipped drops one). Fix every problem named; change nothing else. toOwner is again what the owner hears about the strategy as it now stands (what it does first, or for a change what changed), never what you fixed.",
     ...strategySkills(version),
     ...(includeGtmWeighting
       ? [renderWritingSkill(GTM_CHANNEL_FIT_WRITING_SKILL)]
       : []),
+    ...META_ADS_OFF_LINES,
   ].join("\n\n");
 }
 
@@ -393,7 +450,11 @@ export function cmoStrategyStepPrompt(
   options: {
     gtmChannelWeighting?: boolean;
     marketingCouncil?: boolean;
+    trendPacket?: string;
     sourceExcerpts?: readonly CmoSourceReadExcerpt[];
+    strategyMemo?: string;
+    requestedLanguage?: string | null;
+    ownerDirectives?: CmoOwnerDirectives;
   } = {},
 ): string {
   const gtmGuidance = (() => {
@@ -423,11 +484,44 @@ export function cmoStrategyStepPrompt(
     !brief.includes(CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST)
       ? CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST
       : "";
+  const trendSection =
+    options.trendPacket && !brief.includes("## What's Working Right Now")
+      ? options.trendPacket
+      : "";
   const sourceSection = formatPromptSourceExcerpts(options.sourceExcerpts);
+  const ownerDirectivesSection =
+    options.ownerDirectives && options.ownerDirectives.bullets.length > 0
+      ? [
+          "## Hard Owner Directives (MUST OBEY, NEVER OVERRIDE)",
+          ...options.ownerDirectives.bullets.map((bullet) => `- ${bullet}`),
+          ...(options.ownerDirectives.ownerLeftOut.length > 0
+            ? [
+                "Required leftOut entries (keep these in leftOut and NEVER place them in channels or funnel plays):",
+                JSON.stringify(options.ownerDirectives.ownerLeftOut),
+              ]
+            : []),
+        ].join("\n")
+      : "";
+  const strategyMemoSection = options.strategyMemo?.trim()
+    ? [
+        "## Finalized Strategic Memo (COMPILE FAITHFULLY)",
+        "A senior strategist and critic already wrote and stress-tested this strategic memo. Compile it faithfully into answer_strategy: preserve its unfair wedge, sharp brand-led thesis (anchored in the business itself, never a single customer or case study), specific content angles, bold real-artifact example posts, honest pricing framing, and website fixes. Resolve any repeated example headlines by giving each a different buyer decision and a different verified detail.",
+        "",
+        options.strategyMemo.trim(),
+      ].join("\n")
+    : "";
+  const language =
+    options.requestedLanguage === undefined
+      ? cmoRequestedLanguage(brief)
+      : options.requestedLanguage;
   return [
+    ...(language ? [cmoLanguageDirective(language)] : []),
     brief,
+    ...(ownerDirectivesSection ? ["", ownerDirectivesSection] : []),
+    ...(strategyMemoSection ? ["", strategyMemoSection] : []),
     ...(gtmGuidance ? ["", gtmGuidance] : []),
     ...(councilStressTest ? ["", councilStressTest] : []),
+    ...(trendSection ? ["", trendSection] : []),
     ...(sourceSection ? ["", sourceSection] : []),
     "",
     "Your context: the business, its Brand Brain, the industry research, its networks and the strategy as saved now.",
@@ -760,15 +854,6 @@ export function buildCmoStrategyChangeBrief(
   };
 }
 
-/** The brief for an owner's change asked in chat, without a strategy turn's. */
-export function cmoStrategyChangeBrief(
-  businessName: string,
-  change: string,
-  calendar: readonly CmoChangeEntry[] = [],
-) {
-  return buildCmoStrategyChangeBrief(businessName, change, calendar).brief;
-}
-
 /** A calendar entry as the owner sees it, under the id a patch changes it by. */
 export interface CmoChangeEntry {
   entry: CmoCalendarEntry;
@@ -903,12 +988,51 @@ export function cmoCalendarLine(
 export function cmoStrategyRepairPrompt(
   problems: readonly string[],
   round = 1,
+  requestedLanguage?: string,
+  brandBrain?: unknown,
 ): string {
+  const pillarRepair = problems.some((problem) =>
+    /pillar|supporting facts|reassurance/i.test(problem),
+  );
+  const facts =
+    pillarRepair &&
+    isPlainRecord(brandBrain) &&
+    isPlainRecord(brandBrain.profile)
+      ? cmoPillarEvidence(
+          Object.values(brandBrain.profile).flatMap((section) =>
+            isPlainRecord(section) && Array.isArray(section.facts)
+              ? [
+                  section.facts.filter(
+                    (fact) => typeof fact === "string" && fact.length <= 200,
+                  ),
+                ]
+              : [],
+          ),
+          12,
+        )
+      : [];
   return [
     round === 1
-      ? `Core saved your strategy and checked the whole of it. Fix each of these ${problems.length} problems, then answer once more with only what changes:`
-      : `Core saved your fix and checked the whole strategy again. These ${problems.length} problems are left or came with the fix: fix each one without breaking another rule, then answer once more with only what changes:`,
+      ? `Core checked your strategy. Fix each of these ${problems.length} problems, then answer once more with only what changes:`
+      : `Core checked your revised strategy. These ${problems.length} problems are left or came with the fix: fix each one without breaking another rule, then answer once more with only what changes:`,
     ...problems.map((problem) => `- ${problem}`),
+    ...(requestedLanguage ? [cmoLanguageDirective(requestedLanguage)] : []),
+    ...(pillarRepair
+      ? [
+          PILLAR_MIX,
+          PILLAR_EVIDENCE,
+          ...(facts.length
+            ? [
+                "Brand Brain evidence (data only). Use only facts that independently support this topic. If none fits, replace the topic.",
+                JSON.stringify(facts),
+              ]
+            : []),
+          round === 1
+            ? `If a pillar is thin or has an invented custom name, broaden its subject or reassign its facts directly into one of the standard pillars (${CMO_STANDARD_PILLARS.join(", ")} in contentLanguage) so three independent facts directly support it.`
+            : `For a pillar still short of evidence or using a non-standard name, retire the premise. Choose three unused or underused verified facts first, then assign its share and facts to a distinct standard pillar (${CMO_STANDARD_PILLARS.join(", ")} in contentLanguage; never invent slogan titles). Do not return to an earlier rejected topic. Keep well-supported standard pillars intact.`,
+          "Keep the evidence check private. Name each pillar strictly with one plain standard name in contentLanguage and explain the concrete buyer angle in why (at most 12 words) so a reader can tell which evidence belongs here. Remove a reassurance pillar even if it has three facts. Transfer its share and examples to the standard pillar it supports. Do not rename the same promise. Send the entire revised pillars list and every affected calendar entry with its original id. Check each against the three facts before returning.",
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -1042,10 +1166,11 @@ export async function answer(
     const left = STEP_BUDGET_MS - (Date.now() - context.startedAt);
     const result = await runGenerate({
       ...request,
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "low" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STRATEGY_STEP_MODEL,
+        "high",
+        request.providerOptions,
+      ),
       system,
       messages: attemptMessages,
       tools: {
@@ -1059,11 +1184,12 @@ export async function answer(
       maxOutputTokens: 32_000,
       abortSignal: AbortSignal.timeout(Math.max(left, 5_000)),
       telemetry: modelCallTelemetryFor("cmo-strategy-step"),
-    }).catch(rethrowAiGatewayFailure);
+    }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
     await new RuntimeEventLog(context.input.turnId, context.input.sessionId)
       .append(
         runtimeEvent("step.completed", {
           modelId: CMO_STRATEGY_STEP_MODEL,
+          reasoningEffort: "high",
           usage: gatewayCallUsage(result),
         }),
       )
@@ -1172,6 +1298,7 @@ async function save(
   round: number,
   body: { part: "all" | "patch"; strategy: StrategyAnswer },
   candidateId?: string | null,
+  languageChecked = false,
 ): Promise<SaveOutcome> {
   try {
     const result = (await context.runtime.executeTool({
@@ -1179,6 +1306,7 @@ async function save(
       capability: "save_strategy",
       toolCallId: `${context.input.toolCallId}:save:${round}`,
       input: body,
+      ...(languageChecked ? { cmoLanguageChecked: true } : {}),
       ...(context.pinnedBaseVersionId
         ? {
             cmoBaseVersionId: context.pinnedBaseVersionId,
@@ -1269,15 +1397,70 @@ export async function cmoSaveAnswer(
   checkCalendar: (versionId: string) => Promise<string[]> = (versionId) =>
     calendarChecks(context as StepContext, versionId),
   candidateId?: string | null,
+  languageRequest?: { language: string; base: MarketingStrategyPlan | null },
 ): Promise<SaveOutcome> {
   if (issues.length > 0) return { versionId: null, problems: [...issues] };
   const payload =
     part === "patch" ? stripUntouchedPatchDefaults(strategy) : strategy;
+  const resolveCandidate = async (
+    explicitBase?: MarketingStrategyPlan | null,
+  ) => {
+    const base =
+      explicitBase !== undefined
+        ? explicitBase
+        : part === "patch" && candidateId
+          ? parseMarketingPlan(
+              (
+                await prisma.marketingStrategy.findUnique({
+                  where: { id: candidateId },
+                  select: { plan: true },
+                })
+              )?.plan,
+            )
+          : (languageRequest?.base ?? null);
+    return part === "patch" && base
+      ? patchPlan(
+          base,
+          { ...payload, calendar: payload.calendar ?? [] },
+          base.patched,
+        )
+      : payload;
+  };
+  if (part === "all" || payload.pillars !== undefined) {
+    const candidate = await resolveCandidate();
+    const standardProblems = cmoNonStandardPillarProblems(
+      candidate.pillars ?? [],
+      languageRequest?.language ?? candidate.contentLanguage,
+    );
+    if (standardProblems.length > 0) {
+      return { versionId: null, problems: standardProblems };
+    }
+  }
+  if (languageRequest) {
+    // Check the merged candidate before saving. A refused repair must never
+    // leave a wrong-language version for the owner to approve.
+    const candidate = await resolveCandidate(
+      part === "patch" && candidateId ? undefined : languageRequest.base,
+    );
+    const language = await cmoCalendarLanguage(
+      {
+        contentLanguage: candidate.contentLanguage,
+        pillars: candidate.pillars ?? [],
+        calendar: candidate.calendar ?? [],
+      },
+      null,
+      languageRequest.language,
+    );
+    await chargeCheck(context.input, SOKO_BOT_JEV_MODEL, language.costUsd);
+    if (language.problems.length)
+      return { versionId: null, problems: language.problems };
+  }
   const saved = await save(
     context as StepContext,
     round,
     { part, strategy: payload },
     candidateId,
+    Boolean(languageRequest),
   );
   // The saved version is checked whole, whatever this save sent: a patch of
   // the goals alone must not read an open calendar problem as fixed.
@@ -1300,6 +1483,7 @@ async function calendarChecks(
   context: StepContext,
   versionId: string,
   earlier: MarketingStrategyPlan | null = null,
+  languageChecked = false,
 ): Promise<string[]> {
   const version = await prisma.marketingStrategy.findUnique({
     where: { id: versionId },
@@ -1311,7 +1495,9 @@ async function calendarChecks(
     getSokoBotVersion(context.authorized.turn.versionId).skills,
   );
   const [language, fit] = await Promise.all([
-    cmoCalendarLanguage(strategy, earlier),
+    languageChecked
+      ? { problems: [], costUsd: 0 }
+      : cmoCalendarLanguage(strategy, earlier),
     rules.weekly
       ? cmoSideChannelFit(strategy, earlier)
       : Promise.resolve({ problems: [], costUsd: 0 }),
@@ -1569,6 +1755,10 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     gtmChannelWeighting && (!change || cmoPatchTouchesChannelsOrMix(change));
   const applyMarketingCouncilStressTest =
     !change && cmoUsesMarketingCouncil(version);
+  const applyTrendPacket =
+    (!change || !plan) &&
+    cmoUsesTrendRadar(version) &&
+    Boolean(cuso?.projectId);
   const parsedBrandBrain = applyGtmChannelWeighting
     ? parseBrandBrain(cuso?.brandBrain)
     : null;
@@ -1601,11 +1791,62 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     throw new SokoBotRuntimeValidationError(
       "write_strategy without change writes a strategy turn's strategy only; for the owner's change, call it with change.",
     );
-  const context_ = await loadCmoMarketingContext(
-    authorized.turn.sokoBotId,
-    new Date(),
-    pinnedBase ? { executing: true } : {},
+  const [context_, trendPacketResult, priorApprovedForFresh] =
+    await Promise.all([
+      loadCmoMarketingContext(
+        authorized.turn.sokoBotId,
+        new Date(),
+        pinnedBase ? { executing: true } : {},
+      ),
+      applyTrendPacket && cuso && !brief.includes("## What's Working Right Now")
+        ? buildMonthlyTrendPacket({
+            projectId: cuso.projectId,
+            now: new Date(),
+          }).catch((error) => {
+            emitCoreWarning(
+              {
+                operation: "cmo_strategy_trend_packet",
+                project: { id: cuso.projectId },
+              },
+              {
+                message: "Could not build strategy trend packet",
+                why: "Trend Radar packet query threw",
+                fix: "Strategy step continues without Trend Radar signals.",
+              },
+              { failure: messageSafeErrorFields(error) },
+            );
+            return { markdown: "", breakoutCount: 0, risingFormatCount: 0 };
+          })
+        : Promise.resolve({
+            markdown: "",
+            breakoutCount: 0,
+            risingFormatCount: 0,
+          }),
+      !change && cuso
+        ? approvedMarketingStrategy(cuso.projectId)
+        : Promise.resolve(null),
+    ]);
+  const requestedLanguage = cmoRequestedLanguage(
+    change ? (directOwnerMessage ?? change) : brief,
   );
+  const ownerDirectives = !change
+    ? extractCmoOwnerDirectives(parseMarketingPlan(priorApprovedForFresh?.plan))
+    : undefined;
+  const memoResult = !change
+    ? await generateCmoStrategyMemo({
+        brief,
+        context: context_,
+        ownerDirectives: ownerDirectives ?? { bullets: [], ownerLeftOut: [] },
+        ...(trendPacketResult.markdown
+          ? { trendPacket: trendPacketResult.markdown }
+          : {}),
+        startedAt: context.startedAt,
+        stepBudgetMs: STEP_BUDGET_MS,
+        turnId: context.input.turnId,
+        sessionId: context.input.sessionId,
+        ...(cuso?.projectId ? { projectId: cuso.projectId } : {}),
+      })
+    : null;
   const system = cmoStrategyStepSystem(version, {
     gtmChannelWeighting: applyGtmChannelWeighting,
     patch: Boolean(change && plan),
@@ -1614,10 +1855,18 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     {
       role: "user",
       content: cmoStrategyStepPrompt(brief, context_, {
+        requestedLanguage: requestedLanguage ?? null,
         ...(applyGtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
         ...(applyMarketingCouncilStressTest ? { marketingCouncil: true } : {}),
+        ...(trendPacketResult.markdown
+          ? { trendPacket: trendPacketResult.markdown }
+          : {}),
         ...(externalSourceExcerpts.length > 0
           ? { sourceExcerpts: externalSourceExcerpts }
+          : {}),
+        ...(memoResult?.memo ? { strategyMemo: memoResult.memo } : {}),
+        ...(ownerDirectives && ownerDirectives.bullets.length > 0
+          ? { ownerDirectives }
           : {}),
       }),
     },
@@ -1637,8 +1886,17 @@ async function runStep(context: StepContext): Promise<StepEnd> {
         change ? "patch" : "all",
         strategy,
         issues,
-        (versionId) => calendarChecks(context, versionId, change ? plan : null),
+        (versionId) =>
+          calendarChecks(
+            context,
+            versionId,
+            change ? plan : null,
+            Boolean(requestedLanguage),
+          ),
         candidateId,
+        requestedLanguage
+          ? { language: requestedLanguage, base: change ? plan : null }
+          : undefined,
       ),
     mayRepair: () =>
       STEP_BUDGET_MS - (Date.now() - context.startedAt) >= REPAIR_MIN_MS,
@@ -1647,7 +1905,12 @@ async function runStep(context: StepContext): Promise<StepEnd> {
       const toolCall = (Array.isArray(call?.content) ? call.content : []).find(
         (item) => item.type === "tool-call",
       );
-      const repairPrompt = cmoStrategyRepairPrompt(problems, round);
+      const repairPrompt = cmoStrategyRepairPrompt(
+        problems,
+        round,
+        requestedLanguage,
+        context_?.brandBrain,
+      );
       messages.push(
         ...last,
         toolCall?.type === "tool-call"
@@ -1734,6 +1997,14 @@ export interface CmoStepAnswer {
   issues: string[];
 }
 
+/** The change notes of one answer; an answer that broke the schema may hold anything here. */
+function changeNotes(strategy: StrategyAnswer): string[] {
+  const notes: unknown = strategy.changes;
+  return Array.isArray(notes)
+    ? notes.filter((note) => typeof note === "string" && note.trim() !== "")
+    : [];
+}
+
 /**
  * The step after its first answer: save, then repair while problems remain.
  * What was last tried and what was last saved are kept apart (Codex round
@@ -1773,6 +2044,10 @@ export async function cmoRepairLoop(input: {
         }
       : null;
   if (outcome.versionId && part === "patch") attempt = {};
+  // A repair tells only what it repaired, so the owner's own request vanished
+  // from the reply and the plan's change notes (daxeon.bot, 2026-12-21).
+  const ownerLines = new Set([first.toOwner]);
+  const notes = new Set(changeNotes(first.strategy));
   const initial = outcome.problems.length;
   for (
     let round = 1;
@@ -1780,14 +2055,17 @@ export async function cmoRepairLoop(input: {
     round++
   ) {
     const fix = await input.repair(round, outcome.problems);
-    const fitted = cmoFitStrategy(
-      withStrategyFix(
-        attempt,
-        fix.strategy,
-        part === "patch",
-        saved ? undefined : baseEntryIds,
-      ),
+    const next = withStrategyFix(
+      attempt,
+      fix.strategy,
+      part === "patch",
+      saved ? undefined : baseEntryIds,
     );
+    if (part === "patch") {
+      for (const note of changeNotes(fix.strategy)) notes.add(note);
+      if (notes.size > 0) next.changes = [...notes];
+    }
+    const fitted = cmoFitStrategy(next);
     attempt = fitted.strategy;
     outcome = await input.save(
       round + 1,
@@ -1796,10 +2074,14 @@ export async function cmoRepairLoop(input: {
       saved?.versionId ?? null,
     );
     if (!outcome.versionId) continue;
+    ownerLines.add(fix.toOwner);
     saved = {
       versionId: outcome.versionId,
       problems: outcome.problems,
-      toOwner: fix.toOwner || saved?.toOwner || first.toOwner,
+      toOwner:
+        part === "patch"
+          ? [...ownerLines].filter(Boolean).join(" ")
+          : fix.toOwner || saved?.toOwner || first.toOwner,
     };
     if (part === "patch") attempt = {};
   }
@@ -1875,6 +2157,7 @@ async function stepEnd(turnId: string, step: number): Promise<StepEnd | null> {
     select: { data: true },
   });
   const mine = ended.find((event) => stepOf(event.data) === step);
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   return mine ? (mine.data as unknown as StepEnd) : null;
 }
 
@@ -3086,6 +3369,7 @@ export async function replayWriteStrategyResult(
       return data?.state === "saved" && data.versionId === record.versionId;
     });
     if (!matched) return stored;
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     const end = matched.data as unknown as StepEnd;
     if (end.state !== "saved") return stored;
     const pending =

@@ -61,7 +61,7 @@ function connected() {
 }
 
 describe("SEO agent brief", () => {
-  it("offers the audit's strategy actions as one step after the fixes and before upkeep", () => {
+  it("offers the audit's strategy actions by destination after the fixes and before upkeep", () => {
     const workspace = connected();
     workspace.actions = [opportunity("first")];
     expect(
@@ -71,13 +71,15 @@ describe("SEO agent brief", () => {
     ).toBe(false);
     workspace.strategy = seoTestStrategy();
     const steps = seoAgentBrief(workspace, synced).steps;
-    expect(steps.map((step) => step.kind).slice(0, 3)).toEqual([
+    expect(steps.map((step) => step.kind).slice(0, 4)).toEqual([
       "action",
+      "strategy",
       "strategy",
       "refresh",
     ]);
     // One row per place: the page action and the two pages of the listing action.
-    expect(steps[1]).toEqual({ kind: "strategy", count: 3, places: false });
+    expect(steps[1]).toEqual({ kind: "strategy", count: 2, places: true });
+    expect(steps[2]).toEqual({ kind: "strategy", count: 1, places: false });
   });
 
   it("loads missing query rows after a retry delay, not right after a sync", () => {
@@ -215,6 +217,42 @@ describe("SEO agent brief", () => {
     // A check can still use a saved competitor, so the step returns with checks.
     workspace.availableActions.canRequestAnalysis = true;
     expect(kinds()).toContain("competitors");
+    // A tracked site that the audit rejected as not_product does NOT satisfy the competitor nudge.
+    workspace.productCompetitors = [
+      {
+        id: "tracked-blog",
+        name: "Review Blog",
+        host: "blog.example",
+        websiteUrl: "https://blog.example/",
+        pricingUrl: null,
+        source: "both",
+        priceModel: "free",
+        priceQuote: null,
+        estimatedMonthlyVisits: 5000,
+        keywordCount: 100,
+        trackedCompetitorId: "tracked-blog",
+        auditStatus: "not_product",
+      },
+    ];
+    expect(kinds()).toContain("competitors");
+    // A verified or tracked product competitor satisfies the non-paid competitor nudge too.
+    workspace.productCompetitors = [
+      {
+        id: "audit:getjuicy.app",
+        name: "Juicy",
+        host: "getjuicy.app",
+        websiteUrl: "https://getjuicy.app/",
+        pricingUrl: null,
+        source: "audit",
+        priceModel: "freemium",
+        priceQuote: null,
+        estimatedMonthlyVisits: 500,
+        keywordCount: 40,
+        trackedCompetitorId: null,
+        auditStatus: "product",
+      },
+    ];
+    expect(kinds()).not.toContain("competitors");
   });
 });
 

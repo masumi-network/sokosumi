@@ -69,7 +69,7 @@ vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => useSessionMock(),
 }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => false,
   useIsMobileMedia: () => false,
   MOBILE_BREAKPOINT: 768,
@@ -267,6 +267,7 @@ function renderRecents(
     onOpenDeleteDialog: vi.fn(),
     onRenameFile: vi.fn().mockResolvedValue(undefined),
     onOpenCopyDialog: vi.fn(),
+    onClearSearch: vi.fn(),
     onUpload: vi.fn(),
     uploading: false,
     onOpenWorkspace: vi.fn(),

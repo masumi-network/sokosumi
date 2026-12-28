@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cmoPlans } from "../../test-fixtures/cmo";
 import { strategy } from "../../test-fixtures/onboarding";
 import { CheckoutStep } from "./checkout-step";
+import { ONBOARDING_CUSO_SIZE } from "./cuso-scene";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 
@@ -109,6 +110,8 @@ describe("CheckoutStep", () => {
     await render();
     expect(button("Monthly").getAttribute("aria-pressed")).toBe("true");
     expect(button("Start Growth for $500 a month")).toBeTruthy();
+    expect(text()).toContain("manual drafts on any network");
+    expect(text()).toContain("Nothing posts until you connect an account.");
     await press("Yearly");
     expect(button("Yearly").getAttribute("aria-pressed")).toBe("true");
     expect(button("Start Growth for $5,000 a year")).toBeTruthy();
@@ -134,9 +137,9 @@ describe("CheckoutStep", () => {
 
   it("says what each plan posts as the landing page does, without unbuilt team review claims", async () => {
     await render();
-    expect(cards()[0]).toContain("About 360 posts a month on six networks");
-    expect(cards()[1]).toContain("About 530 posts a month on six networks");
-    expect(cards()[2]).toContain("About 900 posts a month on six networks");
+    expect(cards()[0]).toContain("About 220 posts a month on six networks");
+    expect(cards()[1]).toContain("About 320 posts a month on six networks");
+    expect(cards()[2]).toContain("About 530 posts a month on six networks");
     expect(text()).not.toContain("Our team checks every post");
   });
 
@@ -171,7 +174,7 @@ describe("CheckoutStep", () => {
   });
 
   it("says how many posts each plan makes a month, and marks the smallest that makes all of it", async () => {
-    // Six X posts a day for a week: Starter makes three a day, Growth four, Scale six.
+    // Six X posts a day for a week: Starter makes two a day, Growth three, Scale all 42.
     const week: Strategy = {
       ...strategy,
       channels: [{ channel: "x", cadence: "6 a day", role: "main" }],
@@ -187,8 +190,8 @@ describe("CheckoutStep", () => {
       ).flat(),
     };
     await render({ plan: week });
-    expect(cards()[0]).toContain("About 20 posts a month");
-    expect(cards()[1]).toContain("About 30 posts a month");
+    expect(cards()[0]).toContain("About 14 posts a month");
+    expect(cards()[1]).toContain("About 20 posts a month");
     expect(cards()[2]).toContain("All 42 posts a month");
     expect(cards()[2]).toContain("Makes all of it");
     expect(cards()[1]).not.toContain("Makes all of it");
@@ -202,16 +205,16 @@ describe("CheckoutStep", () => {
       plan: {
         ...strategy,
         channels: [
-          { channel: "x", cadence: "6 a day", role: "main" },
-          { channel: "linkedin", cadence: "1 a day", role: "main" },
+          { channel: "x", cadence: "4 a day", role: "main" },
+          { channel: "linkedin", cadence: "4 a week", role: "main" },
         ],
         calendar: strategy.calendar.slice(0, 3),
         monthWriter: { state: "examples", attempts: 0 },
       },
     });
-    expect(cards()[0]).toContain("At least 104 posts a month");
-    expect(cards()[1]).toContain("At least 140 posts a month");
-    expect(cards()[2]).toContain("At least 196 posts a month");
+    expect(cards()[0]).toContain("At least 68 posts a month");
+    expect(cards()[1]).toContain("At least 100 posts a month");
+    expect(cards()[2]).toContain("At least 128 posts a month");
     expect(text()).not.toContain("About ");
     // The plan's networks, not the examples' networks.
     expect(
@@ -259,8 +262,9 @@ describe("CheckoutStep", () => {
 
   it("shows the yearly saving and the yearly price per month", async () => {
     await render();
-    expect(container.querySelector(".ob-save")?.textContent).toBe(
-      "2 months free",
+    expect(button("Yearly").textContent).toBe("Yearly");
+    expect(container.querySelector(".ob-billing")?.textContent).toContain(
+      "2 months free with yearly billing",
     );
     await press("Yearly");
     expect(button("Yearly").getAttribute("aria-pressed")).toBe("true");
@@ -348,18 +352,24 @@ describe("CheckoutStep", () => {
 
   it("includes the /pricing feature bullets inside each plan card", async () => {
     await render();
-    expect(cards()[0]).toContain("Google Search Ads setup and weekly tuning");
-    expect(cards()[0]).toContain(
-      "Weekly SEO, GEO & AEO audits and Monday check-ins",
-    );
+    expect(cards()[0]).toContain("1 commercial video / week");
+    expect(cards()[0]).toContain("10 short videos / week");
     expect(cards()[1]).toContain("Everything in Starter");
-    expect(cards()[1]).toContain(
-      "Full approval control: edit, pause, or undo any post",
-    );
+    expect(cards()[1]).toContain("2 commercial videos / week");
     expect(cards()[2]).toContain("Everything in Growth");
     expect(cards()[2]).toContain(
       "Direct onboarding call with the founding team",
     );
+  });
+
+  it("shows Alexa-In-The-Loop on every plan, as the pricing page does", async () => {
+    await render();
+    for (const card of cards()) {
+      expect(card).toContain("Alexa-In-The-Loop");
+      expect(card).toContain(
+        "Our CMO reviews every post before it goes live. Free for now.",
+      );
+    }
   });
 
   it("omits the per-piece credits breakdown footnote", async () => {
@@ -441,6 +451,25 @@ describe("CheckoutStep", () => {
     expect(text()).not.toContain("(testers)");
   });
 
+  it("keeps the selected price fixed while opening checkout and unlocks after refusal", async () => {
+    const pending = Promise.withResolvers<{ url: null; error: string }>();
+    await render({ onCheckout: () => pending.promise, vipFreeMonth: true });
+    await press("Yearly");
+    await press("Scale");
+    const selection = () =>
+      container.querySelector(".ob-selection")?.textContent;
+    expect(selection()).toContain("Scale");
+    expect(selection()).toContain("$10,000 a year");
+    act(() => button("Start Scale").click());
+    expect(button("Monthly").disabled).toBe(true);
+    expect(button("Starter").disabled).toBe(true);
+    expect(button("Opening checkout").disabled).toBe(true);
+    await act(async () => pending.resolve({ url: null, error: "Try again." }));
+    expect(button("Monthly").disabled).toBe(false);
+    expect(button("Starter").disabled).toBe(false);
+    expect(selection()).toContain("Scale");
+  });
+
   it("says why the checkout did not open and stays on the plans", async () => {
     await render({
       onCheckout: async () => ({
@@ -449,9 +478,10 @@ describe("CheckoutStep", () => {
       }),
     });
     await press("Start Growth");
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "This Cuso already has a CMO subscription",
-    );
+    // On the button that was pressed, so a phone's sticky bar keeps it on screen.
+    expect(
+      container.querySelector('.ob-start [role="alert"]')?.textContent,
+    ).toBe("This Cuso already has a CMO subscription");
     expect(assign).not.toHaveBeenCalled();
     expect(cards()).toHaveLength(3);
   });
@@ -464,15 +494,14 @@ describe("CheckoutStep", () => {
     expect(text()).not.toContain("Start ");
   });
 
-  it("leads with a full-size 176px Cuso avatar matching Strategy/Branding, groups price and deliverables inside cards, and places the Start CTA ahead of legal notice", async () => {
+  it("leads with Cuso at the size of every hiring screen, groups price and deliverables inside cards, and places the Start CTA ahead of legal notice", async () => {
     await render();
-    // Same 176px avatar size as Strategy and Branding steps.
     const avatar = container.querySelector<HTMLElement>(
       ".ob-lead .ob-subscribe-cuso",
     );
     expect(avatar).toBeTruthy();
-    expect(avatar?.style.width).toBe("176px");
-    expect(avatar?.style.height).toBe("176px");
+    expect(avatar?.style.width).toBe(`${ONBOARDING_CUSO_SIZE}px`);
+    expect(avatar?.style.height).toBe(`${ONBOARDING_CUSO_SIZE}px`);
     expect(container.querySelector(".ob-lead .ob-scene")).toBeNull();
 
     // Each card groups billing and dollar saving in the price block, separate from deliverables.

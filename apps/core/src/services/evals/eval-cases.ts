@@ -1,16 +1,20 @@
 import {
   CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
   CMO_MARKETING_COUNCIL_CASE_ID,
+  CMO_META_ADS_PLAN_CASE_ID,
   CMO_SCENARIOS,
   CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
   SEO_SCENARIOS,
   SOKO_BOT_SCENARIOS,
 } from "@sokosumi/soko-bot";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import type { LabScenario } from "@/services/soko-bot-lab-scenario.service";
 import { CHAT_IDENTITY_SCENARIO } from "./eval-chat-identity";
 import {
   CMO_COMMENT_SCENARIO,
+  CMO_EMAIL_SCENARIOS,
   CMO_EVAL_CASES,
+  CMO_RECOVERY_EMAIL_SCENARIOS,
   type CmoChatSetup,
   type CmoEvalCase,
 } from "./eval-cmo-cases";
@@ -27,6 +31,7 @@ import { isCmoSeoReportCase } from "./eval-cmo-seo-report";
 import { isCmoTrendCase } from "./eval-cmo-trends";
 import { CMO_CORRECTION_CASE_ID } from "./eval-cmo-variety";
 import { CONTEXT_ON_DEMAND_SCENARIOS } from "./eval-context-on-demand";
+import { DREAM_SCENARIOS } from "./eval-dream";
 import { MEETING_PREP_SCENARIO } from "./eval-meeting-prep";
 import {
   MOVE_TO_TASK_SCHEDULE_SCENARIO,
@@ -52,7 +57,7 @@ interface EvalCaseCommon {
   /** What we want to see, in one line. */
   intent: string;
   /** What this environment must have; without it the case is skipped. */
-  requires?: "mailbox";
+  requires?: "mailbox" | "meta-ads";
 }
 
 export type EvalCase =
@@ -99,6 +104,7 @@ const SOKO_BOT_AREAS: Record<string, string> = {
   "standup-with-inbox": "Rhythms",
   "chat-catch-up": "Chat",
   "chat-post": "Chat",
+  "edited-short": "Social",
   "talking-video": "Social",
   "files-review": "Drive",
   "file-write": "Drive",
@@ -113,6 +119,9 @@ const SOKO_BOT_AREAS: Record<string, string> = {
   "x-dm-urgent": "Mail and calendar",
   "x-dm-bulk": "Mail and calendar",
   "x-dm-ask": "Mail and calendar",
+  "slack-mark-all-read": "Mail and calendar",
+  "slack-urgent": "Mail and calendar",
+  "slack-ask": "Mail and calendar",
   "autonomous-meeting-prep": "Rhythms",
   "expensive-work-asks-first": "Hiring",
   "weekly-wrap": "Rhythms",
@@ -186,6 +195,10 @@ function scenarioCase(
     scenario,
     ...(prepare ? { prepare } : {}),
     ...(NEEDS_MAILBOX.has(scenario.id) ? { requires: "mailbox" as const } : {}),
+    // Core refuses the pieces this case asks Cuso to save while Meta is off.
+    ...(scenario.id === CMO_META_ADS_PLAN_CASE_ID && !META_ADS_OFFERED
+      ? { requires: "meta-ads" as const }
+      : {}),
   };
 }
 
@@ -240,6 +253,11 @@ export const EVAL_CASES: readonly EvalCase[] = [
     kind: "standup",
     setup: "week",
   },
+  ...DREAM_SCENARIOS.map((scenario) =>
+    scenario.cusoRhythm
+      ? scenarioCase(scenario, "cmo", "Memory")
+      : scenarioCase(scenario, "soko-bot", "Memory"),
+  ),
   ...CMO_EVAL_CASES,
   ...CMO_SCENARIOS.map((scenario) =>
     isCompetitorEvalCase(scenario.id)
@@ -283,21 +301,41 @@ export const EVAL_CASES: readonly EvalCase[] = [
                         scenario.id === CMO_MARKETING_COUNCIL_CASE_ID ||
                         scenario.id === CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID
                       ? "cmo-plan"
-                      : scenario.id === CMO_ADS_CASE_ID
+                      : scenario.id === CMO_ADS_CASE_ID ||
+                          scenario.id === CMO_META_ADS_PLAN_CASE_ID
                         ? "cmo-plan-ads"
                         : scenario.id === "cmo-seo-skipped-idea"
                           ? "cmo-seo-skipped"
                           : scenario.id === "cmo-weekly-review-last-week" ||
-                              scenario.id === "cmo-daily-run-watch"
+                              scenario.id === "cmo-daily-run-watch" ||
+                              scenario.id ===
+                                "cmo-owner-cancels-unsent-posts" ||
+                              scenario.id ===
+                                "cmo-member-cancels-unsent-posts" ||
+                              scenario.id === "cmo-owner-clears-calendar"
                             ? "cmo-weekly-review"
-                            : scenario.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID
-                              ? "cmo-ab-linkedin"
-                              : isCmoSeoReportCase(scenario.id)
-                                ? "cmo-seo-report"
-                                : "cmo-brand",
+                            : scenario.id === "cmo-tiktok-post-question"
+                              ? "cmo-tiktok-drafts"
+                              : scenario.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID
+                                ? "cmo-ab-linkedin"
+                                : isCmoSeoReportCase(scenario.id)
+                                  ? "cmo-seo-report"
+                                  : scenario.id === "cmo-talking-video-piece" ||
+                                      scenario.id ===
+                                        "cmo-talking-video-networks" ||
+                                      scenario.id ===
+                                        "cmo-tiktok-waits-for-owner"
+                                    ? "cmo-instagram-piece"
+                                    : "cmo-brand",
               ),
   ),
   scenarioCase(CMO_COMMENT_SCENARIO, "cmo", "Replies", "cmo-comments"),
+  ...CMO_EMAIL_SCENARIOS.map((scenario) =>
+    scenarioCase(scenario, "cmo", "Email", "cmo-weekly-review"),
+  ),
+  ...CMO_RECOVERY_EMAIL_SCENARIOS.map((scenario) =>
+    scenarioCase(scenario, "cmo", "Recovery emails", "cmo-weekly-review"),
+  ),
   ...[
     ...OWNER_JOURNEYS.map((journey) => ({ journey, area: "Owner bench" })),
     // Loaded from a file outside the repository when a run names one.
@@ -317,11 +355,6 @@ export const EVAL_CASES: readonly EvalCase[] = [
     }),
   ),
 ];
-
-/** The owner benchmark's cases; they run only when named (`evals:local --ownerbench`). */
-export const OWNER_BENCH_CASE_IDS: readonly string[] = OWNER_JOURNEYS.map(
-  (journey) => journey.id,
-);
 
 export function evalCase(id: string): EvalCase | undefined {
   return EVAL_CASES.find((evalCase) => evalCase.id === id);

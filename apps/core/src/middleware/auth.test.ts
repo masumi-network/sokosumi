@@ -8,7 +8,6 @@ import type { AuthVariables } from "./auth";
 import {
   authMiddleware,
   denialAuditActor,
-  forbidAgentActor,
   isPersonalSokoBotAuthContext,
   isSharedSokoBotAuthContext,
   type PersonalSokoBotAuthenticationContext,
@@ -31,6 +30,7 @@ const {
   getSessionMock,
   coworkerApiKeyFindUniqueMock,
   coworkerApiKeyUpdateManyMock,
+  vendorFindUniqueMock,
   workspaceFindFirstMock,
   oauthAccessTokenFindUniqueMock,
   oauthConsentFindFirstMock,
@@ -44,6 +44,7 @@ const {
   getSessionMock: vi.fn(),
   coworkerApiKeyFindUniqueMock: vi.fn(),
   coworkerApiKeyUpdateManyMock: vi.fn(),
+  vendorFindUniqueMock: vi.fn(),
   workspaceFindFirstMock: vi.fn(),
   oauthAccessTokenFindUniqueMock: vi.fn(),
   oauthConsentFindFirstMock: vi.fn(),
@@ -104,6 +105,7 @@ vi.mock("@/lib/db/prisma", () => {
       findUnique: coworkerApiKeyFindUniqueMock,
       updateMany: coworkerApiKeyUpdateManyMock,
     },
+    vendor: { findUnique: vendorFindUniqueMock },
     workspace: { findFirst: workspaceFindFirstMock },
     user: { findUnique: userFindUniqueMock },
     oauthAccessToken: { findUnique: oauthAccessTokenFindUniqueMock },
@@ -170,6 +172,7 @@ describe("authMiddleware", () => {
 
     coworkerApiKeyFindUniqueMock.mockResolvedValue(null);
     coworkerApiKeyUpdateManyMock.mockResolvedValue({ count: 1 });
+    vendorFindUniqueMock.mockResolvedValue({ trustTier: "FIRST_PARTY" });
     workspaceFindFirstMock.mockResolvedValue({ organizationId: "org_123" });
 
     verifyApiKeyMock.mockResolvedValue({
@@ -210,6 +213,8 @@ describe("authMiddleware", () => {
       actor: "coworker",
       coworkerId: "cow_123",
       vendorId: "01960001-0001-7001-8001-000000000001",
+      trustTier: "FIRST_PARTY",
+      legacyUnrestricted: false,
     });
     expect(coworkerApiKeyFindUniqueMock).toHaveBeenCalledWith({
       where: {
@@ -222,10 +227,13 @@ describe("authMiddleware", () => {
         sokoBotId: true,
         revokedAt: true,
         expiresAt: true,
+        chatRoomId: true,
+        network: true,
         coworker: {
           select: {
             archivedAt: true,
             vendorId: true,
+            legacyUnrestricted: true,
           },
         },
         sokoBot: {
@@ -245,6 +253,67 @@ describe("authMiddleware", () => {
     expect(verifyApiKeyMock).not.toHaveBeenCalled();
     expect(getSessionMock).not.toHaveBeenCalled();
     expect(oauthAccessTokenFindUniqueMock).not.toHaveBeenCalled();
+  });
+
+  it("confines a chat runtime key to the chat runtime routes", async () => {
+    coworkerApiKeyFindUniqueMock.mockResolvedValue({
+      id: "key_chat",
+      coworkerId: "cow_123",
+      sokoBotId: null,
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+      chatRoomId: "01960001-0001-7001-8001-00000000c4a7",
+      network: "mainnet",
+      coworker: {
+        archivedAt: null,
+        vendorId: "01960001-0001-7001-8001-000000000001",
+      },
+    });
+    const app = createApp();
+    app.get("/v1/coworkers/me/chat-runtime", (c) => c.json(c.var.authContext));
+    const headers = { authorization: "Bearer coworker_chattoken" };
+
+    expect((await app.request("http://localhost/", { headers })).status).toBe(
+      403,
+    );
+    const runtime = await app.request(
+      "http://localhost/v1/coworkers/me/chat-runtime",
+      { headers },
+    );
+    expect(runtime.status).toBe(200);
+    expect(await runtime.json()).toMatchObject({
+      chatRuntime: {
+        keyId: "key_chat",
+        roomId: "01960001-0001-7001-8001-00000000c4a7",
+        network: "mainnet",
+      },
+    });
+  });
+
+  it("refuses a Task key on the chat runtime routes", async () => {
+    coworkerApiKeyFindUniqueMock.mockResolvedValue({
+      id: "key_task",
+      coworkerId: "cow_123",
+      sokoBotId: null,
+      revokedAt: null,
+      expiresAt: null,
+      chatRoomId: null,
+      network: null,
+      coworker: {
+        archivedAt: null,
+        vendorId: "01960001-0001-7001-8001-000000000001",
+      },
+    });
+    const app = createApp();
+    app.post("/v1/coworkers/me/chat-runtime/claim", (c) => c.json({}));
+    const response = await app.request(
+      "http://localhost/v1/coworkers/me/chat-runtime/claim",
+      {
+        method: "POST",
+        headers: { authorization: "Bearer coworker_tasktoken" },
+      },
+    );
+    expect(response.status).toBe(403);
   });
 
   it.each(["coworker_legacytoken", "sokoBot_currenttoken"])(
@@ -1830,30 +1899,6 @@ describe("requireInteractiveAdminAuthContext", () => {
       ).toThrowError("Interactive admin session required");
     },
   );
-});
-
-describe("forbidAgentActor", () => {
-  it("allows user actors", () => {
-    expect(() =>
-      forbidAgentActor({
-        actor: "user",
-        userId: "user_123",
-        organizationId: null,
-        role: "user",
-      }),
-    ).not.toThrow();
-  });
-
-  it("rejects agent actors", () => {
-    expect(() =>
-      forbidAgentActor({
-        actor: "coworker",
-        coworkerId: "cow_123",
-        vendorId: TEST_VENDOR_ID,
-        context: { userId: "user_123", organizationId: null },
-      }),
-    ).toThrowError("Agent authentication cannot perform this owner action");
-  });
 });
 
 describe("denialAuditActor", () => {

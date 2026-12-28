@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { Activity, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { copyMock } = vi.hoisted(() => ({
@@ -34,6 +34,9 @@ vi.mock("@/app/chat/actions", () => ({
 }));
 
 vi.mock("sonner", () => ({ toast: toastMock }));
+vi.mock("./soko-bot-uncertain-actions", () => ({
+  SokoBotUncertainActions: () => <div data-testid="uncertain-actions" />,
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPushMock }),
@@ -113,9 +116,19 @@ const { markdownRenders } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/components/markdown", () => ({
-  default: ({ children }: { children: ReactNode }) => {
+  default: ({
+    children,
+    embedImageLinks,
+  }: {
+    children: ReactNode;
+    embedImageLinks?: boolean;
+  }) => {
     markdownRenders.count += 1;
-    return <span>{children}</span>;
+    return (
+      <span data-embed-image-links={embedImageLinks ? "true" : undefined}>
+        {children}
+      </span>
+    );
   },
 }));
 
@@ -156,7 +169,7 @@ vi.mock("@/components/ui/tooltip", () => ({
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
-vi.mock("@/hooks/effects/use-clipboard", () => ({
+vi.mock("@/hooks/use-clipboard", () => ({
   copyTextWithToast: copyMock,
   useClipboard: () => ({
     copied: false,
@@ -3296,6 +3309,20 @@ describe("ChatMessageRow", () => {
   });
 });
 
+describe("ChatMessageRow uncertain MCP writes", () => {
+  it("asks the owner of the bot about them", () => {
+    renderRow({ message: sokoBotMessage(), currentUserId: "user-1" });
+
+    expect(screen.getByTestId("uncertain-actions")).toBeTruthy();
+  });
+
+  it("asks no one else", () => {
+    renderRow({ message: sokoBotMessage(), currentUserId: "user-2" });
+
+    expect(screen.queryByTestId("uncertain-actions")).toBeNull();
+  });
+});
+
 describe("ChatMessageRow coworker Thought", () => {
   it("does not show Calling on the parent while waiting for a Thought shell", () => {
     renderRow({
@@ -3591,6 +3618,56 @@ describe("ChatMessageRow coworker Thought", () => {
     );
   });
 
+  it.each([
+    [
+      "runtime_offline",
+      "MentionStatus.offline",
+      "MentionStatus.offlineBody",
+      true,
+    ],
+    [
+      "runtime_interrupted",
+      "MentionStatus.interrupted",
+      "MentionStatus.interruptedBody",
+      false,
+    ],
+    [
+      "runtime_owner_only",
+      "MentionStatus.failed",
+      "MentionStatus.ownerOnly",
+      false,
+    ],
+    [
+      "runtime_failed",
+      "MentionStatus.failed",
+      "MentionStatus.agentFailedBody",
+      false,
+    ],
+  ])(
+    "says why a Coworker runtime did not answer (%s)",
+    (kind, title, body, retry) => {
+      renderRow({
+        message: coworkerMessage({
+          content: "",
+          metadata: {
+            mention_id: "mention_1",
+            mention_failed: true,
+            mention_failure: { kind },
+            in_reply_to_message_id: "source-1",
+          },
+        }),
+        onRetryMention: vi.fn(),
+      });
+
+      const card = screen.getByTestId("coworker-mention-failed");
+      expect(card).toHaveTextContent(title);
+      expect(card).toHaveTextContent(body);
+      expect(screen.queryByTestId("coworker-mention-retry") !== null).toBe(
+        retry,
+      );
+    },
+  );
+
   it("shows the Thought header on empty stream overlay, not the pixel grid", () => {
     renderRow({
       message: coworkerMessage({
@@ -3861,6 +3938,46 @@ describe("ChatMessageRow outbound delivery", () => {
         screen.getByTestId("outbound-delivery-pending-spinner"),
       ).toBeTruthy();
       expect(screen.getByLabelText("Outbound.sending")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles an aged pending spinner on Activity reveal and clears it on confirmation", () => {
+    vi.useFakeTimers();
+    try {
+      const message = userMessage({
+        id: "pending:turn-1",
+        content: "on the train",
+        createdAt: new Date(),
+        metadata: {
+          client_message_id: "turn-1",
+          outbound_delivery_status: "pending",
+        },
+      });
+      const tree = (mode: "visible" | "hidden", row = message) => (
+        <Activity mode={mode}>
+          <ChatMessageRow
+            message={row}
+            currentUserId="user-1"
+            coworkersById={new Map()}
+            coworkersBySlug={new Map()}
+          />
+        </Activity>
+      );
+      const { rerender, unmount } = render(tree("visible"));
+      rerender(tree("hidden"));
+      act(() => {
+        vi.advanceTimersByTime(OUTBOUND_PENDING_SPINNER_DELAY_MS);
+      });
+      expect(screen.queryByTestId("outbound-delivery-pending")).toBeNull();
+      rerender(tree("visible"));
+      expect(screen.getByTestId("outbound-delivery-pending")).toBeVisible();
+      rerender(
+        tree("visible", { ...message, id: "confirmed", metadata: null }),
+      );
+      expect(screen.queryByTestId("outbound-delivery-pending")).toBeNull();
+      unmount();
     } finally {
       vi.useRealTimers();
     }
@@ -4323,5 +4440,51 @@ describe("ChatMessageRow signal tags", () => {
 
     const bar = screen.getByTestId("message-signal-bar");
     expect(bar.parentElement?.querySelector(":scope > time")).toBeNull();
+  });
+});
+
+describe("ChatMessageRow bare image links", () => {
+  // Markdown is mocked here; room-mention-markdown.test.tsx covers what the
+  // flag renders. This suite pins which rows turn it on.
+  const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
+  const row = (message: ChatRoomMessage) => (
+    <ChatMessageRow
+      message={message}
+      coworkersById={new Map()}
+      coworkersBySlug={new Map()}
+      onToggleReaction={vi.fn()}
+    />
+  );
+  const embeds = () =>
+    screen.getByText(gifUrl).getAttribute("data-embed-image-links") === "true";
+
+  it("embeds image links in a settled message", () => {
+    renderRow({ message: userMessage({ content: gifUrl }) });
+
+    expect(embeds()).toBe(true);
+  });
+
+  it("embeds nothing while a reply streams, then embeds once it settles", () => {
+    const { rerender } = render(
+      row(coworkerMessage({ id: "stream:turn-1", content: gifUrl })),
+    );
+    expect(embeds()).toBe(false);
+
+    rerender(row(coworkerMessage({ id: "message-9", content: gifUrl })));
+    expect(embeds()).toBe(true);
+  });
+
+  it("keeps embedding after an edit", () => {
+    const { rerender } = render(row(userMessage({ content: "see below" })));
+
+    rerender(
+      row(
+        userMessage({
+          content: gifUrl,
+          editedAt: new Date("2026-07-01T15:00:00.000Z"),
+        }),
+      ),
+    );
+    expect(embeds()).toBe(true);
   });
 });

@@ -24,7 +24,7 @@ struct ChannelLifecycleTests {
     )
   }
 
-  @Test func leaveAndArchiveMatchWebRoomsClient() throws {
+  @Test func leaveMatchesWebRoomsClient() throws {
     let hosts = try [member("me", .member), member("peer", .member)]
     #expect(ChannelEditPermissions.canLeave(room(members: hosts)))
     // The last host member keeps the channel; a guest does not count as a host.
@@ -33,8 +33,6 @@ struct ChannelLifecycleTests {
     #expect(try ChannelEditPermissions.canLeave(room(access: .guest, members: [member("me", .guest)])))
     #expect(try ChannelEditPermissions.canLeave(room(discoverability: .matched, members: [member("me", .member)])))
     #expect(!ChannelEditPermissions.canLeave(room(kind: .direct, members: hosts)))
-    #expect(ChannelEditPermissions(canEditMembers: true, canManageSettings: true).canArchive)
-    #expect(!ChannelEditPermissions(canEditMembers: true, canManageSettings: false).canArchive)
   }
 
   @Test func archivedListSortsFailsSoftAndIgnoresStaleLoads() async {
@@ -57,7 +55,7 @@ struct ChannelLifecycleTests {
     #expect(model.rooms.isEmpty && !model.canDelete)
   }
 
-  /// Row 32b2: a failed role read still lists the rows. Web's first render turns it into no Delete, and its later
+  /// A failed role read still lists the rows. Web's first render turns it into no Delete, and its later
   /// archived reads never touch the gate, so a later failed read keeps whatever the gate was.
   @Test func aFailedRoleReadListsTheRowsAndLeavesTheDeleteGate() async {
     let model = ArchivedChannels()

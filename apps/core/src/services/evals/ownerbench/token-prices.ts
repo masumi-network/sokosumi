@@ -14,8 +14,6 @@ export interface TokenPrice {
   output: number;
 }
 
-export const TOKEN_PRICES_AS_OF = "2026-11-27";
-
 const TOKEN_PRICES: Readonly<Record<string, TokenPrice>> = {
   "gpt-6-luna": {
     input: 0.0000001,
@@ -34,6 +32,12 @@ const TOKEN_PRICES: Readonly<Record<string, TokenPrice>> = {
     cacheRead: 0.0000001,
     cacheWrite: 0.0000025,
     output: 0.00001,
+  },
+  "deepseek/deepseek-v4.1-flash": {
+    input: 0.0000003,
+    cacheRead: 0.000000007,
+    cacheWrite: 0.0000003,
+    output: 0.0000012,
   },
   "typesafe-ai/jev": {
     input: 0.000000042,

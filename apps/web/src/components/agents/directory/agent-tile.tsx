@@ -28,11 +28,11 @@ export interface AgentTileProps {
 
 // The name's link stretches over the whole card; the action sits above it.
 const STRETCHED_LINK_CLASS =
-  "text-foreground min-w-0 truncate font-medium outline-none after:absolute after:inset-0 after:rounded-[inherit] after:content-['']";
+  "text-foreground min-w-0 truncate font-medium outline-hidden after:absolute after:inset-0 after:rounded-[inherit] after:content-['']";
 
 // A card that opens a panel: a long name takes a second line beside a status.
 const OPEN_BUTTON_CLASS =
-  "text-foreground line-clamp-2 min-w-0 text-left font-medium break-words outline-none after:absolute after:inset-0 after:rounded-[inherit] after:content-['']";
+  "text-foreground line-clamp-2 min-w-0 text-left font-medium break-words outline-hidden after:absolute after:inset-0 after:rounded-[inherit] after:content-['']";
 
 /**
  * The one card of the Agents page: Soko Bots, Coworkers and marketplace
@@ -55,7 +55,7 @@ export function AgentTile({
       className={cn(
         HOLDER_ITEM_CLASS,
         HOLDER_ITEM_HOVER_CLASS,
-        "has-[a:focus-visible]:ring-ring relative flex h-full min-w-0 flex-col gap-3 p-4 has-[a:focus-visible]:ring-2",
+        "has-[a:focus-visible]:ring-ring has-[button[data-tile-open]:focus-visible]:ring-ring relative flex h-full min-w-0 flex-col gap-3 p-4 has-[a:focus-visible]:ring-2 has-[button[data-tile-open]:focus-visible]:ring-2",
         !action && "press",
       )}
     >
@@ -67,6 +67,7 @@ export function AgentTile({
           {onOpen ? (
             <button
               type="button"
+              data-tile-open=""
               onClick={onOpen}
               title={name}
               className={OPEN_BUTTON_CLASS}

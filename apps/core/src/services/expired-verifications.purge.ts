@@ -1,4 +1,5 @@
 import { CAPTCHA_PASS_IDENTIFIER_PREFIX } from "@/lib/auth-captcha-pass";
+import { CLAUDE_IDP_HINT_IDENTIFIER_PREFIX } from "@/lib/auth-claude-idp-hint";
 import { SIGN_UP_CONVERSION_IDENTIFIER_PREFIXES } from "@/lib/auth-sign-up-conversion";
 import { X_SIGN_UP_IDENTIFIER_PREFIX } from "@/lib/auth-x-identity";
 import prisma from "@/lib/db/prisma";
@@ -7,6 +8,7 @@ import prisma from "@/lib/db/prisma";
 const CORE_VERIFICATION_PREFIXES = [
   CAPTCHA_PASS_IDENTIFIER_PREFIX,
   X_SIGN_UP_IDENTIFIER_PREFIX,
+  CLAUDE_IDP_HINT_IDENTIFIER_PREFIX,
   ...SIGN_UP_CONVERSION_IDENTIFIER_PREFIXES,
 ];
 
@@ -27,7 +29,9 @@ export interface PurgeExpiredVerificationsOptions {
  * - Sign-up conversions: a social sign-up writes a claim row and a redirect
  *   row (`auth-sign-up-conversion`). Only a Web page claiming it in time
  *   deletes them, so a sign-up nobody counts leaves both behind.
- * - An X sign-up that leaves before confirming its email leaves proof behind.
+ * - An X or Claude sign-up that leaves before confirming its email leaves
+ *   proof behind.
+ * - Each Claude request that started a Claude sign-in (`auth-claude-idp-hint`).
  *
  * Better Auth sweeps no expired verification rows on its own. Only Core's
  * rows: other expired verification rows, such as email codes, stay for Better

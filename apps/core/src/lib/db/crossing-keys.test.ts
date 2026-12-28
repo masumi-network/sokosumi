@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { crossingKeyManifest } from "@sokosumi/database/network-rehearsal";
 import { expect, it } from "vitest";
 
 import tables from "../../../../../packages/database/prisma/network-tables.json" with {
@@ -164,3 +165,58 @@ it("inventories every foreign key that crosses between shared and a Network", ()
     ).sort(),
   );
 }, 30_000);
+
+const sqlAction = {
+  Cascade: "CASCADE",
+  Restrict: "RESTRICT",
+  SetNull: "SET NULL",
+  NoAction: "NO ACTION",
+  SetDefault: "SET DEFAULT",
+} as const;
+
+it("matches the rehearsal crossing-key manifest", () => {
+  const expected = [
+    ...NETWORK_TO_SHARED_KEYS.map(
+      ([child, sourceColumns, parent, onDelete, onUpdate]) => ({
+        direction: "network -> shared" as const,
+        child,
+        sourceColumns,
+        parent,
+        targetColumns: ["id", ...sourceColumns.slice(1)],
+        onDelete: sqlAction[onDelete],
+        onUpdate: sqlAction[onUpdate],
+      }),
+    ),
+    ...SHARED_TO_NETWORK_KEYS.map(
+      ([child, sourceColumns, parent, onDelete, onUpdate, , , routing]) => ({
+        direction:
+          routing === "mainnet"
+            ? ("shared -> mainnet" as const)
+            : `shared -> ${routing}`,
+        child,
+        sourceColumns,
+        parent,
+        targetColumns: ["id", ...sourceColumns.slice(1)],
+        onDelete: sqlAction[onDelete],
+        onUpdate: sqlAction[onUpdate],
+      }),
+    ),
+  ];
+  const sortKey = (entry: {
+    direction: string;
+    child: string;
+    sourceColumns: readonly string[];
+    parent: string;
+  }) =>
+    JSON.stringify([
+      entry.direction,
+      entry.child,
+      entry.sourceColumns,
+      entry.parent,
+    ]);
+  expect(
+    [...crossingKeyManifest].sort((a, b) =>
+      sortKey(a).localeCompare(sortKey(b)),
+    ),
+  ).toEqual([...expected].sort((a, b) => sortKey(a).localeCompare(sortKey(b))));
+});

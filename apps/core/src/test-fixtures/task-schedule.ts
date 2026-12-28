@@ -12,6 +12,7 @@ import {
   TaskScheduleState,
   TaskVisibility,
   type VendorGrantStatus,
+  VendorTrustTier,
 } from "@sokosumi/database";
 import { vi } from "vitest";
 
@@ -56,6 +57,7 @@ export const COWORKER_AUTH: AuthenticationContext = {
   actor: "coworker",
   coworkerId: COWORKER_ID,
   vendorId: VENDOR_ID,
+  trustTier: "FIRST_PARTY",
   context: { userId: OWNER_ID, organizationId: ORG_ID },
 };
 
@@ -370,6 +372,7 @@ function applyData(row: TaskSchedule, data: Data): TaskSchedule {
     }
     next[key] = value;
   }
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   return next as unknown as TaskSchedule;
 }
 
@@ -434,6 +437,7 @@ const taskSchedule = {
   create: vi.fn(async ({ data }: { data: Data }) => {
     const now = new Date();
     const row = applyData(
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       {
         id: randomUUID(),
         createdAt: now,
@@ -832,9 +836,18 @@ export const taskScheduleTestPrisma = {
   coworker: {
     findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
       taskScheduleTestDb.coworkers.has(where.id)
-        ? { id: where.id, slug: where.id, baseURL: null }
+        ? {
+            id: where.id,
+            slug: where.id,
+            baseURL: null,
+            legacyUnrestricted: false,
+            vendor: { trustTier: VendorTrustTier.FIRST_PARTY },
+          }
         : null,
     ),
+  },
+  coworkerGrant: {
+    findUnique: vi.fn(async () => null),
   },
   sokoBot: {
     findFirst: vi.fn(

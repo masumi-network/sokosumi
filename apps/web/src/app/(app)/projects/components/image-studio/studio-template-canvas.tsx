@@ -11,12 +11,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAnimationFrame } from "@/hooks/effects/use-animation-frame";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { usePrefersReducedMotion } from "@/hooks/effects/use-media-query";
 import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
 import {
   applyStudioWallTransform,
   useStudioWallPaint,
 } from "@/hooks/effects/use-studio-wall-paint";
+import { usePrefersReducedMotion } from "@/hooks/use-media-query";
 import { STUDIO_EMPTY_ADS } from "./studio-empty-ads";
 import { TemplateButton } from "./studio-template-picker";
 import { STUDIO_TEMPLATES, type StudioTemplate } from "./studio-templates";
@@ -183,7 +183,7 @@ function TemplateCanvas({ labels, onApplyTemplate }: TemplateCanvasProps) {
       {/* The composer's template menu exposes each brief once to keyboard and screen reader users. */}
       <div
         aria-hidden="true"
-        className="group/canvas bg-card-background absolute inset-0 -z-10 cursor-grab touch-pinch-zoom overflow-hidden select-none data-dragging:cursor-grabbing"
+        className="group/canvas bg-card-background absolute inset-x-4 inset-y-0 -z-10 rounded-t-xl cursor-grab touch-pinch-zoom overflow-hidden select-none data-dragging:cursor-grabbing"
         data-paused={paused}
         data-studio-canvas=""
         onLostPointerCapture={clearDrag}
@@ -252,7 +252,7 @@ function TemplateCanvas({ labels, onApplyTemplate }: TemplateCanvasProps) {
         aria-label={
           paused ? labels.resumeTemplateMotion : labels.pauseTemplateMotion
         }
-        className="absolute end-3 bottom-3 z-10 motion-reduce:hidden md:end-5 md:bottom-5"
+        className="absolute end-7 bottom-3 z-10 motion-reduce:hidden md:end-9 md:bottom-5"
         onClick={() => {
           pausedRef.current = !pausedRef.current;
           setPaused(pausedRef.current);

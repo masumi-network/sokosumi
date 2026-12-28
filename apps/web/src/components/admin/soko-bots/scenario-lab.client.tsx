@@ -16,10 +16,11 @@ import { Check, Play, X } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 import { formatUsd } from "@/components/soko-bot/format";
 import { Button } from "@/components/ui/button";
+import { useActiveRef } from "@/hooks/effects/use-active-ref";
 import { useInterval } from "@/hooks/effects/use-interval";
-import { useScenarioLabMountedRef } from "@/hooks/effects/use-scenario-lab-mounted-ref";
 import { useScenarioLabVersion } from "@/hooks/effects/use-scenario-lab-version";
 import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
 import {
@@ -170,7 +171,7 @@ function LiveRunPanel({ live }: { live: LiveRun }) {
     <div className="border-border bg-muted mt-3 rounded-md border px-3 py-2">
       <p className="flex items-center gap-2 text-xs font-medium">
         <span
-          className="bg-foreground size-1.5 shrink-0 animate-pulse rounded-full"
+          className="bg-foreground size-1.5 shrink-0 rounded-full motion-safe:animate-pulse"
           aria-hidden
         />
         {phaseLabel}
@@ -239,23 +240,25 @@ export function ScenarioLab({
   onTurnFinished?: () => void;
 }) {
   const t = useTranslations("App.Admin.SokoBots.Lab");
-  const activeVersionRef = useRef<string | null>(versionId);
+  const versionSwitchedRef = useRef(false);
   const { activeVersion, switching, chooseVersion } = useScenarioLabVersion({
     versionId,
     versions,
-    activeVersionRef,
-    onTurnFinished,
+    onTurnFinished: () => {
+      versionSwitchedRef.current = true;
+      onTurnFinished?.();
+    },
   });
   const [promptOpen, setPromptOpen] = useState(false);
   const current = versions.find((v) => v.id === activeVersion) ?? null;
   const systemPrompt = current?.systemPrompt;
   const [running, setRunning] = useState<Set<string>>(new Set());
+  const runningRef = useRef(false);
   const [failures, setFailures] = useState<Record<string, string>>({});
   // One at a time: turns share the bot's session lock, so this is the run the
   // whole page is waiting on rather than one of several.
   const [live, setLive] = useState<LiveRun | null>(null);
-  const mountedRef = useRef(false);
-  useScenarioLabMountedRef(mountedRef);
+  const mountedRef = useActiveRef(false);
   /** Where a Run all has got to, so the wait has a denominator. */
   const [batch, setBatch] = useState<{
     done: number;
@@ -273,14 +276,14 @@ export function ScenarioLab({
     queryFn: async (): Promise<History> => {
       const result = await listSokoBotLabRunsAction({});
       if (!result.ok) {
-        throw new Error(result.error.message ?? "Failed to load lab runs");
+        throw new Error(result.error.message ?? t("historyLoadError"));
       }
       return toHistory(result.value);
     },
   });
   const history = historyQuery.data ?? {};
 
-  async function run(scenario: SokoBotScenario) {
+  async function runScenario(scenario: SokoBotScenario) {
     // A closed lab starts nothing: each start is a real server action.
     if (!mountedRef.current) return;
     setRunning((current) => new Set(current).add(scenario.id));
@@ -324,10 +327,9 @@ export function ScenarioLab({
           }));
           return;
         }
-        // The simulation starts the turn and hands back its id. It used to
-        // be left to the one-minute events cron and found by scanning state
-        // for a turn whose text mentioned the task, which reported "no turn"
-        // for every reason a wake can be withheld.
+        // The simulation starts the turn and hands back its id; scanning state
+        // for a turn mentioning the task would report "no turn" for every
+        // reason a wake can be withheld.
         turnId = simulated.value.turnId;
       } else {
         const started = await startSokoBotTurnAction({
@@ -396,6 +398,17 @@ export function ScenarioLab({
       });
       await historyQuery.refetch();
       onTurnFinished?.();
+    } catch (error) {
+      if (mountedRef.current) {
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : t("startError");
+        setFailures((current) => ({
+          ...current,
+          [scenario.id]: message,
+        }));
+      }
     } finally {
       setRunning((current) => {
         const next = new Set(current);
@@ -408,7 +421,19 @@ export function ScenarioLab({
     }
   }
 
+  async function run(scenario: SokoBotScenario) {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    try {
+      await runScenario(scenario);
+    } finally {
+      runningRef.current = false;
+    }
+  }
+
   async function runAll() {
+    if (runningRef.current) return;
+    runningRef.current = true;
     // Sequential: turns share the bot's session lock and the context they read.
     setBatch({
       done: 0,
@@ -418,17 +443,20 @@ export function ScenarioLab({
     try {
       for (const scenario of SOKO_BOT_SCENARIOS) {
         if (!mountedRef.current) return;
-        await run(scenario);
+        await runScenario(scenario);
         setBatch((current) =>
           current ? { ...current, done: current.done + 1 } : current,
         );
       }
     } finally {
+      runningRef.current = false;
       setBatch(null);
     }
   }
 
   async function runAllVersions() {
+    if (runningRef.current) return;
+    runningRef.current = true;
     setBatch({
       done: 0,
       total: versions.length * SOKO_BOT_SCENARIOS.length,
@@ -437,16 +465,27 @@ export function ScenarioLab({
     try {
       for (const version of versions) {
         if (!mountedRef.current) return;
-        await chooseVersion(version.id);
+        versionSwitchedRef.current = false;
+        try {
+          await chooseVersion(version.id);
+        } catch {
+          toast.error(t("switchVersionError", { version: version.name }));
+          return;
+        }
+        if (!versionSwitchedRef.current) {
+          toast.error(t("switchVersionError", { version: version.name }));
+          return;
+        }
         for (const scenario of SOKO_BOT_SCENARIOS) {
           if (!mountedRef.current) return;
-          await run(scenario);
+          await runScenario(scenario);
           setBatch((current) =>
             current ? { ...current, done: current.done + 1 } : current,
           );
         }
       }
     } finally {
+      runningRef.current = false;
       setBatch(null);
     }
   }
@@ -476,7 +515,7 @@ export function ScenarioLab({
         ))}
       </div>
       {current ? (
-        <div className="bg-card-background rounded-lg border px-4 py-3 text-xs">
+        <div className="bg-card-background rounded-lg px-4 py-3 text-xs">
           <p className="text-foreground text-sm font-medium">
             {current.name}
             <span className="text-muted-foreground ml-2 font-normal tabular-nums">
@@ -549,6 +588,24 @@ export function ScenarioLab({
           </Button>
         </div>
       </div>
+      {historyQuery.isError ? (
+        <div className="border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-3 text-xs">
+          <p className="text-semantic-destructive">
+            {historyQuery.error instanceof Error
+              ? historyQuery.error.message
+              : t("historyLoadError")}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            loading={historyQuery.isFetching}
+            onClick={() => void historyQuery.refetch()}
+          >
+            {t("retryHistory")}
+          </Button>
+        </div>
+      ) : null}
       {batch ? <BatchProgress batch={batch} live={live} /> : null}
       <ol className="divide-y rounded-lg border">
         {SOKO_BOT_SCENARIOS.map((scenario) => (
@@ -608,8 +665,8 @@ function BatchProgress({
         aria-valuemax={batch.total}
       >
         <div
-          className="bg-primary h-full transition-[width] duration-300"
-          style={{ width: `${percent}%` }}
+          className="bg-primary h-full origin-left transition-transform duration-300 motion-reduce:transition-none"
+          style={{ transform: `scaleX(${percent / 100})` }}
         />
       </div>
     </div>
@@ -681,7 +738,7 @@ function ScenarioRow({
         >
           <Play
             aria-hidden
-            className={cn("size-3.5", running && "animate-pulse")}
+            className={cn("size-3.5", running && "motion-safe:animate-pulse")}
           />
           {t("run")}
         </Button>
@@ -694,9 +751,12 @@ function ScenarioRow({
         <div className="mt-3 space-y-3">
           <blockquote className="text-muted-foreground border-l-2 pl-3 text-xs leading-relaxed">
             {scenario.trigger?.kind === "task_event"
-              ? `Coworker sets the newest delegated task to ${scenario.trigger.status}: “${scenario.trigger.comment}”`
+              ? t("triggerTaskEvent", {
+                  status: scenario.trigger.status,
+                  comment: scenario.trigger.comment,
+                })
               : scenario.trigger?.kind === "ingest"
-                ? `Self-started ${scenario.trigger.beat} turn from the connected mail and calendar.`
+                ? t("triggerIngest", { beat: scenario.trigger.beat })
                 : scenario.prompt}
           </blockquote>
           {latest ? (
@@ -777,8 +837,8 @@ function ScenarioRow({
                 </p>
               ) : null}
               <ul className="space-y-1">
-                {[...latest.checks]
-                  .sort((a, b) => Number(a.pass) - Number(b.pass))
+                {latest.checks
+                  .toSorted((a, b) => Number(a.pass) - Number(b.pass))
                   .map((check) => (
                     <li
                       key={check.label}
@@ -821,7 +881,7 @@ function ScoreTrail({ runs }: { runs: RunRecord[] }) {
   if (runs.length === 0) return null;
   return (
     <div className="flex items-center gap-1.5 self-center">
-      {[...runs].reverse().map((run) => (
+      {runs.toReversed().map((run) => (
         <span
           key={run.turnId}
           title={t("score", { passed: run.passed, total: run.total })}

@@ -15,5 +15,5 @@ export function useProjectSocialAccountsMountedRef(
     return () => {
       isMountedRef.current = false;
     };
-  }, []);
+  }, [isMountedRef]);
 }

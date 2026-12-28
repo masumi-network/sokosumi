@@ -190,11 +190,41 @@ describe("NewTaskWizard", () => {
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith("loadCreateTask"),
     );
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(toastErrorMock).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("task-form-modal")).toHaveAttribute(
       "data-open",
       "false",
     );
     expect(taskFormPropsSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not toast or close when unmounted before the options load rejects", async () => {
+    const pending = Promise.withResolvers<never>();
+    loadNewTaskWizardOptionsMock.mockReturnValue(pending.promise);
+    const onClose = vi.fn();
+
+    const { unmount } = render(
+      <QueryClientProvider
+        client={
+          new QueryClient({
+            defaultOptions: {
+              queries: { gcTime: Number.POSITIVE_INFINITY },
+              mutations: { gcTime: Number.POSITIVE_INFINITY },
+            },
+          })
+        }
+      >
+        <NewTaskWizard instance={2} onClose={onClose} />
+      </QueryClientProvider>,
+    );
+
+    unmount();
+    pending.reject(new Error("late failure"));
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

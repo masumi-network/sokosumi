@@ -1,11 +1,10 @@
 import { Box, Text, useInput } from "ink";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
 import type { CmoHarness } from "../../harness/engine.js";
+import { IRIS, SPINNER_FRAMES } from "../../tui/theme.js";
 import { formatStrategySlide, STRATEGY_SLIDE_TITLES } from "../formatters.js";
 import type { OnboardingOverview, StrategyStatusResponse } from "../state.js";
-
-const IRIS = "#FF51FF";
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+import { useCusoWait } from "./use-cuso-wait.js";
 
 type StrategyMode =
   | "deck"
@@ -16,7 +15,7 @@ type StrategyMode =
   | "confirm_approve"
   | "waiting_browser_approve";
 
-export interface StrategyStepProps {
+interface StrategyStepProps {
   harness: CmoHarness;
   projectId: string;
   overview: OnboardingOverview;
@@ -24,6 +23,10 @@ export interface StrategyStepProps {
   openUrl?: (url: string) => void;
   noOpen?: boolean;
   onRefresh: () => Promise<OnboardingOverview | null>;
+}
+
+function isPlanWritten(next: OnboardingOverview | null): boolean {
+  return !next || next.stage !== "planning";
 }
 
 export function StrategyStep({
@@ -51,51 +54,22 @@ export function StrategyStep({
   useEffect(() => {
     if (!waitingForPlan && mode !== "waiting_browser_approve" && !busy) return;
     const t = setInterval(() => {
-      setSpinnerIdx((i) => (i + 1) % SPINNER.length);
+      setSpinnerIdx((i) => (i + 1) % SPINNER_FRAMES.length);
     }, 90);
     return () => clearInterval(t);
   }, [waitingForPlan, mode, busy]);
 
   // Wait loop while Cuso is writing/revising the strategy
-  useEffect(() => {
-    if (!waitingForPlan) return;
-    let cancelled = false;
-    const controller = new AbortController();
-
-    const loop = async () => {
-      while (!cancelled) {
-        try {
-          await harness.client.callTool(
-            "cuso_wait",
-            {
-              projectId,
-              target: "strategy",
-              timeoutSeconds: 18,
-            },
-            {
-              signal: controller.signal,
-              onProgress: (ev) => {
-                if (ev.message && !cancelled) setWaitMsg(ev.message);
-              },
-            },
-          );
-          if (cancelled) return;
-          const next = await onRefresh();
-          if (!next || next.stage !== "planning") return;
-        } catch (err) {
-          if (cancelled) return;
-          setError(err instanceof Error ? err.message : String(err));
-          await new Promise((r) => setTimeout(r, 3_000));
-        }
-      }
-    };
-
-    void loop();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [waitingForPlan, harness, onRefresh, projectId]);
+  useCusoWait({
+    harness,
+    projectId,
+    target: "strategy",
+    enabled: waitingForPlan,
+    onRefresh,
+    isDone: isPlanWritten,
+    onError: setError,
+    onProgress: setWaitMsg,
+  });
 
   const loadStrategy = useCallback(async () => {
     setBusy(true);
@@ -213,6 +187,12 @@ export function StrategyStep({
     ) {
       setError(
         "Enter a monthly number (e.g. `0` for organic only, or `500 USD`).",
+      );
+      return;
+    }
+    if (currency !== "USD") {
+      setError(
+        "The managed ad budget is in US dollars. Enter the amount in USD (e.g. `500`).",
       );
       return;
     }
@@ -390,7 +370,7 @@ export function StrategyStep({
     return (
       <Box flexDirection="column" gap={1}>
         <Box gap={1}>
-          <Text color={IRIS}>{SPINNER[spinnerIdx]}</Text>
+          <Text color={IRIS}>{SPINNER_FRAMES[spinnerIdx]}</Text>
           <Text bold>Writing your 4-week marketing strategy...</Text>
         </Box>
         <Box paddingLeft={2}>
@@ -538,7 +518,7 @@ export function StrategyStep({
           paddingX={1}
         >
           <Box gap={1}>
-            <Text color={IRIS}>{SPINNER[spinnerIdx]}</Text>
+            <Text color={IRIS}>{SPINNER_FRAMES[spinnerIdx]}</Text>
             <Text bold>
               Waiting for 1-click confirmation in your browser...
             </Text>

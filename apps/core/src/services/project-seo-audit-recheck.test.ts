@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PublicSeoPayload } from "@/helpers/project-seo-report";
+import { seoRecheckSummarySchema } from "@/schemas/seo-recheck.schema";
 
 import {
   contradicts,
@@ -8,6 +9,7 @@ import {
   readsByIssue,
   recheckSeoAuditActions,
 } from "./project-seo-audit-recheck";
+import { seoRecheckRecord } from "./project-seo-recheck-record";
 
 const PAGE = "https://example.test/pricing";
 const KEY = "0123456789abcdef";
@@ -388,5 +390,214 @@ describe("recheckSeoAuditActions", () => {
     expect(result?.pairs).toEqual([
       expect.objectContaining({ pageUrl: PAGE, outcome: "closed" }),
     ]);
+  });
+});
+
+describe("seoRecheckRecord", () => {
+  it("compares issue findings without actions, retaining blocked and missing rows", () => {
+    const baseline = audit(
+      "b",
+      1,
+      [
+        row("fired"),
+        row("fired", { rowId: "description" }),
+        row("fired", { rowId: "heading" }),
+        row("fired", { rowId: "absent" }),
+        row("fired", { rowId: "note" }),
+      ],
+      { actions: [] },
+    );
+    baseline.payload.findings[4]!.severity = "note";
+    const next = audit("n", 2, [
+      row("pass"),
+      row("fired", { rowId: "description" }),
+      row("blocked", { rowId: "heading" }),
+    ]);
+    const result = seoRecheckRecord(next, [baseline]);
+
+    if (!result.baselineId) throw new Error("Expected a comparable audit");
+    expect(result.findingIndices).toEqual({
+      passed: [0],
+      stillOpen: [1],
+      unverified: [2, 3],
+    });
+    expect(seoRecheckSummarySchema.parse(result)).toEqual({
+      baselineId: baseline.id,
+      baselineAt: baseline.observedAt.toISOString(),
+      findings: { passed: 1, stillOpen: 1, unverified: 2 },
+      actions: { passed: 0, partial: 0, stillOpen: 0, unverified: 0 },
+    });
+  });
+
+  it("requires every linked finding to pass and retains unsupported actions", () => {
+    const baseline = audit("b", 1, [
+      row("fired"),
+      row("fired", { device: "desktop" }),
+    ]);
+    const action = baseline.payload.actions[0]!;
+    baseline.payload.actions.push(
+      { ...action, id: "2", findingIds: ["title:mobile"] },
+      { ...action, id: "3", findingIds: ["title:desktop"] },
+      { ...action, id: "4", findingIds: ["unknown"] },
+      { ...action, id: "5", findingIds: [] },
+      { ...action, id: "6", findingIds: ["title:mobile", "unknown"] },
+    );
+    const next = audit("n", 2, [
+      row("pass"),
+      row("fired", { device: "desktop" }),
+    ]);
+    expect(seoRecheckRecord(next, [baseline])).toMatchObject({
+      actions: { passed: 1, partial: 2, stillOpen: 1, unverified: 2 },
+      actionIndices: {
+        passed: [1],
+        partial: [0, 5],
+        stillOpen: [2],
+        unverified: [3, 4],
+      },
+    });
+  });
+
+  it("uses the last site and market full audit, skipping unrelated and focused checks", () => {
+    const baseline = audit("b", 1, [row("fired")]);
+    const focused = audit("f", 2, [row("fired")], { kind: "page_check" });
+    const unrelated = [
+      audit("later", 9, [row("fired")]),
+      audit("site", 5, [row("fired")], { pageUrls: ["https://other.test/"] }),
+      audit("lang", 4, [row("fired")], { languageCode: "es" }),
+      audit("market", 3, [row("fired")], { countryCode: "GB" }),
+    ];
+    const next = audit("n", 6, [row("pass")]);
+    expect(
+      seoRecheckRecord(next, [...unrelated, focused, baseline]),
+    ).toMatchObject({
+      baselineId: "b",
+      actions: { passed: 1 },
+    });
+    const none = seoRecheckRecord(next, [...unrelated, focused]);
+    expect(none.reason).toBe("no_baseline");
+    expect(seoRecheckSummarySchema.safeParse(none).success).toBe(false);
+  });
+
+  it("selects an overlapping page for a focused check without treating the pass as a fix", () => {
+    const baseline = audit("b", 1, [row("fired")], { kind: "audit_lite" });
+    const other = audit("o", 2, [row("fired")], {
+      pageUrls: ["https://example.test/other"],
+    });
+    const next = audit("n", 3, [row("pass")], { kind: "page_check" });
+    expect(seoRecheckRecord(next, [other, baseline])).toMatchObject({
+      baselineId: "b",
+      actions: { unverified: 1 },
+      findings: { unverified: 1 },
+    });
+  });
+
+  it.each([
+    [row("pass"), row("fired")],
+    [row("blocked"), row("pass")],
+    [row("pass", { pageOnly: undefined })],
+    [row("pass", { finalUrl: "https://example.test/redirect" })],
+    [row("fired", { finalUrl: "https://example.test/redirect" })],
+    [row("pass", { device: "desktop" })],
+    [row("pass", { ruleKey: "fedcba9876543210" })],
+    [row("pass", { outsideSiteMarket: true })],
+    [row("pass", { pageUrl: "https://example.test/other" })],
+  ])("rejects ambiguous or incompatible rows %#", (...checks) => {
+    const baseline = audit("b", 1, [row("fired")]);
+    const next = audit("n", 2, checks);
+    expect(seoRecheckRecord(next, [baseline])).toMatchObject({
+      actions: { unverified: 1 },
+      findings: { unverified: 1 },
+    });
+    expect(recheck(next, baseline)?.status).not.toBe("done");
+  });
+
+  it("counts a finding without a device once and requires both previous failures to pass", () => {
+    const desktop = { device: "desktop" } as const;
+    const baseline = audit("b", 1, [row("fired"), row("fired", desktop)]);
+    const finding = baseline.payload.findings[0]!;
+    baseline.payload.findings = [{ ...finding, device: null }];
+    baseline.payload.actions[0]!.findingIds = [finding.id];
+
+    const pass = audit("p", 2, [row("pass"), row("pass", desktop)]);
+    const missing = audit("m", 2, [row("pass")]);
+    const open = audit("o", 2, [row("pass"), row("fired", desktop)]);
+    expect(seoRecheckRecord(pass, [baseline])).toMatchObject({
+      findings: { passed: 1, unverified: 0 },
+      actions: { passed: 1 },
+    });
+    expect(recheck(pass, baseline)).toMatchObject({
+      status: "done",
+      pairs: [{ device: "desktop" }, { device: "mobile" }],
+    });
+    expect(seoRecheckRecord(missing, [baseline])).toMatchObject({
+      findings: { unverified: 1 },
+      actions: { unverified: 1 },
+    });
+    expect(recheck(missing, baseline)?.status).not.toBe("done");
+    expect(seoRecheckRecord(open, [baseline])).toMatchObject({
+      findings: { stillOpen: 1 },
+      actions: { stillOpen: 1 },
+    });
+    baseline.payload.checks = [row("fired")];
+    expect(seoRecheckRecord(pass, [baseline])).toMatchObject({
+      findings: { unverified: 1 },
+    });
+    expect(recheck(pass, baseline)?.status).not.toBe("done");
+  });
+
+  it("keeps non-page passes as evidence without crediting a fix", () => {
+    const nonPage = { pageOnly: undefined };
+    const baseline = audit("b", 1, [row("fired", nonPage)]);
+    const pass = audit("n", 2, [row("pass", nonPage)]);
+    const record = seoRecheckRecord(pass, [baseline]);
+    expect(record).toMatchObject({
+      nonPagePassIndices: [0],
+      findings: { unverified: 1, passed: 0 },
+      actions: { unverified: 1, passed: 0 },
+    });
+    expect(recheck(pass, baseline)?.status).toBe("not_compared");
+    expect(seoRecheckSummarySchema.parse(record)).not.toHaveProperty(
+      "nonPagePassIndices",
+    );
+    pass.payload.checks[0]!.ruleKey = "fedcba9876543210";
+    expect(seoRecheckRecord(pass, [baseline])).toMatchObject({
+      nonPagePassIndices: [],
+    });
+  });
+
+  it("limits a focused comparison to the requested page, preserving baseline indices", () => {
+    const other = "https://example.test/other";
+    const baseline = audit(
+      "b",
+      1,
+      [row("fired", { pageUrl: other, rowId: "heading" }), row("fired")],
+      { pageUrls: [other, PAGE] },
+    );
+    const action = baseline.payload.actions[0]!;
+    baseline.payload.actions = [
+      {
+        ...action,
+        id: "other",
+        pageUrl: other,
+        findingIds: ["heading:mobile"],
+      },
+      { ...action, findingIds: ["title:mobile"] },
+    ];
+    const next = audit("n", 2, [row("fired")], { kind: "page_check" });
+    expect(seoRecheckRecord(next, [baseline])).toMatchObject({
+      findingIndices: { stillOpen: [1], unverified: [] },
+      actionIndices: { stillOpen: [1], unverified: [] },
+    });
+  });
+
+  it("rejects a pass contradicted by a current issue finding", () => {
+    const baseline = audit("b", 1, [row("fired")]);
+    const next = audit("n", 2, [row("pass")], {
+      findings: baseline.payload.findings,
+    });
+    expect(seoRecheckRecord(next, [baseline])).toMatchObject({
+      findings: { unverified: 1 },
+    });
+    expect(recheck(next, baseline)?.status).not.toBe("done");
   });
 });

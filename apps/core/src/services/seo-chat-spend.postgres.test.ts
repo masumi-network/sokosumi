@@ -20,11 +20,17 @@
  * `origin/main` stops at the same statement, with the same rows.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
-import { recordingBaseline } from "@/test/parity-baseline";
+import {
+  expectRecordedParity,
+  recordingBaseline,
+} from "@/test/parity-baseline";
+import { renumberRecordedIds } from "@/test/recorded-fields";
+import { onSplitLayout } from "@/test/split-layout";
 
 vi.mock("@vercel/functions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@vercel/functions")>();
@@ -78,10 +84,47 @@ const modelReply = {
 const PRICE = sokoBotUsageCents(1_234n, true);
 const MINIMUM = sokoBotUsageCents(0n, true);
 
+const TODAY_BASE_PATH = fileURLToPath(
+  new URL("./seo-chat-spend.base.json", import.meta.url),
+);
+const SPLIT_BASE_PATH = fileURLToPath(
+  new URL("./seo-chat-spend-split.base.json", import.meta.url),
+);
 const { expectAsOnBase } = baseFile(
-  fileURLToPath(new URL("./seo-chat-spend.base.json", import.meta.url)),
+  onSplitLayout ? SPLIT_BASE_PATH : TODAY_BASE_PATH,
   recordingBaseline(),
 );
+
+function todayOnMain(name: string): unknown {
+  const recorded = JSON.parse(readFileSync(TODAY_BASE_PATH, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  const base = recorded[name];
+  if (!base) throw new Error(`The base file has no case "${name}"`);
+  return base;
+}
+
+function asSeen(observed: unknown): unknown {
+  const { statements: _statements, ...seen } = observed as Record<
+    string,
+    unknown
+  >;
+  return renumberRecordedIds(seen);
+}
+
+function expectCase(
+  name: string,
+  observed: unknown,
+  rewrite?: (transactions: Statement[][]) => Statement[][],
+) {
+  expectAsOnBase(name, observed, rewrite);
+  if (onSplitLayout) {
+    expectRecordedParity(asSeen(observed), asSeen(todayOnMain(name)), {
+      caseName: name,
+    });
+  }
+}
 
 const mainnet = () => createNetworkScope("mainnet").networkDb;
 
@@ -566,7 +609,7 @@ describe.skipIf(!enabled)(
         ]);
         const generate = vi.fn(async () => modelReply);
 
-        expectAsOnBase(
+        expectCase(
           "a person, funded",
           await observe(payer, [payer.actor.owner.id], generate, () =>
             sendSeoChat(payer.actor, request("funded"), { generate }),
@@ -582,7 +625,7 @@ describe.skipIf(!enabled)(
         const payer = await organizationMember("funded Organization");
         const generate = vi.fn(async () => modelReply);
 
-        expectAsOnBase(
+        expectCase(
           "an Organization member, funded",
           await observe(payer, [payer.actor.owner.id], generate, () =>
             sendSeoChat(payer.actor, request("organization"), { generate }),
@@ -601,7 +644,7 @@ describe.skipIf(!enabled)(
         ]);
         const generate = vi.fn(async () => ({ ...modelReply, costUsd: 0 }));
 
-        expectAsOnBase(
+        expectCase(
           "a person, a reply priced at zero",
           await observe(payer, [payer.actor.owner.id], generate, () =>
             sendSeoChat(payer.actor, request("minimum"), { generate }),
@@ -620,7 +663,7 @@ describe.skipIf(!enabled)(
         const generate = vi.fn(async () => modelReply);
         await sendSeoChat(payer.actor, request("replay"), { generate });
 
-        expectAsOnBase(
+        expectCase(
           "a person, a repeated request",
           await observe(payer, [payer.actor.owner.id], generate, () =>
             sendSeoChat(payer.actor, request("replay"), { generate }),
@@ -645,7 +688,7 @@ describe.skipIf(!enabled)(
           return modelReply;
         });
 
-        expectAsOnBase(
+        expectCase(
           "a person, credits gone during inference",
           await observe(payer, [payer.actor.owner.id], generate, () =>
             sendSeoChat(payer.actor, request("drained"), { generate }),
@@ -658,7 +701,7 @@ describe.skipIf(!enabled)(
     it(
       "charges one of two replies racing for the same credits, the first to settle",
       async () => {
-        expectAsOnBase(
+        expectCase(
           "a person, two replies race, the first reserved settles first",
           await race("first wins", 0),
           withoutTheLosersCancelPoint,
@@ -670,7 +713,7 @@ describe.skipIf(!enabled)(
     it(
       "charges one of two replies racing for the same credits, the second to reserve",
       async () => {
-        expectAsOnBase(
+        expectCase(
           "a person, two replies race, the second reserved settles first",
           await race("second wins", 1),
           withoutTheLosersCancelPoint,

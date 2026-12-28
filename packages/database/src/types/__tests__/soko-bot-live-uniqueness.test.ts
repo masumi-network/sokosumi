@@ -1,29 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
-const migrationsDir = join(packageRoot, "prisma/migrations");
 const schema = readFileSync(join(packageRoot, "prisma/schema.prisma"), "utf8");
-
-/** Every migration, in apply order, so assertions see the final state. */
-function migrationSql(): string {
-  return readdirSync(migrationsDir)
-    .filter((entry) => entry.startsWith("2026"))
-    .sort()
-    .map((entry) => {
-      try {
-        return readFileSync(
-          join(migrationsDir, entry, "migration.sql"),
-          "utf8",
-        );
-      } catch {
-        return "";
-      }
-    })
-    .join("\n");
-}
 
 function sokoBotModel(): string {
   const match = schema.match(/model SokoBot\s*\{([\s\S]*?)\n\}/);
@@ -50,15 +31,6 @@ describe("one live Soko Bot per user and workspace", () => {
     expect(sokoBotModel()).toMatch(
       /@@unique\(\[userId, workspaceId\], map: "soko_bot_user_workspace_live_key", where: \{ deletedAt: null \}\)/,
     );
-    const sql = migrationSql();
-    const lastLiveKey = sql.lastIndexOf("user_workspace_live_key");
-    expect(lastLiveKey).toBeGreaterThan(-1);
-    expect(sql.slice(Math.max(0, lastLiveKey - 80))).toMatch(
-      /CREATE UNIQUE INDEX "soko_bot_user_workspace_live_key"/,
-    );
-    expect(sql).toMatch(
-      /DROP INDEX IF EXISTS "orchestrator_userId_workspaceId_key"/,
-    );
   });
 
   it("names the column the way Prisma will query it", () => {
@@ -67,41 +39,5 @@ describe("one live Soko Bot per user and workspace", () => {
     // exist and every Soko Bot read returned 500.
     expect(sokoBotModel()).toMatch(/deletedAt\s+DateTime\?/);
     expect(sokoBotModel()).not.toMatch(/deletedAt[^\n]*@map\(/);
-
-    const sql = migrationSql();
-    const lastDeletedAtIndex = sql.lastIndexOf(
-      'CREATE UNIQUE INDEX "soko_bot_user_workspace_live_key"',
-    );
-    const finalIndex = sql.slice(lastDeletedAtIndex);
-    expect(finalIndex).toMatch(/WHERE "deletedAt" IS NULL/);
-    expect(sql).toMatch(
-      /RENAME COLUMN "deleted_at" TO "deletedAt"|ADD COLUMN "deletedAt"/,
-    );
-  });
-});
-
-describe("stored orchestrator: prefixes", () => {
-  it("rewrites chat_room.directKey and mention tokens to sokoBot:", () => {
-    const sql = migrationSql();
-    expect(sql).toMatch(/replace\("directKey", 'orchestrator:', 'sokoBot:'\)/);
-    expect(sql).toMatch(/replace\("content", '@orchestrator:', '@sokoBot:'\)/);
-    expect(sql).toMatch(
-      /replace\("content", '\/orchestrators\/', '\/soko-bots\/'\)/,
-    );
-  });
-});
-
-describe("stored soko-bot avatar blob prefixes", () => {
-  it("rewrites imageUrl and avatarImageUrl from /soko-bot-avatars/ to /soko-bots/avatars/", () => {
-    const sql = migrationSql();
-    expect(sql).toMatch(
-      /replace\("imageUrl", '\/soko-bot-avatars\/', '\/soko-bots\/avatars\/'\)/,
-    );
-    expect(sql).toMatch(
-      /replace\("avatarImageUrl", '\/soko-bot-avatars\/', '\/soko-bots\/avatars\/'\)/,
-    );
-    expect(sql).toMatch(/WHERE "imageUrl" LIKE '%\/soko-bot-avatars\/%'/);
-    expect(sql).toMatch(/WHERE "avatarImageUrl" LIKE '%\/soko-bot-avatars\/%'/);
-    expect(sql).not.toMatch(/replace\("sourceUrl"/);
   });
 });

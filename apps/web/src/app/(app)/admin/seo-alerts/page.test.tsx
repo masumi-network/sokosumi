@@ -118,7 +118,7 @@ it("shows each run's problem, page impact and task link, with the fix behind Det
   );
   const sentence = screen.getByText("1 of 3 attempted pages failed.");
   expect(sentence).not.toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Details" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
   expect(sentence).toBeVisible();
   // Core counted a failed page but listed no URL.
   expect(screen.getByText(/keeps only the count/)).toBeVisible();
@@ -156,7 +156,7 @@ it("shows the evidence staff need to fix a failed run", async () => {
   // No attempted pages: the pages cell shows no ratio.
   expect(screen.getByRole("cell", { name: "—" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Open source task" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Details" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
   expect(
     screen.getByText(
       "The source report or its current authority could not be validated",
@@ -280,7 +280,9 @@ it("shows the hub counts and distinguishes a failed read from zero alerts", asyn
   });
   read.mockRejectedValueOnce(new Error("unavailable"));
   render(await SeoAlertSummary());
-  expect(screen.getByText("Alert counts are unavailable.")).toBeInTheDocument();
+  expect(
+    screen.getByText(/Alert counts are unavailable\./),
+  ).toBeInTheDocument();
   expect(screen.getByText("Audit payments to check: 1")).toBeInTheDocument();
 });
 
@@ -346,6 +348,33 @@ const billingRun = {
   cost: null,
 };
 
+it("previews delivered text even without a PDF or settled billing", async () => {
+  read.mockResolvedValue({
+    ...counts,
+    billingTotal: 1,
+    billing: [
+      {
+        ...billingRun,
+        status: "unverified",
+        reportFormats: ["json", "markdown"],
+      },
+    ],
+  });
+  render(
+    await AdminSeoAlertsPage({
+      searchParams: Promise.resolve({ view: "billing" }),
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
+  expect(
+    screen.getByRole("link", { name: "View full report" }),
+  ).toHaveAttribute(
+    "href",
+    "/api/admin/seo-alerts/new-run/report/markdown?view=1",
+  );
+  expect(screen.queryByRole("link", { name: "Download PDF" })).toBeNull();
+});
+
 it("shows each metered run's charge and our cost, with the split behind Details", async () => {
   read.mockResolvedValue({
     ...counts,
@@ -363,6 +392,7 @@ it("shows each metered run's charge and our cost, with the split behind Details"
       {
         ...billingRun,
         id: "done-run",
+        reportFormats: ["pdf", "markdown", "json"],
         taskId: "done",
         status: "settled",
         chargedCredits: 900,
@@ -372,6 +402,12 @@ it("shows each metered run's charge and our cost, with the split behind Details"
           directModelMicroUsd: 2200000,
           dataForSeoMicroUsd: 2299986,
           otherApiMicroUsd: 14,
+        },
+        recheck: {
+          baselineId: "prior",
+          baselineAt: new Date("2026-11-18T10:00:00Z"),
+          actions: { passed: 2, partial: 1, stillOpen: 3, unverified: 4 },
+          findings: { passed: 5, stillOpen: 6, unverified: 7 },
         },
         recovery: {
           version: 1,
@@ -407,7 +443,9 @@ it("shows each metered run's charge and our cost, with the split behind Details"
   ]);
   expect(cells(2).slice(3, 6)).toEqual(["0 credits", "—", "—"]);
   expect(cells(3).slice(3, 6)).toEqual(["900 credits", "—", "$6.00"]);
-  const [, canceled, done] = screen.getAllByRole("button", { name: "Details" });
+  const [, canceled, done] = screen.getAllByRole("button", {
+    name: /^Details/,
+  });
   fireEvent.click(canceled!);
   expect(screen.getByText("777 credits")).toBeVisible();
   expect(screen.getByText("$3.00")).toBeVisible();
@@ -415,7 +453,34 @@ it("shows each metered run's charge and our cost, with the split behind Details"
     "href",
     "/admin/tasks/canceled",
   );
+  expect(screen.queryByRole("link", { name: "View full report" })).toBeNull();
+  expect(
+    screen.queryByRole("heading", { name: /Compared with the audit/ }),
+  ).toBeNull();
   fireEvent.click(done!);
+  expect(
+    screen.getByRole("heading", {
+      name: /Compared with the audit from Nov 18, 2026/,
+    }),
+  ).toBeVisible();
+  expect(
+    screen.getByText("2 of 10 passed, 1 partial, 3 still open, 4 unverified"),
+  ).toBeVisible();
+  expect(
+    screen.getByText("5 of 18 passed, 6 still open, 7 unverified"),
+  ).toBeVisible();
+  expect(screen.getByText(/at no extra charge/)).toBeVisible();
+  for (const [name, path] of [
+    ["View full report", "pdf?view=1"],
+    ["Download PDF", "pdf"],
+    ["Markdown", "markdown"],
+    ["Raw data (JSON)", "json"],
+  ]) {
+    expect(screen.getByRole("link", { name })).toHaveAttribute(
+      "href",
+      "/api/admin/seo-alerts/done-run/report/" + path,
+    );
+  }
   expect(screen.getByText("$0.000014")).toBeVisible();
   expect(screen.getByText("Page recovery")).toBeVisible();
   expect(screen.getByText("2 recovered, 1 failed, 0 skipped")).toBeVisible();
@@ -482,7 +547,7 @@ it("shows a settled run's cost breakdown with unpriced models and the Unattribut
       searchParams: Promise.resolve({ view: "billing" }),
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Details" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
   expect(screen.getByText("Cost breakdown")).toBeVisible();
   expect(screen.getAllByText("Unpriced")).toHaveLength(2);
   expect(screen.getByText("Unknown")).toBeInTheDocument();
@@ -608,7 +673,7 @@ it("shows one row per done action with its change, and keeps the window across p
       .slice(4, 7)
       .map((cell) => cell.textContent),
   ).toEqual(["—", "—", "—"]);
-  fireEvent.click(within(first).getByRole("button", { name: "Details" }));
+  fireEvent.click(within(first).getByRole("button", { name: /^Details/ }));
   expect(screen.getByText(/Task completed on Jun 10, 2026/)).toBeVisible();
   expect(screen.getByText("No impressions")).toBeVisible();
   expect(
@@ -696,7 +761,7 @@ it("shows a grouped alert's run count and lists its runs in Details", async () =
   read.mockResolvedValue({ ...counts, total: 1, items: [grouped] });
   render(await AdminSeoAlertsPage({ searchParams: Promise.resolve({}) }));
   expect(screen.getByText("3 runs")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Details" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
   const runs = screen.getByRole("heading", { name: "Runs of this audit" })
     .parentElement as HTMLElement;
   const items = within(runs).getAllByRole("listitem");
@@ -717,7 +782,7 @@ it("copies a ticket summary with the IDs, each problem and its fix", async () =>
   });
   read.mockResolvedValue({ ...counts, total: 1, items: [grouped] });
   render(await AdminSeoAlertsPage({ searchParams: Promise.resolve({}) }));
-  fireEvent.click(screen.getByRole("button", { name: "Details" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
   fireEvent.click(screen.getByRole("button", { name: "Copy issue summary" }));
   expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
   const text: string = writeText.mock.calls[0][0];
@@ -740,7 +805,7 @@ it("copies a ticket summary with the IDs, each problem and its fix", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Copied" }));
   expect(
     await screen.findByText(
-      "Could not copy. Your browser blocked the clipboard.",
+      "Could not copy. Allow clipboard access or copy the details below.",
     ),
   ).toBeVisible();
 });
@@ -752,7 +817,7 @@ it("marks an alert handled with the row's run and reasons, and shows Core's erro
   });
   read.mockResolvedValue({ ...counts, total: 1, items: [grouped] });
   render(await AdminSeoAlertsPage({ searchParams: Promise.resolve({}) }));
-  fireEvent.click(screen.getByRole("button", { name: "Details" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
   fireEvent.change(screen.getByLabelText("Note (optional)"), {
     target: { value: "Restarted the worker" },
   });
@@ -790,7 +855,7 @@ it("shows who handled an alert and reopens it", async () => {
   );
   // The row says who handled the alert without opening Details.
   expect(screen.getByText(/^Handled by Ada · .+ ago$/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Details" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
   expect(screen.getByText(/^Handled by Ada on Oct 4, 2026/)).toBeVisible();
   expect(screen.getByText("Restarted the worker")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Mark handled" })).toBeNull();
@@ -835,7 +900,7 @@ it("reads reopened alerts and shows the handling that a newer run undid", async 
     within(states).getByRole("link", { name: /^Reopened\s*2$/ }),
   ).toHaveAttribute("aria-current", "page");
   expect(within(screen.getByRole("table")).getByText("Reopened")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Details" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
   expect(
     screen.getByText(/^Handled by Ada on Oct 4, 2026.*, then reopened$/),
   ).toBeVisible();

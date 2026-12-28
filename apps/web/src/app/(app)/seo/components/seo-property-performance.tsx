@@ -1,10 +1,14 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { useTranslations } from "next-intl";
+import { useId } from "react";
 import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
+
+import { SeoTooltip } from "./seo-tooltip";
 
 type Evidence = NonNullable<ProjectSeoWorkspace["auditSearchConsole"]>[number];
 export const auditMetrics = [
@@ -14,14 +18,24 @@ export const auditMetrics = [
   ["averagePosition", "average_position"],
 ] as const;
 
+export type AuditMetricKey = (typeof auditMetrics)[number][0];
+
+const METRIC_TOOLTIP_KEY = {
+  clicks: "tooltips.kpiClicks",
+  impressions: "tooltips.kpiImpressions",
+  ctr: "tooltips.kpiCtr",
+  averagePosition: "metrics.average_position_tooltip",
+} as const satisfies Record<AuditMetricKey, string>;
+
 export function useAuditMetricFormat() {
   const report = useSeoResultTranslations("App.Seo");
   const format = useSeoResultFormatter();
   const period = (value: Pick<Evidence, "from" | "to">) =>
-    report("reportFiles.period", {
-      from: new Date(value.from).toISOString().slice(0, 10),
-      to: new Date(value.to).toISOString().slice(0, 10),
-    });
+    format.dateTimeRange(
+      new Date(`${new Date(value.from).toISOString().slice(0, 10)}T12:00:00Z`),
+      new Date(`${new Date(value.to).toISOString().slice(0, 10)}T12:00:00Z`),
+      { dateStyle: "medium", timeZone: "UTC" },
+    );
   const number = (value: number | null, key: string) =>
     value === null
       ? report("coverageStatus.unavailable")
@@ -34,56 +48,28 @@ export function useAuditMetricFormat() {
   return { period, number };
 }
 
-export function SeoPropertyPerformance({
-  evidence,
-  compact = false,
-  dense = false,
-}: {
-  evidence: Evidence;
-  /** Under a line that already names the window: no period of its own, and the figures in one tight row. */
-  compact?: boolean;
-  /** Beside an inline chart: keeps the four figures in a tight 2×2 grid on wide screens. */
-  dense?: boolean;
-}) {
+export function SeoPropertyPerformance({ evidence }: { evidence: Evidence }) {
   const report = useSeoResultTranslations("App.Seo");
+  const ui = useTranslations("App.Seo");
   const { period, number } = useAuditMetricFormat();
+  const headingId = useId();
   const { propertyTotals } = evidence;
   if (!propertyTotals) return null;
   return (
-    <section lang="en" className={dense ? "space-y-1.5" : "space-y-2"}>
-      <h4
-        className={
-          dense ? "text-muted-foreground text-xs font-medium" : "font-medium"
-        }
-      >
+    <section aria-labelledby={headingId} lang="en" className="space-y-2">
+      <h4 id={headingId} className="font-medium">
         {report("reportFiles.propertyPerformance")}
       </h4>
-      {compact ? null : (
-        <p className="text-muted-foreground">{period(evidence)}</p>
-      )}
-      <dl
-        className={
-          dense
-            ? "grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-4 lg:grid-cols-2"
-            : compact
-              ? "grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4"
-              : "grid grid-cols-2 gap-3"
-        }
-      >
+      <p className="text-muted-foreground">{period(evidence)}</p>
+      <dl className="grid grid-cols-2 gap-3">
         {auditMetrics.map(([key, label]) => (
           <div key={key}>
-            <dt
-              className={
-                dense
-                  ? "text-muted-foreground text-xs"
-                  : "text-muted-foreground"
-              }
-            >
-              {report(`metrics.${label}`)}
-            </dt>
-            <dd
-              className={`tabular-nums font-semibold ${dense ? "text-base" : compact ? "text-base sm:text-lg" : "text-lg"}`}
-            >
+            <SeoTooltip content={ui(METRIC_TOOLTIP_KEY[key])}>
+              <dt className="text-muted-foreground w-fit">
+                {report(`metrics.${label}`)}
+              </dt>
+            </SeoTooltip>
+            <dd className="tabular-nums font-semibold text-lg">
               {number(propertyTotals[key], key)}
             </dd>
           </div>

@@ -1,12 +1,13 @@
 import {
   type FileExtractionState,
   FileLabelKind,
+  type FileMetadataProvenance,
   FileMetadataState,
   FileResultWindowKind,
   FileSourceKind,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import {
   driveFolderPathFromSourceId,
   normalizeFileResourceName,
@@ -76,11 +77,22 @@ export interface FileSearchResult {
 }
 
 const INDEX_GENERATION = 1;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
 
 export async function searchFiles(
   input: FileSearchInput,
 ): Promise<FileSearchResult> {
   const secret = getEnv().BETTER_AUTH_SECRET;
+  // Validate the cursor before opening any DB work so a bad cursor never leaves
+  // an in-flight epoch query behind.
+  const cursorPayload = input.cursor
+    ? decodeSearchCursor(input.cursor, secret)
+    : null;
   const bindingDigest = buildSearchBindingDigest({
     query: input.query,
     filters: input.filters,
@@ -88,12 +100,12 @@ export async function searchFiles(
     sortOrder: input.sortOrder,
     indexGeneration: INDEX_GENERATION,
   });
-  const epochVector = await resolveScopeEpoch({
+  const epochVectorPromise = resolveScopeEpoch({
     workspaceId: input.workspaceId,
     actor: input.actor,
   });
 
-  let windowId: string | null = null;
+  let existingWindowId: string | null = null;
   let entries: WindowEntry[] = [];
   let truncated = false;
   let position = 0;
@@ -105,30 +117,29 @@ export async function searchFiles(
    * nothing, so it reports null rather than inventing a cause.
    */
   let rankingFallback: RankingFallback | null = null;
+  let epochVector: string | null = null;
 
-  if (input.cursor) {
-    const payload = decodeSearchCursor(input.cursor, secret);
+  if (cursorPayload) {
     const loaded = await loadResultWindow({
-      windowId: payload.w,
+      windowId: cursorPayload.w,
       workspaceId: input.workspaceId,
       actor: input.actor,
       bindingDigest,
-      epochVector,
+      epochVector: epochVectorPromise,
     });
+    epochVector = await epochVectorPromise;
 
     if ("window" in loaded) {
-      windowId = loaded.window.id;
+      existingWindowId = loaded.window.id;
       entries = loaded.window.entries;
       truncated = loaded.window.truncated;
-      position = payload.p;
+      position = cursorPayload.p;
       /**
        * As recorded with the order, not as re-derived.
        *
        * Both pages serve positions out of one stored order. This branch
-       * ranks nothing, so it used to leave the initialiser alone and page
-       * two reported "deterministic" for a window the model had ordered.
-       * The same twenty documents, the same order, and two different
-       * accounts of how they got there.
+       * ranks nothing, so leaving the initialiser alone would make page two
+       * report "deterministic" for a window the model had ordered.
        *
        * `rankingFallback` stays null here on purpose: it describes an
        * attempt, and this page attempts no ranking.
@@ -139,15 +150,20 @@ export async function searchFiles(
     }
   }
 
-  if (!windowId) {
-    const retrieval = await retrieveFileCandidates({
-      workspaceId: input.workspaceId,
-      actor: input.actor,
-      query: input.query,
-      filters: input.filters,
-      sortBy: input.sortBy,
-      sortOrder: input.sortOrder,
-    });
+  let createWindowInput: Parameters<typeof createResultWindow>[0] | null = null;
+  if (!existingWindowId) {
+    const [resolvedEpoch, retrieval] = await Promise.all([
+      epochVector !== null ? Promise.resolve(epochVector) : epochVectorPromise,
+      retrieveFileCandidates({
+        workspaceId: input.workspaceId,
+        actor: input.actor,
+        query: input.query,
+        filters: input.filters,
+        sortBy: input.sortBy,
+        sortOrder: input.sortOrder,
+      }),
+    ]);
+    epochVector = resolvedEpoch;
 
     let ordered: FileCandidate[] = retrieval.candidates;
 
@@ -172,8 +188,9 @@ export async function searchFiles(
       k: candidate.bestChunkId,
     }));
     truncated = retrieval.truncated;
+    position = 0;
 
-    const created = await createResultWindow({
+    createWindowInput = {
       workspaceId: input.workspaceId,
       actor: input.actor,
       kind: FileResultWindowKind.SEARCH,
@@ -184,108 +201,123 @@ export async function searchFiles(
       // Stored with the order it describes, so every later page of this
       // window reports the same thing this page does.
       rankingMode,
-    });
-    windowId = created.id;
-    position = 0;
+    };
   }
+
+  const pageLimit = Math.min(input.limit, SEARCH_PAGE_MAX);
+  const fromCursor = existingWindowId !== null;
 
   /**
    * Fill the page, fetching more of the window when entries drop out.
    *
-   * One prefetch of `limit + 20` was not enough. Once more than 20 of the
-   * scanned entries had genuinely moved, the walk ran past what had been
-   * fetched and treated every further entry as missing — dropping live
-   * files, and advancing the cursor past them so they never returned. Now
+   * One prefetch of `limit + 20` is not enough. Once more than 20 of the
+   * scanned entries have genuinely moved, the walk would run past what was
+   * fetched and treat every further entry as missing — dropping live
+   * files, and advancing the cursor past them so they never return. So
    * the walk is bounded by what we actually looked up, and we look up more
    * until the page is full or the window ends.
    */
-  const pageLimit = Math.min(input.limit, SEARCH_PAGE_MAX);
-  const byId = new Map<string, LiveResource>();
-  const current = new Map<
-    string,
-    { contentRevision: number; metadataRevision: number }
-  >();
-  const collected: string[] = [];
-  let cursorPosition = position;
-  let omitted = 0;
-  let scanned = 0;
+  const loadPage = async () => {
+    const byId = new Map<string, LiveResource>();
+    const current = new Map<
+      string,
+      { contentRevision: number; metadataRevision: number }
+    >();
+    const collected: string[] = [];
+    let cursorPosition = position;
+    let omitted = 0;
+    let scanned = 0;
 
-  // Bounded so a window of tombstones cannot turn one request into an
-  // unbounded scan; the page simply comes back short and `hasMore` is true.
-  const MAX_FETCH_ROUNDS = 5;
+    // Bounded so a window of tombstones cannot turn one request into an
+    // unbounded scan; the page simply comes back short and `hasMore` is true.
+    const MAX_FETCH_ROUNDS = 5;
 
-  for (let round = 0; round < MAX_FETCH_ROUNDS; round += 1) {
-    if (collected.length >= pageLimit) break;
-    if (cursorPosition >= entries.length) break;
+    for (let round = 0; round < MAX_FETCH_ROUNDS; round += 1) {
+      if (collected.length >= pageLimit) break;
+      if (cursorPosition >= entries.length) break;
 
-    const slice = entries.slice(
-      cursorPosition,
-      cursorPosition + (pageLimit - collected.length) + 20,
-    );
-    const batch = slice.map((entry) => entry.r);
-    const batchChunks = slice.map((entry) => entry.k ?? null);
-    if (batch.length === 0) break;
+      const buffer = round === 0 && !fromCursor ? 0 : 20;
+      const slice = entries.slice(
+        cursorPosition,
+        cursorPosition + (pageLimit - collected.length) + buffer,
+      );
+      const batch = slice.map((entry) => entry.r);
+      const batchChunks = slice.map((entry) => entry.k ?? null);
+      if (batch.length === 0) break;
 
-    const live = await loadLiveResources({
-      workspaceId: input.workspaceId,
-      actor: input.actor,
-      resourceIds: batch,
-      chunkIds: batchChunks,
-    });
-    for (const resource of live) {
-      byId.set(resource.id, resource);
-      current.set(resource.id, {
-        contentRevision: resource.contentRevision,
-        metadataRevision: resource.metadataRevision,
+      const live = await loadLiveResources({
+        workspaceId: input.workspaceId,
+        actor: input.actor,
+        resourceIds: batch,
+        chunkIds: batchChunks,
       });
+      for (const resource of live) {
+        byId.set(resource.id, resource);
+        current.set(resource.id, {
+          contentRevision: resource.contentRevision,
+          metadataRevision: resource.metadataRevision,
+        });
+      }
+
+      const round_page = takeWindowPage({
+        entries,
+        from: cursorPosition,
+        limit: pageLimit - collected.length,
+        current,
+        available: batch.length,
+      });
+
+      collected.push(...round_page.resourceIds);
+      omitted += round_page.omitted;
+      scanned += round_page.scanned;
+      cursorPosition = round_page.nextPosition;
     }
 
-    const round_page = takeWindowPage({
-      entries,
-      from: cursorPosition,
-      limit: pageLimit - collected.length,
-      current,
-      available: batch.length,
-    });
-
-    collected.push(...round_page.resourceIds);
-    omitted += round_page.omitted;
-    scanned += round_page.scanned;
-    cursorPosition = round_page.nextPosition;
-  }
-
-  const page = {
-    resourceIds: collected,
-    nextPosition: cursorPosition,
-    hasMore: cursorPosition < entries.length,
-    scanned,
-    omitted,
-  };
-  const items = await hydrateResources({
-    resources: page.resourceIds
+    const page = {
+      resourceIds: collected,
+      nextPosition: cursorPosition,
+      hasMore: cursorPosition < entries.length,
+      scanned,
+      omitted,
+    };
+    const pageResources = page.resourceIds
       .map((id) => byId.get(id))
-      .filter((resource): resource is LiveResource => Boolean(resource)),
-    query: input.query,
-  });
+      .filter((resource): resource is LiveResource => Boolean(resource));
 
-  const remaining = Math.max(0, entries.length - page.nextPosition);
+    return { page, pageResources };
+  };
+
+  const [windowId, { page, pageResources }] = await Promise.all([
+    createWindowInput
+      ? createResultWindow(createWindowInput).then((created) => created.id)
+      : Promise.resolve(existingWindowId as string),
+    loadPage(),
+  ]);
 
   /**
    * Over the window, not over this page.
    *
-   * `windowCount` two lines below is the whole window and this used to be
-   * `coverageOf(items)`, the current page — so one sentence rendered an
-   * accumulated numerator, a window-wide denominator and a last-page-only
-   * processing count, and read as though all three shared a scope. The
-   * header said "3 still processing" over forty-three Processing badges.
+   * `windowCount` two lines below is the whole window, so `coverageOf(items)`,
+   * the current page, would give one sentence an accumulated numerator, a
+   * window-wide denominator and a last-page-only processing count.
+   *
+   * Run after `loadPage` so window coverage never reads an earlier snapshot
+   * than the live authorization pass that selected this page.
    */
-  const indexCoverage = classifyExtractionStates(
-    await loadWindowExtractionStates({
+  const [items, windowExtractionStates] = await Promise.all([
+    hydrateResources({
+      resources: pageResources,
+      query: input.query,
+    }),
+    loadWindowExtractionStates({
       workspaceId: input.workspaceId,
       actor: input.actor,
       resourceIds: entries.map((entry) => entry.r),
     }),
-  );
+  ]);
+  const indexCoverage = classifyExtractionStates(windowExtractionStates);
+
+  const remaining = Math.max(0, entries.length - page.nextPosition);
 
   return {
     items,
@@ -331,11 +363,9 @@ export interface FileIndexCoverage {
 /**
  * The one place an extraction state becomes a coverage bucket.
  *
- * It is exported and it is the only switch of its kind on purpose. This
- * count was computed in two places over two different sets — the header
- * said "3 still processing" while forty-three rows wore a Processing
- * badge — and the way that happened was one classification rule written
- * twice. A second copy is how it comes back.
+ * It is exported and it is the only switch of its kind on purpose. Two copies
+ * of the classification rule, counted over different sets, let the header say
+ * "3 still processing" while forty-three rows wear a Processing badge.
  *
  * `null` lands in `filenameOnly` through `default:`, and that is
  * load-bearing rather than incidental: hydration LEFT JOINs
@@ -402,7 +432,8 @@ async function loadWindowExtractionStates(input: {
   actor: FileActor;
   resourceIds: string[];
 }): Promise<(FileExtractionState | null)[]> {
-  if (input.resourceIds.length === 0) return [];
+  const validResourceIds = input.resourceIds.filter(isUuid);
+  if (validResourceIds.length === 0) return [];
 
   const authorized = buildAuthorizedResourceSql({
     workspaceId: input.workspaceId,
@@ -413,8 +444,8 @@ async function loadWindowExtractionStates(input: {
     { extractionState: FileExtractionState | null }[]
   >(PrismaRaw.sql`
     SELECT fv."extractionState"
-    FROM unnest(${input.resourceIds}::text[]) AS wanted(resource_id)
-    JOIN ${sharedTable("file_resource")} fr ON fr.id::text = wanted.resource_id
+    FROM unnest(${validResourceIds}::uuid[]) AS wanted(resource_id)
+    JOIN ${sharedTable("file_resource")} fr ON fr.id = wanted.resource_id
     LEFT JOIN ${sharedTable("file_version")} fv
       ON fv."resourceId" = fr.id AND fv.revision = fr."contentRevision"
     WHERE ${authorized}
@@ -455,23 +486,27 @@ export async function loadLiveResources(
     /**
      * The chunk that matched, per resource, aligned with `resourceIds`.
      *
-     * Without it the snippet under every result is the document's opening,
-     * whatever the reader searched for: the query below took
-     * `ORDER BY fc.ordinal ASC LIMIT 1`, which is the first chunk, always.
+     * Without it the snippet under every result is the document's opening
+     * chunk, whatever the reader searched for.
      * Optional and null-tolerant, because the browse, metadata and
      * exact-name legs match a document rather than a passage, and because
-     * result windows written before this existed carry no chunk id.
+     * some stored result windows carry no chunk id.
      */
     chunkIds?: (string | null | undefined)[];
     query?: string | null;
   },
   db: Pick<typeof prisma, "$queryRaw"> = prisma,
 ): Promise<LiveResource[]> {
-  if (input.resourceIds.length === 0) return [];
-
-  const wantedChunks = input.resourceIds.map(
-    (_, index) => input.chunkIds?.[index] ?? null,
-  );
+  const validResourceIds: string[] = [];
+  const validChunkIds: (string | null)[] = [];
+  for (let index = 0; index < input.resourceIds.length; index += 1) {
+    const resourceId = input.resourceIds[index];
+    if (!isUuid(resourceId)) continue;
+    validResourceIds.push(resourceId);
+    const chunkId = input.chunkIds?.[index] ?? null;
+    validChunkIds.push(chunkId && isUuid(chunkId) ? chunkId : null);
+  }
+  if (validResourceIds.length === 0) return [];
 
   const authorized = buildAuthorizedResourceSql({
     workspaceId: input.workspaceId,
@@ -495,20 +530,27 @@ export async function loadLiveResources(
       fv."extractionState",
       fv."extractionCoverage",
       fv."extractionReason",
-      (
-        -- The chunk that matched, when one was named; otherwise the
-        -- document's opening, which is what this always returned.
-        SELECT fc.text FROM ${sharedTable("file_chunk")} fc
-        WHERE fc."versionId" = fv.id
-        ORDER BY (fc.id::text = wanted.chunk_id) DESC NULLS LAST,
-                 fc.ordinal ASC
-        LIMIT 1
+      COALESCE(
+        (
+          -- The chunk that matched, when one was named.
+          SELECT fc.text FROM ${sharedTable("file_chunk")} fc
+          WHERE wanted.chunk_id IS NOT NULL
+            AND fc.id = wanted.chunk_id
+            AND fc."versionId" = fv.id
+        ),
+        (
+          -- Otherwise the document's opening, which is what this always returned.
+          SELECT fc.text FROM ${sharedTable("file_chunk")} fc
+          WHERE fc."versionId" = fv.id
+          ORDER BY fc.ordinal ASC
+          LIMIT 1
+        )
       ) AS "bestChunkText"
     FROM unnest(
-      ${input.resourceIds}::text[],
-      ${wantedChunks}::text[]
+      ${validResourceIds}::uuid[],
+      ${validChunkIds}::uuid[]
     ) AS wanted(resource_id, chunk_id)
-    JOIN ${sharedTable("file_resource")} fr ON fr.id::text = wanted.resource_id
+    JOIN ${sharedTable("file_resource")} fr ON fr.id = wanted.resource_id
     LEFT JOIN ${sharedTable("file_version")} fv
       ON fv."resourceId" = fr.id AND fv.revision = fr."contentRevision"
     WHERE ${authorized}
@@ -520,9 +562,8 @@ export async function loadLiveResources(
  * to see. Confirmed labels order and filter; suggestions are shown as
  * suggestions, with the extracted span that justifies them.
  *
- * "In-scope" used to appear in this sentence. These queries filter on
- * `resourceId` and `state`, with no scope predicate, so it was not true —
- * what makes the result safe is that `loadLiveResources` re-checked every
+ * These queries filter on `resourceId` and `state`, with no scope predicate.
+ * What makes the result safe is that `loadLiveResources` re-checked every
  * one of these resources through the authorization predicate first.
  */
 export async function hydrateResources(input: {
@@ -531,68 +572,91 @@ export async function hydrateResources(input: {
 }): Promise<FileResourceDto[]> {
   if (input.resources.length === 0) return [];
 
-  const ids = input.resources.map((resource) => resource.id);
+  const validIds = input.resources
+    .map((resource) => resource.id)
+    .filter(isUuid);
 
-  const [labels, links] = await Promise.all([
-    /**
-     * Every state, partitioned in memory below.
-     *
-     * This asked for `state: { not: REJECTED }`, which made a vetoed label
-     * invisible in every response — search, the one-file read, the metadata
-     * PATCH reply and related files all hydrate through here. The veto was
-     * therefore uncorrectable from any client: nothing could show it, so
-     * nothing could offer to withdraw it.
-     *
-     * Widened rather than joined by a second query: this runs once per page
-     * and a second round trip per page to fetch the same table again would
-     * be a cost paid on every search to serve a rare row.
-     */
-    prisma.fileLabel.findMany({
-      where: { resourceId: { in: ids } },
-      select: {
-        id: true,
-        resourceId: true,
-        labelId: true,
-        state: true,
-        provenance: true,
-        evidenceSnippet: true,
-        contentRevision: true,
-        vocabularyVersion: true,
-        label: {
-          select: {
-            kind: true,
-            displayName: true,
-            vocabularyVersion: true,
-            archivedAt: true,
-          },
-        },
-      },
-    }),
-    prisma.fileProjectLink.findMany({
-      where: {
-        resourceId: { in: ids },
-        state: { not: FileMetadataState.REJECTED },
-      },
-      select: {
-        id: true,
-        resourceId: true,
-        projectId: true,
-        state: true,
-        provenance: true,
-        evidenceSnippet: true,
-        project: { select: { name: true } },
-      },
-    }),
-  ]);
+  interface HydratedLabelRow {
+    id: string;
+    resourceId: string;
+    labelId: string;
+    state: FileMetadataState;
+    provenance: FileMetadataProvenance;
+    evidenceSnippet: string | null;
+    contentRevision: number;
+    vocabularyVersion: number;
+    labelKind: FileLabelKind;
+    labelDisplayName: string;
+    labelVocabularyVersion: number;
+  }
 
-  const labelsByResource = new Map<string, typeof labels>();
+  interface HydratedProjectLinkRow {
+    id: string;
+    resourceId: string;
+    projectId: string;
+    state: FileMetadataState;
+    provenance: FileMetadataProvenance;
+    evidenceSnippet: string | null;
+    projectName: string;
+  }
+
+  const [labels, links] =
+    validIds.length === 0
+      ? [[], []]
+      : await Promise.all([
+          /**
+           * Every state, partitioned in memory below.
+           *
+           * `state: { not: REJECTED }` would make a vetoed label invisible in
+           * every response — search, the one-file read, the metadata PATCH
+           * reply and related files all hydrate through here — and so
+           * uncorrectable from any client: nothing could offer to withdraw it.
+           *
+           * Widened rather than joined by a second query: this runs once per page
+           * and a second round trip per page to fetch the same table again would
+           * be a cost paid on every search to serve a rare row.
+           */
+          prisma.$queryRaw<HydratedLabelRow[]>(PrismaRaw.sql`
+            SELECT
+              fl.id,
+              fl."resourceId",
+              fl."labelId",
+              fl.state,
+              fl.provenance,
+              fl."evidenceSnippet",
+              fl."contentRevision",
+              fl."vocabularyVersion",
+              wl.kind AS "labelKind",
+              wl."displayName" AS "labelDisplayName",
+              wl."vocabularyVersion" AS "labelVocabularyVersion"
+            FROM ${sharedTable("file_label")} fl
+            JOIN ${sharedTable("workspace_label")} wl ON wl.id = fl."labelId"
+            WHERE fl."resourceId" = ANY(${validIds}::uuid[])
+          `),
+          prisma.$queryRaw<HydratedProjectLinkRow[]>(PrismaRaw.sql`
+            SELECT
+              fpl.id,
+              fpl."resourceId",
+              fpl."projectId",
+              fpl.state,
+              fpl.provenance,
+              fpl."evidenceSnippet",
+              p.name AS "projectName"
+            FROM ${sharedTable("file_project_link")} fpl
+            JOIN ${sharedTable("project")} p ON p.id = fpl."projectId"
+            WHERE fpl."resourceId" = ANY(${validIds}::uuid[])
+              AND fpl.state <> ${FileMetadataState.REJECTED}::${sharedType("FileMetadataState")}
+          `),
+        ]);
+
+  const labelsByResource = new Map<string, HydratedLabelRow[]>();
   for (const label of labels) {
     const bucket = labelsByResource.get(label.resourceId) ?? [];
     bucket.push(label);
     labelsByResource.set(label.resourceId, bucket);
   }
 
-  const linksByResource = new Map<string, typeof links>();
+  const linksByResource = new Map<string, HydratedProjectLinkRow[]>();
   for (const link of links) {
     const bucket = linksByResource.get(link.resourceId) ?? [];
     bucket.push(link);
@@ -602,11 +666,11 @@ export async function hydrateResources(input: {
   return input.resources.map((resource) => {
     const resourceLabels = labelsByResource.get(resource.id) ?? [];
 
-    const toDto = (label: (typeof labels)[number]) => ({
+    const toDto = (label: HydratedLabelRow) => ({
       id: label.id,
       labelId: label.labelId,
-      kind: label.label.kind,
-      displayName: label.label.displayName,
+      kind: label.labelKind,
+      displayName: label.labelDisplayName,
       state: label.state,
       provenance: label.provenance,
       evidenceSnippet: label.evidenceSnippet,
@@ -615,24 +679,22 @@ export async function hydrateResources(input: {
       stale:
         label.state === FileMetadataState.SUGGESTED &&
         (label.contentRevision !== resource.contentRevision ||
-          label.vocabularyVersion !== label.label.vocabularyVersion),
+          label.vocabularyVersion !== label.labelVocabularyVersion),
     });
 
     /**
      * What a reader may see as a label on this document.
      *
-     * `retrieval.ts` made SUGGESTED findable — by the search box, by a tag
-     * filter and by a category filter — and this partition then kept it out
-     * of `tags`, so the row rendered every automatic label as one dashed
-     * "Suggested:" chip and the rest not at all. Nothing promotes a label to
-     * CONFIRMED any more, so that was the permanent rendering of every tag
-     * the product produces.
+     * SUGGESTED is included: `retrieval.ts` makes it findable — by the search
+     * box, by a tag filter and by a category filter — and nothing promotes a
+     * label to CONFIRMED, so leaving it out of `tags` would hide every
+     * automatic label the product produces.
      *
      * CONFIRMED first, so a category a person agreed with wins the single
      * category slot over one the model proposed for the same document.
      *
      * The state is still on every entry. Ranking weight, the `stale` marker
-     * and the dismissal all read it; only the display stopped depending on it.
+     * and the dismissal all read it; display does not depend on it.
      */
     const findable = resourceLabels
       .filter((label) => label.state !== FileMetadataState.REJECTED)
@@ -669,10 +731,10 @@ export async function hydrateResources(input: {
       extractionReason: resource.extractionReason,
       category:
         findable
-          .filter((label) => label.label.kind === FileLabelKind.CATEGORY)
+          .filter((label) => label.labelKind === FileLabelKind.CATEGORY)
           .map(toDto)[0] ?? null,
       tags: findable
-        .filter((label) => label.label.kind === FileLabelKind.TAG)
+        .filter((label) => label.labelKind === FileLabelKind.TAG)
         .map(toDto),
       // Still the SUGGESTED subset, for the file detail page's accept and
       // dismiss controls. The row reads `tags` and `category` instead.
@@ -685,7 +747,7 @@ export async function hydrateResources(input: {
       projects: (linksByResource.get(resource.id) ?? []).map((link) => ({
         id: link.id,
         projectId: link.projectId,
-        projectName: link.project.name,
+        projectName: link.projectName,
         state: link.state,
         provenance: link.provenance,
         evidenceSnippet: link.evidenceSnippet,

@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SokoBotChatState } from "@/lib/soko-bot/chat-state";
@@ -203,5 +204,101 @@ describe("useSokoBotState polling", () => {
     await act(async () => vi.advanceTimersByTimeAsync(20_000));
 
     expect(countOf(fetchMock, "/state")).toBeGreaterThan(beforeRecovery);
+  });
+
+  it("commits a new initial snapshot without an intermediate stale frame and preserves refresh state across unrelated rerenders", async () => {
+    const refreshed = chatState("COMPLETED");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (String(url).includes("/activity")) {
+          return new Promise(() => {});
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ state: refreshed }),
+        });
+      }),
+    );
+    const first = emptyState();
+    const second = chatState("RUNNING");
+    const committedSnapshots: SokoBotChatState[] = [];
+
+    const { result, rerender } = renderHook(
+      ({
+        initial,
+        tick: _tick,
+      }: {
+        initial: SokoBotChatState;
+        tick: number;
+      }) => {
+        const model = useSokoBotState(initial);
+        useLayoutEffect(() => {
+          committedSnapshots.push(model.state);
+        });
+        return model;
+      },
+      { initialProps: { initial: first, tick: 0 } },
+    );
+
+    expect(committedSnapshots).toEqual([first]);
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.state).toBe(refreshed);
+
+    // Unrelated rerender with the same initial reference keeps refreshed state.
+    rerender({ initial: first, tick: 1 });
+    expect(result.current.state).toBe(refreshed);
+
+    // New initial snapshot replaces state during render before commit (no stale frame).
+    committedSnapshots.length = 0;
+    rerender({ initial: second, tick: 2 });
+    expect(committedSnapshots).toEqual([second]);
+    expect(result.current.state).toBe(second);
+  });
+
+  it("coalesces overlapping manual refresh calls into one follow-up read", async () => {
+    let resolveFirst!: (value: unknown) => void;
+    const updated1 = chatState("RUNNING");
+    const updated2 = chatState("COMPLETED");
+
+    let stateCalls = 0;
+    const fetchMock = vi.fn((url: string) => {
+      if (String(url).includes("/activity")) {
+        return new Promise(() => {});
+      }
+      stateCalls += 1;
+      if (stateCalls === 1) {
+        return new Promise((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ state: updated2 }),
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useSokoBotState(initialState, "bot-1"));
+
+    let firstRefresh!: Promise<void>;
+    act(() => {
+      firstRefresh = result.current.refresh();
+      void result.current.refresh();
+      void result.current.refresh();
+    });
+
+    expect(stateCalls).toBe(1);
+
+    await act(async () => {
+      resolveFirst({ ok: true, json: async () => ({ state: updated1 }) });
+      await firstRefresh;
+    });
+
+    expect(stateCalls).toBe(2);
+    expect(result.current.state).toEqual(updated2);
   });
 });

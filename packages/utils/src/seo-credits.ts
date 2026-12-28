@@ -5,6 +5,21 @@ export const PAID_DATA_MARKUP_PERCENT = 150;
 /** Minimum charge for a completed full audit and the price of older fixed approvals. */
 export const SEO_FULL_AUDIT_CREDITS = 750;
 export const SEO_FULL_AUDIT_MARKUP_PERCENT = 50;
+export const SEO_MARKET_MIN_CREDITS = 500;
+export const SEO_EXTRA_MARKET_LIMIT = 2;
+export const SEO_RANKING_LANGUAGES: Record<string, readonly string[]> = {
+  US: ["en", "es"],
+  GB: ["en"],
+  DE: ["de"],
+  AT: ["de"],
+  CH: ["de", "fr", "it"],
+  FR: ["fr"],
+  ES: ["es"],
+  IT: ["it"],
+  NL: ["nl"],
+  BR: ["pt"],
+  PT: ["pt"],
+};
 export const SEO_LIGHT_AUDIT_MIN_CREDITS = 150;
 
 export function seoFullAuditPrice(maxCredits?: typeof SEO_FULL_AUDIT_CREDITS) {
@@ -41,21 +56,25 @@ export const SEO_DEFAULT_FULL_AUDIT_USD = 3;
 
 /** Maximum site-audit duration accepted by the public SEO worker. */
 export const SEO_FULL_AUDIT_MAX_SECONDS = 5400;
-/** The most pages one full audit reads: the selected pages and the pages the audit adds. */
-const SEO_FULL_AUDIT_MAX_PAGES = 10;
-/**
- * The most pages a full audit adds to the selected ones (owner decision 2026-11-22). The audit picks them from the
- * site by the goal of the first page. Each one costs at most one page reserve inside the audit's USD limit.
- */
-const SEO_FULL_AUDIT_AUTO_PAGES = 4;
-/** How many pages a full audit of this many selected pages may add. */
-export const seoFullAuditAutoPages = (selectedPages: number): number =>
+/** Detailed checks share one crawl and provider budget. Google inspection stays separate. */
+const SEO_BASE_DETAILED_PAGES = 12;
+const SEO_PAGES_PER_EXTRA_MARKET = 4;
+export const SEO_FULL_AUDIT_MAX_PAGES =
+  SEO_BASE_DETAILED_PAGES + SEO_PAGES_PER_EXTRA_MARKET * SEO_EXTRA_MARKET_LIMIT;
+
+export const seoFullAuditAutoPages = (
+  selectedPages: number,
+  extraMarkets = 0,
+): number =>
   Math.max(
     0,
-    Math.min(
-      SEO_FULL_AUDIT_AUTO_PAGES,
-      SEO_FULL_AUDIT_MAX_PAGES - selectedPages,
-    ),
+    SEO_BASE_DETAILED_PAGES +
+      SEO_PAGES_PER_EXTRA_MARKET *
+        Math.min(
+          SEO_EXTRA_MARKET_LIMIT,
+          Math.max(0, Math.trunc(extraMarkets)),
+        ) -
+      selectedPages,
   );
 
 const CENTS_PER_USD = 100;

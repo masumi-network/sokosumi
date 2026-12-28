@@ -20,15 +20,22 @@ import {
 } from "@/middleware/auth-middleware";
 
 export const createSeoAuditAction = withSession<
-  AuthenticatedRequest & { body: CreateSeoAuditRequest },
+  AuthenticatedRequest & {
+    body: CreateSeoAuditRequest;
+    includePageCheck?: boolean;
+  },
   ActionResultDto<ProjectSeoWorkspace, ActionError>
->(async ({ body }) => {
+>(async ({ body, includePageCheck }) => {
   try {
     const audit = await seoServiceNoRedirect.createAudit(body);
     // The audit key also keys the first check: a retried create replays both as one request.
-    const check = audit.auditId
-      ? seoFirstPageCheckBody(audit, body.idempotencyKey ?? crypto.randomUUID())
-      : null;
+    const check =
+      includePageCheck && audit.auditId
+        ? seoFirstPageCheckBody(
+            audit,
+            body.idempotencyKey ?? crypto.randomUUID(),
+          )
+        : null;
     if (audit.auditId && check) {
       try {
         await seoServiceNoRedirect.requestAnalysis(

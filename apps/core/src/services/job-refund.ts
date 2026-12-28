@@ -1,9 +1,8 @@
 import type { Prisma } from "@sokosumi/database";
+import { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } from "@/helpers/compensating-refund";
+import { requireWrittenRow } from "@/helpers/prisma";
 import { chargesCredits } from "@/lib/credits/policy";
-import {
-  COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
-  refund,
-} from "@/lib/credits/refund";
+import { refund } from "@/lib/credits/refund";
 import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 
 /**
@@ -38,13 +37,16 @@ export async function refundJob(
   const refundId = await refund({
     // On split the refund's shared Cuso check uses raw SQL on this connection.
     scope,
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     tx: tx as unknown as Prisma.TransactionClient,
     charge: transaction,
     referenceId: jobId,
   });
   if (refundId === null) return;
-  await tx.job.update({
-    where: { id: jobId },
-    data: { refundedTransaction: { connect: { id: refundId } } },
-  });
+  requireWrittenRow(
+    await tx.job.update({
+      where: { id: jobId },
+      data: { refundedTransaction: { connect: { id: refundId } } },
+    }),
+  );
 }

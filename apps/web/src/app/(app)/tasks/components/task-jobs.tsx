@@ -34,7 +34,7 @@ export function TaskJobs({
   unknownAgentLabel,
 }: TaskJobsProps) {
   const agentsById = new Map(agents.map((agent) => [agent.id, agent]));
-  const sortedJobs = [...jobs].sort((firstJob, secondJob) => {
+  const sortedJobs = jobs.toSorted((firstJob, secondJob) => {
     return (
       new Date(secondJob.createdAt).getTime() -
       new Date(firstJob.createdAt).getTime()

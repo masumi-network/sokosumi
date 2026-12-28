@@ -1,16 +1,19 @@
 import { Box, Text, useInput } from "ink";
 import { type ReactElement, useEffect, useState } from "react";
 import type { CmoHarness } from "../../harness/engine.js";
+import { IRIS, SPINNER_FRAMES } from "../../tui/theme.js";
 import type { OnboardingOverview } from "../state.js";
+import { useCusoWait } from "./use-cuso-wait.js";
 
-const IRIS = "#FF51FF";
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-export interface ResearchStepProps {
+interface ResearchStepProps {
   harness: CmoHarness;
   projectId: string;
   overview: OnboardingOverview;
   onRefresh: () => Promise<OnboardingOverview | null>;
+}
+
+function isResearchSettled(next: OnboardingOverview | null): boolean {
+  return !next || next.stage !== "researching" || next.learning === "failed";
 }
 
 export function ResearchStep({
@@ -32,7 +35,7 @@ export function ResearchStep({
   useEffect(() => {
     if (failed) return;
     const spin = setInterval(() => {
-      setSpinnerIdx((i) => (i + 1) % SPINNER.length);
+      setSpinnerIdx((i) => (i + 1) % SPINNER_FRAMES.length);
     }, 90);
     const clock = setInterval(() => {
       setElapsedSec((s) => s + 1);
@@ -43,51 +46,16 @@ export function ResearchStep({
     };
   }, [failed]);
 
-  useEffect(() => {
-    if (failed) return;
-    let cancelled = false;
-    const controller = new AbortController();
-
-    const loop = async () => {
-      while (!cancelled) {
-        try {
-          await harness.client.callTool(
-            "cuso_wait",
-            {
-              projectId,
-              target: "research",
-              timeoutSeconds: 18,
-            },
-            {
-              signal: controller.signal,
-              onProgress: (ev) => {
-                if (ev.message && !cancelled) setProgressMsg(ev.message);
-              },
-            },
-          );
-          if (cancelled) return;
-          const next = await onRefresh();
-          if (
-            !next ||
-            next.stage !== "researching" ||
-            next.learning === "failed"
-          ) {
-            return;
-          }
-        } catch (err) {
-          if (cancelled) return;
-          setError(err instanceof Error ? err.message : String(err));
-          await new Promise((r) => setTimeout(r, 3_000));
-        }
-      }
-    };
-
-    void loop();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [failed, harness, onRefresh, projectId]);
+  useCusoWait({
+    harness,
+    projectId,
+    target: "research",
+    enabled: !failed,
+    onRefresh,
+    isDone: isResearchSettled,
+    onError: setError,
+    onProgress: setProgressMsg,
+  });
 
   useInput((char) => {
     if (!failed || retrying) return;
@@ -117,7 +85,7 @@ export function ResearchStep({
       <Box justifyContent="space-between">
         <Box gap={1}>
           <Text color={failed ? "red" : IRIS}>
-            {failed ? "!" : SPINNER[spinnerIdx]}
+            {failed ? "!" : SPINNER_FRAMES[spinnerIdx]}
           </Text>
           <Text bold>
             {failed

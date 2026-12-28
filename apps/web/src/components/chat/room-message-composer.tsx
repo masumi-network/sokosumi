@@ -17,8 +17,8 @@ import { FileChipMiniPreviewWithMetadata } from "@/components/jobs/job-details/f
 import { Button } from "@/components/ui/button";
 import { MENTION_ANCHOR_SCROLL_MARGIN_TOP_PX } from "@/components/ui/mention-textarea-utils";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useKeyboardOpen } from "@/hooks/effects/use-keyboard-open";
 import { recordEmojiUse } from "@/hooks/use-frequently-used-emojis";
+import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { cn } from "@/lib/utils";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
 
@@ -77,8 +77,6 @@ interface RoomMessageComposerProps {
   isSending: boolean;
   sendDisabled: boolean;
   sendAriaLabel: string;
-  /** When set, replaces the send button (e.g. stop while streaming). */
-  submitControl?: ReactNode;
   /**
    * Runs before pointer/keyboard Send calls `requestSubmit` (e.g. flush
    * trailing emoticons when Send skips editor blur).
@@ -104,7 +102,6 @@ interface RoomMessageComposerProps {
    * Clustered with Send on the toolbar's trailing edge (character count).
    */
   toolbarEnd?: ReactNode;
-  sendButtonTestId?: string;
   mobileControls?: { tools: ReactNode; picker: ReactNode; showSend: boolean };
 }
 
@@ -125,7 +122,6 @@ export function RoomMessageComposer({
   isSending,
   sendDisabled,
   sendAriaLabel,
-  submitControl,
   onPrepareSubmit,
   withOuterPadding = true,
   withSafeAreaPadding = withOuterPadding,
@@ -133,7 +129,6 @@ export function RoomMessageComposer({
   className,
   belowEditor,
   toolbarEnd,
-  sendButtonTestId,
   mobileControls,
 }: RoomMessageComposerProps) {
   const keyboardOpen = useKeyboardOpen();
@@ -228,16 +223,13 @@ export function RoomMessageComposer({
                 )}
               >
                 {toolbarEnd}
-                {submitControl ?? (
-                  <RoomComposerSendButton
-                    sendBlocked={sendBlocked}
-                    isSending={isSending}
-                    ariaLabel={sendAriaLabel}
-                    testId={sendButtonTestId}
-                    onPrepareSubmit={onPrepareSubmit}
-                    hideMobile={mobileControls?.showSend === false}
-                  />
-                )}
+                <RoomComposerSendButton
+                  sendBlocked={sendBlocked}
+                  isSending={isSending}
+                  ariaLabel={sendAriaLabel}
+                  onPrepareSubmit={onPrepareSubmit}
+                  hideMobile={mobileControls?.showSend === false}
+                />
               </div>
             </div>
           </div>
@@ -252,13 +244,11 @@ interface RoomComposerSendButtonProps {
   sendBlocked: boolean;
   isSending: boolean;
   ariaLabel: string;
-  testId?: string;
   onPrepareSubmit?: () => void;
 }
 
 /**
- * Send control, mounted only when the composer has no `submitControl` of its
- * own. Owns every guard that keeps the editor focused through the tap, so the
+ * Send control. Owns every guard that keeps the editor focused through the tap, so the
  * touchstart listener lives and dies with the button it belongs to.
  */
 function RoomComposerSendButton({
@@ -266,7 +256,6 @@ function RoomComposerSendButton({
   sendBlocked,
   isSending,
   ariaLabel,
-  testId,
   onPrepareSubmit,
 }: RoomComposerSendButtonProps) {
   const [sendButton, setSendButton] = useState<HTMLButtonElement | null>(null);
@@ -333,7 +322,6 @@ function RoomComposerSendButton({
       disabled={sendBlocked}
       loading={isSending}
       aria-label={ariaLabel}
-      data-testid={testId}
       onPointerDown={handleSendPointerDown}
       onClick={handleSendClick}
     >

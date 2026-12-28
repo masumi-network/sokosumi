@@ -41,9 +41,9 @@ describe("DateInput", () => {
       ),
     );
 
-    expect(
-      screen.getByRole("button", { name: "pickDate" }),
-    ).toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "Start date *" });
+    expect(trigger).toBeInTheDocument();
+    expect(trigger).toHaveTextContent("pickDate");
   });
 
   it("formats a selected date with next-intl instead of the runtime locale", async () => {
@@ -69,8 +69,8 @@ describe("DateInput", () => {
       ),
     );
 
-    expect(
-      screen.getByRole("button", { name: "formatted-date" }),
-    ).toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "Start date *" });
+    expect(trigger).toBeInTheDocument();
+    expect(trigger).toHaveTextContent("formatted-date");
   });
 });

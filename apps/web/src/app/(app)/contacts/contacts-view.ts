@@ -339,7 +339,7 @@ export const CHANNEL_ORDER: ContactChannelType[] = [
 ];
 
 export function sortChannels(channels: ContactChannel[]): ContactChannel[] {
-  return [...channels].sort(
+  return channels.toSorted(
     (a, b) =>
       CHANNEL_ORDER.indexOf(a.type) - CHANNEL_ORDER.indexOf(b.type) ||
       Number(b.isPrimary) - Number(a.isPrimary),

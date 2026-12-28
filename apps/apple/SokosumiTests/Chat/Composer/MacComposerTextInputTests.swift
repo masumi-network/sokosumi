@@ -235,7 +235,7 @@
       #expect(input.captureDraft() == "- hello!\n")
     }
 
-    // MARK: Code block control, both ways (12c)
+    // MARK: Code block control, both ways
 
     @Test func codeBlockControlWrapsTheSelectionAndLeavesTheCaretAtTheEndOfTheCode() {
       let input = MacComposerTextInput.InputView()
@@ -578,7 +578,7 @@
       #expect(input.captureDraft() == "- [site](https://example.com/)\n")
     }
 
-    /// Row 11a: opening the link editor shows a hidden bar without storing it; saving the link keeps it shown.
+    /// Opening the link editor shows a hidden bar without storing it; saving the link keeps it shown.
     @Test func linkEditorShowsAHiddenToolbarWithoutStoringIt() throws {
       let suite = "MacComposerTextInputTests." + UUID().uuidString
       let defaults = try #require(UserDefaults(suiteName: suite))
@@ -864,7 +864,7 @@
       #expect(input.string == "first\nsecond")
     }
 
-    /// Option-Return keeps sending from the message composer, as web ignores Alt there (row 18a leaves it alone).
+    /// Option-Return keeps sending from the message composer, as web ignores Alt there.
     @Test func optionReturnSendsFromTheMessageComposer() throws {
       let input = MacComposerTextInput.InputView()
       input.string = "message"
@@ -877,7 +877,7 @@
       #expect(input.string.isEmpty)
     }
 
-    /// Rows 18a and 18c: web's edit composer saves on Return; Option is never read. A save does not clear
+    /// Web's edit composer saves on Return; Option is never read. A save does not clear
     /// the draft.
     @Test(arguments: [NSEvent.ModifierFlags(), .option])
     func editingReturnSavesWithoutClearing(_ modifiers: NSEvent.ModifierFlags) throws {
@@ -891,7 +891,7 @@
       #expect(input.string == "Original")
     }
 
-    /// Row 18c: since web #5324 the edit composer has the message composer's Return rule, so Shift, Command
+    /// Since web #5324 the edit composer has the message composer's Return rule, so Shift, Command
     /// and Control each insert a line (web test "inserts a newline on Ctrl+Enter instead of saving while
     /// editing"); until then Command and Control saved.
     @Test(arguments: [NSEvent.ModifierFlags.shift, .command, .control, [.shift, .command], [.shift, .control]])

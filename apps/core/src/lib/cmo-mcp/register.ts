@@ -1,11 +1,8 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import { z } from "zod";
-
-import {
-  isPrismaRecordNotFoundError,
-  isPrismaUniqueViolation,
-} from "@/helpers/prisma";
+import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
@@ -13,7 +10,10 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { cmoPaidFor } from "@/services/cmo-billing.service";
 import { type CmoCatalog, getCmoCatalog } from "@/services/cmo-catalog.service";
 import { startCmoPlanCheckout } from "@/services/cmo-checkout.service";
-import { provisionPendingCmoProject } from "@/services/cmo-hiring.service";
+import {
+  mayHireCusoEmail,
+  provisionPendingCmoProject,
+} from "@/services/cmo-hiring.service";
 
 import { mintCmoAgentToken, parseCmoAgentTokenMetadata } from "./auth";
 import { buildCmoPolarDoneUrls } from "./callbacks";
@@ -209,7 +209,7 @@ export const cusoRegisterInputSchema = z.object({
     .max(64)
     .optional()
     .describe(
-      "Optional CMO.xyz plan tier from cuso_plans (defaults to the starter tier for the chosen billingInterval).",
+      "Optional CMO.xyz plan tier (defaults to the starter tier for the chosen billingInterval).",
     ),
   billingInterval: z
     .enum(["month", "year"])
@@ -252,6 +252,7 @@ export class CmoMcpRegisterError extends Error {
     readonly code:
       | "rate_limited"
       | "rate_limit_unavailable"
+      | "invite_required"
       | "registration_unavailable"
       | "invalid_input"
       | "checkout_unavailable"
@@ -578,6 +579,15 @@ export async function registerCusoForAgent(input: {
       `Too many registration attempts. Try again in ${retryAfterSeconds} seconds.`,
       "rate_limited",
       retryAfterSeconds,
+    );
+  }
+
+  // Enforce the same invite-only / waitlist gate as web onboarding so CLI and
+  // MCP callers cannot bypass the waitlist before provisioning or checkout.
+  if (!(await mayHireCusoEmail(normalizedEmail))) {
+    throw new CmoMcpRegisterError(
+      "CMO.xyz is currently invite-only. Join the waitlist at https://www.cmo.xyz and try again once you are invited.",
+      "invite_required",
     );
   }
 

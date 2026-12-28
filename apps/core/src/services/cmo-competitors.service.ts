@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   type CompetitorFeedItem,
   cmoCompetitorWatchBrief,
@@ -9,7 +10,6 @@ import {
   cmoCompetitorWeekText,
 } from "@sokosumi/utils";
 import { notifyCusoLowCreditsAfterCharge } from "@/helpers/cuso-low-credit-notification";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import type { CitableSignal } from "@/lib/competitors/feed-check";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -200,10 +200,10 @@ export async function syncTrackedCompetitorsFromBrandBrain(
   });
 }
 
-/** What a source Core cannot read yet needs, in CMO's words. */
+/** What a source Core cannot read yet needs, in plain founder terms. */
 const CMO_SOURCE_NEEDS = {
-  news: "News search is not set up for CMO yet.",
-  ads: "Reading ads needs CMO's access to Meta's Ad Library, which is not set up yet.",
+  news: "News tracking isn't enabled yet.",
+  ads: "Competitor ad tracking isn't enabled yet.",
 } as const;
 
 /** Cuso's Competitors tab: his Project's page, with the market map's players. */
@@ -255,6 +255,9 @@ export async function runCusoCompetitorCheck(
         sokoBotId: cuso.sokoBotId,
         key: `cmo-competitor-check:${id}`,
         credits,
+        withinDailyLimit: true,
+        onCharged: (tx, chargedCents) =>
+          tx.competitorCheck.update({ where: { id }, data: { chargedCents } }),
       });
       if (!competitorCheckUnfunded(charge) && charge.cusoProjectId)
         await notifyCusoLowCreditsAfterCharge(
@@ -267,14 +270,22 @@ export async function runCusoCompetitorCheck(
   );
 }
 
+/**
+ * How long after a Project's first check its watch run, and so the first
+ * "What your competitors did" message, waits. The founder has just hired
+ * Cuso and is reading the month; the competitors arrive as a reason to come
+ * back a few hours later, not as noise on the first screen.
+ */
+export const FIRST_WATCH_DELAY_MS = 4 * 3_600_000;
 /** How long the production sync keeps trying to start the first watch run. */
 const FIRST_WATCH_RETRY_MS = 3_600_000;
 
 /**
- * A newly paid Cuso's first check, and his watch run after it, start at
- * once: on the CMO production sync, every 10 minutes, as his first SEO
- * audit does. From the second check on, and for a watch run that still has
- * not started after an hour, the weekly sync (`/sync/competitors`) has him.
+ * A newly paid Cuso's first check starts at once, on the CMO production
+ * sync, every 10 minutes, as his first SEO audit does; his watch run after
+ * it waits `FIRST_WATCH_DELAY_MS`. From the second check on, and for a
+ * watch run that still has not started an hour after its delay, the hourly
+ * sync (`/sync/competitors`) has him.
  */
 export async function keepCusoFirstCompetitorCheck(
   cuso: WatchingCuso,
@@ -288,7 +299,8 @@ export async function keepCusoFirstCompetitorCheck(
   const [first] = checks;
   if (first) {
     const age = now.getTime() - first.createdAt.getTime();
-    if (checks.length > 1 || age > FIRST_WATCH_RETRY_MS) return;
+    if (checks.length > 1 || age > FIRST_WATCH_DELAY_MS + FIRST_WATCH_RETRY_MS)
+      return;
   } else if ((await runCusoCompetitorCheck(cuso, now)) !== "checked") return;
   // Again on each sync until it starts: the month's first run may be busy.
   await startCusoWatchRun(cuso, now);
@@ -296,7 +308,10 @@ export async function keepCusoFirstCompetitorCheck(
 
 type WatchingCuso = Pick<Cuso, "sokoBotId" | "projectId" | "workspaceId">;
 
-/** Cuso writes the week's feed from the check that just finished. */
+/**
+ * Cuso writes the week's feed from the check that just finished; after a
+ * Project's first check, only once `FIRST_WATCH_DELAY_MS` has passed.
+ */
 export async function startCusoWatchRun(
   cuso: WatchingCuso,
   now: Date,
@@ -307,9 +322,16 @@ export async function startCusoWatchRun(
       finishedAt: { gte: new Date(now.getTime() - WATCH_RUN_WINDOW_MS) },
     },
     orderBy: { createdAt: "desc" },
-    select: { id: true },
+    select: { id: true, createdAt: true },
   });
   if (!check) return;
+  if (
+    now.getTime() - check.createdAt.getTime() < FIRST_WATCH_DELAY_MS &&
+    (await prisma.competitorCheck.count({
+      where: { projectId: cuso.projectId, createdAt: { lt: check.createdAt } },
+    })) === 0
+  )
+    return;
   await startCompetitorWatchRun(cuso, check.id).catch((error: unknown) =>
     // Busy, paused or out of credits: the signals wait for the next turn.
     recordCoreWarning(
@@ -457,6 +479,7 @@ export async function startCompetitorWatchRun(
         reason: "CMO competitor watch: write the week's competitor feed.",
         sandbox: false,
       },
+      personStarted: false,
     });
   } catch (error) {
     if (isPrismaUniqueViolation(error)) return;

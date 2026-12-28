@@ -13,11 +13,18 @@
 // First: schemas built before this module loads have no `.openapi`.
 import "@hono/zod-openapi";
 
+import { randomUUID } from "node:crypto";
+import {
+  CoworkerGrantStatus,
+  CoworkerSpendPolicy,
+  TaskSpendApprovalStatus,
+  TaskStatus,
+  VendorTrustTier,
+} from "@sokosumi/database";
 import { err } from "neverthrow";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { onSplitLayout } from "@/test/split-layout";
 import {
   ANSWER,
   accepted,
@@ -30,6 +37,7 @@ import {
   OTHER_PAY_TO,
   SETUP_TIMEOUT,
   serveResource,
+  signed,
 } from "@/test-fixtures/x402-job-world";
 
 const pools = vi.hoisted(() => [] as Pool[]);
@@ -56,6 +64,18 @@ vi.mock("@/helpers/billing-notifications", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/helpers/billing-notifications")>()),
   notifyLowBalanceAfterCharge: vi.fn(async () => undefined),
 }));
+vi.mock("@/helpers/notification-publish-queue", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/helpers/notification-publish-queue")
+  >()),
+  scheduleNotificationPublish: vi.fn(),
+}));
+vi.mock("@/helpers/notification-email-dispatch", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/helpers/notification-email-dispatch")
+  >()),
+  dispatchNotificationEmail: vi.fn(async () => undefined),
+}));
 vi.mock("@/clients/masumi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/clients/masumi")>()),
   masumiClients: () => ({ payment: { payX402: outside.payX402 } }),
@@ -67,8 +87,7 @@ vi.mock("@sokosumi/net", async (importOriginal) => ({
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  process.env.DATABASE_URL?.startsWith("postgres") &&
-  !onSplitLayout;
+  process.env.DATABASE_URL?.startsWith("postgres");
 
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -206,6 +225,87 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
   );
 
   it(
+    "pays the registered entry of a 402 that offers other recipients on the same pair, and forwards it alone",
+    () =>
+      withWorld(async (world) => {
+        // Shaped like Exa's live 402: Base USDC to two payTos, the unregistered
+        // one first.
+        const agentId = await world.agent();
+        serveResource(outside.resource, () => ({
+          ...demandOf(),
+          accepts: [accepted(OTHER_PAY_TO, 1_000_000_000n), accepted()],
+        }));
+        const person = await world.person("multi-entry payer");
+        const answer = await post(
+          `/agents/${agentId}/x402-jobs`,
+          person.key,
+          hire(),
+        );
+        expect(answer.status).toBe(201);
+        expect(outside.payX402).toHaveBeenCalledTimes(1);
+        expect(
+          outside.payX402.mock.calls[0]?.[0].paymentRequired.accepts,
+        ).toEqual([accepted()]);
+        expect(await world.debits()).toEqual([
+          { amount: -2n * CREDIT, userId: person.userId, organizationId: null },
+        ]);
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "pays an agent-wide source for a resource on its discovery origin, nowhere else",
+    () =>
+      withWorld(async (world) => {
+        const agentWide = await world.agent("FIXED", null);
+        const pinned = await world.agent("FIXED");
+        // The listing gate trims the stored URL; the hire must parse it alike.
+        const padded = await world.agent(
+          "FIXED",
+          null,
+          "\u00a0https://agent.example.com/.well-known/x402",
+        );
+        // No `resource` in the 402: only the source match can refuse below.
+        serveResource(outside.resource, () => ({
+          ...demandOf(),
+          resource: undefined,
+        }));
+        const person = await world.person("discovery payer");
+
+        const paid = await post(
+          `/agents/${agentWide}/x402-jobs`,
+          person.key,
+          hire(),
+        );
+        expect(paid.status).toBe(201);
+        expect(paid.data).toMatchObject({ chargedCredits: 2 });
+        const paddedPaid = await post(
+          `/agents/${padded}/x402-jobs`,
+          person.key,
+          hire(),
+        );
+        expect(paddedPaid.status).toBe(201);
+
+        // Another origin, and an unpinned path on a pinned agent's origin.
+        for (const [agentId, resource] of [
+          [agentWide, "https://elsewhere.example.com/api/research"],
+          [pinned, "https://agent.example.com/api/other"],
+          [agentWide, "https://user:pass@agent.example.com/api/research"],
+        ]) {
+          const refused = await post(
+            `/agents/${agentId}/x402-jobs`,
+            person.key,
+            hire({ resource }),
+          );
+          expect(refused.status).toBe(422);
+        }
+        expect(outside.resource).toHaveBeenCalledTimes(4);
+        expect(await world.debits()).toHaveLength(2);
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
     "charges nothing and creates no Job when the node refuses or its outcome is unknown",
     () =>
       withWorld(async (world) => {
@@ -301,6 +401,62 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
   );
 
   it(
+    "refuses a key that hired another agent, without a second debit",
+    () =>
+      withWorld(async (world) => {
+        const first = await world.agent();
+        const second = await world.agent();
+        serveResource(outside.resource, () => demandOf());
+        const person = await world.person("reused key payer");
+        const body = hire();
+        const hired = await post(
+          `/agents/${first}/x402-jobs`,
+          person.key,
+          body,
+        );
+        expect(hired.status).toBe(201);
+        const reused = await post(
+          `/agents/${second}/x402-jobs`,
+          person.key,
+          body,
+        );
+        expect(reused.status).toBe(409);
+        expect(reused.kind).toBe("x402_job_key_reused");
+        expect(reused.data).toBeUndefined();
+        expect(outside.payX402).toHaveBeenCalledOnce();
+        expect(await world.debits()).toHaveLength(1);
+        expect(await world.jobs()).toHaveLength(1);
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "rolls the debit back when the Job cannot be stored",
+    () =>
+      withWorld(async (world) => {
+        const agentId = await world.agent();
+        const paidHeaders = serveResource(outside.resource, () => demandOf());
+        const person = await world.person("rollback payer");
+        // `x402AttemptId` is unique: the second hire's Job insert fails after
+        // its debit, in the same transaction.
+        const attemptId = `fixture-attempt-${randomUUID()}`;
+        outside.payX402.mockImplementation(async (request: unknown) =>
+          (await signed(request)).map((answer) => ({ ...answer, attemptId })),
+        );
+        const route = `/agents/${agentId}/x402-jobs`;
+        expect((await post(route, person.key, hire())).status).toBe(201);
+        const failed = await post(route, person.key, hire());
+        expect(failed.status).toBe(500);
+        expect(outside.payX402).toHaveBeenCalledTimes(2);
+        expect(await world.debits()).toHaveLength(1);
+        expect(await world.jobs()).toHaveLength(1);
+        // The unpaid hire's signature never reaches the resource.
+        expect(paidHeaders).toHaveLength(1);
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
     "answers 400 with nothing charged for dynamic pricing without maxCredits or above it",
     () =>
       withWorld(async (world) => {
@@ -348,6 +504,112 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
         );
         expect(answer.status).toBe(403);
         expect(outside.resource).not.toHaveBeenCalled();
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "enforces third-party Coworker Spend Guard before signing or fetching on the tasks route",
+    () =>
+      withWorld(async (world) => {
+        const agentId = await world.agent();
+        serveResource(outside.resource, () => demandOf());
+        const owner = await world.person("third-party x402 owner");
+        const task = await world.task(owner, {
+          trustTier: VendorTrustTier.THIRD_PARTY,
+        });
+
+        // 1. Default APPROVE_EACH parks a PENDING approval BEFORE payX402 signs.
+        const key1 = hire({ agentId });
+        const unapproved = await post(
+          `/tasks/${task.taskId}/x402-jobs`,
+          task.token,
+          key1,
+        );
+        expect(unapproved.status).toBe(403);
+        expect(unapproved.kind).toBe("spend_approval_required");
+        expect(outside.payX402).not.toHaveBeenCalled();
+        expect(await world.debits()).toEqual([]);
+
+        const parkedTask = await loaded.prisma.task.findUniqueOrThrow({
+          where: { id: task.taskId },
+          select: { status: true },
+        });
+        expect(parkedTask.status).toBe(TaskStatus.APPROVAL_REQUIRED);
+
+        const approval = await loaded.prisma.taskSpendApproval.findFirstOrThrow(
+          {
+            where: { taskId: task.taskId },
+          },
+        );
+        expect(approval.status).toBe(TaskSpendApprovalStatus.PENDING);
+
+        // 2. Pausing the grant blocks BEFORE calling ssrfSafeFetch (0 outbound probes).
+        outside.resource.mockClear();
+        const grant = await loaded.prisma.coworkerGrant.create({
+          data: {
+            coworkerId: task.coworkerId,
+            workspaceId: owner.workspaceId,
+            status: CoworkerGrantStatus.GRANTED,
+            scopes: ["tasks.collaborate", "credits.spend_agents"],
+            spendPolicy: CoworkerSpendPolicy.APPROVE_EACH,
+            pausedAt: new Date(),
+            resolvedById: owner.userId,
+            resolvedAt: new Date(),
+          },
+        });
+        await loaded.prisma.task.update({
+          where: { id: task.taskId },
+          data: { status: TaskStatus.RUNNING },
+        });
+        const whilePaused = await post(
+          `/tasks/${task.taskId}/x402-jobs`,
+          task.token,
+          hire({ agentId }),
+        );
+        expect(whilePaused.status).toBe(403);
+        expect(whilePaused.kind).toBe("coworker_grant_paused");
+        expect(outside.resource).not.toHaveBeenCalled();
+        expect(outside.payX402).not.toHaveBeenCalled();
+
+        // 3. Unpausing + approving the voucher allows the retry and stamps attribution.
+        await loaded.prisma.coworkerGrant.update({
+          where: { id: grant.id },
+          data: { pausedAt: null },
+        });
+        await loaded.prisma.taskSpendApproval.update({
+          where: { id: approval.id },
+          data: {
+            status: TaskSpendApprovalStatus.APPROVED,
+            approvedById: owner.userId,
+            approvedAt: new Date(),
+            expiresAt: new Date(Date.now() + 3_600_000),
+          },
+        });
+        const approved = await post(
+          `/tasks/${task.taskId}/x402-jobs`,
+          task.token,
+          { ...key1, approvalId: approval.id },
+        );
+        expect(approved.status).toBe(201);
+        expect(approved.data?.job.status).toBe("completed");
+        expect(outside.payX402).toHaveBeenCalledTimes(1);
+
+        const consumed =
+          await loaded.prisma.taskSpendApproval.findUniqueOrThrow({
+            where: { id: approval.id },
+          });
+        expect(consumed.status).toBe(TaskSpendApprovalStatus.CONSUMED);
+
+        const debit = await loaded.mainnet().transaction.findFirstOrThrow({
+          where: { userId: owner.userId, amount: { lt: 0n } },
+          select: { coworkerId: true, workspaceId: true, taskId: true },
+        });
+        expect(debit).toEqual({
+          coworkerId: task.coworkerId,
+          workspaceId: owner.workspaceId,
+          taskId: task.taskId,
+        });
       }),
     CASE_TIMEOUT,
   );

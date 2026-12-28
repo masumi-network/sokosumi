@@ -16,9 +16,11 @@ import { Hono } from "hono";
 import type { Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createPersonalWorkspace } from "@/helpers/personal-workspace";
+import { readinessKey } from "@/lib/agent-catalog/readiness";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { expectCoreLog } from "@/test/core-log";
+import { recordedCursorReviver } from "@/test/network-cursors";
 import { observing, type Statement, statements } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
 import {
@@ -133,7 +135,7 @@ const reviewTime4 = new Date("2026-11-26T11:00:00.000Z");
 const reviewTime5 = new Date("2026-11-26T11:30:00.000Z");
 const v2Policy = "a".repeat(56);
 const v2Address = "addr_test1_pr2_v2_contract";
-const readinessKey = "cardano-v2-rail-readiness";
+const mainnetReadinessKey = readinessKey("mainnet", "cardanoV2");
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
 const recording = recordingBaseline() && !onSplitLayout;
 
@@ -264,7 +266,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
     const run = randomUUID().slice(0, 8);
     // Snapshot baseline state before any setup writes.
     const previousReadiness = await shared.syncMetadata.findUnique({
-      where: { key: readinessKey },
+      where: { key: mainnetReadinessKey },
     });
     const baselineRates = await scope.networkDb.creditCost.findMany({
       select: { id: true },
@@ -620,8 +622,8 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         lastSyncedAt: agentTime,
       };
       await shared.syncMetadata.upsert({
-        where: { key: readinessKey },
-        create: { key: readinessKey, ...readiness },
+        where: { key: mainnetReadinessKey },
+        create: { key: mainnetReadinessKey, ...readiness },
         update: readiness,
       });
 
@@ -1066,7 +1068,10 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         expect(onSplitLayout).toBe(false);
         writeRecordedBaseline(path, result);
       } else {
-        const base = JSON.parse(readFileSync(path, "utf8")) as RecordedSnapshot;
+        const base = JSON.parse(
+          readFileSync(path, "utf8"),
+          recordedCursorReviver,
+        ) as RecordedSnapshot;
         expectRecordedParity(expandRecorded(result), expectedFromBase(base), {
           business: (value) =>
             withoutRecordedFields(
@@ -1195,11 +1200,13 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
       }
       if (previousReadiness) {
         await shared.syncMetadata.update({
-          where: { key: readinessKey },
+          where: { key: mainnetReadinessKey },
           data: previousReadiness,
         });
       } else {
-        await shared.syncMetadata.deleteMany({ where: { key: readinessKey } });
+        await shared.syncMetadata.deleteMany({
+          where: { key: mainnetReadinessKey },
+        });
       }
       if (createdUserIds.length > 0) {
         await shared.apikey.deleteMany({
@@ -1237,7 +1244,7 @@ describe.runIf(enabled && onSplitLayout)(
       app.route("/", createCoreApp());
 
       const run = randomUUID().slice(0, 8);
-      const preprodReadinessKey = `preprod:${readinessKey}`;
+      const preprodReadinessKey = readinessKey("preprod", "cardanoV2");
       const previousPreprodReadiness = await shared.syncMetadata.findUnique({
         where: { key: preprodReadinessKey },
       });

@@ -1,7 +1,8 @@
 "use client";
 import type { DataTable, TableColumn } from "@sokosumi/core-client";
+import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,7 +19,7 @@ import { dataTableService } from "@/lib/services/data-table.client";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
 import { TABLE_TYPES } from "./table-create-dialog";
 import { isTableRejection } from "./table-mutations";
-import { tableError } from "./table-value";
+import { parseTableInput, tableError, tableValueText } from "./table-value";
 export function TableColumnDialog({
   table,
   column,
@@ -37,6 +38,12 @@ export function TableColumnDialog({
   const [description, setDescription] = useState(column?.description ?? "");
   const [type, setType] = useState<TableColumn["type"]>(column?.type ?? "text");
   const [options, setOptions] = useState(column?.options?.join("; ") ?? "");
+  const [defaultText, setDefaultText] = useState(() =>
+    tableValueText(column?.defaultValue ?? null),
+  );
+  // An untouched default is left out of the save, so Core keeps the latest one.
+  const defaultTouched = useRef(false);
+  const [defaultInvalid, setDefaultInvalid] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [reviewConflict, setReviewConflict] = useState(false);
@@ -57,7 +64,25 @@ export function TableColumnDialog({
       setPending(false);
     }
   }
+  function changeDefault(text: string) {
+    setDefaultText(text);
+    defaultTouched.current = true;
+    setDefaultInvalid(false);
+  }
   async function handleSave() {
+    const optionList = splitOptions(options);
+    let defaultValue: TableColumn["defaultValue"] = null;
+    if (type !== "last_updated")
+      try {
+        defaultValue = parseTableInput(
+          { type, options: optionList },
+          defaultText,
+        );
+      } catch {
+        setDefaultInvalid(true);
+        document.getElementById("column-default")?.focus();
+        return;
+      }
     setPending(true);
     try {
       const next = {
@@ -65,10 +90,8 @@ export function TableColumnDialog({
         name,
         description,
         type,
-        options: options
-          .split(";")
-          .map((value) => value.trim())
-          .filter(Boolean),
+        options: optionList,
+        ...(defaultTouched.current && { defaultValue }),
       };
       const body = request ?? {
         key: crypto.randomUUID(),
@@ -120,6 +143,8 @@ export function TableColumnDialog({
               {latestTable?.columns.map((item) => (
                 <li key={item.id}>
                   {item.name} · {t(`types.${item.type}`)}
+                  {item.defaultValue != null &&
+                    ` · ${t("defaultValue")}: ${tableValueText(item.defaultValue)}`}
                 </li>
               ))}
             </ul>
@@ -170,9 +195,10 @@ export function TableColumnDialog({
                 "bg-background h-10 rounded-md border px-3 py-2",
               )}
               value={type}
-              onChange={(event) =>
-                setType(event.target.value as TableColumn["type"])
-              }
+              onChange={(event) => {
+                setType(event.target.value as TableColumn["type"]);
+                changeDefault("");
+              }}
             >
               {TABLE_TYPES.map((type) => (
                 <option key={type} value={type}>
@@ -196,6 +222,15 @@ export function TableColumnDialog({
               />
             </div>
           )}
+          {type !== "last_updated" && (
+            <ColumnDefaultField
+              type={type}
+              options={splitOptions(options)}
+              value={defaultText}
+              invalid={defaultInvalid}
+              onChange={changeDefault}
+            />
+          )}
           {error && (
             <p role="alert" className="text-destructive text-sm">
               {error}
@@ -213,5 +248,92 @@ export function TableColumnDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function splitOptions(text: string) {
+  return text
+    .split(";")
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+/** The value a new row starts with, typed as a cell of this column. */
+function ColumnDefaultField({
+  type,
+  options,
+  value,
+  invalid,
+  onChange,
+}: {
+  type: TableColumn["type"];
+  options: string[];
+  value: string;
+  invalid: boolean;
+  onChange: (value: string) => void;
+}) {
+  const t = useTranslations("App.Tables");
+  const offered =
+    type === "checkbox"
+      ? [
+          ["true", t("yes")],
+          ["false", t("no")],
+        ]
+      : type === "single_select"
+        ? options.map((option) => [option, option])
+        : null;
+  // A stored default whose option was removed stays visible, not shown as None.
+  const choices =
+    offered && value && !offered.some(([option]) => option === value)
+      ? [[value, t("defaultValueMissing", { value })], ...offered]
+      : offered;
+  const shared = {
+    id: "column-default",
+    "aria-describedby": invalid
+      ? "column-default-error column-default-hint"
+      : "column-default-hint",
+    "aria-invalid": invalid || undefined,
+    value,
+  };
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor="column-default">{t("defaultValue")}</Label>
+      {choices ? (
+        <select
+          {...shared}
+          className={withEditableTextSize(
+            "bg-background aria-invalid:border-destructive h-10 rounded-md border px-3 py-2",
+          )}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          <option value="">{t("defaultValueNone")}</option>
+          {choices.map(([option, label]) => (
+            <option key={option} value={option}>
+              {label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <Input
+          {...shared}
+          type={
+            type === "date" ? "date" : type === "number" ? "number" : "text"
+          }
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+      {invalid && (
+        <p
+          id="column-default-error"
+          className="text-destructive flex items-start gap-2 text-sm font-medium"
+        >
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>{t("defaultValueInvalid")}</span>
+        </p>
+      )}
+      <p id="column-default-hint" className="text-muted-foreground text-sm">
+        {t("defaultValueHint")}
+      </p>
+    </div>
   );
 }

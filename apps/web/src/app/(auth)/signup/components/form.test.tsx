@@ -1,4 +1,7 @@
-import { betterAuthUserAdditionalFields } from "@sokosumi/utils";
+import {
+  betterAuthUserAdditionalFields,
+  EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
+} from "@sokosumi/utils";
 import {
   act,
   fireEvent,
@@ -10,7 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { betterAuth } from "better-auth/minimal";
 import { emailOTP } from "better-auth/plugins/email-otp";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { toast } from "sonner";
 import {
   afterAll,
@@ -43,8 +46,11 @@ function SignUpStep({
     returnUrl: undefined,
     beforeLeaving: () => mockHandleUtmConversion(),
   });
-  useEffect(() => {
+  const sendInitialCode = useEffectEvent(() => {
     if (codeSent) void emailCode.sendCode(EMAIL);
+  });
+  useEffect(() => {
+    sendInitialCode();
   }, []);
   return (
     <SignUpForm
@@ -612,6 +618,7 @@ describe("SignUpForm with a password", () => {
     mockEmailCodeSignIn.mockResolvedValue({
       data: {
         user: { id: "user-2" },
+        [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true,
       },
       error: null,
     });
@@ -623,7 +630,7 @@ describe("SignUpForm with a password", () => {
 
     await waitFor(() => {
       expect(mockWaitForAuthSession).toHaveBeenCalledTimes(1);
-      expect(mockLocationReplace).toHaveBeenCalledWith("/");
+      expect(mockLocationReplace).toHaveBeenCalledWith("/setup");
       expect(mockHandleUtmConversion).toHaveBeenCalledTimes(1);
     });
 
@@ -650,6 +657,7 @@ describe("SignUpForm with a password", () => {
 
     await submitValidSignUpForm();
 
+    // No account was created (Core says nothing), so no setup detour.
     await waitFor(() => {
       expect(mockLocationReplace).toHaveBeenCalledWith("/");
     });

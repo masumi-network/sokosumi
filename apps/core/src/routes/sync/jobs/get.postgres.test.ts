@@ -32,6 +32,7 @@ import {
 import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 import type { Network } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { cursorObserver, layoutKey } from "@/test/network-cursors";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   comparingRecordedSql,
@@ -161,8 +162,15 @@ const projectId = "25050000-0000-7000-8000-000000000002";
 const organizationWorkspaceId = "25050000-0000-7000-8000-000000000003";
 const organizationId = "job-sync-organization";
 const ownerId = "job-sync-owner";
-const cursorKey = "purchase-diff-sync:v2";
-const preprodCursorKey = `preprod:${cursorKey}`;
+let cursorKey: string;
+let preprodCursorKey: string;
+async function loadCursorKeys() {
+  const { PURCHASE_DIFF_SYNC_METADATA_KEY: name } = await import(
+    "@/services/job-purchase-diff.service"
+  );
+  cursorKey = layoutKey(name);
+  preprodCursorKey = `preprod:${name}`;
+}
 const hook = (network: Network) => `https://${network}.example.test/jobs`;
 const recipient = (network: Network) => `${network}@example.test`;
 const terms = {
@@ -399,6 +407,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
       const { getRealtimeChannelEnvironment } = await import(
         "@/lib/ably/realtime-channel-environment"
       );
+      await loadCursorKeys();
       channelEnvironment = getRealtimeChannelEnvironment();
       mainnet = createNetworkScope("mainnet");
       preprod = onSplitLayout ? createNetworkScope("preprod") : undefined;
@@ -652,7 +661,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
           ]);
           expect(
             await mainnet.sharedDb.syncMetadata.findUnique({
-              where: { key: `preprod:preprod:${cursorKey}` },
+              where: { key: `preprod:${preprodCursorKey}` },
             }),
           ).toBeNull();
           expect(
@@ -1200,7 +1209,10 @@ function baseOf(key: string, observed: Observed): Observed {
     expectRecordedParity(observed, base, { caseName: key });
     return observed;
   }
-  return base;
+  if (!onSplitLayout) return base;
+  return JSON.parse(JSON.stringify(base), (_field, value) =>
+    value === "purchase-diff-sync:v2" ? `mainnet:${value}` : value,
+  ) as Observed;
 }
 
 describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
@@ -1222,6 +1234,7 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
       PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS: [recipient("preprod")],
     };
     const schemas = testSchemaNames();
+    await loadCursorKeys();
     tables = {
       shared: createPrismaClient(pairDatabase.url, {
         schema: schemas.DATABASE_SCHEMA_SHARED,
@@ -1538,6 +1551,69 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
       `/sync/jobs${item.replay ? "?replay=true" : ""}`,
     );
   }
+
+  it.each(["empty", "both", ...(onSplitLayout ? ["rename"] : [])])(
+    "resumes the purchase diff across two ticks with %s cursor names",
+    async (initial) => {
+      const { PURCHASE_DIFF_SYNC_METADATA_KEY: name } = await import(
+        "@/services/job-purchase-diff.service"
+      );
+      const observer = await cursorObserver(pairDatabase.url);
+      const key = layoutKey(name);
+      const other = onSplitLayout ? name : `mainnet:${name}`;
+      expect((await observer.rows()).length).toBe(0);
+      if (initial === "both") {
+        await seedCursor("scan", key);
+        await seedCursor("drained", other);
+      }
+      const before = await observer.rows();
+      const untouched = before.find((row) => row.key === other);
+      answer({
+        pages: [
+          ok(Array.from({ length: 20 }, (_, n) => foreign(n))),
+          err({
+            hasNodeErrorEnvelope: true,
+            message: "node down",
+            status: 500,
+          }),
+        ],
+      });
+      expect((await tickAt("/sync/jobs")).status).toBe(200);
+      if (initial === "both") {
+        const seed = JSON.parse(
+          before.find((row) => row.key === key)!.cursorId!,
+        );
+        const [, since, id] = state.diff.mock.calls[0];
+        expect(
+          id === seed.cursorId && since.toISOString() === seed.changedAt,
+        ).toBe(true);
+      }
+      const first = await observer.rows();
+      expect(first.map((row) => row.key).sort()).toEqual(
+        (untouched ? [key, other] : [key]).sort(),
+      );
+      const stored = JSON.parse(
+        first.find((row) => row.key === key)?.cursorId ?? "null",
+      );
+      expect(stored?.cursorId === foreign(19).id).toBe(true);
+      if (initial === "rename") await observer.rehearseRename();
+      state.diff.mockClear();
+      answer({});
+      expect((await tickAt("/sync/jobs")).status).toBe(200);
+      const [, since, id] = state.diff.mock.calls[0];
+      expect(
+        id === stored.cursorId && since.toISOString() === stored.changedAt,
+      ).toBe(true);
+      const after = await observer.rows();
+      expect(after.find((row) => row.key === key)?.cursorId === null).toBe(
+        true,
+      );
+      expect(
+        after.find((row) => row.key === other)?.content === untouched?.content,
+      ).toBe(true);
+    },
+    30_000,
+  );
 
   describe.each(variants)(
     "Mainnet's tick on a $deployment deployment, Preprod switch on: $on",
@@ -2318,10 +2394,11 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
   )("a successor tick on %s", (network) => {
     const path = network === "mainnet" ? "/sync/jobs" : PREPROD_PATH;
     const lockKey = network === "mainnet" ? LOCK_KEY : PREPROD_LOCK_KEY;
-    const key = network === "mainnet" ? cursorKey : preprodCursorKey;
+    let key: string;
     const db = () => (network === "mainnet" ? tables.mainnet : tables.preprod);
 
     beforeEach(() => {
+      key = network === "mainnet" ? cursorKey : preprodCursorKey;
       state.env = {
         ...state.env,
         NETWORK: "Mainnet",

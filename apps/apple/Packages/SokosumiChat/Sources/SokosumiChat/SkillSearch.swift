@@ -2,7 +2,7 @@ import Combine
 import CoreAPI
 import Foundation
 
-/// The skill picker's search (row 42, web `SkillPickerPanel`): the top skills as soon as the picker opens, each later
+/// The skill picker's search (web `SkillPickerPanel`): the top skills as soon as the picker opens, each later
 /// query after a 200 ms pause, the previous answer kept on screen while the next one loads, and Enter picking only
 /// from the answer to what is typed. One instance lives as long as one open picker.
 @MainActor

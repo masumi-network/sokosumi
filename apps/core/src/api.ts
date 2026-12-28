@@ -146,3 +146,6 @@ export default {
   fetch: (request: Request, bindings?: unknown) =>
     mainApp.fetch(withPublicScheme(request, getEnv().VERCEL_ENV), bindings),
 };
+// The Hono instance itself, for `@hono/cli` (scripts/hono-cli-app.ts), which
+// needs `app.request` and `app.routes`. Vercel serves the default export.
+export { mainApp as app };

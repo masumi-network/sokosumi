@@ -32,8 +32,16 @@ A vendor AI actor for Tasks and chat. Discovered on `/agents`. Not an Agent; not
 _Avoid_: Agent (when meaning this), Soko Bot
 
 **Vendor grant**:
-A workspace's decision about whether one vendor's Coworkers may act across that workspace on behalf of its members: pending, granted, denied, or revoked. Denied and revoked stand until a person reopens access. Distinct from Coworker workspace access, which is per Coworker.
+A legacy workspace-level decision about whether one vendor's Coworkers may act across that workspace on behalf of its members: pending, granted, denied, or revoked. Denied and revoked stand until a person reopens access. Distinct from Coworker workspace access (catalog visibility) and Coworker grant (per-Coworker scopes and spend policy).
 _Avoid_: Permission, workspace access (when meaning this)
+
+**Coworker grant**:
+A workspace's per-Coworker permission and spending contract (`CoworkerGrant`): explicit scopes (such as `tasks.collaborate`, `credits.spend_agents`, `tasks.create_and_schedule`, `workspace.data.read`, `workspace.data.write`), a spend policy (`NONE`, `APPROVE_EACH`, `CAPPED`, `UNLIMITED`), optional credit caps, and instant pause or revoke kill switches. Third-party Coworkers never receive `credits.charge_usage`.
+_Avoid_: Vendor grant (vendor-wide legacy access), Coworker workspace access (pickability)
+
+**Task spend approval**:
+A single-use, 24-hour voucher (`TaskSpendApproval`) parked when a third-party Coworker requests a credit charge that needs human approval (either under `APPROVE_EACH` or above a cap). Retrying the charge with its `approvalId` consumes the voucher atomically after verifying exact rail, agent, and price ceiling.
+_Avoid_: Pre-authorization, subscription
 
 ### Soko Bot
 
@@ -150,6 +158,10 @@ _Avoid_: Plan (in anything a person or Cuso reads; that is a CMO plan), CMO hire
 What a Project knows about the business it works for (summary, voice, audience, products, competitors, channels). Every bot in the Project reads it and any member of its Workspace edits it; Cuso drafts it while Hiring Cuso. Its look (logo, colours, fonts) is the Project's logo and DESIGN.md, not part of it.
 _Avoid_: Brand profile, business profile, brand guidelines (that is a Project's DESIGN.md), Project memory (what bots learned while working)
 
+**Email thread**:
+A first mail to or from Cuso and every reply that follows it, in both directions. In his shared room it is one top-level message with its replies, marked "by email". Nothing in it counts as approval ([ADR 0093](docs/adr/0093-cuso-answers-email-through-his-chat-room.md), [ADR 0094](docs/adr/0094-cuso-email-threads-live-in-resend-inboxes.md)).
+_Avoid_: Email conversation, inbox, mail chat, email channel (email is how it arrives, not a room), Mailbox thread (that is a team Mailbox's)
+
 ### Tasks
 
 **Task Manager**:
@@ -219,6 +231,21 @@ _Avoid_: Subscribed participant, subscriber, interested
 **Calendar**:
 A destination of its own in the sidebar (`/calendar`) that shows everything with a date. Each feature is a filter on it, chosen with Show: Tasks (Runs and Run at), Social posts, Newsletter, Follow-ups, Marketing plan and Soko Bot (the runs of your own Soko Bot's schedules and of the Project and workspace bots you share, still to come and from the last week's history, never built-in rhythms or follow-ups; any of a bot's runs in the next 90 days can be moved, skipped or restored there, as Task Schedule Runs can; the cron stays as it is). It follows the Project scope. Social embeds it locked to Social posts.
 _Avoid_: Tasks calendar tab, content calendar (one calendar per feature)
+
+**Layer**: One kind of dated thing on the Calendar, switched on or off with Show: Tasks, Soko Bot, Social posts, Newsletter, Marketing plan, Follow-ups, Days away, Meetings. Core reads each layer on its own and pages them together by time.
+_Avoid_: Type (except as the `types` query parameter), feature, filter
+
+**Connected calendar events**: The Core module that reads members' connected Google Calendar and Outlook events in a range (`apps/core/src/services/connected-calendar-events.ts`). It owns which connections a viewer may have read, how deep the provider is paged, the event model, the meeting rule (never a declined or cancelled event), the cache, the stored copy and what a failed read means. A page read never waits on the provider: a calendar with nothing saved yet is _loading_ and the open Calendar updates when it lands; one the provider refuses is _unreadable_, and its time is unknown, never free. A full read (Search) waits and still names what failed. Composio is its production adapter and an in-memory adapter serves tests. Within the sync window it answers from the stored copy while that copy is current, and reads live otherwise (ADR 0096). The Meetings layer and event Search read through it; the Soko Bot readers still call `fetchCalendarEvents`.
+_Avoid_: Meetings cache
+
+**Stored copy**: The events of one connected calendar kept in Sokosumi, three months back to twelve ahead, with only the fields its owner agreed to (ADR 0096). Deleted with the connection, when the owner leaves the workspace and when the provider revokes the grant.
+_Avoid_: Import, mirror, cache
+
+**Calendar sync**: Bringing a stored copy up to date from the provider: every 15 minutes, on first open and on Refresh. "Last synced" is when the last complete sync started reading: the copy is never newer than that.
+_Avoid_: Import, refresh (Refresh is the button that asks for one)
+
+**Folded day**: A schedule's runs on one day shown as one entry with a count ("12 runs"). Core always counts the whole day; a folded day is never split across pages.
+_Avoid_: Collapsed run, pill (that is how Web draws it)
 
 ### Social publishing
 
@@ -382,6 +409,10 @@ _Avoid_: Project social connection, X publishing connection
 A sign-up started with X that is waiting for the person to prove an email address. A Sokosumi account is created when they confirm the code.
 _Avoid_: Unverified account, provisional user
 
+**Sign in with Claude**:
+Logging in to CMO.xyz from its Claude connector with a Claude account, when the person picks "Continue with Claude". Only CMO.xyz's MCP server offers it. A new account waits as a pending sign-up until the person accepts CMO's terms; an address Claude does not confirm is also proven with the email code. Later logins use the Claude subject, the only thing stored.
+_Avoid_: Claude login, Anthropic sign-in, Claude SSO
+
 **Sign in with Sokosumi**:
 Signing in to a product outside sokosumi.com, such as CMO, with a Sokosumi account on Sokosumi's own sign-in page. Sokosumi is the only place accounts are created; the other product never sees the password and does not share Sokosumi's session.
 _Avoid_: Shared login, SSO (when meaning a shared session), CMO sign-up
@@ -513,6 +544,20 @@ _Avoid_: Project balance (it also includes the pool), project budget, project wa
 **Personal credits**:
 Credits owned by a User with no Organization. Spent only in a personal workspace.
 _Avoid_: Account credits, default credits, treating these as spendable in an organization workspace
+
+### Mailboxes
+
+**Mailbox**:
+A shared email address of an Organization workspace on `cmo.xyz`, such as `acme-sales@cmo.xyz`, whose mail its roster, or every verified member when it is shared, reads in the app. Distinct from Cuso's address, and from a person's own Gmail or Outlook that a Soko Bot connects to.
+_Avoid_: Inbox (that is the Resend object behind it), shared inbox, team email, email channel
+
+**Mailbox thread**:
+A first email to a Mailbox and every email after it in the same conversation, both directions, shown as one item in the Mailbox. Never a chat message.
+_Avoid_: Email thread (that is Cuso's), Thread (that is a chat reply chain), conversation, ticket
+
+**Mailbox roster**:
+The people named to read a Mailbox, each with the access **Read** or **Read and reply**. Being a Workspace member, owner or admin does not put someone on it. A Mailbox shared with everyone in the Organization is read and replied to without it.
+_Avoid_: Mailbox members (when meaning the Workspace's members), subscribers, assignees
 
 ### Chat rooms
 

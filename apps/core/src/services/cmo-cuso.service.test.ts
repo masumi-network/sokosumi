@@ -165,6 +165,7 @@ describe("listCusosForUser", () => {
     ]);
     await expect(listCusosForUser("user-1")).resolves.toEqual([
       {
+        sokoBotId: "bot-2",
         projectId: "project-bot-2",
         businessName: "acme.io",
         websiteUrl: "https://www.acme.io/about",
@@ -408,5 +409,20 @@ describe("CMO Projects (ADR 0066)", () => {
       requireNotCuso("assistant-1", "ws-1"),
     ).resolves.toBeUndefined();
     await expect(requireNotCuso("cuso-live", "ws-2")).resolves.toBeUndefined();
+  });
+
+  it("excludes admin-paused Cusos from approved-strategy background production", async () => {
+    const { listCusosWithApprovedStrategy } = await import(
+      "@/services/cmo-cuso.service"
+    );
+    cusoFindMany.mockResolvedValueOnce([]);
+    await listCusosWithApprovedStrategy();
+    expect(cusoFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          adminPausedAt: null,
+        }),
+      }),
+    );
   });
 });

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { db, seoCheck, audits } = vi.hoisted(() => ({
   db: {
     sokoBotToolCall: { findMany: vi.fn(), findFirst: vi.fn() },
+    sokoBotTurn: { findMany: vi.fn() },
     projectSeoSuggestion: { findMany: vi.fn() },
   },
   seoCheck: vi.fn(),
@@ -14,9 +15,6 @@ vi.mock("@/services/cmo-seo-rankings.service", () => ({
 }));
 vi.mock("@/services/cmo-seo-audit.service", () => ({
   listCmoSeoAuditRuns: audits,
-}));
-vi.mock("@/services/cmo-seo.service", () => ({
-  toSuggestion: (row: object) => row,
 }));
 
 import { listCmoChatSeoWork, readCmoChatSeoText } from "./cmo-chat-seo.service";
@@ -42,6 +40,7 @@ function asked(
 beforeEach(() => {
   vi.clearAllMocks();
   audits.mockResolvedValue([]);
+  db.sokoBotTurn.findMany.mockResolvedValue([]);
   db.sokoBotToolCall.findMany.mockResolvedValue([]);
   db.projectSeoSuggestion.findMany.mockResolvedValue([]);
 });
@@ -138,6 +137,7 @@ describe("listCmoChatSeoWork", () => {
     const audit = (id: string, rest: object) => ({
       id,
       startedAt: now,
+      reportId: null,
       found: null,
       ...rest,
     });
@@ -145,11 +145,21 @@ describe("listCmoChatSeoWork", () => {
       audit("a4", { state: "running" }),
       audit("a3", {
         state: "done",
-        found: { checked: 110, passed: 86, fixes: 5 },
+        reportId: "report-3",
+        found: {
+          checked: 110,
+          passed: 86,
+          fixes: 5,
+          top: [
+            "Shorten the homepage title",
+            "Add a meta description",
+            "Fix the FAQ markup",
+          ],
+        },
       }),
       audit("a2", {
         state: "done",
-        found: { checked: 50, passed: 50, fixes: 0 },
+        found: { checked: 50, passed: 50, fixes: 0, top: [] },
       }),
       audit("a1", { state: "failed" }),
     ]);
@@ -161,7 +171,7 @@ describe("listCmoChatSeoWork", () => {
       [
         "audit-a3",
         "ready",
-        "86 of 110 checks passed. 5 things to fix are in your SEO tab.",
+        "86 of 110 checks passed. 5 things to fix, starting with:\nShorten the homepage title\nAdd a meta description\nFix the FAQ markup",
       ],
       [
         "audit-a2",
@@ -180,6 +190,37 @@ describe("listCmoChatSeoWork", () => {
       by: "The SEO specialist",
       readable: false,
     });
+  });
+
+  it("puts an audit's card right under Cuso's report on it, so the owner reads one thing", async () => {
+    const started = new Date("2026-11-18T09:00:00Z");
+    const reported = new Date("2026-11-18T09:45:00Z");
+    audits.mockResolvedValue([
+      {
+        id: "a1",
+        startedAt: started,
+        state: "done",
+        reportId: "report-1",
+        found: { checked: 10, passed: 10, fixes: 0, top: [] },
+      },
+    ]);
+    expect((await listCmoChatSeoWork(cuso, now))[0].at).toEqual(started);
+
+    db.sokoBotTurn.findMany.mockResolvedValue([
+      { clientTurnId: "cmo:seo-report:report-1", updatedAt: reported },
+    ]);
+    expect((await listCmoChatSeoWork(cuso, now))[0].at).toEqual(
+      new Date(reported.getTime() + 1),
+    );
+    expect(db.sokoBotTurn.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          sokoBotId: "bot-1",
+          clientTurnId: { in: ["cmo:seo-report:report-1"] },
+          status: "COMPLETED",
+        },
+      }),
+    );
   });
 });
 
@@ -200,7 +241,12 @@ describe("saved suggestions", () => {
           : [],
     );
     db.projectSeoSuggestion.findMany.mockResolvedValue([
-      { id: SAVED, kind: "page_change", title: "Homepage title" },
+      {
+        id: SAVED,
+        kind: "page_change",
+        title: "Homepage title",
+        createdAt: now,
+      },
     ]);
     const work = await listCmoChatSeoWork(cuso, now);
     expect(work).toEqual([
@@ -222,6 +268,71 @@ describe("saved suggestions", () => {
 
     db.projectSeoSuggestion.findMany.mockResolvedValue([]);
     expect(await listCmoChatSeoWork(cuso, now)).toEqual([]);
+  });
+
+  it("defaults to the legacy SEO DTO and omits full draft/body/sources only for slim requests", async () => {
+    const SAVED = "01a1f0eb-1488-76ff-835f-5d99fc1b0003";
+    db.sokoBotToolCall.findMany.mockImplementation(
+      async (query: { where: { capability: string } }) =>
+        query.where.capability === "save_seo_suggestions"
+          ? [
+              {
+                id: "save-2",
+                createdAt: now,
+                input: {},
+                result: { saved: [{ id: SAVED, title: "Cardano guide" }] },
+              },
+            ]
+          : [],
+    );
+    db.projectSeoSuggestion.findMany.mockResolvedValue([
+      {
+        id: SAVED,
+        kind: "article",
+        title: "Cardano guide",
+        keyword: "cardano guide",
+        pageUrl: null,
+        why: "High intent keyword",
+        newText: null,
+        currentText: null,
+        element: null,
+        draft: "# Full article draft",
+        source: "cuso",
+        status: "open",
+        body: "Article outline",
+        evidence: [],
+        createdAt: now,
+      },
+    ]);
+
+    const legacy = await listCmoChatSeoWork(cuso, now);
+    expect(legacy[0]?.suggestions?.[0]).toMatchObject({
+      draft: "# Full article draft",
+      source: "cuso",
+      status: "open",
+      body: "Article outline",
+      evidence: [],
+      sources: [],
+      createdAt: now.toISOString(),
+    });
+
+    const work = await listCmoChatSeoWork(cuso, now, true);
+    const suggestion = work[0]?.suggestions?.[0];
+    expect(suggestion).toEqual({
+      id: SAVED,
+      kind: "article",
+      title: "Cardano guide",
+      keyword: "cardano guide",
+      pageUrl: null,
+      why: "High intent keyword",
+      newText: null,
+      currentText: null,
+      element: null,
+      hasDraft: true,
+    });
+    expect(suggestion).not.toHaveProperty("draft");
+    expect(suggestion).not.toHaveProperty("body");
+    expect(suggestion).not.toHaveProperty("sources");
   });
 });
 

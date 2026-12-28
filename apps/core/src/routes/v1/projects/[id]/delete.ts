@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { conflict } from "@/helpers/error";
@@ -9,16 +9,7 @@ import {
 } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-    }),
-});
+import { projectParamsSchema } from "../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -28,7 +19,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Project deletion is no longer available. Close the project instead. A person by any sign-in (browser, API key or OAuth token); Coworker and Soko Bot keys are rejected.",
     tags: ["Projects"],
     request: {
-      params: paramsSchema,
+      params: projectParamsSchema,
     },
     responses: {
       401: jsonErrorResponse("Unauthorized"),

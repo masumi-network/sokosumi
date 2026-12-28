@@ -46,11 +46,28 @@ describe("useAbortController", () => {
     const first = result.current.start();
     const second = result.current.start();
 
-    result.current.release(first);
+    expect(result.current.release(first)).toBe(false);
     expect(result.current.isActive()).toBe(true);
 
-    result.current.release(second);
+    expect(result.current.release(second)).toBe(true);
     expect(result.current.isActive()).toBe(false);
+  });
+
+  it("updates active state before notifying abort listeners on supersede vs abort", () => {
+    const { result } = renderHook(() => useAbortController());
+    const observed: boolean[] = [];
+
+    const first = result.current.start();
+    first.signal.addEventListener("abort", () => {
+      observed.push(result.current.isActive());
+    });
+    const second = result.current.start();
+    second.signal.addEventListener("abort", () => {
+      observed.push(result.current.isActive());
+    });
+    result.current.abort();
+
+    expect(observed).toEqual([true, false]);
   });
 
   it("aborts the active controller on unmount and on resetKey change", () => {

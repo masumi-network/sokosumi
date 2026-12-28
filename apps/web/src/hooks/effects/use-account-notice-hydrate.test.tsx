@@ -1,5 +1,10 @@
 import { act, render, renderHook } from "@testing-library/react";
-import { Activity, type ReactNode, useLayoutEffect } from "react";
+import {
+  Activity,
+  type ReactNode,
+  useEffectEvent,
+  useLayoutEffect,
+} from "react";
 import { describe, expect, it } from "vitest";
 import type { AccountNotice } from "@/app/components/account-notice-state";
 import {
@@ -38,8 +43,11 @@ describe("useAccountNoticeHydrate", () => {
       const { notice: providerNotice } = useAccountNotice();
       manualHydrate = useAccountNoticeHydration();
       currentNotice = providerNotice;
-      useLayoutEffect(() => {
+      const recordMountLayoutNotice = useEffectEvent(() => {
         layoutObserved.push(providerNotice);
+      });
+      useLayoutEffect(() => {
+        recordMountLayoutNotice();
       }, []);
       return null;
     }

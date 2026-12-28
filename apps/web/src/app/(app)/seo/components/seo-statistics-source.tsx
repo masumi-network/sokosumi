@@ -11,6 +11,17 @@ import type { useSeoStatistics } from "./use-seo-statistics";
 
 export type SeoStatisticsForm = ReturnType<typeof useSeoStatistics>;
 
+/** The account's properties were read, and none of them can be used for these pages. */
+export function seoSourceWithoutProperty(form: SeoStatisticsForm) {
+  return (
+    form.connected &&
+    form.properties.data?.status === "available" &&
+    !form.properties.isPending &&
+    !form.propertiesUnavailable &&
+    form.eligibleProperties.length === 0
+  );
+}
+
 /**
  * The property settings of one connected Google source in the statistics
  * dialog. The account itself is in the accounts card above them.

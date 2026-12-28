@@ -4,7 +4,7 @@ import Foundation
 
 /// The selected room's thread list. Merely loading the overview never marks it read.
 ///
-/// Paging and failures follow web's `ThreadListPanel` (row 24e): the first page is `isLoading`, an older page
+/// Paging and failures follow web's `ThreadListPanel`: the first page is `isLoading`, an older page
 /// is the paging row's own `olderPageStatus`. A failed first page clears the list and says why in
 /// `failureMessage`; a failed Mark all keeps the rows under that message; a failed older page stays on the
 /// paging row, which stops loading by itself until the reader retries.
@@ -15,7 +15,7 @@ public final class RoomThreadOverview: ObservableObject {
   @Published public private(set) var previews: [String: String] = [:]
   /// Web's `useUnreadThreadReplyCounts`: unread replies per Thread in the room, keyed by parent message id,
   /// nil until the room's own first read lands. One read feeds the Threads trigger (its size) and every
-  /// reply bar in the transcript (row 24h), so the two cannot disagree (SOK-1151).
+  /// reply bar in the transcript, so the two cannot disagree.
   @Published public private(set) var unreadReplyCounts: [String: Int]?
   @Published public private(set) var isMarkingRead = false
   /// The list's own error, web's `error`: a failed first page or Mark all, never an older page.
@@ -49,7 +49,7 @@ public final class RoomThreadOverview: ObservableObject {
   }
 
   /// Web's `onAllThreadsLooked(stillUnreadParentIds)`: the loaded muted Threads still unread. Mark all skips
-  /// a muted thread even when a mention in it is unread (SOK-1087), so its reply bar stays.
+  /// a muted thread even when a mention in it is unread, so its reply bar stays.
   public var mutedUnreadParentIds: Set<String> {
     Set(items.filter { $0.mutedAt != nil && RoomThreadOverviewGroups.isUnread($0) }.map(\.parentMessage.id))
   }
@@ -143,7 +143,7 @@ public final class RoomThreadOverview: ObservableObject {
   }
 
   /// Once Core accepted, `looked` tells the room before the first page reloads, as web's
-  /// `onAllThreadsLooked`: the room drops every Thread but `mutedUnreadParentIds` from the counts (row 24h),
+  /// `onAllThreadsLooked`: the room drops every Thread but `mutedUnreadParentIds` from the counts,
   /// re-counts the Threads trigger and posts its read. Mark all skips a muted thread with an unread mention.
   public func markAllRead(client: Client, roomId: String, organizationSlug: String?, mentions: MessageMentions? = nil,
                           looked: () async -> Void) async throws {

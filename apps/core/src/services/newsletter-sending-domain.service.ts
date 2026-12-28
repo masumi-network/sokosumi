@@ -1,4 +1,5 @@
 import type { NewsletterSendingDomain } from "@sokosumi/database";
+import { isPrismaUniqueViolation } from "@sokosumi/database/prisma-unique-violation";
 import {
   CloudflareApiError,
   type CloudflareZone,
@@ -19,7 +20,7 @@ import {
 } from "@/helpers/error";
 import {
   isPrismaRecordNotFoundError,
-  isPrismaUniqueViolation,
+  requireWrittenRow,
 } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma, { type DbClient } from "@/lib/db/prisma";
@@ -33,6 +34,7 @@ import {
   newsletterSenderMailbox,
   newsletterSenderOptions,
 } from "@/lib/newsletter/email";
+import { isCmoNewsletterProject } from "@/lib/newsletter/feature";
 import {
   type NewsletterDnsRecord,
   relativeHost,
@@ -116,17 +118,19 @@ async function refreshSendingDomain(
   );
   const status = toSendingDomainStatus(remote.status);
   const now = new Date();
-  const update = (client: Pick<DbClient, "newsletterSendingDomain">) =>
-    client.newsletterSendingDomain.update({
-      where: { id: row.id },
-      data: {
-        status,
-        dnsRecords: jsonInput(dnsRecords),
-        lastCheckedAt: now,
-        failureReason:
-          status === "FAILED" ? sendingDomainFailureReason(dnsRecords) : null,
-      },
-    });
+  const update = async (client: Pick<DbClient, "newsletterSendingDomain">) =>
+    requireWrittenRow(
+      await client.newsletterSendingDomain.update({
+        where: { id: row.id },
+        data: {
+          status,
+          dnsRecords: jsonInput(dnsRecords),
+          lastCheckedAt: now,
+          failureReason:
+            status === "FAILED" ? sendingDomainFailureReason(dnsRecords) : null,
+        },
+      }),
+    );
   try {
     if (
       status === "VERIFIED" &&
@@ -392,6 +396,18 @@ export async function resolveNewsletterSendingContext(newsletter: {
       dmarc: false,
     },
   );
+  const usableCustomDomain =
+    row && (row.status === "VERIFIED" || row.warmupPausedAt) ? row : null;
+  // CMO projects must send only from a verified own domain so Sokosumi's shared domain never leaks.
+  if (
+    !usableCustomDomain &&
+    typeof prisma.sokoBot?.findFirst === "function" &&
+    (await isCmoNewsletterProject(newsletter.projectId))
+  ) {
+    throw conflict(
+      "Verify your own sending address before sending emails from CMO",
+    );
+  }
   return {
     // Preserve the custom sender while paused; the dispatch gate blocks it.
     sender: newsletterSenderOptions(
@@ -400,8 +416,7 @@ export async function resolveNewsletterSendingContext(newsletter: {
         ? { fromAddress: row.fromAddress, status: "VERIFIED" }
         : row,
     ),
-    domain:
-      row && (row.status === "VERIFIED" || row.warmupPausedAt) ? row : null,
+    domain: usableCustomDomain,
   };
 }
 

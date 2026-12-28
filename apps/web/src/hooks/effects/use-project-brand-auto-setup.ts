@@ -41,6 +41,7 @@ export function useProjectBrandAutoSetup({
   // Background brand setup: the wizard may have closed mid-generation, so pick
   // up its pending job here; if there is none but the project has a website
   // and no DESIGN.md yet, kick generation off once so it lands on its own.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(storageVersion): Recheck browser storage when another surface hands over a brand job.
   useEffect(() => {
     if (designMd) {
       // Prevent an explicit remove from immediately recreating a brand when
@@ -77,6 +78,7 @@ export function useProjectBrandAutoSetup({
     void generate({ url: websiteUrl });
   }, [
     autoStart,
+    backgroundGenerationAttempted,
     designMd,
     generate,
     isRunning,

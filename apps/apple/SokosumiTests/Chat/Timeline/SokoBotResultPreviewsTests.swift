@@ -39,7 +39,7 @@
     }
   }
 
-  /// Rows 38e2 and 38g: stands in for the coordinator (which loads) and for Quick Look and the save panel (which present), and
+  /// Stands in for the coordinator (which loads) and for Quick Look and the save panel (which present), and
   /// records what each was asked.
   @MainActor final class OutputRecorder: ResultOutputLoading, ResultOutputPresenting {
     private(set) var loads: [ResultOutputSource] = []
@@ -112,7 +112,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 38e1: a Soko Bot message's recorded results (web `ResultPreviews`, #5806). The row reads its cards,
+    /// A Soko Bot message's recorded results (web `ResultPreviews`, #5806). The row reads its cards,
     /// says so while it reads and when the read failed, draws the generic and the locked card, opens their sources
     /// and outputs on web, and drops the footer's Task button for a Task a card shows. Words and controls come
     /// from the hosted view's accessibility nodes, never from pixels.
@@ -208,7 +208,7 @@
         opened = []
         gate.release()
         let texts = try await Self.waitForText("Weekly report", in: host)
-        // The Task result is web's Task card (row 38f): its own status badge, not the generic "Waiting for input" chip.
+        // The Task result is web's Task card: its own status badge, not the generic "Waiting for input" chip.
         #expect(!texts.contains("Waiting for input"), "\(texts)")
         for text in ["Review the draft", "Which version should I send?", "Input required", "Task schedule", "Active",
                      "Compile the weekly numbers for the team.", "Assigned to", "Elena", "Project", "Launch", "Scheduled for",
@@ -318,7 +318,7 @@
         try Attachment.record(#require(combined.representation(using: .png, properties: [:])), named: "soko-bot-result-previews.png")
       }
 
-      // MARK: Protected outputs (row 38e2)
+      // MARK: Protected outputs
 
       private static let outputs = "7d1f0c2a-0000-4000-8000-000000000005"
       private static let driveCard = "7d1f0c2a-0000-4000-8000-000000000006"

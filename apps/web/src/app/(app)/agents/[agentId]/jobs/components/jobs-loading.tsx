@@ -100,7 +100,7 @@ export function JobsPanesSkeleton({ header }: { header: React.ReactNode }) {
       <JobsLoadingStatus label="jobs" />
       <div className="flex w-full flex-col gap-4 @4xl/jobs-panes:flex-row @4xl/jobs-panes:items-start">
         <div className="w-full px-4 @4xl/jobs-panes:w-72 @4xl/jobs-panes:flex-none">
-          <div className="@4xl/jobs-panes:border-border flex flex-col py-4 @4xl/jobs-panes:h-[calc(100dvh-4rem)] @4xl/jobs-panes:border-r">
+          <div className="@4xl/jobs-panes:border-border flex flex-col py-4 @4xl/jobs-panes:h-[calc(100dvh-4rem-var(--app-strip-height,0px))] @4xl/jobs-panes:border-r">
             {header}
             <div aria-hidden className="px-2 pb-2 md:px-0 md:pr-4">
               <Skeleton className="h-10 w-full" />

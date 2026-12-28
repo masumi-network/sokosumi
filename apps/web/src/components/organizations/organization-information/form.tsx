@@ -74,6 +74,8 @@ export default function OrganizationInformationForm({
   const [pendingLogoFiles, setPendingLogoFiles] = useState<File[]>([]);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
 
+  const effectiveMetadata = organizationMetadata ?? organization.metadata;
+
   const form = useForm<OrganizationInformationFormSchemaType>({
     resolver: zodResolver(
       organizationInformationFormSchema(
@@ -83,8 +85,8 @@ export default function OrganizationInformationForm({
     defaultValues: {
       name: organization.name,
       logo: organization.logo ?? "",
-      url: getOrganizationMetadata(organization.metadata).url ?? "",
-      metadata: parseOrganizationMetadata(organization.metadata),
+      url: getOrganizationMetadata(effectiveMetadata).url ?? "",
+      metadata: parseOrganizationMetadata(effectiveMetadata),
     },
   });
 
@@ -201,6 +203,9 @@ export default function OrganizationInformationForm({
       toast.success(t("Success.edit"));
       router.refresh();
       onOpenChange(false);
+    } catch (error) {
+      console.error("Failed to update organization:", error);
+      toast.error(t("Error.edit"));
     } finally {
       submitInFlightRef.current = false;
       setIsLoading(false);

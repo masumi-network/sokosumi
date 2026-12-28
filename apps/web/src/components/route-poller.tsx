@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useTransition } from "react";
+import { useTransition } from "react";
 import { useRoutePoller } from "@/hooks/effects/use-route-poller";
 
 /**
@@ -17,12 +17,10 @@ export function RoutePoller({
   everyMs: number;
   times?: number;
 }) {
-  const asked = useRef(0);
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
   useRoutePoller({
-    asked,
     everyMs,
     isPending,
     router,

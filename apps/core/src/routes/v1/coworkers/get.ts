@@ -1,9 +1,20 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 
+import { convertCentsToCredits } from "@sokosumi/utils";
+
 import { buildCoworkerUsableInWorkspaceWhere } from "@/helpers/access-control";
-import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
+import {
+  coworkerInclude,
+  mapCoworker,
+  mapManagedCoworker,
+} from "@/helpers/coworker";
 import { COWORKER_CAPABILITIES } from "@/helpers/coworker-capability";
+import {
+  computeSuggestedTaskCapCents,
+  getCoworkerRollingSpendCents,
+  optionalCentsToCredits,
+} from "@/helpers/coworker-grants";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import {
   deduplicateQueryValues,
@@ -19,6 +30,8 @@ import {
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { coworkerSchema } from "@/schemas/coworker.schema";
+
+import { buildRuntimeCoworkerVisibilityWhere } from "./self-service";
 
 const capabilityQuerySchema = z
   .preprocess(
@@ -100,9 +113,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         ...(scope === "whitelisted" ? { isWhitelisted: true } : {}),
       };
     }
+    // `owned` and `available` already limit rows to the caller's own.
+    const visibility =
+      scope === "owned" || scope === "available"
+        ? null
+        : buildRuntimeCoworkerVisibilityWhere(authContext);
     const where: Prisma.CoworkerWhereInput = {
       ...baseScope,
       ...(capability ? { capabilities: { hasEvery: capability } } : {}),
+      ...(visibility ? { AND: [visibility] } : {}),
     };
 
     const coworkers = await prisma.coworker.findMany({
@@ -111,6 +130,67 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       include: coworkerInclude,
     });
 
-    return ok(c, coworkers.map(mapCoworker));
+    if (scope === "available") {
+      const workspaceContext = requireWorkspaceContext(c.var.workspaceContext);
+      const coworkerIds = coworkers.map((item) => item.id);
+      const grants = coworkerIds.length
+        ? await prisma.coworkerGrant.findMany({
+            where: {
+              workspaceId: workspaceContext.workspaceId,
+              coworkerId: { in: coworkerIds },
+            },
+          })
+        : [];
+      const grantByCoworkerId = new Map(
+        grants.map((grant) => [grant.coworkerId, grant]),
+      );
+
+      const enriched = await Promise.all(
+        coworkers.map(async (item) => {
+          const base = mapCoworker(item);
+          const grant = grantByCoworkerId.get(item.id) ?? null;
+          const [rolling, suggestedCents] = await Promise.all([
+            getCoworkerRollingSpendCents({
+              coworkerId: item.id,
+              workspaceId: workspaceContext.workspaceId,
+              networkScope: c.var.networkScope,
+            }),
+            computeSuggestedTaskCapCents({
+              coworkerId: item.id,
+              workspaceId: workspaceContext.workspaceId,
+              defaultTaskMaxCents: grant?.defaultTaskMaxCents ?? null,
+              networkScope: c.var.networkScope,
+            }),
+          ]);
+          return {
+            ...base,
+            workspaceGrant: grant
+              ? {
+                  status: grant.status,
+                  pausedAt: grant.pausedAt,
+                  spendPolicy: grant.spendPolicy,
+                  defaultTaskMaxCredits: optionalCentsToCredits(
+                    grant.defaultTaskMaxCents,
+                  ),
+                  maxDailyCredits: optionalCentsToCredits(grant.maxDailyCents),
+                  maxMonthlyCredits: optionalCentsToCredits(
+                    grant.maxMonthlyCents,
+                  ),
+                  spent24hCredits: convertCentsToCredits(rolling.spent24hCents),
+                }
+              : null,
+            suggestedTaskMaxCredits: convertCentsToCredits(suggestedCents),
+          };
+        }),
+      );
+      return ok(c, enriched);
+    }
+
+    return ok(
+      c,
+      scope === "owned"
+        ? coworkers.map(mapManagedCoworker)
+        : coworkers.map(mapCoworker),
+    );
   });
 }

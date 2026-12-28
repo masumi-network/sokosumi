@@ -27,8 +27,11 @@ describe("useProjectScopeRequiredCleanup", () => {
   });
 
   it("cancels the active request and closes create modal on hide/unmount, and no-ops when ref is null", () => {
+    const firstCancel = vi.fn();
     const cancel = vi.fn();
-    const cancelRequest: RefObject<(() => void) | null> = { current: cancel };
+    const cancelRequest: RefObject<(() => void) | null> = {
+      current: firstCancel,
+    };
 
     const { rerender, unmount } = render(
       <Activity mode="visible">
@@ -36,6 +39,13 @@ describe("useProjectScopeRequiredCleanup", () => {
       </Activity>,
     );
 
+    cancelRequest.current = cancel;
+    rerender(
+      <Activity mode="visible">
+        <CleanupProbe cancelRequest={cancelRequest} />
+      </Activity>,
+    );
+    expect(firstCancel).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
     expect(setScopeCreateOpenMock).not.toHaveBeenCalled();
 
@@ -44,6 +54,7 @@ describe("useProjectScopeRequiredCleanup", () => {
         <CleanupProbe cancelRequest={cancelRequest} />
       </Activity>,
     );
+    expect(firstCancel).not.toHaveBeenCalled();
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(setScopeCreateOpenMock).toHaveBeenCalledTimes(1);
     expect(setScopeCreateOpenMock).toHaveBeenCalledWith(false);

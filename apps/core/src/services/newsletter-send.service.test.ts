@@ -6,6 +6,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import prisma from "@/lib/db/prisma";
+import { NEWSLETTER_BETA_SCOPE } from "@/lib/newsletter/feature";
 
 import {
   NEWSLETTER,
@@ -231,10 +232,28 @@ beforeEach(() => {
     newsletter: NEWSLETTER,
   };
   const matchesBeta = (where: {
-    project?: { workspace: { organization: { slug: string } } };
-  }) =>
-    !where.project ||
-    where.project.workspace.organization.slug === m.state.organizationSlug;
+    project?: {
+      workspace?: { organization: { slug: string } };
+      OR?: Array<{
+        workspace?: { organization: { slug: string } };
+        sokoBots?: { some?: unknown };
+        testCopyOfProjectId?: null;
+      }>;
+    };
+  }) => {
+    if (!where.project) return true;
+    if (where.project.workspace) {
+      return (
+        where.project.workspace.organization.slug === m.state.organizationSlug
+      );
+    }
+    return (
+      where.project.OR?.some(
+        (branch) =>
+          branch.workspace?.organization.slug === m.state.organizationSlug,
+      ) ?? false
+    );
+  };
   m.issueFindUnique.mockImplementation(({ where }) =>
     matchesBeta(where) ? issue : null,
   );
@@ -1107,7 +1126,7 @@ describe("newsletter scheduler", () => {
     expect(m.issueFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          project: { workspace: { organization: { slug: "utxo" } } },
+          ...NEWSLETTER_BETA_SCOPE,
           OR: [
             { status: "SCHEDULED", scheduledAt: { lte: expect.any(Date) } },
             { status: "SENDING", leaseExpiresAt: { lte: expect.any(Date) } },

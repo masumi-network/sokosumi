@@ -1,3 +1,4 @@
+import { isValidZernioCallback } from "@sokosumi/utils";
 import { type NextRequest, NextResponse } from "next/server";
 
 import {
@@ -15,14 +16,19 @@ import {
  */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
-  const connectionId =
-    params.get("connectedAccountId") ??
-    params.get("connected_account_id") ??
-    params.get("connectionId") ??
-    params.get("connection");
-  const failed =
-    /fail|error|cancel/i.test(params.get("status") ?? "") ||
-    params.has("error");
+  // A Zernio sign-in waiting for a pick also carries Zernio's own `connectionId`.
+  const ownZernioConnection = params.get("connection");
+  const connectionId = ownZernioConnection?.startsWith("zernio:")
+    ? ownZernioConnection
+    : (params.get("connectedAccountId") ??
+      params.get("connected_account_id") ??
+      params.get("connectionId") ??
+      ownZernioConnection);
+  const isZernio = connectionId?.startsWith("zernio:");
+  const failed = isZernio
+    ? !isValidZernioCallback(params)
+    : /fail|error|cancel/i.test(params.get("status") ?? "") ||
+      params.has("error");
   // The Project the connect started from; without it nothing is finished.
   const project = params.get("project");
   const from = params.get("from");
@@ -30,10 +36,11 @@ export async function GET(request: NextRequest) {
     connectionId && !failed
       ? {
           connectionId,
-          sessionUri: params.get("session_uri") ?? params.get("sessionUri"),
-          callbackProof: params.get("proof"),
-          pendingDataToken: params.get("pendingDataToken"),
-          connectToken: params.get("connect_token"),
+          sessionUri: isZernio
+            ? null
+            : (params.get("session_uri") ?? params.get("sessionUri")),
+          callbackProof: isZernio ? params.get("proof") : null,
+          zernioConnectionId: isZernio ? params.get("connectionId") : null,
         }
       : null;
   const result: ChannelFinalized =
@@ -54,9 +61,10 @@ export async function GET(request: NextRequest) {
   const back = new URL("/", request.nextUrl);
   back.searchParams.set("step", "connect");
   if (from) back.searchParams.set("from", from);
-  if (result.state === "failed") {
-    back.searchParams.set("connect", result.reason);
-  }
+  back.searchParams.set(
+    "connect",
+    result.state === "failed" ? result.reason : "connected",
+  );
   if (project) back.searchParams.set("project", project);
   return NextResponse.redirect(back);
 }

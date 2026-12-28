@@ -21,8 +21,8 @@ import {
   sokoBotAllowsTaintedOwnerPostOps,
   versionShowsResultCards,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
 import { SKILL_INDEX } from "../versions/skill-index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("cmo-v29", () => {
   const cmoV23 = getSokoBotVersion("cmo-v23");
@@ -134,7 +134,27 @@ describe("cmo-v29", () => {
     expect(cmoV29.id).toBe("cmo-v29");
     expect(cmoV23.id).toBe("cmo-v23");
     for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
-      if (version.id === "cmo-v29" || version.id === "cmo-v30") continue;
+      if (
+        version.id === "cmo-v29" ||
+        version.id === "cmo-v30" ||
+        version.id === "cmo-v31" ||
+        version.id === "cmo-v32" ||
+        version.id === "cmo-v33" ||
+        version.id === "cmo-v34" ||
+        version.id === "cmo-v35" ||
+        version.id === "cmo-v36" ||
+        version.id === "cmo-v37" ||
+        version.id === "cmo-v38" ||
+        version.id === "cmo-v39" ||
+        version.id === "cmo-v40" ||
+        version.id === "cmo-v41" ||
+        version.id === "cmo-v42" ||
+        version.id === "cmo-v43" ||
+        version.id === "cmo-v44" ||
+        version.id === "cmo-v45" ||
+        version.id === "cmo-v46"
+      )
+        continue;
       expect(version.strongOwnerChat, version.id).toBeUndefined();
       expect(version.strongPostWriter, version.id).toBeUndefined();
       expect(version.cmoRouting, version.id).toBeUndefined();

@@ -12,11 +12,14 @@ export function projectSiteStrategy(
   recoveryFileId: string | null,
 ): NonNullable<ProjectSeoWorkspace["strategy"]> {
   const {
+    rankingMarkets,
     markets,
     marketNote,
     purposeOpportunity,
     demandByIntent,
     missingDemandByIntent,
+    // The workspace names the brand terms once, at its top, with the owner's saved list.
+    brandTerms: _brandTerms,
     ...site
   } = strategy;
   const groups = site.groups.filter(
@@ -28,6 +31,7 @@ export function projectSiteStrategy(
   );
   return {
     ...site,
+    ...(wholeReport && rankingMarkets && { rankingMarkets }),
     ...(wholeReport && markets && { markets }),
     ...(wholeReport && marketNote && { marketNote }),
     ...(wholeReport &&

@@ -17,7 +17,7 @@ const TABS = [
 ];
 
 describe("NewsletterPageShell", () => {
-  it("opens on the switch, with the page title for screen readers only", () => {
+  it("heads the page with its one title and the switch", () => {
     const { container } = render(
       <NewsletterPageShell
         navigationLabel="Newsletter sections"
@@ -28,12 +28,13 @@ describe("NewsletterPageShell", () => {
       </NewsletterPageShell>,
     );
 
-    expect(screen.getByRole("heading", { level: 1 })).toHaveClass("sr-only");
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("Newsletter");
+    expect(heading).not.toHaveClass("sr-only");
     expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
-    expect(container.querySelector("header")).toBeNull();
 
     const nav = screen.getByRole("navigation", { name: "Newsletter sections" });
-    expect(nav.parentElement?.firstElementChild).toBe(nav);
+    expect(container.querySelector("header")).toContainElement(nav);
     expect(screen.getByText("Content")).toBeInTheDocument();
   });
 
@@ -49,6 +50,17 @@ describe("NewsletterPageShell", () => {
     );
 
     expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.getByText("Content")).toBeInTheDocument();
+  });
+
+  it("draws no second title when the page has its own header", () => {
+    render(
+      <NewsletterPageShell ownHeader>
+        <p>Content</p>
+      </NewsletterPageShell>,
+    );
+
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
     expect(screen.getByText("Content")).toBeInTheDocument();
   });
 });

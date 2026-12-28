@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { ModelMessage } from "ai";
 
 import type { AgentIdentity } from "./core";
 
@@ -49,4 +50,18 @@ export function idempotencyKeyFor(
     .update(discriminator)
     .digest("base64url");
   return `eve:${ctx.session.id}:${ctx.session.turn.id}:${digest}`;
+}
+
+/** The latest person's text preserves their copy and explicit line breaks for visual QA. */
+export function studioUserBrief(messages: readonly ModelMessage[]) {
+  const message = messages.findLast((entry) => entry.role === "user");
+  if (!message) return undefined;
+  const text =
+    typeof message.content === "string"
+      ? message.content
+      : message.content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n");
+  return text.trim().slice(0, 8000) || undefined;
 }

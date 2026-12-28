@@ -66,12 +66,22 @@ export function describeImageStudioRefusal(
     if (issue.code === "too_big") {
       return {
         kind: IMAGE_STUDIO_REQUEST_ERROR_KINDS.promptTooLong,
-        message: `This prompt is too long. Keep it under ${IMAGE_PROMPT_MAX_LENGTH.toLocaleString("en-US")} characters.`,
+        message: `This prompt is too long. Keep it under ${issue.maximum.toLocaleString("en-US")} characters.`,
       };
     }
     return {
       kind: IMAGE_STUDIO_REQUEST_ERROR_KINDS.promptRequired,
       message: "Describe the image you want before generating.",
+    };
+  }
+
+  if (field === "placementId") {
+    return {
+      kind: IMAGE_STUDIO_REQUEST_ERROR_KINDS.unsupportedSetting,
+      message:
+        issue.code === "custom"
+          ? issue.message
+          : "Choose a placement from list_image_options.",
     };
   }
 
@@ -156,6 +166,12 @@ function fieldRule(issue: z.core.$ZodIssue): string {
             : "";
       return `${field} must be ${bound} ${String(limit)}${unit}.`;
     }
+    case "not_multiple_of":
+    case "unrecognized_keys":
+    case "invalid_key":
+    case "invalid_element":
+    case "custom":
+      break;
   }
   return `${field} is not valid.`;
 }

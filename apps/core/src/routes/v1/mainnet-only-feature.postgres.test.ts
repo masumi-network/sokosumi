@@ -771,7 +771,11 @@ async function seedFixtures(loaded: Loaded) {
     "@/lib/coworker-api-key"
   );
   const vendor = await prisma.vendor.create({
-    data: { name: "SEO Worker Vendor", slug: "seo-worker-vendor-28-1" },
+    data: {
+      name: "SEO Worker Vendor",
+      slug: "seo-worker-vendor-28-1",
+      trustTier: "FIRST_PARTY",
+    },
   });
   await prisma.coworker.create({
     data: {
@@ -1944,6 +1948,8 @@ describe.skipIf(!enabled)(
           submitAttempts: 1,
           submittedAt: FIXED_DATE,
           chargedCents: QUOTE,
+          // Quiet past POLL_PROVIDER_READ_AFTER_MS, so a poll asks the provider.
+          updatedAt: FIXED_DATE,
         },
       });
       const talkingJob = await loaded.prisma.projectImageJob.create({
@@ -1962,6 +1968,8 @@ describe.skipIf(!enabled)(
           submitAttempts: 1,
           submittedAt: FIXED_DATE,
           chargedCents: QUOTE,
+          // Quiet past POLL_PROVIDER_READ_AFTER_MS, so a poll asks the provider.
+          updatedAt: FIXED_DATE,
         },
       });
 
@@ -2294,6 +2302,9 @@ describe.skipIf(!enabled)(
       // mainnetOnly guard), preventing unrelated handlers from calling external
       // providers or mutating seeded rows while still triggering any erroneous
       // mainnetOnly gate immediately after authMiddleware.
+      // Cuso email is off here, so the sweep's call to the Resend inbound
+      // webhook is acknowledged and logged (SOKOSUMI-CORE-63).
+      expectCoreLog("warn", "Ignored an inbound Cuso email: Cuso email is off");
       const gatedViolations: string[] = [];
       for (const route of ungatedRoutes) {
         const res = await loaded.app.request(`${ORIGIN}${route.fullPath}`, {

@@ -27,13 +27,7 @@ import {
 } from "@/schemas/soko-bot-api-key.schema";
 
 import { requireNotCuso } from "@/services/cmo-cuso.service";
-
-const botParamsSchema = z.object({
-  id: z.uuid().openapi({
-    param: { name: "id", in: "path" },
-    example: "01960001-0001-7001-8001-000000000099",
-  }),
-});
+import { botParamsSchema } from "./params";
 
 const keyParamsSchema = botParamsSchema.extend({
   keyId: z.string().openapi({

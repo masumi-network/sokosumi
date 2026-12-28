@@ -33,10 +33,12 @@
 -- `shared."history"`. The one place a body compares it with a Network's name
 -- is the Task refresh in `3-history.sql`.
 --
--- Not a migration. Today's layout keeps the migrations' bodies. Only
--- `scripts/split-network-layout.sh` applies these files, to CI's split test
--- database, once per Network. The move script of the maintenance window
--- applies the same text.
+-- Not a migration. Today's layout keeps the migrations' bodies.
+-- `scripts/split-network-layout.sh` applies these files, once per Network, to
+-- the reference database that the Network baselines are generated from; CI
+-- builds its split test database from those committed baselines
+-- (`prisma:apply-baselines`). The move script of the maintenance window applies
+-- the same text.
 --
 -- Contract: apply each copy once, in one transaction that stops at the first
 -- error (`psql --single-transaction -v ON_ERROR_STOP=1`), after the Network's
@@ -138,10 +140,14 @@ BEGIN
   END LOOP;
   -- These files replace every function of the Network's schema, so each must
   -- have had its digest compared above: one without a line there would be
-  -- replaced whatever a migration made of it.
+  -- replaced whatever a migration made of it. Except the functions a Network
+  -- migration created after the cutover, already free of Network names: these
+  -- files neither hold nor replace them, and a database being moved has none.
   SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text) INTO problem
   FROM pg_proc p
   WHERE p.pronamespace = network AND p.oid <> ALL (checked)
+    -- 20261221061310_credit_bucket_consumed_cents
+    AND p.proname <> ALL (ARRAY['credit_consumption_consumed_cents'])
     AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e');
   IF problem IS NOT NULL THEN
     RAISE EXCEPTION 'no digest for %: add its line to the guard of %', problem, file;

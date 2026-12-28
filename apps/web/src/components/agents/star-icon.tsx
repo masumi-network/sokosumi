@@ -28,6 +28,7 @@ export function StarIcon({
 
   return (
     <svg
+      aria-hidden="true"
       viewBox="0 0 24 24"
       className={cn(sizeMap[size], className)}
       fill="none"

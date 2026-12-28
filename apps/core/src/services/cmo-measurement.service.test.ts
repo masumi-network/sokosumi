@@ -7,6 +7,7 @@ import {
   projectFindUnique,
   projectUpdate,
   resetCmoServiceMocks,
+  sokoBotFindUnique,
 } from "@/test-fixtures/cmo-service";
 
 vi.mock(
@@ -113,6 +114,22 @@ describe("measurement", () => {
     ]);
   });
 
+  it("keeps unavailable connections read-only even when a test copy has lost its source", async () => {
+    integrationFindMany.mockResolvedValue([]);
+    sokoBotFindUnique.mockResolvedValue(null);
+    const sources = await listCmoMeasurement(
+      "bot-1",
+      "other",
+      "original-project",
+    );
+    expect(sources.map((source) => [source.provider, source.readOnly])).toEqual(
+      [
+        ["google_analytics", true],
+        ["google_search_console", true],
+      ],
+    );
+  });
+
   it("offers Shopify only to a Shopify shop", async () => {
     integrationFindMany.mockResolvedValue([]);
     for (const platform of ["other", null]) {
@@ -173,6 +190,18 @@ describe("measurement", () => {
         returnUrl: "https://app.cmo.xyz/measure/callback",
       }),
     ).rejects.toThrow(/does not measure/);
+  });
+
+  it("skips the test-copy lookup when testCopyOfProjectId is already known to be null", async () => {
+    integrationFindMany.mockResolvedValue([
+      { provider: "google_analytics", status: "ACTIVE" },
+    ]);
+    const sources = await listCmoMeasurement("bot-1", "other", null);
+    expect(sokoBotFindUnique).not.toHaveBeenCalled();
+    expect(sources[0]).toMatchObject({
+      provider: "google_analytics",
+      status: "connected",
+    });
   });
 
   it("finalizes on Cuso's bot", async () => {

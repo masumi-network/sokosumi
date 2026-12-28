@@ -691,7 +691,7 @@
     if (busy || !state) return;
     const card = hydrateCard(state.cusoCard || DEMO_CARD);
     const link = inviteLinkFor(state.referralCode);
-    const tweetText = `I got ${card.name} on the @cmoxyz waitlist! Join with my invite link and we both jump +25 spots:`;
+    const tweetText = `I got ${card.name} on the @cmo_xyz waitlist! Join with my invite link and we both jump +25 spots:`;
     const intentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(link)}`;
     window.open(intentUrl, "_blank", "noopener,noreferrer");
 

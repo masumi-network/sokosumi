@@ -54,7 +54,7 @@ struct RoomRosterTests {
     #expect(roster.agents.dropFirst().first?.profile.detail == "Profile caption")
   }
 
-  /// Row 31b2, web `groupRosterMembers`: the viewer first whatever their own mark, then everyone with a Room
+  /// Web `groupRosterMembers`: the viewer first whatever their own mark, then everyone with a Room
   /// last-read, most recent first, then the never-read under their own subheading, by name.
   @Test func peopleRunFromTheViewerThroughTheFreshestReaders() {
     let roster = groups(room([
@@ -78,7 +78,7 @@ struct RoomRosterTests {
     #expect(live.neverRead.isEmpty)
   }
 
-  /// SOK-1258: an External channel's Guests leave the host list for their own section, by name; a guest member
+  /// An External channel's Guests leave the host list for their own section, by name; a guest member
   /// keeps their read time but never sits under "Not read yet".
   @Test func guestsListSeparatelyFromHostMembers() {
     var value = room([

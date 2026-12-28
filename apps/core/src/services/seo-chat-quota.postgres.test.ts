@@ -3,11 +3,14 @@ import { CORE_API_ERROR_KINDS, convertCreditsToCents } from "@sokosumi/utils";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { getEnv } from "@/config/env";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { createSeoAudit } from "./seo-audit.service";
 import { setSeoAuditArchived } from "./seo-audit-archive";
 import { sendSeoChat } from "./seo-chat.service";
+
+const mainnet = () => createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -45,13 +48,14 @@ async function createFixture() {
   const userId = await createUser(),
     workspaceId = randomUUID();
   await prisma.workspace.create({ data: { id: workspaceId, userId } });
-  await prisma.creditBucket.create({
+  const userTopUp = await mainnet().transaction.create({
+    data: { userId, amount: convertCreditsToCents(100) },
+  });
+  await mainnet().creditBucket.create({
     data: {
-      user: { connect: { id: userId } },
+      userId,
       amount: convertCreditsToCents(100),
-      sourceTransaction: {
-        create: { userId, amount: convertCreditsToCents(100) },
-      },
+      sourceTransactionId: userTopUp.id,
     },
   });
   const base = { userId, workspaceId, organizationId: null };
@@ -97,6 +101,14 @@ describe.skipIf(!enabled)("Atomic native SEO chat daily allowance", () => {
     getEnv().SEO_CHAT_DAILY_TURN_LIMIT = originalLimit;
   });
   afterAll(async () => {
+    await mainnet().transaction.deleteMany({
+      where: {
+        OR: [
+          { organizationId: { in: createdOrganizations } },
+          { userId: { in: createdUsers } },
+        ],
+      },
+    });
     await prisma.organization.deleteMany({
       where: { id: { in: createdOrganizations } },
     });
@@ -231,13 +243,14 @@ describe.skipIf(!enabled)("Atomic native SEO chat daily allowance", () => {
       },
     });
     const otherWorkspaceActor = { ...base, workspaceId, organizationId };
-    await prisma.creditBucket.create({
+    const orgTopUp = await mainnet().transaction.create({
+      data: { organizationId, amount: convertCreditsToCents(100) },
+    });
+    await mainnet().creditBucket.create({
       data: {
-        organization: { connect: { id: organizationId } },
+        organizationId,
         amount: convertCreditsToCents(100),
-        sourceTransaction: {
-          create: { organizationId, amount: convertCreditsToCents(100) },
-        },
+        sourceTransactionId: orgTopUp.id,
       },
     });
     const otherWorkspaceAudit = await createSeoAudit(otherWorkspaceActor, {

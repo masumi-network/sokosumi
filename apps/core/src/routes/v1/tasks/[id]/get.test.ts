@@ -27,6 +27,10 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 const {
   taskFindFirstMock,
   taskFindUniqueMock,
+  taskUpdateManyMock,
+  taskSpendApprovalFindFirstMock,
+  taskSpendApprovalUpdateManyMock,
+  coworkerGrantFindUniqueMock,
   projectFindUniqueMock,
   prefixAliasFindUniqueMock,
   aliasFindUniqueMock,
@@ -34,6 +38,10 @@ const {
 } = vi.hoisted(() => ({
   taskFindFirstMock: vi.fn(),
   taskFindUniqueMock: vi.fn(),
+  taskUpdateManyMock: vi.fn(async () => ({ count: 0 })),
+  taskSpendApprovalFindFirstMock: vi.fn(async () => null),
+  taskSpendApprovalUpdateManyMock: vi.fn(async () => ({ count: 0 })),
+  coworkerGrantFindUniqueMock: vi.fn(async () => null),
   projectFindUniqueMock: vi.fn(),
   prefixAliasFindUniqueMock: vi.fn(),
   aliasFindUniqueMock: vi.fn(),
@@ -45,9 +53,20 @@ vi.mock("@/lib/db/prisma", () => ({
     coworker: {
       findFirst: coworkerFindFirstMock,
     },
+    coworkerGrant: {
+      findUnique: coworkerGrantFindUniqueMock,
+    },
+    workspace: {
+      findFirst: vi.fn(async () => null),
+    },
     task: {
       findFirst: taskFindFirstMock,
       findUnique: taskFindUniqueMock,
+      updateMany: taskUpdateManyMock,
+    },
+    taskSpendApproval: {
+      findFirst: taskSpendApprovalFindFirstMock,
+      updateMany: taskSpendApprovalUpdateManyMock,
     },
     project: { findUnique: projectFindUniqueMock },
     projectIdentifierAlias: { findUnique: prefixAliasFindUniqueMock },
@@ -187,6 +206,7 @@ const bareCoworkerVisiblePeerTaskWhere = {
   ...buildCoworkerSiblingTaskListFilter({
     coworkerId: defaultCoworkerId,
     vendorId: defaultVendorId,
+    allowVendorSiblings: false,
   }),
 };
 
@@ -196,6 +216,7 @@ const delegatedCoworkerVisiblePeerTaskWhere = {
   ...buildCoworkerSiblingTaskListFilter({
     coworkerId: defaultCoworkerId,
     vendorId: defaultVendorId,
+    allowVendorSiblings: false,
   }),
 };
 
@@ -474,6 +495,7 @@ describe("GET /tasks/{id}", () => {
         taskId: "tsk_a",
         coworkerId: "cow_123",
         vendorId: defaultVendorId,
+        allowVendorSiblings: false,
       }),
       include: expect.objectContaining({
         share: true,
@@ -533,6 +555,7 @@ describe("GET /tasks/{id}", () => {
         coworkerId: "cow_123",
         vendorId: defaultVendorId,
         workspaceId: testWorkspaceId,
+        allowVendorSiblings: false,
       }),
       include: expect.objectContaining({
         share: true,
@@ -635,6 +658,7 @@ describe("GET /tasks/{id}", () => {
         taskId: "tsk_a",
         coworkerId: "cow_123",
         vendorId: defaultVendorId,
+        allowVendorSiblings: false,
       }),
       include: expect.objectContaining({
         share: true,
@@ -900,5 +924,36 @@ describe("GET /tasks/{id} by identifier", () => {
 
     expect(response.status).toBe(404);
     expect(projectFindUniqueMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps non-spend APPROVAL_REQUIRED tasks in APPROVAL_REQUIRED on GET", async () => {
+    const app = createApp();
+    mountGetTaskById(app);
+    taskFindFirstMock.mockResolvedValue(
+      createTask({ status: TaskStatus.APPROVAL_REQUIRED }),
+    );
+    taskSpendApprovalFindFirstMock.mockResolvedValueOnce(null);
+    taskSpendApprovalUpdateManyMock.mockResolvedValueOnce({ count: 0 });
+
+    const response = await app.request("http://localhost/tsk_123");
+    expect(response.status).toBe(200);
+    expect(taskUpdateManyMock).not.toHaveBeenCalled();
+    const body = (await response.json()) as { data: { status: string } };
+    expect(body.data.status).toBe(TaskStatus.APPROVAL_REQUIRED);
+  });
+
+  it("blocks a paused third-party coworker on contextless GET /tasks/{id}", async () => {
+    const app = createApp({ actor: "coworker" });
+    mountGetTaskById(app);
+    coworkerFindFirstMock.mockResolvedValue({ id: "cow_123" });
+    taskFindFirstMock.mockResolvedValue(createTask());
+    coworkerGrantFindUniqueMock.mockResolvedValueOnce({
+      status: "GRANTED",
+      pausedAt: new Date("2026-12-01T00:00:00Z"),
+      expiresAt: null,
+    } as never);
+
+    const response = await app.request("http://localhost/tsk_123");
+    expect(response.status).toBe(403);
   });
 });

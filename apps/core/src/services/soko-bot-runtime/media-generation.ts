@@ -1,26 +1,41 @@
-import { FileSourceKind } from "@sokosumi/database";
+import { FileSourceKind, ProjectImageMediaType } from "@sokosumi/database";
 import {
   type CmoCalendarEntry,
   sokoBotGenerateImageInputSchema as generateImageInputSchema,
   sokoBotGetImageInputSchema as getImageInputSchema,
 } from "@sokosumi/soko-bot";
+import { convertCreditsToCents } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { createCoreLogger, logCoreWarning } from "@/lib/evlog";
+import type { FileActor } from "@/lib/files/actor";
 import { requireProjectAccess } from "@/lib/image-studio/access";
-import { resolveTalkingVideoVoice } from "@/lib/image-studio/talking-video";
+import { imageJobFailureMessage } from "@/lib/image-studio/failure-reason";
+import {
+  DEFAULT_TALKING_VIDEO_VOICE,
+  resolveTalkingVideoVoice,
+} from "@/lib/image-studio/talking-video";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
+import {
+  listCmoBrandPictures,
+  listCmoBrandVideos,
+} from "@/services/cmo-brand-media.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import {
+  buildCmoHarnessBrand,
+  buildCmoHarnessNamedReferences,
   cmoLayoutPrompt,
   cmoRetryFeedback,
+  finishCmoChatMeme,
   finishCmoChatPicture,
   loadStyleBrand,
   REFERENCE_STYLE_MODELS,
   withStyleRetryFeedback,
 } from "@/services/cmo-media-maker.service";
+import { buildMemeScenePrompt } from "@/services/cmo-meme-composer";
 import {
   cmoPictureStyle,
   referenceComposition,
@@ -31,7 +46,11 @@ import { loadLiveResources } from "@/services/file-search.service";
 import { getJob } from "@/services/image-studio-assets.service";
 import { ensureStudioAssetDriveFile } from "@/services/image-studio-drive.service";
 import {
+  CREATIVE_HARNESS_MODEL,
+  createCommercialVideoJob,
+  createCreativeHarnessJob,
   createImageJob,
+  createShortVideoJob,
   createTalkingVideoJob,
   createVideoJob,
   DEFAULT_SETTINGS,
@@ -107,7 +126,7 @@ export async function generateImage(
 ) {
   // Checked again here, after the reservation: a price or access change
   // since the preflight still refuses before anything is sent.
-  const { input, model, settings, credits, referenceFileIds, style } =
+  const { input, model, settings, credits, referenceFileIds, style, design } =
     await runtime
       .checkImageRequest(authorized, raw, toolCallId)
       .catch((error: unknown) => {
@@ -116,6 +135,65 @@ export async function generateImage(
           { cause: error },
         );
       });
+  if (design) {
+    const cuso = await findCusoForBot(authorized.turn.sokoBotId);
+    if (!cuso)
+      throw new SokoBotImageRefusedError("This bot has no CMO Project.");
+    const [brand, brandPictures, brandVideos] = await Promise.all([
+      loadStyleBrand(cuso.projectId),
+      listCmoBrandPictures(cuso.projectId).catch(() => []),
+      listCmoBrandVideos(cuso.projectId).catch(() => []),
+    ]);
+    const { namedReferenceFiles, extraReferenceFileIds } =
+      buildCmoHarnessNamedReferences({
+        logoFileId: brand.logoFileId,
+        brandPictures,
+        brandVideos,
+        explicitReferenceIds: referenceFileIds,
+      });
+    let job: Awaited<ReturnType<typeof createCreativeHarnessJob>>;
+    try {
+      job = await createCreativeHarnessJob({
+        projectId: input.projectId,
+        workspaceId: authorized.turn.workspaceId,
+        userId: actingMemberOf(authorized),
+        prompt: input.prompt,
+        aspectRatio: settings.aspectRatio,
+        channel: design.channel ?? null,
+        designKind: design.kind,
+        headline: design.headline ?? null,
+        allowPhoto: design.allowPhoto,
+        brand: buildCmoHarnessBrand({
+          cuso,
+          colours: brand.colours,
+          fonts: brand.fonts ?? [],
+          darkSurface: brand.darkSurface === true,
+          brandVideos,
+        }),
+        referenceFileIds: extraReferenceFileIds,
+        ...(namedReferenceFiles.length > 0 ? { namedReferenceFiles } : {}),
+        idempotencyKey: `soko-bot:${authorized.turn.id}:${toolCallId}`,
+      });
+    } catch (error) {
+      if (error instanceof HTTPException) {
+        throw new SokoBotImageRefusedError(error.message, { cause: error });
+      }
+      throw error;
+    }
+    return {
+      jobId: job.id,
+      projectId: input.projectId,
+      status: job.status,
+      model: CREATIVE_HARNESS_MODEL,
+      credits,
+      note:
+        job.status === "SUCCEEDED"
+          ? "Ready now: call get_image in this turn for its fileId and link (do not call wait_for)."
+          : job.status === "FAILED"
+            ? "Failed. Call get_image for the reason before deciding how to proceed."
+            : "Started in Creative Studio (2 competing layouts with visual review). It takes about a minute: call wait_for with its jobId, then get_image.",
+    };
+  }
   const cuso = style ? await findCusoForBot(authorized.turn.sokoBotId) : null;
   if (style && !cuso)
     throw new SokoBotImageRefusedError("This bot has no CMO Project.");
@@ -138,13 +216,18 @@ export async function generateImage(
           allowDefaultKind: false,
         }
       : null;
-  const basePrompt = layoutInput
-    ? cmoLayoutPrompt({
-        ...layoutInput,
-        composition: null,
-        pictureStyle: "",
+  const basePrompt = input.meme
+    ? buildMemeScenePrompt({
+        scene: input.prompt,
+        layout: input.meme.layout,
       })
-    : input.prompt;
+    : layoutInput
+      ? cmoLayoutPrompt({
+          ...layoutInput,
+          composition: null,
+          pictureStyle: "",
+        })
+      : input.prompt;
   // Defer billable style/composition analysis until after Studio reserves and
   // claims the job, so admission refusals (429/422) and replays bill nothing.
   const preparePrompt =
@@ -205,34 +288,44 @@ export async function generateImage(
     parentAssetId: null,
     idempotencyKey: `soko-bot:${authorized.turn.id}:${toolCallId}`,
   });
-  const uncertain =
-    "The provider did not confirm this request. Do not start it again; tell the owner.";
-  if (style)
-    return {
-      jobId: job.id,
-      projectId: input.projectId,
-      status: job.status,
-      model: model.id,
-      credits,
-      note:
-        job.status === "SUBMISSION_UNCERTAIN"
-          ? uncertain
-          : "Started in the look of that reference. Core checks the picture against it and places the brand's logo; one the check turns down is made again, at most four tries. It takes a minute or two: wait_for its jobId, then get_image.",
-    };
   return {
     jobId: job.id,
     projectId: input.projectId,
     status: job.status,
     model: model.id,
     credits,
-    studioUrl: studioLink(input.projectId),
-    note:
-      job.status === "SUBMISSION_UNCERTAIN"
-        ? uncertain
-        : job.status === "SUCCEEDED"
-          ? "Ready now: call get_image in this turn for its fileId and link (do not call wait_for)."
-          : "Started. An image takes about a minute; check it with get_image.",
+    ...(style ? {} : { studioUrl: studioLink(input.projectId) }),
+    note: imageNote(job.status, Boolean(style)),
   };
+}
+
+const UNCERTAIN_MEDIA =
+  "The provider did not confirm this request. Do not start it again; tell the owner.";
+
+function imageNote(status: string, styled: boolean): string {
+  if (status === "SUBMISSION_UNCERTAIN") return UNCERTAIN_MEDIA;
+  if (status === "FAILED")
+    return styled
+      ? "Failed. Tell the owner. Do not start another job or call get_image just to check why, as it can retry the render."
+      : "Failed. Call get_image for the reason before deciding how to proceed.";
+  if (status === "SUCCEEDED")
+    return styled
+      ? "Rendered. Call get_image now for the brand check. Only use the file once the check passes."
+      : "Ready now: call get_image in this turn for its fileId and link (do not call wait_for).";
+  return styled
+    ? "Started in the look of that reference. Core checks the picture against it and places the brand's logo; one the check turns down is made again, at most four tries. It takes a minute or two: wait_for its jobId, then get_image."
+    : "Started. An image takes about a minute; check it with get_image.";
+}
+
+function videoNote(status: string, talking: boolean): string {
+  if (status === "SUBMISSION_UNCERTAIN") return UNCERTAIN_MEDIA;
+  if (status === "FAILED")
+    return "Failed. Call get_video for the reason before deciding how to proceed.";
+  if (status === "SUCCEEDED")
+    return "Ready now. Call get_video for the result without waiting.";
+  return talking
+    ? "Started. A talking video takes a few minutes; call wait_for with its jobId, then get_video."
+    : "Started. A video takes a few minutes; check it with get_video.";
 }
 
 /** Starts a studio image; a refusal before sending is the model's to read. */
@@ -423,6 +516,54 @@ async function styledChatPicture(
   };
 }
 
+/**
+ * Composites meme captions onto a completed text-free `generate_image({ meme })`
+ * job and writes the finished file to the owner's Drive. Returns null for any
+ * non-meme job.
+ */
+async function memeChatPicture(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  job: { id: string; status: string; assetId: string | null },
+) {
+  if (job.status !== "SUCCEEDED" || !job.assetId) return null;
+  const row = await prisma.projectImageJob.findUnique({
+    where: { id: job.id },
+    select: { projectId: true, idempotencyKey: true, prompt: true },
+  });
+  const key = CHAT_JOB_KEY.exec(row?.idempotencyKey ?? "");
+  if (!row || !key) return null;
+  const [, turnId, toolCallId] = key;
+  if (!turnId || !toolCallId) return null;
+  const call = await prisma.sokoBotToolCall.findFirst({
+    where: { turnId, toolCallId },
+    select: { input: true },
+  });
+  const asked = generateImageInputSchema.safeParse(call?.input);
+  if (!asked.success || !asked.data.meme) return null;
+  const drive = await runtime.ownerDrive(authorized);
+  const file = await finishCmoChatMeme({
+    projectId: row.projectId,
+    drive: {
+      projectId: row.projectId,
+      workspaceId: drive.key.workspaceId,
+      organizationId:
+        drive.key.scope === "organization" ? drive.key.ownerId : null,
+      userId: drive.actor.userId,
+    },
+    job: { id: job.id, assetId: job.assetId, prompt: row.prompt },
+    meme: asked.data.meme,
+  });
+  if (!file) return null;
+  return {
+    jobId: job.id,
+    status: job.status,
+    failureReason: null,
+    file,
+    note: "Composed meme graphic with crisp caption overlay. Put this fileId on the post as its media.",
+  };
+}
+
 /** Starts a video in a Project's Content Studio, once checked. */
 export async function generateVideo(
   runtime: RuntimeOperations,
@@ -463,10 +604,142 @@ export async function generateVideo(
     credits,
     durationSeconds: settings.durationSeconds,
     studioUrl: studioLink(input.projectId),
+    note: videoNote(job.status, false),
+  };
+}
+
+/**
+ * Splits edited-video picture ids into Content Studio image assets vs Drive
+ * image files (e.g. captured site screenshots or uploaded brand photos listed
+ * in Brand Assets / `list_files`). Unrecognized ids stay in `assetIds` so
+ * downstream validation still fails closed.
+ */
+async function splitEditedVideoPictures(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  projectId: string,
+  rawIds: readonly string[] | undefined,
+  includeHiddenAssets: boolean,
+): Promise<{ assetIds: string[]; fileIds: string[]; actor?: FileActor }> {
+  const uniqueIds = [...new Set(rawIds ?? [])];
+  if (uniqueIds.length === 0) return { assetIds: [], fileIds: [] };
+  const studioAssets = await prisma.projectImageAsset.findMany({
+    where: {
+      id: { in: uniqueIds },
+      projectId,
+      mediaType: ProjectImageMediaType.IMAGE,
+      ...(includeHiddenAssets ? {} : { hiddenAt: null }),
+    },
+    select: { id: true },
+  });
+  const studioIdSet = new Set(studioAssets.map((asset) => asset.id));
+  const remaining = uniqueIds.filter((id) => !studioIdSet.has(id));
+  if (remaining.length === 0) {
+    return { assetIds: uniqueIds, fileIds: [] };
+  }
+  const drive = await runtime.ownerDrive(authorized);
+  const files = await loadLiveResources({
+    workspaceId: drive.key.workspaceId,
+    actor: drive.actor,
+    resourceIds: remaining,
+  });
+  const fileIdSet = new Set(
+    files
+      .filter(
+        (file) =>
+          file.sourceKind === FileSourceKind.DRIVE_UPLOAD &&
+          file.mimeType?.startsWith("image/"),
+      )
+      .map((file) => file.id),
+  );
+  const assetIds = uniqueIds.filter((id) => !fileIdSet.has(id));
+  const fileIds = uniqueIds.filter((id) => fileIdSet.has(id));
+  return {
+    assetIds,
+    fileIds,
+    ...(fileIds.length > 0 ? { actor: drive.actor } : {}),
+  };
+}
+
+export async function generateEditedVideo(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  raw: unknown,
+  toolCallId: string,
+) {
+  const { input, credits } = await runtime
+    .checkEditedVideoRequest(authorized, raw, toolCallId)
+    .catch((error: unknown) => {
+      throw new SokoBotImageRefusedError(
+        error instanceof Error ? error.message : "Video refused",
+        { cause: error },
+      );
+    });
+  const capped = await dailyCreditCapRefusalNow(
+    authorized.turn.sokoBotId,
+    convertCreditsToCents(credits),
+  );
+  if (capped) throw new SokoBotImageRefusedError(capped);
+  const scope = {
+    projectId: input.projectId,
+    workspaceId: authorized.turn.workspaceId,
+    userId: actingMemberOf(authorized),
+    idempotencyKey: `soko-bot:${authorized.turn.id}:${toolCallId}`,
+  };
+  const { edit } = input;
+  const pictures = await splitEditedVideoPictures(
+    runtime,
+    authorized,
+    input.projectId,
+    edit.assetIds,
+    edit.kind === "short",
+  );
+  let job: Awaited<ReturnType<typeof createShortVideoJob>>;
+  try {
+    if (edit.kind === "commercial") {
+      const { kind: _kind, ...brief } = edit;
+      job = await createCommercialVideoJob({
+        ...scope,
+        ...brief,
+        ...(edit.assetIds !== undefined ? { assetIds: pictures.assetIds } : {}),
+        ...(pictures.fileIds.length > 0 && pictures.actor
+          ? { files: { ids: pictures.fileIds, actor: pictures.actor } }
+          : {}),
+        maxCredits: input.maxCredits,
+      });
+    } else {
+      job = await createShortVideoJob({
+        ...scope,
+        format: edit.format,
+        script: edit.script,
+        hookLine: edit.hookLine ?? null,
+        ...(edit.launchDate ? { launchDate: edit.launchDate } : {}),
+        voice: edit.voice ?? DEFAULT_TALKING_VIDEO_VOICE,
+        languageCode: edit.languageCode ?? "en",
+        pictures: {
+          assetIds: pictures.assetIds,
+          fileIds: pictures.fileIds,
+          ...(pictures.actor ? { actor: pictures.actor } : {}),
+        },
+      });
+    }
+  } catch (error) {
+    if (error instanceof HTTPException)
+      throw new SokoBotImageRefusedError(error.message, { cause: error });
+    throw error;
+  }
+  return {
+    jobId: job.id,
+    projectId: input.projectId,
+    status: job.status,
+    credits,
+    studioUrl: studioLink(input.projectId),
     note:
       job.status === "SUBMISSION_UNCERTAIN"
-        ? "The provider did not confirm this request. Do not start it again; tell the owner."
-        : "Started. A video takes a few minutes; check it with get_video.",
+        ? "The provider did not confirm the request. Do not start it again."
+        : job.status === "FAILED"
+          ? "The video could not start. Use get_video for the reason."
+          : "Call wait_for with this jobId, then get_video to check the draft.",
   };
 }
 
@@ -521,12 +794,7 @@ export async function generateTalkingVideo(
     status: job.status,
     credits,
     studioUrl: studioLink(input.projectId),
-    note:
-      job.status === "SUBMISSION_UNCERTAIN"
-        ? "The provider did not confirm this request. Do not start it again; tell the owner."
-        : job.status === "FAILED"
-          ? "The video could not be started and nothing was charged; get_video says why."
-          : "Started. A talking video takes a few minutes; call wait_for with its jobId, then get_video.",
+    note: videoNote(job.status, true),
   };
 }
 
@@ -542,7 +810,7 @@ export async function getStudioJob(
   const input = getImageInputSchema.parse(raw);
   if (!STUDIO_JOB_ID.test(input.jobId)) {
     throw new SokoBotRuntimeValidationError(
-      `"${input.jobId.slice(0, 80)}" is not a Content Studio job id. get_image and get_video only check jobs started with generate_image, generate_video or generate_talking_video, by the jobId they returned. A YouTube or other web video is not a studio job: read its page with web_fetch on the full link, or use a video file the owner uploaded (list_files).`,
+      `"${input.jobId.slice(0, 80)}" is not a Content Studio job id. get_image and get_video only check jobs started with generate_image, generate_video, generate_edited_video or generate_talking_video, by the jobId they returned. A YouTube or other web video is not a studio job: read its page with web_fetch on the full link, or use a video file the owner uploaded (list_files).`,
     );
   }
   runtime.requireImageProject(authorized, input.projectId);
@@ -567,6 +835,8 @@ export async function getStudioJob(
     if (!job) return null;
     const styled = await styledChatPicture(runtime, authorized, job);
     if (styled) return styled;
+    const meme = await memeChatPicture(runtime, authorized, job);
+    if (meme) return meme;
     // A copy that fails leaves the image where it is, in the studio; the
     // bot is told there is no Files copy rather than the call failing.
     const file = job.assetId
@@ -602,6 +872,11 @@ export async function getStudioJob(
       jobId: job.id,
       status: job.status,
       failureReason: job.failureReason ?? null,
+      // The code alone does not say what the owner can do about it.
+      ...(job.failureReason === "site_blocked" ||
+      job.failureReason === "no_product_pictures"
+        ? { note: imageJobFailureMessage(job.failureReason) }
+        : {}),
       studioUrl: studioLink(input.projectId, job.assetId),
       ...(job.assetId ? { file } : {}),
     };

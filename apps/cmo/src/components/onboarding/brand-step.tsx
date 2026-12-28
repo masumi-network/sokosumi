@@ -36,6 +36,7 @@ import {
   voiceDetail,
 } from "../brand-profile";
 import { BusinessMark } from "../business-mark";
+import { CompetitorWatch, type WatchActions } from "../competitor-watch";
 import { MarketingToday } from "../marketing-today";
 import { SubmitButton } from "../submit-button";
 import type { SkipSubscription, StartTopUp } from "../top-up";
@@ -108,7 +109,8 @@ function correctedSection(
 /**
  * Up to six tiles, in the order a founder reads their brand: what they sell,
  * who buys, how they sound, where marketing stands, who they compete with
- * and where they have profiles. Only those Cuso found data for.
+ * and where they have profiles. Only those Cuso found data for, and
+ * Competitors also when the owner can add to the watch list.
  */
 export function brandTiles(
   brain: BrandBrain,
@@ -122,6 +124,8 @@ export function brandTiles(
   visual: BrandVisual | null = null,
   /** The accounts the owner connected for posting: profiles too. */
   connected: CmoOverview["channels"] = [],
+  /** Who Cuso watches, where the owner adds and removes them; without it the tile only shows research. */
+  watch: ReactNode = null,
 ): TileData[] {
   const tiles: TileData[] = [];
   const offers = brain.offers ?? [];
@@ -221,12 +225,16 @@ export function brandTiles(
     });
   }
   const rivals = [...brain.competitors, ...(brain.alternatives ?? [])];
-  if (rivals.length > 0) {
+  if (rivals.length > 0 || watch) {
     tiles.push({
       id: "competitors",
       label: "Competitors",
-      value: `${rivals.length} compared`,
-      detail: short(rivals.map((rival) => rival.name).join(", ")),
+      // Without research the tile names the list, which stays true after an add.
+      value: rivals.length > 0 ? `${rivals.length} compared` : "Who I watch",
+      detail:
+        rivals.length > 0
+          ? short(rivals.map((rival) => rival.name).join(", "))
+          : "Add the ones you know.",
       section: "competition",
       body: (
         <>
@@ -235,7 +243,7 @@ export function brandTiles(
           ) : null}
           {media && media.competitors.length > 0 ? (
             <CompetitorCards brain={brain} media={media} />
-          ) : (
+          ) : rivals.length === 0 ? null : (
             <ul className="ob-list">
               {rivals.map((rival) => (
                 <li key={rival.name}>
@@ -251,6 +259,7 @@ export function brandTiles(
               ))}
             </ul>
           )}
+          {watch}
           <RivalFacts competitors={brain.competitors} />
         </>
       ),
@@ -315,6 +324,7 @@ export function brandTiles(
 }
 
 interface BrandStepProps {
+  galleryStatus?: ReactNode;
   overview: CmoOverview;
   messages: CusoMessage[];
   /** Sends what is off to Cuso in the chat; used when there is no onFix. */
@@ -344,10 +354,13 @@ interface BrandStepProps {
   skip?: SkipSubscription | null;
   /** False in the app, whose page leads itself and shows Cuso in the sidebar. */
   withLead?: boolean;
+  /** The watch list's actions; with them the owner adds competitors on the Competitors tile. */
+  competitors?: WatchActions | null;
 }
 
 /** What Cuso learned, as the founder's brand: a promise, six tiles, a side panel. */
 export function BrandStep({
+  galleryStatus,
   overview,
   messages,
   onCorrect,
@@ -360,6 +373,7 @@ export function BrandStep({
   subscribe = null,
   skip = null,
   withLead = true,
+  competitors = null,
 }: BrandStepProps) {
   const brain = overview.brandBrain as BrandBrain;
   const profile = brandProfile(brain);
@@ -401,11 +415,15 @@ export function BrandStep({
   const fixing = onFix
     ? overview.botStatus === "RUNNING" && overview.work?.change === "fix"
     : sent !== null && !answered && !stale;
-  // Right after research Cuso is still wrapping up his turn for a few seconds.
-  // The plan he starts next runs for minutes and never holds the founder.
+  // Neither the research turn wrapping up (it took 50 seconds on 2026-12-18)
+  // nor the plan Cuso starts next holds the founder: Core starts the plan
+  // itself once the research ends. Any other running turn still does.
+  const researchEnding =
+    overview.work?.kind === "research" && overview.work.status === "running";
   const finishing =
     !fixing &&
     !stale &&
+    !researchEnding &&
     overview.botStatus === "RUNNING" &&
     overview.work?.kind !== "strategy";
 
@@ -458,6 +476,7 @@ export function BrandStep({
     overview.brandMedia,
     overview.brandVisual,
     overview.channels,
+    competitors ? <CompetitorWatch actions={competitors} /> : null,
   );
   const claimedFallbackSections = new Set<BrandSectionKey>(
     tiles
@@ -497,10 +516,10 @@ export function BrandStep({
   const left = questions.filter((question) => !question.answer);
   const openQuestion = questions.findIndex((question) => !question.answer);
   const current = questions[openQuestion];
-  // A no waits for Cuso to rewrite its section; opened again after the plan,
+  // A no or a note waits for Cuso to rewrite its section; opened again after the plan,
   // the founder sends him to fix it instead of moving on.
   const corrections = questions.filter(
-    (question) => question.answer === "no" && question.corrected === false,
+    (question) => question.answer && question.corrected === false,
   ).length;
   const lead = corrections > 0 ? undefined : ahead;
   const insights = brain.reveal?.insights ?? [];
@@ -512,6 +531,8 @@ export function BrandStep({
         <div className="ob-lead">
           <CusoScene
             scene="brand"
+            clip={fixing ? "think" : undefined}
+            fallback={fixing ? "thinking" : undefined}
             now={fixing ? "Updating your Brand Brain" : null}
           />
           <h1 className="ob-h1">Here's {site} as I see it.</h1>
@@ -605,6 +626,7 @@ export function BrandStep({
             </details>
           ) : null}
 
+          {overview.brandMedia ? null : galleryStatus}
           {overview.brandMedia && siteFinds(overview.brandMedia) > 0 ? (
             <details className="ob-fold ob-found">
               <summary>

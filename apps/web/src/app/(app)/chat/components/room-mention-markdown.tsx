@@ -108,6 +108,7 @@ function RoomMentionHoverSpan({
 export function RoomMessageMarkdown({
   content,
   enableMermaid = false,
+  embedImageLinks = false,
   markdownClassName,
   coworkersById,
   coworkersBySlug,
@@ -124,6 +125,8 @@ export function RoomMessageMarkdown({
 }: {
   content: string;
   enableMermaid?: boolean;
+  /** Settled messages only; see `Markdown`. */
+  embedImageLinks?: boolean;
   markdownClassName?: string;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
   coworkersBySlug: Map<string, ChatRoomCoworkerParticipant>;
@@ -173,6 +176,7 @@ export function RoomMessageMarkdown({
     <ContactMentionScope>
       <Markdown
         enableMermaid={enableMermaid}
+        embedImageLinks={embedImageLinks}
         className={markdownClassName}
         components={components}
       >

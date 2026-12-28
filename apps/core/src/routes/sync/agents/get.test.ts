@@ -28,6 +28,9 @@ vi.mock("@/services/agent-sync.service", () => ({
   },
 }));
 
+vi.mock("@/services/agent-sync.x402-spec", () => ({
+  syncX402Specs: vi.fn(async () => ({ read: 0, stored: 0, failed: 0 })),
+}));
 vi.mock("@/services/agent-sync.x402-readiness", () => ({
   syncX402BuySideReadiness: syncX402BuySideReadinessMock,
 }));

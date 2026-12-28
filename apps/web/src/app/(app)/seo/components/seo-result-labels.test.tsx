@@ -1,12 +1,16 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import german from "../../../../../messages/de.json";
 import english from "../../../../../messages/en.json";
 import { SeoBarNumber, SeoPriority, SeoSeverity } from "./seo-shared";
 
-it("uses English for an audit row's impact and search count in a German workspace", () => {
+afterEach(cleanup);
+
+it("formats the severity, its explanation and search count in the workspace language", async () => {
+  const user = userEvent.setup();
   render(
     <NextIntlClientProvider locale="de" messages={german} timeZone="UTC">
       <SeoResultMessagesProvider messages={english.App.Seo}>
@@ -15,32 +19,44 @@ it("uses English for an audit row's impact and search count in a German workspac
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );
-  expect(screen.getByTitle(english.App.Seo.severityHint.major)).toHaveAttribute(
+  const severity = screen.getByText(german.App.Seo.severity.major);
+  expect(severity).toHaveAttribute("lang", "de");
+  await user.hover(severity);
+  const tooltip = await screen.findByRole("tooltip");
+  expect(tooltip).toHaveTextContent(german.App.Seo.severityHint.major);
+  expect(tooltip.closest("[data-slot=tooltip-content]")).toHaveAttribute(
     "lang",
-    "en",
+    "de",
   );
   // The count carries no unit: its column head, or on a phone the label of its cell, names it.
-  expect(screen.getByText("1,234")).toHaveAttribute("lang", "en");
+  expect(screen.getByText("1.234")).toHaveAttribute("lang", "de");
 });
 
-it("names the severity of an issue in English and the plan's rating in the reader's language", () => {
+it("names severity and plan priority in the same language", async () => {
+  const user = userEvent.setup();
   render(
     <NextIntlClientProvider locale="de" messages={german} timeZone="UTC">
       <SeoResultMessagesProvider messages={english.App.Seo}>
         <SeoSeverity severity="major" labelled />
-        <SeoPriority priority="high" labelled />
+        <SeoPriority priority="high" />
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );
-  // The severity is a result of the check; the rating is a label of the app over the plan.
-  expect(screen.getByText("Issue severity: High")).toHaveAttribute(
+  expect(screen.getByText("Schwere des Problems: Hoch")).toHaveAttribute(
     "lang",
-    "en",
+    "de",
   );
-  expect(
-    screen.getByText(`${german.App.Seo.planMessage.priorityName}: Hoch`),
-  ).toHaveAttribute("lang", "de");
-  expect(
-    screen.getByTitle(german.App.Seo.planMessage.priorityHint.high),
-  ).toHaveAttribute("lang", "de");
+  const priority = screen.getByText(
+    `${german.App.Seo.planMessage.priorityName}: Hoch`,
+  );
+  expect(priority).toHaveAttribute("lang", "de");
+  await user.hover(priority);
+  const tooltip = await screen.findByRole("tooltip");
+  expect(tooltip).toHaveTextContent(
+    german.App.Seo.planMessage.priorityHint.high,
+  );
+  expect(tooltip.closest("[data-slot=tooltip-content]")).toHaveAttribute(
+    "lang",
+    "de",
+  );
 });

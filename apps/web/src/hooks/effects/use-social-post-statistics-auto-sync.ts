@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useEffect } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 interface AutoSyncAccount {
   id: string;
@@ -12,8 +12,6 @@ interface UseSocialPostStatisticsAutoSyncOptions<
   TAccount extends AutoSyncAccount,
 > {
   accounts: readonly TAccount[];
-  autoRequestKey: string;
-  autoRequestedIdsRef: RefObject<Set<string>>;
   enqueueRefresh: (
     targets: TAccount[],
     options: { silent: boolean },
@@ -29,11 +27,14 @@ export function useSocialPostStatisticsAutoSync<
   TAccount extends AutoSyncAccount,
 >({
   accounts,
-  autoRequestKey,
-  autoRequestedIdsRef,
   enqueueRefresh,
   isSuccess,
 }: UseSocialPostStatisticsAutoSyncOptions<TAccount>): void {
+  const autoRequestedIdsRef = useRef(new Set<string>());
+  const requestRefresh = useEffectEvent((targets: TAccount[]) => {
+    void enqueueRefresh(targets, { silent: true });
+  });
+
   useEffect(() => {
     if (!isSuccess) return;
     for (const account of accounts) {
@@ -48,6 +49,6 @@ export function useSocialPostStatisticsAutoSync<
     );
     if (stale.length === 0) return;
     for (const account of stale) autoRequestedIdsRef.current.add(account.id);
-    void enqueueRefresh(stale, { silent: true });
-  }, [autoRequestKey, isSuccess]);
+    requestRefresh(stale);
+  }, [accounts, isSuccess]);
 }

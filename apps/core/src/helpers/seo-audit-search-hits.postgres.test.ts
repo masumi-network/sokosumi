@@ -41,6 +41,8 @@ const PARITY_CASES: Record<string, string> = {
   jsonNull: "Audit\nseo_audit: null",
   jsonString: 'Audit\nseo_audit: "markupPercent"',
   focusedLine: seoTaskDescription("Check of page", "seo_job", PACKET),
+  focusedArrayLine: 'Check\n\nseo_job: [{"markupPercent":7345}]',
+  focusedProse: "seo_job: fix titles",
   lightLine: seoTaskDescription("Light audit of page", "seo_job", {
     ...PACKET,
     lightAudit: true,
@@ -124,7 +126,7 @@ describe.skipIf(!enabled)("Task and history description search", () => {
       ],
       // An array line is a request line too: its terms stay hidden.
       arrayLine: [workspaceId, 'Audit\n\nseo_audit: [{"markupPercent":1}]'],
-      // A focused check's `seo_job` line is shown to people, so it stays searchable.
+      // A focused check's `seo_job` line is hidden from people too.
       focused: [workspaceId, seoTaskDescription("Check", "seo_job", PACKET)],
       light: [
         workspaceId,
@@ -179,7 +181,6 @@ describe.skipIf(!enabled)("Task and history description search", () => {
     const scope = { workspaceId };
     const [match] = await taskDescriptionMatches(["markupPercent"], scope);
     expect(await found({ where: { AND: [scope, match] } })).toEqual([
-      "focused",
       "prose",
       "visible",
     ]);
@@ -188,7 +189,7 @@ describe.skipIf(!enabled)("Task and history description search", () => {
       await found({
         where: { AND: [{ id: { in: Object.values(ids) } }, match] },
       }),
-    ).toEqual(["focused", "prose", "visible"]);
+    ).toEqual(["prose", "visible"]);
   });
 
   it("checks every word against the same visible text", async () => {
@@ -212,7 +213,6 @@ describe.skipIf(!enabled)("Task and history description search", () => {
       rawReaderCoworkerId: coworkerId,
     });
     expect(await found({ where: { AND: [scope, reader] } })).toEqual([
-      "focused",
       "hidden",
       "prose",
       "visible",
@@ -238,7 +238,6 @@ describe.skipIf(!enabled)("Task and history description search", () => {
       Object.entries(ids).map(([name, id]) => [id, name]),
     );
     expect(history.map((row) => names[row.entityId]).sort()).toEqual([
-      "focused",
       "otherWorkspace",
       "prose",
       "visible",

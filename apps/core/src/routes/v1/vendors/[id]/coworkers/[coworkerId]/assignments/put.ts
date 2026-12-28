@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
@@ -14,19 +14,7 @@ import {
   assignCoworkerRequestSchema,
   coworkerAssignmentSchema,
 } from "@/schemas/vendor.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Vendor ID",
-    example: "01960001-0001-7001-8001-000000000001",
-  }),
-  coworkerId: z.string().openapi({
-    param: { name: "coworkerId", in: "path" },
-    description: "Coworker ID",
-    example: "cow_123",
-  }),
-});
+import { vendorCoworkerParamsSchema } from "../../../../params";
 
 const route = createRoute({
   method: "put",
@@ -36,7 +24,7 @@ const route = createRoute({
     "Assign a vendor member (admin or developer) to a coworker by user ID (vendor admin only). Idempotent when the assignment already exists.",
   tags: ["Vendors"],
   request: {
-    params,
+    params: vendorCoworkerParamsSchema,
     body: {
       content: {
         "application/json": {

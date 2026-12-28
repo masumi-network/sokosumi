@@ -3,7 +3,6 @@
 
 import {
   type ColumnDef,
-  type ColumnFiltersState,
   type ColumnVisibilityState,
   flexRender,
   type OnChangeFn,
@@ -42,9 +41,7 @@ interface DataTableProps<TData extends RowData> {
   containerClassName?: string | undefined;
   tableClassName?: string | undefined;
   tableHeaderClassName?: string | undefined;
-  tableBodyClassName?: string | undefined;
   showPagination?: boolean | undefined;
-  enableRowSelection?: boolean | undefined;
   disableHover?: boolean | undefined;
   showRowsPerPage?: boolean | undefined;
   initialPageSize?: number | undefined;
@@ -54,11 +51,7 @@ interface DataTableProps<TData extends RowData> {
   manualSorting?: boolean | undefined;
   sorting?: SortingState | undefined;
   onSortingChange?: OnChangeFn<SortingState> | undefined;
-  onRowClick?: (row: TData) => () => void | Promise<void>;
   rowClassName?: (row: TData) => string | undefined;
-  // Optional grouping support: render headers inside tbody before first row of each group
-  getGroupKey?: (row: TData) => string | null | undefined;
-  renderGroupHeader?: (groupKey: string) => React.ReactNode;
 }
 
 export default function DataTable<TData extends RowData>({
@@ -67,9 +60,7 @@ export default function DataTable<TData extends RowData>({
   containerClassName,
   tableClassName,
   tableHeaderClassName,
-  tableBodyClassName,
   showPagination,
-  enableRowSelection = true,
   disableHover = false,
   showRowsPerPage = true,
   initialPageSize,
@@ -78,19 +69,12 @@ export default function DataTable<TData extends RowData>({
   manualSorting = false,
   sorting: controlledSorting,
   onSortingChange,
-  onRowClick,
   rowClassName,
-  getGroupKey,
-  renderGroupHeader,
 }: DataTableProps<TData>) {
   const t = useTranslations("Components.DataTable.Data");
 
-  const [rowSelection, setRowSelection] = React.useState({});
   const [columnVisibility, setColumnVisibility] =
     React.useState<ColumnVisibilityState>({});
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
-    [],
-  );
   const [internalSorting, setInternalSorting] = React.useState<SortingState>(
     defaultSort ?? [],
   );
@@ -110,8 +94,6 @@ export default function DataTable<TData extends RowData>({
             ...Object.fromEntries(hiddenColumns.map((id) => [id, false])),
           }
         : columnVisibility,
-      rowSelection,
-      columnFilters,
     },
     initialState: {
       pagination: {
@@ -119,15 +101,10 @@ export default function DataTable<TData extends RowData>({
         pageSize: initialPageSize ?? 10,
       },
     },
-    enableRowSelection,
-    // Disable Shift range selection on row toggles.
-    enableRowRangeSelection: false,
-    onRowSelectionChange: setRowSelection,
     // When pagination UI is off, skip client page slicing (show all rows).
     manualPagination: !showPagination,
     manualSorting,
     onSortingChange: setSorting,
-    onColumnFiltersChange: setColumnFilters,
     onColumnVisibilityChange: setColumnVisibility,
   });
 
@@ -136,53 +113,30 @@ export default function DataTable<TData extends RowData>({
 
   const visibleLeafColumnsCount = table.getVisibleLeafColumns().length;
 
-  let lastGroupKey: string | null = null;
   const colSpan = visibleLeafColumnsCount;
 
-  const renderedRows = rowModel.rows.map((row) => {
-    const onClick = onRowClick?.(row.original);
-    const currentKey = getGroupKey?.(row.original) ?? null;
-    const needsHeader = !!currentKey && currentKey !== lastGroupKey;
-    if (currentKey) lastGroupKey = currentKey;
-
-    return (
-      <React.Fragment key={row.id}>
-        {needsHeader ? (
-          <TableRow className="border-b-0">
-            <TableCell
-              aria-label={`Group header for ${currentKey}`}
-              colSpan={colSpan}
-              className="text-muted-foreground p-2 text-xs font-medium"
-            >
-              {renderGroupHeader ? renderGroupHeader(currentKey) : currentKey}
-            </TableCell>
-          </TableRow>
-        ) : null}
-        <TableRow
-          data-state={row.getIsSelected() && "selected"}
-          className={cn(
-            rowClassName?.(row.original),
-            onClick != undefined && "cursor-pointer",
-            disableHover && "hover:bg-transparent",
-          )}
-          onClick={onClick}
+  const renderedRows = rowModel.rows.map((row) => (
+    <TableRow
+      key={row.id}
+      className={cn(
+        rowClassName?.(row.original),
+        disableHover && "hover:bg-transparent",
+      )}
+    >
+      {row.getVisibleCells().map((cell) => (
+        <TableCell
+          key={cell.id}
+          className="p-2"
+          style={{
+            width: cell.column.getSize(),
+            minWidth: cell.column.columnDef.minSize,
+          }}
         >
-          {row.getVisibleCells().map((cell) => (
-            <TableCell
-              key={cell.id}
-              className="p-2"
-              style={{
-                width: cell.column.getSize(),
-                minWidth: cell.column.columnDef.minSize,
-              }}
-            >
-              {flexRender(cell.column.columnDef.cell, cell.getContext())}
-            </TableCell>
-          ))}
-        </TableRow>
-      </React.Fragment>
-    );
-  });
+          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+        </TableCell>
+      ))}
+    </TableRow>
+  ));
 
   const tableElements = (
     <div className={cn("flex min-w-0 flex-col space-y-4", containerClassName)}>
@@ -219,10 +173,7 @@ export default function DataTable<TData extends RowData>({
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody
-            className={cn(tableBodyClassName)}
-            key={`table-body-${rowModel.rows?.length ?? 0}`}
-          >
+          <TableBody>
             {rowModel.rows?.length ? (
               renderedRows
             ) : (
@@ -236,11 +187,7 @@ export default function DataTable<TData extends RowData>({
         </table>
       </div>
       {showPagination && (
-        <DataTablePagination
-          table={table}
-          enableRowSelection={enableRowSelection}
-          showRowsPerPage={showRowsPerPage}
-        />
+        <DataTablePagination table={table} showRowsPerPage={showRowsPerPage} />
       )}
     </div>
   );

@@ -19,7 +19,7 @@ function load({ gtag } = {}) {
   };
   const window = { gtag };
   vm.runInNewContext(source, { window, document, addEventListener() {}, URL });
-  return { api: window.cmoAnalytics, listeners };
+  return { api: window.cmoAnalytics, listeners, window };
 }
 
 test('links map to funnel events', () => {
@@ -49,6 +49,32 @@ test('clicks send nothing without consent and send the event with it', () => {
   const sent = [];
   load({ gtag: (...args) => sent.push(args) }).listeners.click({ target: link('https://app.cmo.xyz/signup', 'hero') });
   assert.deepEqual(sent.map((args) => args[1]), ['cta_click', 'sign_up_start']);
+});
+
+test('town clicks before consent are neither sent nor queued', () => {
+  const { api, window } = load();
+  api.townClick('shop', 'foldaway', 'instagram');
+  assert.equal(window.dataLayer, undefined);
+  window.dataLayer = [];
+  api.townClick('metric', 'studio', 'analytics', 'engagements');
+  assert.deepEqual(window.dataLayer, []);
+  assert.equal(window.cmoAnalyticsQueue, undefined);
+});
+
+test('town clicks send only the demo identifiers to GA4 and GTM after consent', () => {
+  const { api, window } = load();
+  const sent = [];
+  window.gtag = (...args) => sent.push(args);
+  window.dataLayer = [];
+  api.townClick('shop', 'foldaway', 'instagram');
+  api.townClick('metric', 'studio', 'analytics', 'views');
+  const event = 'cuso_town_click';
+  const expected = [
+    { town_action: 'shop', business: 'foldaway', channel: 'instagram' },
+    { town_action: 'metric', business: 'studio', channel: 'analytics', metric: 'views' },
+  ];
+  assert.deepEqual(structuredClone(sent), expected.map(params => ['event', event, params]));
+  assert.deepEqual(structuredClone(window.dataLayer), expected.map(params => ({ event, ...params })));
 });
 
 test('reads redesigned pricing page .pr-card items with active billing variant', () => {

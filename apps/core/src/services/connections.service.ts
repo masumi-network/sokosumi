@@ -1,4 +1,5 @@
 import { connectionUsage } from "@sokosumi/soko-bot";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 
 import { getComposio } from "@/clients/composio.client";
 import { PROJECT_AD_PROVIDERS } from "@/config/ads-providers";
@@ -12,7 +13,7 @@ import { SEO_CONNECTION_PROVIDERS } from "@/schemas/seo-connection.schema";
 import { managesCompany } from "@/services/company.service";
 import { composioEntityId } from "@/services/composio-integration-tools.service";
 import { projectConnectorUserId } from "@/services/project-social-connections.service";
-import { listSokoBotIntegrations } from "@/services/soko-bot-integration-list.service";
+import { listOptionalSokoBotIntegrations } from "@/services/soko-bot-integration-list.service";
 import {
   type HiddenToolkit,
   listSokoBotIntegrationCatalog,
@@ -311,7 +312,7 @@ export async function listConnections(
   const inWorkspace = { project: { workspaceId } };
   const live = { status: { not: "disconnected" } };
   const [bot, catalog, botRows, seo, social, ads] = await Promise.all([
-    listSokoBotIntegrations(userId, workspaceId),
+    listOptionalSokoBotIntegrations(userId, workspaceId),
     listSokoBotIntegrationCatalog(),
     prisma.sokoBot.findMany({
       where: { workspaceId, archivedAt: null, deletedAt: null },
@@ -551,6 +552,8 @@ export async function listConnections(
   // Ads: a connection holds ad accounts, each tied to a project.
   for (const [id, p] of Object.entries(PROJECT_AD_PROVIDERS)) {
     const list = ads.filter((a) => a.provider === id);
+    // A stored connection stays listed so it can still be removed.
+    if (id === "meta_ads" && !META_ADS_OFFERED && !list.length) continue;
     const owners = grouped(list, (a) => a.connectorUserId);
     for (const byOwner of owners.length ? owners : [[] as typeof list]) {
       const isMine = !byOwner[0] || byOwner[0].connectorUserId === me;

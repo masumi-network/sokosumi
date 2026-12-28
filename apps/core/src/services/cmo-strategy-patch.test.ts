@@ -52,6 +52,33 @@ const plan: Plan = marketingStrategyPlanSchema.parse({
 });
 
 describe("a patch that turns a talking video into another format", () => {
+  it.each(["image", "video"])(
+    "removes the old script, voice and presenter when changing to %s",
+    (format) => {
+      const before = marketingStrategyPlanSchema.parse({
+        ...plan,
+        calendar: [
+          {
+            ...video,
+            script: "This old voice belongs only to the video.",
+            voice: "Chris",
+            presenter: "Maya",
+          },
+        ],
+      });
+      const patched = patchPlan(
+        before,
+        {
+          calendar: [{ ...before.calendar[0], format }],
+        },
+        [],
+      );
+      for (const field of ["script", "presenter", "voice", "alsoOn"]) {
+        expect(patched.calendar[0]).not.toHaveProperty(field);
+      }
+    },
+  );
+
   it("drops the networks only a talking video goes out on", () => {
     const { alsoOn: _kept, ...sent } = { ...video, format: "video" };
     const patched = patchPlan(
@@ -94,5 +121,44 @@ describe("a patch that turns a talking video into another format", () => {
       [],
     );
     expect(patched.calendar[0]?.alsoOn).toEqual(short.alsoOn);
+  });
+});
+
+describe("a patch that restores channels from leftOut", () => {
+  it("prunes restored channels from inherited leftOut while keeping still-excluded channels", () => {
+    const withExcluded = marketingStrategyPlanSchema.parse({
+      ...plan,
+      channels: [
+        { channel: "linkedin", cadence: "2 a day", why: "Primary." },
+        { channel: "x", cadence: "6 a day", why: "Primary." },
+      ],
+      leftOut: [
+        { channel: "youtube", why: "Owner: Prioritize LinkedIn and X." },
+        { channel: "tiktok", why: "Owner: Prioritize LinkedIn and X." },
+        { channel: "facebook", why: "Owner: No Facebook for now." },
+      ],
+    });
+    const patched = patchPlan(
+      withExcluded,
+      {
+        channels: [
+          { channel: "linkedin", cadence: "2 a day", why: "Primary." },
+          { channel: "x", cadence: "6 a day", why: "Primary." },
+          { channel: "youtube", cadence: "3 a week", why: "Restored." },
+          { channel: "tiktok", cadence: "3 a week", why: "Restored." },
+        ],
+        calendar: [],
+      } as unknown as Parameters<typeof patchPlan>[1],
+      [],
+    );
+    expect(patched.channels.map((item) => item.channel)).toEqual([
+      "linkedin",
+      "x",
+      "youtube",
+      "tiktok",
+    ]);
+    expect(patched.leftOut).toEqual([
+      { channel: "facebook", why: "Owner: No Facebook for now." },
+    ]);
   });
 });

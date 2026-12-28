@@ -445,7 +445,7 @@ function mapTaskSummary(
     number: task.number,
     identifier: formatTaskIdentifier(task.project?.identifier, task.number),
     name: task.name,
-    // Only the assigned Coworker, the SEO worker, reads a full audit's request line.
+    // Only the assigned Coworker, the SEO worker, reads machine SEO request lines.
     description:
       isCoworkerAuthContext(authContext) &&
       authContext.coworkerId === task.assigneeId
@@ -550,11 +550,23 @@ export function mapTask(
     files: files.map(mapTaskFile),
     followers: mapTaskFollowerRows(task, task.followers ?? []),
     selectableStatuses: getSelectableTaskStatuses(task, authContext),
+    maxCredits:
+      "maxCents" in task &&
+      task.maxCents !== null &&
+      task.maxCents !== undefined
+        ? convertCentsToCredits(task.maxCents)
+        : null,
+    autoApproveSpendWithinCap:
+      "autoApproveSpendWithinCap" in task
+        ? Boolean(task.autoApproveSpendWithinCap)
+        : false,
+    ownerLastViewedAt:
+      "ownerLastViewedAt" in task ? (task.ownerLastViewedAt ?? null) : null,
   };
 }
 
 /** How many open sub-tasks a list item names; the counter covers the rest. */
-export const OPEN_SUBTASKS_LIMIT = 3;
+const OPEN_SUBTASKS_LIMIT = 3;
 
 export function mapTaskListItem(
   task: TaskListItemWithIncludes,

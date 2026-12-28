@@ -4,15 +4,18 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  ALLOWED_DUPLICATE_MIGRATION_PREFIX_FOLDERS,
   findDuplicateMigrationPrefixViolations,
+  findMultiRootDuplicateMigrationPrefixViolations,
 } from "./migration-prefix-uniqueness.js";
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const migrationsDir = join(packageRoot, "prisma/migrations");
+const historyRoots = [
+  "network-migrations/shared/migrations",
+  "network-migrations/network/migrations",
+];
 
-function migrationFolders(): string[] {
-  return readdirSync(migrationsDir, { withFileTypes: true })
+function migrationFolders(root: string): string[] {
+  return readdirSync(join(packageRoot, root), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
 }
@@ -92,19 +95,95 @@ describe("findDuplicateMigrationPrefixViolations", () => {
   });
 });
 
-describe("prisma/migrations prefixes", () => {
-  it("has no unallowed duplicate prefixes", () => {
-    expect(findDuplicateMigrationPrefixViolations(migrationFolders())).toEqual(
-      [],
-    );
+describe("the two Network histories' prefixes", () => {
+  it("has no duplicate prefix in either root", () => {
+    expect(
+      findMultiRootDuplicateMigrationPrefixViolations(
+        historyRoots.map((root) => ({
+          root,
+          folderNames: migrationFolders(root),
+          allowed: {},
+        })),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("findMultiRootDuplicateMigrationPrefixViolations", () => {
+  it("allows the same timestamp across different roots and catches duplicates within one root", () => {
+    expect(
+      findMultiRootDuplicateMigrationPrefixViolations([
+        {
+          root: "shared",
+          folderNames: ["20261207000000_baseline", "20261208000000_shared_a"],
+        },
+        {
+          root: "network",
+          folderNames: ["20261207000000_baseline", "20261208000000_net_a"],
+        },
+      ]),
+    ).toEqual([]);
+
+    expect(
+      findMultiRootDuplicateMigrationPrefixViolations([
+        { root: "shared", folderNames: ["20261207000000_baseline"] },
+        {
+          root: "network",
+          folderNames: [
+            "20261207000000_baseline",
+            "20261208000000_two",
+            "20261208000000_one",
+          ],
+        },
+      ]),
+    ).toEqual([
+      {
+        root: "network",
+        prefix: "20261208000000",
+        folders: ["20261208000000_one", "20261208000000_two"],
+        reason: "unallowed",
+      },
+    ]);
   });
 
-  it("still contains every allowlisted collision folder", () => {
-    const folders = new Set(migrationFolders());
-    for (const expected of Object.values(
-      ALLOWED_DUPLICATE_MIGRATION_PREFIX_FOLDERS,
-    ).flat()) {
-      expect(folders.has(expected), expected).toBe(true);
-    }
+  it("does not inherit legacy allowlisted pairs into new roots", () => {
+    expect(
+      findMultiRootDuplicateMigrationPrefixViolations([
+        {
+          root: "shared",
+          folderNames: [
+            "20260203120000_add_task_transaction",
+            "20260203120000_drop_transaction_included_fee",
+          ],
+        },
+      ]),
+    ).toEqual([
+      {
+        root: "shared",
+        prefix: "20260203120000",
+        folders: [
+          "20260203120000_add_task_transaction",
+          "20260203120000_drop_transaction_included_fee",
+        ],
+        reason: "unallowed",
+      },
+    ]);
+  });
+
+  it("throws on empty or duplicate roots", () => {
+    expect(() => findMultiRootDuplicateMigrationPrefixViolations([])).toThrow(
+      /At least one migration root/,
+    );
+    expect(() =>
+      findMultiRootDuplicateMigrationPrefixViolations([
+        { root: "", folderNames: [] },
+      ]),
+    ).toThrow(/non-empty/);
+    expect(() =>
+      findMultiRootDuplicateMigrationPrefixViolations([
+        { root: "shared", folderNames: [] },
+        { root: "shared", folderNames: [] },
+      ]),
+    ).toThrow(/Duplicate migration root: shared/);
   });
 });

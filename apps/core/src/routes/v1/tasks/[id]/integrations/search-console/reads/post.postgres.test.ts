@@ -1,5 +1,6 @@
 /** Real Task authorization and PostgreSQL locking. Composio and Google are local fakes. */
 import { randomUUID } from "node:crypto";
+import { SEO_FULL_AUDIT_MAX_PAGES } from "@sokosumi/utils";
 import { describe, expect, it, vi } from "vitest";
 import { getWebAppBaseUrl } from "@/config/env";
 import prisma from "@/lib/db/prisma";
@@ -376,10 +377,10 @@ describe.skipIf(!enabled)("Task-scoped Search Console reads", () => {
   });
 
   it("keeps a durable per-Task budget for each operation", async () => {
-    for (let attempt = 0; attempt < 10; attempt++)
+    for (let attempt = 0; attempt < SEO_FULL_AUDIT_MAX_PAGES; attempt++)
       expect((await read(sitesList)).status).toBe(200);
     expect((await read(sitesList)).status).toBe(429);
-    expect(fx.reads).toHaveLength(10);
+    expect(fx.reads).toHaveLength(SEO_FULL_AUDIT_MAX_PAGES);
     expect((await read(query())).status).toBe(200);
     const budget = await prisma.projectSeoObservation.findFirstOrThrow({
       where: { auditId, kind: "task_gsc_read_budget" },
@@ -389,7 +390,10 @@ describe.skipIf(!enabled)("Task-scoped Search Console reads", () => {
       visibility: "PRIVATE",
       pageIds: [],
       sourceTaskId: null,
-      payload: { "sites.list": 10, "searchAnalytics.query": 1 },
+      payload: {
+        "sites.list": SEO_FULL_AUDIT_MAX_PAGES,
+        "searchAnalytics.query": 1,
+      },
     });
   });
 

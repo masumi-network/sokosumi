@@ -3,7 +3,7 @@
 import type { Coworker, CoworkerWorkspaceAccess } from "@sokosumi/core-client";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CoworkerEarlyAccessForm } from "@/components/admin/coworkers/coworker-early-access-form";
 import { CoworkerDisplayForm } from "@/components/coworkers/coworker-display-form";
@@ -102,6 +102,8 @@ export function CoworkerForm({ coworker, accessRows = [] }: CoworkerFormProps) {
   const [isArchiving, setIsArchiving] = useState(false);
   const [isUnarchiving, setIsUnarchiving] = useState(false);
   const [isDisplayBusy, setIsDisplayBusy] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const busyRef = useRef(false);
 
   const archived = isArchived(baseline);
   const isBusy =
@@ -138,11 +140,12 @@ export function CoworkerForm({ coworker, accessRows = [] }: CoworkerFormProps) {
   }
 
   async function handleWhitelistChange(checked: boolean) {
-    if (isBusy) {
+    if (busyRef.current || isBusy) {
       return;
     }
 
     const previousValue = isWhitelisted;
+    busyRef.current = true;
     setIsWhitelisted(checked);
     setIsUpdatingWhitelist(true);
     try {
@@ -161,19 +164,26 @@ export function CoworkerForm({ coworker, accessRows = [] }: CoworkerFormProps) {
         return;
       }
 
-      applySavedCoworker(result.value.coworker);
+      // Preserve unsaved capabilities/priority edits in the form.
+      setBaseline(result.value.coworker);
+      setIsWhitelisted(result.value.coworker.isWhitelisted);
       toast.success(t("success.whitelistSaved"));
       router.refresh();
+    } catch {
+      setIsWhitelisted(previousValue);
+      toast.error(t("errors.whitelistSaveFailed"));
     } finally {
+      busyRef.current = false;
       setIsUpdatingWhitelist(false);
     }
   }
 
   async function handleArchive() {
-    if (isBusy || archived) {
+    if (busyRef.current || isBusy || archived) {
       return;
     }
 
+    busyRef.current = true;
     setIsArchiving(true);
     try {
       const result = await archiveAdminCoworkerAction({ id: baseline.id });
@@ -188,18 +198,23 @@ export function CoworkerForm({ coworker, accessRows = [] }: CoworkerFormProps) {
       }
 
       applySavedCoworker(result.value.coworker);
+      setArchiveOpen(false);
       toast.success(t("success.archived"));
       router.refresh();
+    } catch {
+      toast.error(t("errors.archiveFailed"));
     } finally {
+      busyRef.current = false;
       setIsArchiving(false);
     }
   }
 
   async function handleUnarchive() {
-    if (isBusy || !archived) {
+    if (busyRef.current || isBusy || !archived) {
       return;
     }
 
+    busyRef.current = true;
     setIsUnarchiving(true);
     try {
       const result = await unarchiveAdminCoworkerAction({ id: baseline.id });
@@ -216,14 +231,17 @@ export function CoworkerForm({ coworker, accessRows = [] }: CoworkerFormProps) {
       applySavedCoworker(result.value.coworker);
       toast.success(t("success.unarchived"));
       router.refresh();
+    } catch {
+      toast.error(t("errors.unarchiveFailed"));
     } finally {
+      busyRef.current = false;
       setIsUnarchiving(false);
     }
   }
 
   async function handleControlsSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isBusy) {
+    if (busyRef.current || isBusy) {
       return;
     }
 
@@ -244,6 +262,7 @@ export function CoworkerForm({ coworker, accessRows = [] }: CoworkerFormProps) {
       return;
     }
 
+    busyRef.current = true;
     setIsSavingControls(true);
     try {
       const result = await updateAdminCoworkerControlsAction({
@@ -263,7 +282,10 @@ export function CoworkerForm({ coworker, accessRows = [] }: CoworkerFormProps) {
       applySavedCoworker(result.value.coworker);
       toast.success(t("success.controlsSaved"));
       router.refresh();
+    } catch {
+      toast.error(t("errors.controlsSaveFailed"));
     } finally {
+      busyRef.current = false;
       setIsSavingControls(false);
     }
   }
@@ -386,8 +408,14 @@ export function CoworkerForm({ coworker, accessRows = [] }: CoworkerFormProps) {
                   {t("controls.unarchive")}
                 </Button>
               ) : (
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
+                <AlertDialog
+                  open={archiveOpen}
+                  onOpenChange={(nextOpen) => {
+                    if (busyRef.current || isArchiving) return;
+                    setArchiveOpen(nextOpen);
+                  }}
+                >
+                  <AlertDialogTrigger asChild disabled={isBusy}>
                     <Button
                       type="button"
                       variant="destructive"
@@ -410,7 +438,10 @@ export function CoworkerForm({ coworker, accessRows = [] }: CoworkerFormProps) {
                         {t("cancel")}
                       </AlertDialogCancel>
                       <AlertDialogAction
-                        onClick={handleArchive}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          void handleArchive();
+                        }}
                         loading={isArchiving}
                         className="bg-semantic-destructive-solid text-semantic-destructive-foreground hover:bg-destructive-hover"
                       >

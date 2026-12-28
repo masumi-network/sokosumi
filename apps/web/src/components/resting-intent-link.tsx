@@ -13,15 +13,15 @@ import {
 } from "react";
 
 import { useAbortController } from "@/hooks/effects/use-abort-controller";
-import {
-  msUntilIntentSettled,
-  useIntentPrefetch,
-} from "@/hooks/effects/use-intent-prefetch";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import {
   type ScheduledTimeout,
   useScheduledTimeout,
 } from "@/hooks/effects/use-scheduled-timeout";
+import {
+  msUntilIntentSettled,
+  useIntentPrefetch,
+} from "@/hooks/use-intent-prefetch";
 import { prefetchRouteContent } from "@/lib/navigation/prefetch-route-content";
 
 /**

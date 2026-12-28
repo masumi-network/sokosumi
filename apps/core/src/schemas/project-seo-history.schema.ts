@@ -4,6 +4,8 @@ import { seoRunDiffSchema } from "./project-seo-run-diff.schema";
 import { seoAnalysisOutputKindSchema } from "./seo-analysis-enums.schema";
 import { seoIdSchema } from "./seo-page.schema";
 
+import { seoRecheckSummarySchema } from "./seo-recheck.schema";
+
 export const seoTimelineSchema = z
   .object({
     id: z.string(),
@@ -31,12 +33,18 @@ export const seoRunSchema = z
     observedAt: dateTimeSchema,
     /** Critical, major and minor findings on the selected pages. Null where the run read only some of them. */
     issues: z.union([z.number().int().nonnegative(), z.null()]),
+    /** Recommended actions on the selected pages in this run. Null where the run read only some of them. */
+    actionsCount: z
+      .union([z.number().int().nonnegative(), z.null()])
+      .optional(),
     /** Seconds from the request to the saved result. Null where no request of this workspace started the run. */
     seconds: z.union([z.number().int().nonnegative(), z.null()]),
     /** The SEO monitor whose scheduled Run made this result. Null for a one-off check. */
     monitorId: z.union([seoIdSchema, z.null()]).optional(),
     /** What this check changed against the earlier comparable check. Absent for the first check of its kind. */
     runDiff: seoRunDiffSchema.optional(),
+    /** Whole-run checks on recommendations and issue findings from the previous audit. */
+    recheck: seoRecheckSummarySchema.optional(),
     /** The page check of a batch saved this run: it read only the pages no full audit of its batch read. */
     batchPageCheck: z.literal(true).optional(),
   })
@@ -89,6 +97,23 @@ export const seoAnalysisBatchSchema = z
   })
   .openapi("ProjectSeoAnalysisBatch");
 
+/** Only public milestones. The worker never sends URLs, model text or evidence here. */
+export const seoCheckProgressSchema = z.strictObject({
+  stage: z.enum([
+    "reading",
+    "search",
+    "review",
+    "site",
+    "competition",
+    "opportunities",
+    "plan",
+    "report",
+    "delivery",
+  ]),
+  percent: z.int().min(1).max(99),
+  estimatedFinishAt: z.iso.datetime(),
+});
+
 /**
  * One check in flight for the owner, whatever the page and date filters of the read: its Task is open. It does not
  * block a check a person starts. A check whose Task waits for its owner comes first, then a running check before a
@@ -106,6 +131,7 @@ export const seoActiveCheckSchema = z
     taskId: z.union([seoIdSchema, z.null()]),
     /** The Task waits for the reader: credits, an input, an approval, a sign-in or a grant. False when the reader cannot see it. */
     needsAttention: z.boolean(),
+    progress: seoCheckProgressSchema.nullable().optional(),
   })
   .openapi("ProjectSeoActiveCheck");
 

@@ -1,16 +1,22 @@
 import { cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
+import { versionIntegrityProblems } from "../__tests__/support/integrity.js";
+import {
+  allContractSources,
+  checkCardAndFieldReferences,
+  checkUniversalRuleContracts,
+  checkUnknownToolNames,
+  checkVersionToolReferences,
+  evaluateContractFindings,
+} from "../__tests__/support/skill-contracts.js";
 import {
   applyVersionCapabilities,
-  availableWritingSkillIds,
   availableWritingSkills,
   CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
   CMO_PLAYBOOKS_SKILL,
   cmoUsesMarketingCouncil,
   cmoWritingSkills,
   composeSystemPrompt,
-  formatMarketingCouncilAdvisors,
-  getMarketingCouncilAdvisor,
   getSokoBotVersion,
   isWritingSkillEnabled,
   MARKETING_COUNCIL_ADVISOR_IDS,
@@ -25,24 +31,36 @@ import {
   SOKO_BOT_VERSIONS,
   sokoBotToolDescription,
   sokoBotToolInputSchema,
-  versionIntegrityProblems,
   WRITING_SKILLS,
 } from "../index.js";
 import {
-  allContractSources,
-  checkCardAndFieldReferences,
-  checkUniversalRuleContracts,
-  checkUnknownToolNames,
-  checkVersionToolReferences,
-  evaluateContractFindings,
-} from "../versions/skill-contracts.js";
+  availableWritingSkillIds,
+  formatMarketingCouncilAdvisors,
+} from "./index.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
 describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 advisor dossiers", () => {
   it("stays omitted on every frozen version (enabled only on cmo-v30) and keeps cmo-v29 and v40 byte-identical", () => {
     for (const version of ALL_VERSIONS) {
-      const enabled = version.id === "cmo-v30";
+      const enabled =
+        version.id === "cmo-v30" ||
+        version.id === "cmo-v31" ||
+        version.id === "cmo-v32" ||
+        version.id === "cmo-v33" ||
+        version.id === "cmo-v34" ||
+        version.id === "cmo-v35" ||
+        version.id === "cmo-v36" ||
+        version.id === "cmo-v37" ||
+        version.id === "cmo-v38" ||
+        version.id === "cmo-v39" ||
+        version.id === "cmo-v40" ||
+        version.id === "cmo-v41" ||
+        version.id === "cmo-v42" ||
+        version.id === "cmo-v43" ||
+        version.id === "cmo-v44" ||
+        version.id === "cmo-v45" ||
+        version.id === "cmo-v46";
       expect(version.marketingCouncil, version.id).toBe(
         enabled ? true : undefined,
       );
@@ -261,9 +279,10 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
     expect(MARKETING_COUNCIL_ADVISORS).toHaveLength(12);
     expect(new Set(MARKETING_COUNCIL_ADVISORS.map((a) => a.id)).size).toBe(12);
 
-    for (const id of MARKETING_COUNCIL_ADVISOR_IDS) {
-      const advisor = getMarketingCouncilAdvisor(id);
-      expect(advisor.id).toBe(id);
+    expect(MARKETING_COUNCIL_ADVISORS.map((a) => a.id)).toEqual([
+      ...MARKETING_COUNCIL_ADVISOR_IDS,
+    ]);
+    for (const advisor of MARKETING_COUNCIL_ADVISORS) {
       expect(advisor.content).toContain("## Core frameworks");
       expect(advisor.content).toContain("## Signature questions");
       expect(advisor.content).toContain("## Best for / blind spots");

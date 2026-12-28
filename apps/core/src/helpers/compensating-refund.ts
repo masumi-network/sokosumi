@@ -2,7 +2,10 @@ import { CreditBucketReferenceType, type Prisma } from "@sokosumi/database";
 import { v7 as uuidv7 } from "uuid";
 
 import { writeOffUnlessLiveCuso } from "@/helpers/cuso-project-credits";
-import { networkUsesSharedSchema } from "@/lib/db/network-scope";
+import {
+  type NetworkDb,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 
 export interface CompensatingRefundInput {
   /** Positive cents. Callers already negated the debit. */
@@ -16,11 +19,16 @@ export interface CompensatingRefundInput {
     amount: bigint;
     bucket: { projectId: string | null };
   }[];
+  /** Optional coworker billing attribution copied from the original spend Transaction. */
+  coworkerId?: string | null;
+  workspaceId?: string | null;
+  taskId?: string | null;
 }
 
 /** Selects, on the spend transaction, what the refund needs to keep its scopes. */
 export const COMPENSATED_SPEND_CONSUMPTIONS_SELECT = {
   creditConsumptions: {
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { amount: true, bucket: { select: { projectId: true } } },
   },
 } satisfies Prisma.TransactionInclude;
@@ -64,7 +72,7 @@ function refundPartReferenceId(
  * buckets do not expire.
  */
 export async function createCompensatingRefund(
-  tx: Prisma.TransactionClient,
+  tx: Prisma.TransactionClient | NetworkDb,
   input: CompensatingRefundInput,
 ): Promise<string> {
   const projectParts = new Map<string, bigint>();
@@ -99,6 +107,13 @@ export async function createCompensatingRefund(
         amount,
         organizationId: input.organizationId,
         userId,
+        ...(input.coworkerId !== undefined && {
+          coworkerId: input.coworkerId,
+        }),
+        ...(input.workspaceId !== undefined && {
+          workspaceId: input.workspaceId,
+        }),
+        ...(input.taskId !== undefined && { taskId: input.taskId }),
         sourceCreditBucket: {
           create: {
             ...(mintsIds && { id: uuidv7() }),

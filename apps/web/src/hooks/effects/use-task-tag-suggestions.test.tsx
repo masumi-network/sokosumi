@@ -449,4 +449,35 @@ describe("draft tag suggestions", () => {
 
     unmount();
   });
+
+  it("ignores a response that finishes while disabled and fetches once enabled again", async () => {
+    const first = Promise.withResolvers<Response>();
+    suggestTaskTags
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(
+        Response.json({ tags: ["research"], receipt: "receipt-reenabled" }),
+      );
+
+    const { result, rerender } = renderHook(useTaskTagSuggestions, {
+      initialProps: defaults,
+    });
+    await advance(1200);
+    expect(suggestTaskTags).toHaveBeenCalledTimes(1);
+
+    rerender({ ...defaults, enabled: false });
+    await act(async () => {
+      first.resolve(
+        Response.json({ tags: ["stale"], receipt: "receipt-stale" }),
+      );
+      await first.promise;
+    });
+    expect(result.current.tags).toEqual([]);
+    expect(result.current.tagSuggestionReceipt).toBeUndefined();
+
+    rerender({ ...defaults, enabled: true });
+    await advance(10000);
+    expect(suggestTaskTags).toHaveBeenCalledTimes(2);
+    expect(result.current.tags).toEqual(["research"]);
+    expect(result.current.tagSuggestionReceipt).toBe("receipt-reenabled");
+  });
 });

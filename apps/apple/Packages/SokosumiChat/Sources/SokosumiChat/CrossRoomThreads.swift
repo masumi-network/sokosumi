@@ -19,8 +19,8 @@ public enum UnreadThreadsState: Equatable, Sendable {
   case rows
 }
 
-/// The chat-level Threads view's data (row 24f1; web `UnreadThreadsView`, `UnreadThreadsList` and
-/// `EarlierThreadsList`, SOK-1159): the reader's unread Threads across the workspace's rooms, newest unread
+/// The chat-level Threads view's data (web `UnreadThreadsView`, `UnreadThreadsList` and
+/// `EarlierThreadsList`): the reader's unread Threads across the workspace's rooms, newest unread
 /// reply first, and their read Threads, newest reply first, each list paged on its own.
 ///
 /// Each list follows web's `useInfiniteQuery` with `keepPreviousData`: reading the first page again keeps the
@@ -170,7 +170,7 @@ public final class CrossRoomThreads: ObservableObject {
   }
 }
 
-/// The Threads entry's attention, web's `resolveUnreadThreadsAttention` (SOK-1159): every unread Thread across
+/// The Threads entry's attention, web's `resolveUnreadThreadsAttention`: every unread Thread across
 /// the reader's rooms, counted from the rooms alone.
 public struct UnreadThreadsAttention: Equatable, Sendable {
   /// Threads, not replies, so it agrees with each room's `unreadThreadCount`.

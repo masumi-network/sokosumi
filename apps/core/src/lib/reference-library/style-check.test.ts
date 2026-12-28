@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { generateText } = vi.hoisted(() => ({ generateText: vi.fn() }));
+const { generateText, aiGateway } = vi.hoisted(() => ({
+  generateText: vi.fn(),
+  aiGateway: vi.fn(() => (model: string) => model),
+}));
 vi.mock("ai", () => ({
-  gateway: (model: string) => model,
   generateText,
   Output: { object: (input: unknown) => input },
+}));
+vi.mock("@/lib/ai-gateway-purpose", () => ({
+  aiGateway,
 }));
 vi.mock("@/lib/soko-bot/gateway-cost", () => ({
   gatewayCallUsage: () => ({ inputTokens: 0, outputTokens: 0 }),
@@ -52,12 +57,160 @@ describe("styleCheckPasses", () => {
   it("turns down a picture that invents what the brand's own page shows", () => {
     expect(styleCheckPasses({ ...clean, screenFaithful: false })).toBe(false);
   });
+
+  it("allows a neutral overlay without brand colours only on editorial photos", () => {
+    const neutral = {
+      ...clean,
+      brandColours: false,
+      supportsPost: true,
+      photoIntact: true,
+    };
+    expect(styleCheckPasses(neutral, "photo")).toBe(true);
+    expect(styleCheckPasses(neutral, "feed")).toBe(false);
+    expect(styleCheckPasses(neutral, "chat")).toBe(false);
+  });
 });
 
 describe("checkStyledPicture", () => {
   beforeEach(() => {
     generateText.mockReset();
     generateText.mockResolvedValue({ output: clean });
+  });
+
+  it("checks the finished photo at feed width without reserving a second logo corner", async () => {
+    const picture = await sharp({
+      create: { width: 1080, height: 1350, channels: 3, background: "#111" },
+    })
+      .png()
+      .toBuffer();
+    const input = {
+      picture,
+      reference: null,
+      headline: "Review before you pay",
+      colours: ["#111111"],
+      lines: ["Books"],
+      feedPost: "Check the title and edition before buying a book.",
+    };
+    const pass = {
+      ...clean,
+      logo: "absent",
+      supportsPost: true,
+      photoIntact: true,
+    };
+    generateText.mockResolvedValueOnce({ output: pass });
+    expect(await checkStyledPicture(input)).toMatchObject({
+      passes: true,
+      costUsd: 0.01,
+    });
+    const call = generateText.mock.calls[0]![0];
+    const parts = call.messages[0].content;
+    expect(parts).toHaveLength(3);
+    expect(JSON.parse(parts[0].text)).toMatchObject({
+      feedPost: input.feedPost,
+    });
+    expect(await sharp(parts[1].data).metadata()).toMatchObject({
+      height: 1024,
+    });
+    expect(await sharp(parts[2].data).metadata()).toMatchObject({
+      width: 320,
+      height: 400,
+    });
+    expect(call.system).toContain("natural colours");
+    expect(call.system).toContain("photo and headline together");
+    expect(call.system).toContain("faces or hands");
+    expect(call.system).toContain("blank or simulated screens");
+    expect(call.system).not.toContain("Look past the headline");
+    expect(
+      call.output.schema.safeParse({ ...clean, supportsPost: true }).success,
+    ).toBe(false);
+    expect(call.output.schema.safeParse(pass).success).toBe(true);
+    for (const failure of [
+      { legible: false },
+      { supportsPost: false },
+      { photoIntact: false },
+      { headlineCorrect: false },
+      { garbled: true },
+      { extraMarks: true },
+      { screenFaithful: false },
+      { logo: "wrong" },
+    ]) {
+      generateText.mockResolvedValueOnce({ output: { ...pass, ...failure } });
+      expect((await checkStyledPicture(input)).passes).toBe(false);
+    }
+  });
+
+  it("omits an unreadable logo only when the photo renderer can use the brand name", async () => {
+    const picture = await sharp({
+      create: { width: 80, height: 80, channels: 3, background: "#111" },
+    })
+      .png()
+      .toBuffer();
+    const input = {
+      picture,
+      headline: "Review before you pay",
+      colours: ["#111111"],
+      lines: ["Books"],
+      feedPost: "Verify the edition.",
+      logo: Buffer.from("<html>Logo unavailable</html>"),
+    };
+    generateText.mockResolvedValueOnce({
+      output: {
+        ...clean,
+        logo: "absent",
+        supportsPost: true,
+        photoIntact: true,
+      },
+    });
+    expect(
+      (await checkStyledPicture({ ...input, reference: null })).passes,
+    ).toBe(true);
+    const call = generateText.mock.calls[0]![0];
+    expect(call.messages[0].content).toHaveLength(3);
+    expect(call.system).not.toContain("The third image is the brand's logo");
+    await expect(
+      checkStyledPicture({ ...input, reference: picture }),
+    ).rejects.toThrow();
+    expect(generateText).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the reference order and checks the argument only on feed jobs", async () => {
+    const picture = await sharp({
+      create: { width: 800, height: 400, channels: 3, background: "#fff" },
+    })
+      .png()
+      .toBuffer();
+    const input = {
+      picture,
+      reference: picture,
+      headline: "Review before you pay",
+      colours: ["#111111"],
+      logo: picture,
+      brandPictures: [picture],
+    };
+    generateText.mockResolvedValueOnce({
+      output: { ...clean, supportsPost: false },
+    });
+    expect(
+      (await checkStyledPicture({ ...input, feedPost: "Verify the edition." }))
+        .passes,
+    ).toBe(false);
+    const feed = generateText.mock.calls[0]![0];
+    expect(feed.messages[0].content).toHaveLength(6);
+    expect(
+      await sharp(feed.messages[0].content.at(-1).data).metadata(),
+    ).toMatchObject({ width: 320 });
+    expect(feed.system).toContain("supportsPost");
+    expect(feed.system).toContain("Look past the headline");
+    expect(feed.system).not.toContain("photoIntact");
+    expect(
+      feed.output.schema.safeParse({ ...clean, supportsPost: true }).success,
+    ).toBe(true);
+    expect(feed.system).toContain("screenFaithful");
+    expect((await checkStyledPicture(input)).passes).toBe(true);
+    const chat = generateText.mock.calls[1]![0];
+    expect(chat.messages[0].content).toHaveLength(5);
+    expect(chat.system).not.toContain("supportsPost");
+    expect(chat.output.schema.safeParse(clean).success).toBe(true);
   });
 
   // NMKR's scenes ask for tokens, and 8 of 46 refusals (2026-11-19) were
@@ -83,6 +236,7 @@ describe("checkStyledPicture", () => {
       "A token, NFT or coin the scene asks for is asked for",
     );
     expect(call.system).toContain("real currency's or company's symbol");
+    expect(aiGateway).toHaveBeenCalledWith("cmo");
   });
 
   // 20 of 47 rejections (2026-11-20) were "brand colours don't lead" on

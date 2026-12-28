@@ -118,20 +118,10 @@ const MAX_CHARS = Number(process.env.PDF_MAX_OUTPUT_CHARS);
 
 // The result goes out on fd 3, synchronously, and never on stdout.
 //
-// Two reasons, and the first one was a live defect. stdout to a pipe is
-// asynchronous on POSIX, so a single unflushed write followed by
-// process.exit() discards whatever the kernel had not yet accepted:
-// measured, every document over about 143 KB of extracted text arrived as
-// a truncated prefix, failed JSON.parse in the parent, and was recorded as
-// "The PDF reader stopped unexpectedly on this file". fs.writeSync returns
-// only once the bytes are handed over, so exiting immediately after is
-// safe.
-//
-// Second, stdout is shared with pdfjs. One console.log from the library --
-// pdf.mjs carries a dormant deprecation warning, and the worker binds
-// Emscripten's output to console.log -- would corrupt a whole-buffer
-// JSON.parse for every document. A private channel cannot be polluted by
-// a library that does not know it exists.
+// stdout to a pipe is asynchronous on POSIX, so process.exit() would discard
+// an unflushed write. fs.writeSync returns only once the bytes are handed
+// over. And stdout is shared with pdfjs: one console.log from the library
+// would corrupt the parent's whole-buffer JSON.parse.
 function say(value) {
   const payload = Buffer.from(JSON.stringify(value), "utf8");
   let written = 0;
@@ -193,27 +183,11 @@ async function main() {
     return;
   }
 
-  // Page cap and character cap, both checked as the loop runs. The loop is
-  // the only place either could be exceeded, so it is the only place they
-  // are enforced.
+  // Page cap and character cap, both checked as the loop runs.
   //
-  // Streamed, not collected. getTextContent() is a thin wrapper that
-  // drains streamTextContent() into one items array and returns it, so the
-  // character cap could not be consulted until every text item on the page
-  // existed in memory. A page carrying two million tiny text-showing
-  // operators -- ordinary for a plotted chart, a map, or a CAD or GIS
-  // export -- therefore built a two-million-element array before MAX_CHARS
-  // got a vote. Measured: 871 MiB combined at 4.6 MiB of input, and a
-  // timeout at 9.3 MiB. The cost is the items array, not the string.
-  //
-  // That is the same pre-check-versus-post-check defect ooxml.ts already
-  // records as its own worst bug: a bound that is only tested after the
-  // work that would exceed it.
-  //
-  // Streaming and breaking at the cap, on the same documents: 4.6 MiB goes
-  // from 17.6 s and 801 MiB to 1.2 s and 275 MiB, and 9.3 MiB from a
-  // timeout to 1.9 s and 439 MiB. Identical output wherever the collecting
-  // version succeeded.
+  // Streamed, not collected: getTextContent() builds every text item of a page
+  // in memory before the character cap can be consulted, and one page can
+  // carry millions of items.
   const pageCount = Math.min(doc.numPages, MAX_PAGES);
   let text = "";
   let truncated = doc.numPages > MAX_PAGES;
@@ -227,10 +201,8 @@ async function main() {
       let capped = false;
       // The accumulated text is appended after this block, never inside
       // it. Breaking out of the for-await cancels pdfjs's text-content
-      // intent, which then rejects; appending inside would put the append
-      // after the throw and discard everything read so far. A capped
-      // document would come back with no text layer, which presents to a
-      // reader as a scanned page -- a silent wrong answer, not an error.
+      // intent, which then rejects; appending inside would discard a capped
+      // page, which presents to a reader as a scanned one.
       try {
         for await (const chunk of page.streamTextContent()) {
           for (const item of chunk.items) {
@@ -248,14 +220,8 @@ async function main() {
         // rejection is a real read failure and belongs to the handler
         // below.
         //
-        // Not covered by a test, and that is a gap rather than an
-        // oversight: pdfjs recovers from a corrupted content stream
-        // rather than rejecting -- corrupting a page's deflate payload at
-        // three different offsets returned the page's text in full every
-        // time -- so no fixture in this suite can produce the rejection
-        // this condition discriminates. Removing the !capped test leaves the
-        // suite green. Written down so the next reader does not mistake
-        // green for covered.
+        // Not covered by a test: pdfjs recovers from a corrupted content
+        // stream rather than rejecting, so no fixture can produce this.
         if (!capped) throw error;
       }
       text += (pagesRead > 0 ? "\\n\\n" : "") + pageText;
@@ -296,77 +262,22 @@ main().then(
 `;
 
 /**
- * The absolute path of the pdfjs entry point, resolved by the **parent**.
+ * The absolute path of the pdfjs entry point, resolved by the **parent**, so a
+ * missing parser is `parser-unavailable` before a process is spawned.
  *
- * The child could resolve `pdfjs-dist` itself from its working directory,
- * and the first version did. Two reasons not to.
- *
- * The first is honesty about failure. Resolving here means a missing
- * parser is known *before* a process is spawned, so the outcome is
- * `parser-unavailable` for the reason it says, rather than a child that
- * starts, fails an import and has to report that back over a pipe.
- *
- * The second is deployment, and it is the one that would have bitten. This
- * module never statically imports pdfjs — only the child program does, in
- * a dynamic `import()` inside a template literal, which no bundler or
- * file tracer can see. Vercel traces `dist/index.js` to decide what to
- * ship; a specifier that exists only inside a string is invisible to it,
- * and `pdfjs-dist` would simply not be in the function. The parser would
- * then be "unavailable" in production as the *normal* case while every
- * test passed locally.
- *
- * **There is exactly one mechanism that gets the files into the function,
- * and it is the `includeFiles` glob in `apps/core/vercel.json`.** An
- * earlier version of this comment claimed the `require.resolve` below is
- * "something a tracer can see" and that vercel.json was a second,
- * independent belt. A reviewer measured both halves and neither is true.
- *
- * `@vercel/nft` does not follow `createRequire(...).resolve(...)`. Run
- * over this module's source and over the esbuild bundle, it traces zero
- * pdfjs files — and it is not the helper indirection, because a literal
- * `createRequire(import.meta.url).resolve(...)` at the call site traces
- * zero too. Positive controls in the same harness work: a static import
- * traces 2 files, a dynamic `import()` 2, CJS `require.resolve` 2,
- * `import JSZip` 98.
- *
- * And a working trace would not have been enough anyway. Those controls
- * reach the symlink and `pdf.mjs` only; `pdf.worker.mjs` is never traced,
- * because `pdf.mjs` loads it from a variable. So the glob is the only
- * thing that ships the worker, and it is the only thing that ships
- * anything.
- *
- * The resolve below therefore earns its place on the first ground alone —
- * failing honestly before a spawn — and as the input to the build guard,
- * not as a tracing hint.
- *
- * **Which is why the build guard exists.** One silent mechanism is the
- * dangerous shape: the same glob evaluated from a directory without the
- * pnpm symlink matches zero files and raises nothing. A hoisted install, a
- * `--filter` change or a pdfjs release that renames `legacy/build/` would
- * produce a green build, green CI, and `parser-unavailable` on every
- * document forever. `scripts/check-bundle-includes.mjs` runs in
+ * **Only the `includeFiles` glob in `apps/core/vercel.json` ships pdfjs into
+ * the function.** Only the child program imports it, inside a string, and
+ * `@vercel/nft` does not follow `createRequire(...).resolve(...)` or the
+ * worker that `pdf.mjs` loads from a variable. A glob that matches nothing
+ * raises nothing, so `scripts/check-bundle-includes.mjs` runs in
  * `vercel-build` and fails the build instead.
- *
- * On the function key itself: `maxDuration: 300` is indistinguishable from
- * Vercel's own default, so it is not evidence that the
- * `functions: {"dist/index.js": ...}` key matches the built function. Only
- * a preprod run proves that binding.
  */
 const PDFJS_SPECIFIER = "pdfjs-dist/legacy/build/pdf.mjs";
 /**
- * The worker module, which is **also** loaded and is easy to miss.
- *
- * In Node, pdfjs disables the real worker and sets
- * `GlobalWorkerOptions.workerSrc ||= "./pdf.worker.mjs"`, then its fake
- * worker does `await import(this.workerSrc)`. So the worker file is
- * dynamically imported on precisely the path this module uses, and a bundle
- * carrying `pdf.mjs` alone would fail one layer deeper — with the same
- * symptom, `parser-unavailable` on every document, and the same
- * indistinguishability from a scan.
- *
- * Resolving it here and setting `workerSrc` explicitly means the file is
- * named by a literal specifier a tracer can see, and the child never relies
- * on a relative default resolving the way we assume.
+ * The worker module, which is **also** loaded and is easy to miss: in Node,
+ * pdfjs's fake worker does `await import(this.workerSrc)`. Resolving it here
+ * and setting `workerSrc` explicitly means the child never relies on a
+ * relative default.
  */
 const PDFJS_WORKER_SPECIFIER = "pdfjs-dist/legacy/build/pdf.worker.mjs";
 
@@ -512,15 +423,8 @@ export async function extractPdfText(
     let timedOut = false;
 
     /**
-     * Buffers, decoded once at the end.
-     *
-     * Decoding each chunk as it arrives splits any multi-byte UTF-8
-     * sequence that straddles a 64 KiB boundary into two replacement
-     * characters — measured at 3 corruptions in a 30,000-character CJK
-     * document, and intermittent, because whether a boundary lands
-     * mid-character depends on where the JSON envelope pushed it. That
-     * mojibake would reach the stored chunk text, its digest, the tsvector
-     * and any excerpt sent to the model.
+     * Buffers, decoded once at the end: decoding each chunk splits multi-byte
+     * UTF-8 sequences that straddle a chunk boundary.
      */
     const resultChunks: Buffer[] = [];
     let resultBytes = 0;

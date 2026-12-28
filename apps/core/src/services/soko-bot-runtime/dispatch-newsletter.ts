@@ -1,4 +1,7 @@
-import { SOKO_BOT_TOOL_INPUT_SCHEMAS } from "@sokosumi/soko-bot";
+import {
+  getSokoBotVersion,
+  SOKO_BOT_TOOL_INPUT_SCHEMAS,
+} from "@sokosumi/soko-bot";
 import { HTTPException } from "hono/http-exception";
 import { loadSokoBotTurnAuthContext } from "@/helpers/soko-bot-turn-auth-context";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -42,7 +45,13 @@ export async function dispatchNewsletterTools(
         input.capability,
         projectId,
       );
-      const draft = await generateNewsletterDraft(scope, params);
+      const draft = await generateNewsletterDraft(
+        {
+          ...scope,
+          isCmo: getSokoBotVersion(authorized.turn.versionId).profile === "cmo",
+        },
+        params,
+      );
       return serializableTransaction(async (tx) => {
         await runtime.requireMutationAuthority(
           tx,

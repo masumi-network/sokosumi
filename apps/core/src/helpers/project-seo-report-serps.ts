@@ -1,9 +1,9 @@
 import { z } from "@hono/zod-openapi";
 
-import { seoDeviceSchema } from "@/schemas/project-seo.schema";
+import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
 
 /** Organic rows a SERP read keeps, in rank_group order (seo-bot `serps[].top`). */
-export const SEO_SERP_TOP_ROWS = 20;
+const SEO_SERP_TOP_ROWS = 20;
 /** One entry per keyword and device: 50 keywords on 2 devices fill 100. */
 const SERP_READS = 500;
 const LIST_ITEMS = 100;

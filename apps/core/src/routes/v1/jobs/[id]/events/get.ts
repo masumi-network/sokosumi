@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { jobWithEvents } from "@sokosumi/database/types/job";
 
 import { requireJobReadForRouteVars } from "@/helpers/access-control.js";
@@ -11,13 +11,7 @@ import {
 } from "@/lib/hono";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { jobEventsSchema } from "@/schemas/job.schema.js";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmi4gmksz000104l8wps8p7fp",
-  }),
-});
+import { jobParamsSchema } from "../../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -26,7 +20,7 @@ const route = withCoworkerContextHeaderParameters(
     description: "Get events for a job",
     tags: ["Jobs"],
     request: {
-      params,
+      params: jobParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(jobEventsSchema, "Retrieve events for a job", {

@@ -2,7 +2,7 @@
 export const TASK_INTEREST_FALLBACK_TIMEZONE = "Europe/Berlin";
 
 /** Local hour on the first day after the due date when "overdue" is sent. */
-export const OVERDUE_LOCAL_HOUR = 9;
+const OVERDUE_LOCAL_HOUR = 9;
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 

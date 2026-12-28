@@ -12,7 +12,6 @@ import {
   lockCalendarErasureUser,
   lockWorkspaceCalendarForErasure,
 } from "@/helpers/calendar-erasure";
-import { lockCalendarScope } from "@/helpers/calendar-locks";
 import {
   evaluateLockedOrganizationDeletion,
   throwIfOrganizationDeletionBlocked,
@@ -66,7 +65,17 @@ export async function prepareOrganizationForDeletion(
           where: { organizationId },
           select: { id: true },
         });
-        if (workspace && !(await lockCalendarScope(tx, workspace.id, []))) {
+        // FOR UPDATE, where a Calendar writer takes FOR NO KEY UPDATE: the
+        // checks below must also see every row inserted into the Workspace.
+        const lockedWorkspace = workspace
+          ? await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id
+      FROM ${sharedTable("workspace")}
+      WHERE id = ${workspace.id}::uuid
+      FOR UPDATE
+    `
+          : [];
+        if (workspace && lockedWorkspace.length === 0) {
           throw new APIError("BAD_REQUEST", {
             code: "ORGANIZATION_DELETION_CONCURRENT_CHANGE",
             message: "The organization changed. Retry deletion.",

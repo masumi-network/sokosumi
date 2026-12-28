@@ -93,6 +93,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       authContext,
       scope: query.scope,
       organizationId: query.organizationId,
+      workspaceContext: c.var.workspaceContext,
     });
 
     // Objects that predate this feature are adopted on visits, so they are

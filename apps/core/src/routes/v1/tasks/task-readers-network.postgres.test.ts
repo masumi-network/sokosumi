@@ -97,6 +97,12 @@ async function seed() {
   const bot = await prisma.sokoBot.findFirstOrThrow({
     where: { userId: owner.id },
   });
+  // Recorded requests must not depend on a write that runs after a response:
+  // both keys start already used, so the lastUsedAt throttle never writes here.
+  await prisma.coworkerApiKey.updateMany({
+    where: { OR: [{ coworkerId: assignee.id }, { sokoBotId: bot.id }] },
+    data: { lastUsedAt: new Date(Date.now() + 86_400_000) },
+  });
   const { linkFixtureEvents, setHistoricalEventDebit } = await import(
     "@/test/charge-link"
   );
@@ -428,7 +434,7 @@ describe.runIf(enabled)("Task event readers", () => {
         },
       },
     });
-    expectCursorPageSql(statements, "taskEvent", onSplitLayout ? 16 : 17, {
+    expectCursorPageSql(statements, "taskEvent", onSplitLayout ? 17 : 18, {
       retained: first.id,
       lookahead: lookahead.id,
     });
@@ -453,7 +459,7 @@ describe.runIf(enabled)("Task event readers", () => {
         },
       },
     });
-    expect(poll.statements).toHaveLength(onSplitLayout ? 12 : 13);
+    expect(poll.statements).toHaveLength(onSplitLayout ? 13 : 14);
   });
 
   it.each([

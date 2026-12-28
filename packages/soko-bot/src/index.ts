@@ -4,15 +4,14 @@ export {
   withoutActionReceipts,
 } from "./action-labels.js";
 export * from "./avatar/index.js";
+export { manageBrandPicturesInputSchema } from "./brand-pictures.js";
 export {
   CMO_BRAND_SECTIONS,
-  CMO_EXPERIMENT_OUTCOMES,
   CMO_MEASUREMENT_SOURCES,
   CMO_PRODUCTION_MEDIA_PER_RUN,
   CMO_PRODUCTION_TURN_PREFIX,
   CMO_RESEARCH_GROUPS,
   CMO_WEEKLY_VERDICTS,
-  type CmoExperimentOutcome,
   type CmoMeasurementSource,
   type CmoReportUpdateInput,
   type CmoSaveBrandBrainInput,
@@ -26,87 +25,64 @@ export {
   cmoSaveBrandBrainInputSchema,
   cmoStrategySaveClears,
   cmoStrategySavePart,
-  cmoWeeklyExperimentSchema,
+  cmoWriteOwnerEmailInputSchema,
   isCmoMeasurementSource,
   isCmoScheduleKey,
   parseCmoStrategySave,
   SOKO_BOT_CMO_RHYTHMS,
 } from "./cmo.js";
 export {
-  CMO_CHANNEL_TIERS,
   CMO_GTM_BRAND_BRAIN_GUIDANCE,
   CMO_GTM_CHANNEL_TIERS,
-  CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
   CMO_GTM_MODELS,
   CMO_PRICE_TIERS,
   CMO_SALES_MOTIONS,
-  type CmoChannelTier,
-  type CmoGtmChannelTierMap,
   type CmoGtmModel,
-  type CmoPriceTier,
-  type CmoSalesMotion,
-  cmoGtmChannelTierFor,
   cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
   cmoGtmStrategyGuidance,
-  cmoGtmWriterGuidance,
   cmoUsesGtmChannelWeighting,
-  isCmoChannelTier,
   normalizeCmoChannelKey,
   resolveCmoChannelTier,
 } from "./cmo-gtm.js";
-export { CMO_CHAT_GUIDANCE } from "./cmo-texts.js";
+export { CMO_NATURAL_WRITING } from "./cmo-texts.js";
 export {
   type CompetitorFeedItem,
   cmoCompetitorWatchBrief,
   competitorFeedItemSchema,
   type SaveCompetitorFeedInput,
 } from "./competitors.js";
-export {
-  CONNECTION_USAGE,
-  type ConnectionFeature,
-  type ConnectionUse,
-  connectionProvidersWithReaders,
-  connectionUsage,
-} from "./connection-usage.js";
+export { connectionUsage } from "./connection-usage.js";
 export {
   CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
   compareReplayRuns,
-  DECISION_FALLBACK_REASONS,
-  DECISION_KINDS,
   DECISION_OUTCOME_EVENT,
   DECISION_RECEIPT_EVENT,
-  DECISION_VALIDATION_STATUSES,
   type DecisionCandidate,
-  type DecisionFallback,
   type DecisionFallbackReason,
   type DecisionInputSnapshot,
   type DecisionKind,
   type DecisionOutcome,
-  type DecisionPendingIntentSnapshot,
   type DecisionReceipt,
-  type DecisionValidation,
-  type DecisionValidationStatus,
-  decisionCandidateSchema,
-  decisionFallbackSchema,
-  decisionInputSnapshotSchema,
   decisionOutcomeSchema,
-  decisionPendingIntentSnapshotSchema,
   decisionReceiptSchema,
-  decisionValidationSchema,
   type ReplayCaseScore,
   type ReplayComparison,
-  type ReplayFlip,
   type ReplayScenario,
   type ReplayScenarioExpect,
   type ReplaySummary,
-  type ResolveSelectorDecisionInput,
-  replayScenarioExpectSchema,
   replayScenarioSchema,
   resolveSelectorDecision,
   scoreReplayCase,
   summarizeReplayRun,
 } from "./decision-receipts.js";
+export {
+  MEMORY_WRITE_RULE,
+  SOKO_BOT_RULES_TO_CHECK_HEADING,
+  SOKO_BOT_UNSEEN_RULE_REVIEWS,
+  SOKO_BOT_UNSEEN_RULES_HEADING,
+  sokoBotCheckedDreamPrompt,
+} from "./dream.js";
 export {
   getSokoBotIntegrationProvider,
   isSokoBotEmailProvider,
@@ -129,45 +105,46 @@ export {
   containsSokoBotCredentialMaterial,
   containsSokoBotSensitiveMaterial,
   createEmptySokoBotMemory,
+  keepUnnamedSokoBotRules,
   parseSokoBotMemory,
+  parseSokoBotRule,
   redactSokoBotSensitiveText,
   renderSokoBotMemory,
+  renderSokoBotRule,
+  SOKO_BOT_DROPPED_HEADING,
+  type SokoBotDroppedRule,
+  type SokoBotMemory,
+  type SokoBotRestoredRule,
+  type SokoBotRuleEvidence,
   sanitizeSokoBotMemoryMarkdown,
+  settleSokoBotRuleEvidence,
+  sokoBotMemoryDrops,
   sokoBotMemoryNotKept,
+  sokoBotRulesToCheck,
+  sokoBotRuleTexts,
+  trustedSokoBotRules,
+  unseenSokoBotRules,
+  withoutSokoBotRuleEvidence,
 } from "./memory.js";
 export {
   assertDirectOwnerScheduleEdit,
   bindScheduleStopRule,
   type DirectOwnerScheduleEdit,
-  type EvaluateScheduleStopContext,
   evaluateScheduleStopRule,
   isOwnerAuthorityExpired,
   minOwnerAuthorityScope,
   minOwnerAuthoritySocialMode,
-  type NarrowOwnerAuthorityInput,
   narrowOwnerAuthority,
-  OWNER_AUTHORITY_ALLOWANCE_PERIODS,
-  OWNER_AUTHORITY_ORIGINS,
-  OWNER_AUTHORITY_SCOPES,
-  OWNER_AUTHORITY_SOCIAL_MODES,
   type OwnerAuthority,
   type OwnerAuthorityAllowancePeriod,
   OwnerAuthorityError,
   type OwnerAuthorityLimits,
-  type OwnerAuthorityOrigin,
   type OwnerAuthorityScope,
   type OwnerAuthoritySocialMode,
-  type OwnerAuthorityStopRule,
   type OwnerAuthorityStopRuleInput,
   type OwnerAuthorityTargetScope,
-  ownerAuthorityLimitsSchema,
   ownerAuthoritySchema,
-  ownerAuthorityStopRuleInputSchema,
-  ownerAuthorityStopRuleSchema,
-  ownerAuthorityTargetScopeSchema,
   parseOwnerAuthority,
-  type ScheduleStopDenialReason,
-  type ScheduleStopEvaluation,
   sameOwnerAuthorityTargetScope,
 } from "./owner-authority.js";
 export {
@@ -182,8 +159,8 @@ export {
   exceedsUnattendedHireBudget,
   isSokoBotAnnouncementCapability,
   isSokoBotCapability,
-  isSokoBotCmoTrendCapability,
   isSokoBotCompetitorCapability,
+  isSokoBotGuestCapability,
   isSokoBotNewsletterCapability,
   isSokoBotPreprodCapability,
   isSokoBotSandboxCapability,
@@ -195,6 +172,7 @@ export {
   SOKO_BOT_CMO_TREND_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
   SOKO_BOT_DIRECT_READ_CAPABILITIES,
+  SOKO_BOT_GUEST_CAPABILITIES,
   SOKO_BOT_MEMORY_LIMITS,
   SOKO_BOT_NEWSLETTER_CAPABILITIES,
   SOKO_BOT_PREPROD_CAPABILITIES,
@@ -217,8 +195,11 @@ export {
 } from "./policy.js";
 export {
   dueFollowUps,
+  isRetiredSokoBotSystemSchedule,
   isSokoBotSilentAnswer,
   SOKO_BOT_BRIEF_FORMAT,
+  SOKO_BOT_GOAL_OWNERS,
+  SOKO_BOT_GOAL_OWNERS_SHARED,
   SOKO_BOT_PROACTIVE_RULES,
   SOKO_BOT_SYSTEM_SCHEDULES,
   sokoBotSystemSchedulePrompt,
@@ -227,18 +208,14 @@ export {
 } from "./proactive.js";
 export {
   type BrandBrain,
-  type BrandBrainPatch,
-  brandBrainPatchSchema,
   brandBrainSchema,
   CMO_AIDA_STAGES,
   CMO_APPLY_MAX_COPIES,
   CMO_APPLY_MAX_OPS,
   CMO_APPLY_MAX_QUOTES,
-  CMO_APPLY_STATES,
   CMO_BRAND_ANSWERS,
   CMO_BRAND_SECTION_KEYS,
   CMO_CALENDAR_STATUSES,
-  CMO_MONTH_WRITER_STATES,
   type CmoApplyLog,
   type CmoApplyOp,
   type CmoBrandAnswer,
@@ -250,22 +227,26 @@ export {
   type CmoMonthWriter,
   type CmoPillar,
   type CmoPlanQuestion,
+  type CmoPostAngle,
   type CmoSearchAd,
+  type CmoVideoSettings,
   cmoApplyLogSchema,
   cmoApplyOpSchema,
   cmoBrandProfileSchema,
-  cmoCalendarAfterPayment,
   cmoCalendarEntrySchema,
-  cmoMonthWriterSchema,
   cmoSearchAdSchema,
+  cmoVideoSettingsSchema,
   type MarketingStrategyPlan,
   marketingStrategyPlanSchema,
   PICTURE_KINDS,
   type PictureKind,
+  parseCmoVideoSettings,
   REFERENCE_KINDS,
   REFERENCE_PURPOSES,
+  type SocialPostHumanReview,
   type SocialPostPlanning,
   type StoredBrandBrainBody,
+  socialPostHumanReviewSchema,
   socialPostPlanningSchema,
   storedBrandBrainSchema,
 } from "./project-marketing.js";
@@ -275,7 +256,6 @@ export {
   CHAT_RESULT_PREVIEW_LIMIT,
   CHAT_RESULT_REFERENCE_KINDS,
   type ChatResultReference,
-  type ChatResultReferenceKind,
   chatResultReferenceSchema,
   sokoBotPreviewResultInputSchema,
 } from "./result-previews.js";
@@ -297,11 +277,17 @@ export type {
 } from "./runtime.js";
 export { SOKO_BOT_TURN_TOKEN_HEADER } from "./runtime.js";
 export { A2A_SCENARIOS } from "./scenario-a2a.js";
-export { SEO_EVAL_CAPABILITIES, SEO_SCENARIOS } from "./scenario-seo.js";
+export {
+  SEO_EVAL_CAPABILITIES,
+  SEO_SCENARIOS,
+} from "./scenario-seo.js";
 export {
   CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+  CMO_BRAND_PICTURES_CASE_ID,
   CMO_MARKETING_COUNCIL_CASE_ID,
+  CMO_META_ADS_PLAN_CASE_ID,
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
+  CMO_PRODUCTION_PAUSE_CASE_ID,
   CMO_SCENARIOS,
   CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
   CMO_SEO_BEFORE_AFTER_CASE_ID,
@@ -311,6 +297,7 @@ export {
   CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
   CMO_TREND_CASE_IDS,
   CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+  CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
   evaluateScenario,
   SAVES_FILE_TOOLS,
   type ScenarioCheck,
@@ -343,9 +330,9 @@ export {
   sokoBotUpdateTaskInputSchema,
 } from "./task-tool-contracts.js";
 export {
+  commercialVideoBriefSchema,
   isSokoBotDecisionTarget,
   SOCIAL_POSTS_PER_BATCH,
-  SOKO_BOT_CONTEXT_SECTIONS,
   SOKO_BOT_NEWSLETTER_SUBSCRIBER_BATCH_MAX,
   SOKO_BOT_PLAN_LOOP_UPDATE_PLAN_DESCRIPTION,
   SOKO_BOT_PLAN_STEP_STATUSES,
@@ -356,15 +343,15 @@ export {
   SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES,
   type SokoBotDecisionTarget,
   type SokoBotPlanLoopUpdatePlanInput,
-  type SokoBotPlanStepStatus,
-  type SokoBotToolSchemaOptions,
   sokoBotAgentIdInputSchema,
   sokoBotAskCoworkerInputSchema,
+  sokoBotCallX402ResourceInputSchema,
   sokoBotCreateScheduleInputSchema,
   sokoBotDeleteFileInputSchema,
   sokoBotDeleteTaskScheduleInputSchema,
   sokoBotDraftEmailInputSchema,
   sokoBotEvaluateWithJevInputSchema,
+  sokoBotGenerateEditedVideoInputSchema,
   sokoBotGenerateImageInputSchema,
   sokoBotGenerateTalkingVideoInputSchema,
   sokoBotGenerateVideoInputSchema,
@@ -380,6 +367,7 @@ export {
   sokoBotListRecipientsInputSchema,
   sokoBotListSchedulesInputSchema,
   sokoBotListSkillsInputSchema,
+  sokoBotListX402ResourcesInputSchema,
   sokoBotManageReminderInputSchema,
   sokoBotMemoryUpdateInputSchema,
   sokoBotMoveFileInputSchema,
@@ -387,6 +375,7 @@ export {
   sokoBotPlanLoopUpdatePlanInputSchema,
   sokoBotPostChatInputSchema,
   sokoBotProvideJobInputSchema,
+  sokoBotQuoteX402ResourceInputSchema,
   sokoBotReadChatInputSchema,
   sokoBotReadContextInputSchema,
   sokoBotReadEmailInputSchema,
@@ -410,17 +399,10 @@ export {
 } from "./tool-contracts.js";
 export {
   cmoUsesTrendRadar,
-  type ListTrendWhatsNewInput,
-  listTrendWhatsNewInputSchema,
+  cmoUsesTrendWatchlistChat,
   MAX_PROJECT_TREND_SOURCES,
-  type ReadTrendAccountInput,
-  type ReadTrendBreakoutsInput,
-  type ReadTrendPostInput,
-  readTrendAccountInputSchema,
   readTrendBreakoutsInputSchema,
   readTrendPostInputSchema,
-  type SearchTrendPatternsInput,
-  searchTrendPatternsInputSchema,
   TREND_FORMAT_ARCHETYPES,
   TREND_HOOK_TYPES,
   TREND_PLATFORMS,
@@ -430,22 +412,14 @@ export {
   type TrendPatternExtraction,
   type TrendPlatform,
   type TrendStatus,
-  type TrendWatchlistInput,
-  trendFormatArchetypeSchema,
-  trendHookTypeSchema,
   trendPatternExtractionSchema,
-  trendPlatformSchema,
-  trendStatusSchema,
   trendWatchlistInputSchema,
 } from "./trends.js";
-export {
-  CMO_APPLY_CHANGES_SKILL,
-  cmoAppliesChanges,
-} from "./versions/cmo-apply-changes-skill.js";
+export { cmoAppliesChanges } from "./versions/cmo-apply-changes-skill.js";
+export { cmoManagesBrandPictures } from "./versions/cmo-brand-pictures-skill.js";
 export {
   applyLaunchVideoStorytellingSkill,
   CMO_LAUNCH_VIDEO_SKILL,
-  CMO_UPGRADED_LAUNCH_VIDEO_CONTENT,
   cmoUsesLaunchVideoStorytelling,
 } from "./versions/cmo-launch-video-skill.js";
 export {
@@ -454,8 +428,8 @@ export {
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
+export { cmoPausesProduction } from "./versions/cmo-production-pause-skill.js";
 export {
-  CMO_BRAND_BRAIN_GROUPS_V2_SKILL,
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,
   CMO_SCENE_PIECE_WRITING_GUIDE,
@@ -480,16 +454,14 @@ export {
   CMO_SHORTS_WRITING_GUIDE,
   CMO_SITE_PAGES_SKILL,
   CMO_V20_STRATEGY_SKILL,
-  CMO_V23_LINKEDIN_SKILL,
-  CMO_V23_SHORTS_WRITING_GUIDE,
   cmoMarksPoints,
   cmoRevisedWritingSkills,
   cmoShortsWritingGuide,
 } from "./versions/cmo-v20-skills.js";
 export {
-  CMO_ARCHETYPE_STRATEGY_SKILL,
   CMO_V21_STRATEGY_SKILL,
   cmoReadsIndustry,
+  renderCmoStrategySkill,
 } from "./versions/cmo-v21-skills.js";
 export {
   CMO_STRATEGY_EXAMPLES,
@@ -503,121 +475,84 @@ export {
 export {
   CMO_SHORT_FORM_DESCRIPTIONS,
   CMO_SHORT_FORM_TOOLS,
-  CMO_TOOL_HIGHLIGHTS_SKILL,
   type CmoShortFormTool,
   cmoHighlightsTools,
   cmoShortFormAnswer,
   cmoShortFormInputSchema,
   isCmoShortFormCall,
-  isCmoShortFormTool,
 } from "./versions/cmo-v24-skills.js";
+export { cmoWritesStrategyStep } from "./versions/cmo-v25-skills.js";
 export {
-  CMO_STRATEGY_STEP_SKILL,
-  cmoWritesStrategyStep,
-} from "./versions/cmo-v25-skills.js";
-export {
-  CMO_COMPACT_PRODUCTION_SKILL,
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
 } from "./versions/cmo-v26-skills.js";
+export { cmoUsesEditorialCraft } from "./versions/cmo-v32-skills.js";
+export { cmoUsesDailySignals } from "./versions/cmo-v39-skills.js";
+export { cmoWritesRecoveryEmails } from "./versions/cmo-v40.js";
+export { cmoChecksPostFaults } from "./versions/cmo-v45.js";
+export { CMO_CALENDAR_PRESENTER_BRIEF } from "./versions/cmo-v46.js";
 export {
-  CMO_VIDEO_SHAPES,
   CMO_VIDEO_SHAPES_SKILL,
   cmoPostsVideoShapes,
 } from "./versions/cmo-video-shapes-skill.js";
-export {
-  CONTEXT_ON_DEMAND_SKILL,
-  readsContextOnDemand,
-} from "./versions/context-on-demand-skills.js";
+export { readsContextOnDemand } from "./versions/context-on-demand-skills.js";
 export {
   CALL_TOOL_DESCRIPTION,
   CALL_TOOL_NAME,
-  CMO_CORE_CAPABILITIES,
-  coreCapabilitiesForVersion,
-  deferredToolOneLiner,
   deferredToolsPromptSection,
   FIND_TOOL_DESCRIPTION,
   FIND_TOOL_MAX_MATCHES,
   FIND_TOOL_NAME,
-  SOKO_BOT_CORE_CAPABILITIES,
   sokoBotCallToolInputSchema,
   sokoBotFindToolInputSchema,
   splitDeferredCapabilities,
 } from "./versions/deferred-tools.js";
 export {
-  applyAutoResultCardsSkill,
-  applyLeanCloseoutSkill,
   applyVersionCapabilities,
-  BUILD_ON_RESULT_RULE,
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
   cmoSelfContainedChatReply,
   cmoWhatsNew,
   composeSystemPrompt,
   composeTurnPreamble,
-  DECLINE_OPTIONS_RULE,
-  DECLINE_OPTIONS_V2_RULE,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkillForVersion,
   getSokoBotVersion,
-  LEAN_CLOSEOUT_AND_GROUNDING_RULE,
-  OWNER_CLOSEOUT_HYGIENE_RULE,
-  PARALLEL_READS_GUIDANCE,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_SKILLS,
   SOKO_BOT_VERSIONS,
-  type SokoBotPromptTurn,
   type SokoBotVersion,
   sokoBotAllowsTaintedOwnerPostOps,
   sokoBotIdentity,
   sokoBotToolDescription,
   versionShowsResultCards,
 } from "./versions/index.js";
+export { splitSkillsForTurn } from "./versions/skill-index.js";
+export { sokoBotReadsSlack } from "./versions/slack-skills.js";
 export {
-  TURN_TOOL_PROFILES,
-  type TurnToolProfile,
-  versionIntegrityProblems,
-} from "./versions/integrity.js";
-export {
-  SKILL_INDEX,
-  type SkillOccasion,
-  splitSkillsForTurn,
-} from "./versions/skill-index.js";
-export {
-  SOCIAL_POSTING_ACCOUNT_SKILL,
   SOKO_BOT_PLAYBOOKS_SKILL,
   sokoBotReadsPlaybooks,
 } from "./versions/v39-skills.js";
-export { sokoBotReadsXDms, X_DMS_SKILL_ID } from "./versions/x-dms-skills.js";
+export { sokoBotReadsXDms } from "./versions/x-dms-skills.js";
 export { sokoBotContextPacketSchema } from "./wire-contracts.js";
+export { NATURAL_VOICE_WRITING_SKILL } from "./writing-skills/foundations.js";
 export {
-  availableWritingSkillIds,
   availableWritingSkills,
   CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
   cmoUsesMarketingCouncil,
-  formatMarketingCouncilAdvisors,
   GTM_CHANNEL_FIT_WRITING_SKILL,
-  getMarketingCouncilAdvisor,
   isWritingSkillEnabled,
   judgedWritingRules,
   MARKETING_COUNCIL_ADVISOR_IDS,
   MARKETING_COUNCIL_ADVISORS,
   MARKETING_COUNCIL_SKILL_ID,
   MARKETING_COUNCIL_WRITING_SKILL,
-  type MarketingCouncilAdvisor,
   type MarketingCouncilAdvisorId,
   networkAudiences,
   renderMarketingCouncilSkill,
   renderWritingSkill,
-  TREND_ADAPTATION_SKILL_ID,
-  TREND_ADAPTATION_WRITING_SKILL,
-  VIRAL_STORYTELLING_SKILL_ID,
-  VIRAL_STORYTELLING_WRITING_SKILL,
-  WEEKLY_ADAPTATION_SKILL_ID,
-  WEEKLY_ADAPTATION_WRITING_SKILL,
   WRITING_SKILL_GROUPS,
   WRITING_SKILLS,
-  type WritingSkillOptInFlag,
   type WritingSkillOptInOptions,
   writingSkillsBrief,
   writingSkillsForChannels,

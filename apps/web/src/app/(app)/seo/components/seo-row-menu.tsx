@@ -1,7 +1,7 @@
 "use client";
 
 import { MoreHorizontal } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -16,15 +16,23 @@ import {
  */
 export function SeoRowMenu({
   label,
+  loading,
+  triggerRef,
   children,
 }: {
   label: string;
+  /** A command chosen here is still running. */
+  loading?: boolean;
+  /** Where focus returns after a dialog that an item opened. */
+  triggerRef?: Ref<HTMLButtonElement>;
   children: ReactNode;
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={triggerRef}
+          loading={loading}
           variant="ghost"
           size="icon"
           className="text-muted-foreground hover:text-foreground md:size-8"

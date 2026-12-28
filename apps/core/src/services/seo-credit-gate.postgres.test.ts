@@ -196,7 +196,12 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
       data: { id: auditId, workspaceId, createdById: userId, name: "Credits" },
     });
     await prisma.vendor.create({
-      data: { id: vendorId, slug: vendorId, name: "SEO credit vendor" },
+      data: {
+        id: vendorId,
+        slug: vendorId,
+        name: "SEO credit vendor",
+        trustTier: "FIRST_PARTY",
+      },
     });
     await prisma.coworker.create({
       data: {
@@ -257,6 +262,39 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     expect(analysis.taskId).not.toBeNull();
   });
 
+  it("refuses a Soko Bot's check over its daily limit and writes nothing", async () => {
+    await setBalance(1_000n);
+    const { id: sokoBotId } = await prisma.sokoBot.create({
+      data: { userId, workspaceId, dailyCreditCap: 149 },
+    });
+    try {
+      const before = await counts();
+      const request = () =>
+        requestProjectSeoAnalysis({ ...actor, sokoBotId }, rankings());
+      await expect(request()).rejects.toMatchObject({
+        status: 422,
+        message: expect.stringContaining("daily credit limit is 149 credits"),
+      });
+      expect(await counts()).toEqual(before);
+      await prisma.sokoBot.update({
+        where: { id: sokoBotId },
+        data: { dailyCreditCap: 150 },
+      });
+      const { taskId } = await request();
+      // Its charge is traced to the bot through the Task's creator.
+      expect(
+        await prisma.task.findUniqueOrThrow({
+          where: { id: taskId! },
+          select: { creatorSokoBotId: true },
+        }),
+      ).toEqual({ creatorSokoBotId: sokoBotId });
+    } finally {
+      await prisma.projectSeoAnalysis.deleteMany({ where: { auditId } });
+      await prisma.task.deleteMany({ where: { workspaceId } });
+      await prisma.sokoBot.delete({ where: { id: sokoBotId } });
+    }
+  });
+
   it("refuses unapproved full audit Tasks only in the scoped paid executor's own context", async () => {
     const executor = env.SEO_ANALYSIS_EXECUTOR!;
     if ("mode" in executor) throw new Error("Expected a scoped executor");
@@ -273,7 +311,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     });
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const start = () =>
@@ -312,6 +350,25 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
           data: { status: "READY" },
         });
       }
+      // A caller cannot turn the scoped executor's direct-task exception into release selection.
+      env.SEO_ANALYSIS_EXECUTOR = { ...executor, canUsePaidSearchData: false };
+      const forged = {
+        ...full,
+        seoExperiment: {
+          test: "fake",
+          epoch: 1,
+          arm: "B",
+          release: "candidate",
+        },
+      };
+      await prisma.task.update({
+        where: { id: task.id },
+        data: { description: `seo_audit: ${JSON.stringify(forged)}` },
+      });
+      const refused = await start();
+      expect(refused.status).toBe(422);
+      expect((await refused.json()).message).toContain("approved SEO audit");
+
       env.SEO_ANALYSIS_EXECUTOR = executor;
       const focused = seoTaskPacket(
         { ...fullAudit(), kind: "page_check", maxProviderCalls: 0 },
@@ -608,7 +665,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
       );
       const app = createTaskScheduleTestApp(
         mountTaskEvents,
-        { actor: "coworker", coworkerId, vendorId },
+        { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
         null,
       );
       const start = () =>
@@ -756,7 +813,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
       const taskId = analysis.taskId!;
       const app = createTaskScheduleTestApp(
         mountTaskEvents,
-        { actor: "coworker", coworkerId, vendorId },
+        { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
         null,
       );
       const expectedContext = {
@@ -908,7 +965,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     });
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     expect(
@@ -935,7 +992,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     expect(analysis.request).not.toHaveProperty("price");
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const post = (body: Record<string, unknown>) =>
@@ -988,7 +1045,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     const taskId = created.taskId!;
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const post = (path: string, body: Record<string, unknown>) =>
@@ -1109,7 +1166,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     const { taskId } = await requestProjectSeoAnalysis(actor, fullAudit());
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const expectedContext = {
@@ -1226,7 +1283,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
         .taskId!;
       const app = createTaskScheduleTestApp(
         mountTaskEvents,
-        { actor: "coworker", coworkerId, vendorId },
+        { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
         null,
       );
       const post = (body: Record<string, unknown>) =>
@@ -1377,7 +1434,7 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     );
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const post = (body: Record<string, unknown>) =>
@@ -1747,7 +1804,12 @@ describe.skipIf(!enabled)("SEO credit ceiling of a Project's check", () => {
       data: { id: projectId, workspaceId: orgWorkspaceId, name: "Credits" },
     });
     await prisma.vendor.create({
-      data: { id: orgVendorId, slug: orgVendorId, name: "SEO Project vendor" },
+      data: {
+        id: orgVendorId,
+        slug: orgVendorId,
+        name: "SEO Project vendor",
+        trustTier: "FIRST_PARTY",
+      },
     });
     await prisma.coworker.create({
       data: {

@@ -118,9 +118,7 @@ export async function listUserWorkspaces(
       role: null,
       memberCount: null,
       enabledSocialProviders: [
-        ...socialProvidersForWorkspace(
-          socialProviderWorkspace(null, personalWorkspace.id),
-        ),
+        ...socialProvidersForWorkspace(socialProviderWorkspace(null)),
       ],
       logo: null,
       websiteUrl: null,
@@ -147,7 +145,7 @@ export async function listUserWorkspaces(
       memberCount: organization._count.members,
       enabledSocialProviders: [
         ...socialProvidersForWorkspace(
-          socialProviderWorkspace(organization.slug, workspace.id),
+          socialProviderWorkspace(organization.slug),
         ),
       ],
       logo: organization.logo,

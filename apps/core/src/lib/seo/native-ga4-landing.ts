@@ -11,6 +11,7 @@ import {
   ga4ChannelGroupFilter,
   ga4ReportSchema,
   type NativeStatisticsQuery,
+  SEO_STATS_MAX_ROWS,
 } from "./native-statistics";
 
 const LANDING_DIMENSION = "landingPagePlusQueryString";
@@ -190,15 +191,72 @@ export function ga4LandingOutcomeArguments(
   };
 }
 
+export function ga4OutcomeCountryArguments(
+  query: NativeStatisticsQuery,
+  events: string[],
+) {
+  const request = ga4LandingOutcomeArguments(query, events);
+  return {
+    ...request,
+    dimensions: [...request.dimensions, { name: "countryId" }],
+    limit: SEO_STATS_MAX_ROWS,
+  };
+}
+
 export function normalizeGa4LandingOutcomes(
   query: NativeStatisticsQuery,
   raw: unknown,
   events: readonly string[] = seoLandingEvents,
 ) {
+  const result = parseNamedEvents(query, raw, events, false);
+  return {
+    ...result,
+    rows: result.rows.map(({ pageUrl, event, count }) => ({
+      pageUrl,
+      event,
+      count,
+    })),
+  };
+}
+
+/** Country is the visitor location GA4 reports, not a customer's shipping address. */
+export function ga4OutcomeCountries(
+  query: NativeStatisticsQuery,
+  raw: unknown,
+  events: string[],
+  totals: ReturnType<typeof normalizeGa4LandingOutcomes>,
+) {
+  const split = parseNamedEvents(query, raw, events, true);
+  if (!totals.timeZone || split.timeZone !== totals.timeZone)
+    return totals.rows;
+  return totals.rows.map((row) => {
+    const parts = split.rows.filter(
+      (r) => r.pageUrl === row.pageUrl && r.event === row.event,
+    );
+    if (parts.reduce((sum, r) => sum + r.count, 0) !== row.count) return row;
+    const countries = parts
+      .filter((r) => r.count >= 3 && /^[A-Z]{2}$/.test(r.countryCode))
+      .map(({ countryCode, count }) => ({ countryCode, count }));
+    return countries.length && countries.length <= 32
+      ? { ...row, countries }
+      : row;
+  });
+}
+
+function parseNamedEvents(
+  query: NativeStatisticsQuery,
+  raw: unknown,
+  events: readonly string[],
+  byCountry: boolean,
+) {
   const report = ga4ReportSchema.parse(raw);
   if (
     report.dimensionHeaders.map((h) => h.name).join() !==
-      [LANDING_DIMENSION, OUTCOME_DIMENSION].join() ||
+      [
+        LANDING_DIMENSION,
+        OUTCOME_DIMENSION,
+        ...(byCountry ? ["countryId"] : []),
+      ].join() ||
     report.metricHeaders.length !== 1 ||
     report.metricHeaders[0]?.name !== OUTCOME_METRIC ||
     report.rowCount !== report.rows.length ||
@@ -216,10 +274,11 @@ export function normalizeGa4LandingOutcomes(
     const pageUrl = urls.get(path?.value ?? "");
     const event = seoLandingEventSchema.parse(eventValue?.value);
     const count = row.metricValues[0]?.value;
-    const key = JSON.stringify([pageUrl, event]);
+    const countryCode = row.dimensionValues[2]?.value ?? "";
+    const key = JSON.stringify([pageUrl, event, countryCode]);
     if (
       !events.includes(event) ||
-      row.dimensionValues.length !== 2 ||
+      row.dimensionValues.length !== (byCountry ? 3 : 2) ||
       row.metricValues.length !== 1 ||
       !pageUrl ||
       count === undefined ||
@@ -228,7 +287,7 @@ export function normalizeGa4LandingOutcomes(
     )
       throw new Error("Analytics returned an invalid named landing event row");
     seen.add(key);
-    return { pageUrl, event, count };
+    return { pageUrl, event, count, countryCode };
   });
   const zone = report.metadata?.timeZone;
   // GA4 may omit its property timezone. Counts remain descriptive when the calendar cannot be established.

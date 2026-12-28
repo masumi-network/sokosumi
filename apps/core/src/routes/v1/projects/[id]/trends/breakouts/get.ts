@@ -62,12 +62,14 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
         platform: query.platform,
         hookType: query.hookType,
         formatArchetype: query.formatArchetype,
+        scope: query.scope,
         windowDays: query.windowDays,
         limit: query.limit,
         includeNichePeers,
       }),
       listProjectRisingFormats(projectId, {
         platform: query.platform,
+        scope: query.scope,
         includeNichePeers,
       }),
     ]);

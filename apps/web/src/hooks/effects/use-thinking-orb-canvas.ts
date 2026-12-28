@@ -3,7 +3,7 @@
 import { type RefObject, useEffect } from "react";
 import { MODE_DRAWS, type OrbState, resolvePreset } from "thinking-orbs";
 
-import { usePrefersReducedMotion } from "@/hooks/effects/use-media-query";
+import { usePrefersReducedMotion } from "@/hooks/use-media-query";
 
 export interface UseThinkingOrbCanvasOptions {
   size: number;

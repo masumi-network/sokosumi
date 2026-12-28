@@ -241,6 +241,30 @@ describe("persistedToolResult", () => {
     expect(storedMoved).toContain("from Mon, Dec 1, 09:00 AM");
     expect(storedMoved).toContain("to Thu, Dec 4, 09:00 AM");
     expect(RECORDED_SAVES.write_strategy.confirmed?.(stored)).toBe(true);
+    expect(
+      RECORDED_SAVES.manage_trend_watchlist.confirmed?.({ action: "add" }),
+    ).toBe(true);
+    expect(
+      RECORDED_SAVES.manage_trend_watchlist.confirmed?.({ action: "remove" }),
+    ).toBe(true);
+    expect(
+      RECORDED_SAVES.manage_trend_watchlist.confirmed?.({ action: "list" }),
+    ).toBe(false);
+    const pictures = RECORDED_SAVES.manage_brand_pictures.confirmed;
+    expect(pictures?.({ action: "set_logo" })).toBe(true);
+    expect(pictures?.({ action: "clear_logo", cleared: false })).toBe(false);
+    expect(pictures?.({ action: "list" })).toBe(false);
+    const pause = RECORDED_SAVES.pause_production;
+    expect(pause.confirmed?.({ action: "pause" })).toBe(true);
+    expect(pause.confirmed?.({ action: "status" })).toBe(false);
+    expect(pause.describe?.({ action: "pause", stoppedRuns: 0 })).toBe(
+      "Paused the month; scheduled posts still go out",
+    );
+    const describePicture = RECORDED_SAVES.manage_brand_pictures.describe;
+    expect(describePicture?.({ action: "set_logo" })).toContain("logo");
+    expect(
+      describePicture?.({ action: "save", description: "The team desk" }),
+    ).toContain('Added the brand picture "The team desk"');
 
     // Many receipts exceeding 16 KB and the receipt budget report postsChangedMore + retrieval note.
     const manyReceipts = Array.from(

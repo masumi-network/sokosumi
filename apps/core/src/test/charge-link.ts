@@ -5,7 +5,6 @@
  * that compare every link with its event; and rows of the shape charges had
  * before the link existed.
  */
-import { readFile } from "node:fs/promises";
 import type { SharedDb } from "@sokosumi/database";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { Client, Pool } from "pg";
@@ -597,16 +596,6 @@ export const emptyTaskChargeRead = {
   text: 'SELECT "public"."task_event_charge"."taskEventId", "public"."task_event_charge"."network", "public"."task_event_charge"."transactionId" FROM "public"."task_event_charge" WHERE ("public"."task_event_charge"."taskEventId" IN (NULL) AND "public"."task_event_charge"."network" IN (NULL)) OFFSET $1',
   values: ["0"],
 };
-/** The runner submits this file as one simple query on an autocommit connection. */
-export function readChargeBackfill() {
-  return readFile(
-    new URL(
-      "../../../../packages/database/prisma/migrations/20261201070000_task_event_charge_backfill/migration.sql",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-}
 
 export async function backfillDatabase() {
   const source =
@@ -630,44 +619,4 @@ export async function backfillDatabase() {
     await db.end();
   }
   return { ...copy, connect };
-}
-
-/** A Task whose History already reflects its old events. */
-export async function seedBackfillTask(db: Client) {
-  const user = uuidv7();
-  const workspace = uuidv7();
-  const task = uuidv7();
-  await db.query(
-    'INSERT INTO "user" (id,name,email,"emailVerified","createdAt","updatedAt") VALUES ($1,$1,$2,true,now(),now())',
-    [user, user + "@example.test"],
-  );
-  await db.query(
-    'INSERT INTO workspace (id,"userId","updatedAt") VALUES ($1,$2,now())',
-    [workspace, user],
-  );
-  await db.query(
-    'INSERT INTO task (id,"workspaceId",name,"updatedAt") VALUES ($1,$2,$1,now())',
-    [task, workspace],
-  );
-  return task;
-}
-
-export async function seedBackfillEvents(
-  db: Client,
-  task: string,
-  count: number,
-  tag: string | null = null,
-) {
-  const ids = Array.from({ length: count }, () => uuidv7());
-  const debits = ids.map(() => uuidv7());
-  await db.query(
-    'INSERT INTO "Transaction" (id,amount,"updatedAt") SELECT id,-1,now() FROM unnest($1::text[]) id',
-    [debits],
-  );
-  await db.query(
-    `INSERT INTO "taskEvent" (id,"taskId","transactionId",network,"updatedAt","createdAt")
-    SELECT id,$3,debit,$4,DATE '2025-01-01',DATE '2025-01-01' FROM unnest($1::text[],$2::text[]) e(id,debit)`,
-    [ids, debits, task, tag],
-  );
-  return { ids, debits };
 }

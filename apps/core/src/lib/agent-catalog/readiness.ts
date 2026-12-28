@@ -1,5 +1,5 @@
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
-import { type Network, networkKey } from "@/lib/network";
+import { type Network, networkCursorKey } from "@/lib/network";
 export interface ReadinessScope extends NetworkScope {
   writeShared?<T>(write: (db: SharedDb) => Promise<T>): Promise<T>;
 }
@@ -38,11 +38,11 @@ const READINESS_FAILURE_NEW = "failed";
 const READINESS_FAILURE_ESCALATED = "escalated";
 
 export function readinessKey(network: Network, rail: Rail) {
-  return networkKey(network, readinessKeys[rail]);
+  return networkCursorKey(network, readinessKeys[rail]);
 }
 
 export function readinessFailureKey(network: Network, rail: Rail) {
-  return networkKey(network, `${readinessKeys[rail]}-failure`);
+  return networkCursorKey(network, `${readinessKeys[rail]}-failure`);
 }
 
 export function readReadiness(db: SharedDb, network: Network, rail: Rail) {

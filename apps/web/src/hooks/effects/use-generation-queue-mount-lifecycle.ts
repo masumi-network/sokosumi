@@ -21,9 +21,9 @@ export function useGenerationQueueMountLifecycle(
         retryTimerRef.current = null;
       }
     };
-  }, []);
+  }, [mountedRef, retryTimerRef]);
 
   useEffect(() => {
     mountedRef.current = true;
-  }, []);
+  }, [mountedRef]);
 }

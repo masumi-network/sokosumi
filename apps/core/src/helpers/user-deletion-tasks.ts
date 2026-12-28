@@ -17,11 +17,15 @@ import {
   lockWorkspaceCalendarForErasure,
 } from "@/helpers/calendar-erasure";
 import {
+  RETIRED_RUNTIME_COWORKER_METADATA,
+  selfServiceCoworkerWhere,
+} from "@/helpers/coworker";
+import {
   lastVendorAdminBlockerWhere,
   USER_DELETION_MESSAGES,
 } from "@/helpers/deletion-evaluate";
 import {
-  isPrismaForeignKeyViolation,
+  getUserClaimRefusalKey,
   isPrismaTransactionConflict,
 } from "@/helpers/prisma";
 import {
@@ -53,27 +57,6 @@ import {
 import { stopPlannedTaskScheduleRuns } from "@/services/task-schedule-runs.service";
 
 type PrismaClient = ReturnType<typeof createPrismaClient>;
-
-function userClaimRefusalKey(error: unknown) {
-  if (!isPrismaForeignKeyViolation(error)) return null;
-  const { meta } = error as {
-    meta?: {
-      modelName?: unknown;
-      driverAdapterError?: {
-        cause?: { kind?: unknown; constraint?: { index?: unknown } };
-      };
-    };
-  };
-  const cause = meta?.driverAdapterError?.cause;
-  const key = cause?.constraint?.index;
-  // PostgreSQL 18 reports RestrictViolation instead; it keeps the original 500.
-  return meta?.modelName === "User" &&
-    cause?.kind === "ForeignKeyConstraintViolation" &&
-    (key === "task_payment_claim_transactionId_fkey" ||
-      key === "task_payment_claim_refundTransactionId_fkey")
-    ? key
-    : null;
-}
 
 function throwPendingX402PaymentDeletionBlocker(
   userId: string,
@@ -557,6 +540,34 @@ export async function prepareTasksForUserDeletion(
           });
         }
 
+        // A self-service Coworker keeps its limits only while it has an
+        // owner, and the delete below clears it: retire it and its keys with
+        // the account, marked so it stays private. An admin-configured one
+        // only loses its owner.
+        const runtimeCoworkers = await tx.coworker.findMany({
+          where: {
+            ...selfServiceCoworkerWhere,
+            chatRuntimeOwnerUserId: userId,
+          },
+          select: { id: true },
+        });
+        if (runtimeCoworkers.length > 0) {
+          const retiredAt = new Date();
+          const coworkerIds = runtimeCoworkers.map(({ id }) => id);
+          await tx.coworker.updateMany({
+            where: { id: { in: coworkerIds }, archivedAt: null },
+            data: { archivedAt: retiredAt },
+          });
+          await tx.coworker.updateMany({
+            where: { id: { in: coworkerIds } },
+            data: { metadata: RETIRED_RUNTIME_COWORKER_METADATA },
+          });
+          await tx.coworkerApiKey.updateMany({
+            where: { coworkerId: { in: coworkerIds }, revokedAt: null },
+            data: { revokedAt: retiredAt },
+          });
+        }
+
         // Better Auth's subsequent adapter delete is intentionally a not-found
         // no-op. Keeping this delete inside the lock/sweep transaction closes
         // the otherwise-unprotected gap after beforeDelete returns.
@@ -589,7 +600,7 @@ export async function prepareTasksForUserDeletion(
     // claim. Name only the surviving dependency, after the transaction rolls back.
     const claimKey =
       !isPreprodOn() && !networkUsesSharedSchema()
-        ? userClaimRefusalKey(error)
+        ? getUserClaimRefusalKey(error)
         : null;
     if (claimKey) {
       recordCoreWarning(

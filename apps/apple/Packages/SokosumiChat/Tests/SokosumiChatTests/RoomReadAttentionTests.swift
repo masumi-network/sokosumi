@@ -99,7 +99,7 @@ struct RoomReadAttentionTests {
     #expect(state.applying(to: [room]).first?.unreadCount == 1)
   }
 
-  /// Row 24c: web's `lookThread` reports every Look that reaches Core, the automatic one included, so the
+  /// Web's `lookThread` reports every Look that reaches Core, the automatic one included, so the
   /// header Threads trigger re-counts (`onThreadLooked`). A refused Look reports nothing; a room read that
   /// fails after a Look does not take the report back.
   @Test func everyAutomaticLookThatReachesCoreIsReported() async throws {
@@ -292,7 +292,7 @@ struct RoomReadAttentionTests {
     #expect(resolveRoomAttention(unreadCount: 0, unreadMentionCount: 0, markedUnread: true).bold)
   }
 
-  // MARK: SOK-1484: a room counts as read only at the end of its transcript
+  // MARK: A room counts as read only at the end of its transcript
 
   /// Away from the end nothing reads, whatever arrives; reaching the end reads what is there, once.
   @Test func onlyTheEndOfTheTranscriptReadsTheRoom() async throws {
@@ -340,7 +340,7 @@ struct RoomReadAttentionTests {
     #expect(looked == 2)
   }
 
-  // MARK: Row 24g1 (ADR 0037)
+  // MARK: Sidebar row attention (ADR 0037)
 
   /// A room summary carrying both halves and its unread Threads, as Core sends it since ADR 0037.
   private static func splitRoomJSON(channel: Int, thread: Int, mentions: Int, threads: Int, threadMentions: Int = 0) -> String {

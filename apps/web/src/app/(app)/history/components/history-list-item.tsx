@@ -18,6 +18,10 @@ export interface HistoryListItemLabels {
   credits: string;
   noDescription: string;
   consumed: string;
+  viaCoworker?: string;
+  disputeWindowOpen?: string;
+  disputeRequested?: string;
+  disputeRefunded?: string;
   kind: {
     job: string;
     image: string;
@@ -53,11 +57,13 @@ export function HistoryListItem({
   // decimals ("14,568.25 credits"); narrower, it wraps onto a second line and
   // gives every row a ragged right edge.
   const rowClassName = cn(
-    "group grid grid-cols-[auto_minmax(0,1fr)] bg-background gap-x-3 gap-y-2 rounded-lg border border-border px-4 py-3 transition-colors",
+    "group grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-3 transition-colors",
     showOwner
       ? "sm:grid-cols-[100px_minmax(0,1fr)_32px_110px_130px] sm:items-center sm:gap-4"
       : "sm:grid-cols-[100px_minmax(0,1fr)_110px_130px] sm:items-center sm:gap-4",
-    href ? "hover:bg-accent press content-in" : "cursor-default",
+    href
+      ? "hover:bg-accent focus-visible:ring-ring outline-none focus-visible:ring-2 focus-visible:ring-inset"
+      : "cursor-default",
   );
   const content = (
     <HistoryListItemContent
@@ -110,6 +116,33 @@ function HistoryListItemContent({
         <p className="text-muted-foreground mt-1 line-clamp-1 text-xs break-all">
           {description}
         </p>
+        {(item.coworker?.name && item.kind !== "coworker") ||
+        item.disputeStatus === "OPEN_WINDOW" ||
+        item.disputeStatus === "DISPUTE_REQUESTED" ||
+        item.disputeStatus === "DISPUTED_REFUNDED" ? (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            {item.coworker?.name && item.kind !== "coworker" ? (
+              <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-2xs font-medium">
+                {labels.viaCoworker
+                  ? labels.viaCoworker.replace("{name}", item.coworker.name)
+                  : `via ${item.coworker.name}`}
+              </span>
+            ) : null}
+            {item.disputeStatus === "OPEN_WINDOW" ? (
+              <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-2xs font-medium">
+                {labels.disputeWindowOpen ?? "Dispute window open"}
+              </span>
+            ) : item.disputeStatus === "DISPUTE_REQUESTED" ? (
+              <span className="bg-semantic-warning text-semantic-warning-foreground rounded-full px-2 py-0.5 text-2xs font-medium">
+                {labels.disputeRequested ?? "Dispute requested"}
+              </span>
+            ) : item.disputeStatus === "DISPUTED_REFUNDED" ? (
+              <span className="bg-semantic-success text-semantic-success-foreground rounded-full px-2 py-0.5 text-2xs font-medium">
+                {labels.disputeRefunded ?? "Refunded"}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="text-muted-foreground col-span-2 flex flex-wrap items-center gap-3 text-xs sm:contents justify-between sm:justify-start">

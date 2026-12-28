@@ -20,14 +20,14 @@ describe("useComposioOAuthPopupCleanup", () => {
     const popup: Window = window;
     const closeSpy = vi.spyOn(popup, "close").mockImplementation(() => {});
 
-    function Probe() {
+    function Probe({ tick: _tick }: { tick?: number }) {
       useComposioOAuthPopupCleanup(activeFlowRef, inFlightRef);
       return null;
     }
 
     const { rerender, unmount } = render(
       <Activity mode="visible">
-        <Probe />
+        <Probe tick={1} />
       </Activity>,
     );
 
@@ -41,6 +41,18 @@ describe("useComposioOAuthPopupCleanup", () => {
     };
     activeFlowRef.current = flow;
     inFlightRef.current = true;
+
+    // Unrelated rerenders while visible must not tear down the active popup flow.
+    rerender(
+      <Activity mode="visible">
+        <Probe tick={2} />
+      </Activity>,
+    );
+    expect(flow.cancelled).toBe(false);
+    expect(cancelWait).not.toHaveBeenCalled();
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(activeFlowRef.current).toBe(flow);
+    expect(inFlightRef.current).toBe(true);
 
     rerender(
       <Activity mode="hidden">

@@ -1,7 +1,7 @@
 import CoreAPI
 import Foundation
 
-// Live `chat_room_message` application for the open room (SOK-976).
+// Live `chat_room_message` application for the open room.
 
 public enum ChatRoomMessageRealtimeEventType: String, Equatable, Sendable {
   case create
@@ -156,7 +156,7 @@ func mergeRealtimePage(
   }
 }
 
-/// Drop a revoked room from the sidebar list (SOK-742). Returns the rooms
+/// Drop a revoked room from the sidebar list. Returns the rooms
 /// without it and the selection with it cleared when it was selected.
 public func applyMembershipRevoked(
   rooms: [Components.Schemas.ChatRoom],

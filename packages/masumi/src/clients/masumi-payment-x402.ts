@@ -192,7 +192,7 @@ export type X402SignedPayment = PostX402PayResponses["200"]["data"];
 export interface X402PayInput {
   /** Managed EVM wallet the node signs with — Soko-owned, never caller-supplied. */
   evmWalletId: string;
-  /** The normalized (v2-shaped) 402 payload — see normalizeX402PaymentRequired. */
+  /** The normalized (v2-shaped) 402 payload — see normalizeX402PaymentRequiredWithSources. */
   paymentRequired: X402PaymentRequired;
   /** Restrict signing to the verified CAIP-2 network. */
   preferredNetwork?: string;

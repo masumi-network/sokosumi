@@ -133,6 +133,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         };
       }, "Channel membership changed concurrently. Please try again.");
 
+    // awaited-publish: Revocation notice: the removed member's open tabs must drop the room
+    // awaited-publish: before this answer says the removal happened.
     await publishChannelMembershipEffects({
       roomId: result.id,
       statusMessages,

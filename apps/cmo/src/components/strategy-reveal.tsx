@@ -170,13 +170,15 @@ export function pluralName(name: string): string {
 
 interface ChannelPlanProps {
   strategy: Strategy;
+  /** The app's SEO page, where there is one to open. */
+  seoHref?: string;
 }
 
 /**
  * Each channel of the plan: what Cuso makes there and the one thing the
  * founder does for it. No counts or rates (owner, 2026-11-23).
  */
-export function ChannelPlan({ strategy }: ChannelPlanProps) {
+export function ChannelPlan({ strategy, seoHref }: ChannelPlanProps) {
   const channels = strategy.channels
     .map((channel) => ({ ...channel, key: channelKey(channel.channel) }))
     .filter(
@@ -211,9 +213,6 @@ export function ChannelPlan({ strategy }: ChannelPlanProps) {
         !used.has(key) &&
         !skipped.has(key),
     )
-    .map((key) => CMO_CHANNELS[key].name);
-  const soon = (Object.keys(CMO_CHANNELS) as (keyof typeof CMO_CHANNELS)[])
-    .filter((key) => (CMO_CHANNELS[key].status as string) === "soon")
     .map((key) => CMO_CHANNELS[key].name);
   return (
     <>
@@ -280,7 +279,16 @@ export function ChannelPlan({ strategy }: ChannelPlanProps) {
             </span>
             <div>
               <p className="cw-name">Your website and Google search</p>
-              <p className="note">Every week, on the SEO page</p>
+              <p className="note">
+                Every week, on the{" "}
+                {seoHref ? (
+                  <a className="ob-link" href={seoHref}>
+                    SEO page
+                  </a>
+                ) : (
+                  "SEO page"
+                )}
+              </p>
             </div>
           </div>
           <p className="cw-makes">
@@ -304,14 +312,9 @@ export function ChannelPlan({ strategy }: ChannelPlanProps) {
           ))}
         </ul>
       ) : null}
-      {more.length > 0 || soon.length > 0 ? (
+      {more.length > 0 ? (
         <p className="note">
-          {more.length > 0
-            ? `${AGENT_NAME} can also run ${joinNames(more)}. Ask him to add one below.`
-            : ""}
-          {soon.length > 0
-            ? `${more.length > 0 ? " " : ""}${joinNames(soon)} is coming soon.`
-            : ""}
+          {`${AGENT_NAME} can also run ${joinNames(more)}. Ask him to add one below.`}
         </p>
       ) : null}
     </>

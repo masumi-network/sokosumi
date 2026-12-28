@@ -99,6 +99,36 @@ function mockFetch(state: StudioState) {
 }
 
 describe("useStudioState", () => {
+  it("polls active jobs after 3s, polls idle state after 15s, and cancels on unmount", async () => {
+    vi.useFakeTimers();
+    const fetchMock = mockFetch(WITH_RESULT);
+    vi.stubGlobal("fetch", fetchMock);
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const view = renderScoped({
+      projectId: "project-1",
+      initialState: INITIAL,
+    });
+    try {
+      await advance(2_999);
+      expect(fetchMock).not.toHaveBeenCalled();
+      await advance(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(view.result.current.activeJobs).toHaveLength(0);
+      await advance(14_999);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await advance(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      view.unmount();
+      await advance(15_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("does not poll or refresh workspace images on the landing page", async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn();

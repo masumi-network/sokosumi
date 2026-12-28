@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComposioApiError } from "@/clients/composio.client";
+import { isConnectionGone } from "@/helpers/social-post-publish-errors";
 import {
   ComposioPublishOutcomeUnknownError,
   ComposioToolError,
@@ -194,6 +195,32 @@ describe("executeComposioTool", () => {
       });
     },
   );
+
+  it("keeps a gone-connection answer from an X image upload instead of blaming the image", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          successful: false,
+          error: "Connected account ca_fixture is expired",
+        }),
+      ),
+    );
+
+    const failure = await executeComposioTool({
+      sessionId: "sess_fixture",
+      toolSlug: "TWITTER_UPLOAD_MEDIA",
+      arguments: {},
+      context: "upload X image",
+      refused: "X could not upload the image",
+    }).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      message: "X could not upload the image",
+      providerMessage: "Connected account ca_fixture is expired",
+    });
+    expect(isConnectionGone(failure)).toBe(true);
+  });
 
   it.each([
     [401, "Unauthorized"],

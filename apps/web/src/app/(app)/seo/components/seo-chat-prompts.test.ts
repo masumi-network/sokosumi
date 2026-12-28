@@ -21,6 +21,15 @@ describe("SEO agent example questions", () => {
     expect(
       seoAgentPrompts({ competitors: true, searches: false, unranked: true }),
     ).toEqual(["unranked", "track", "competitors"]);
+    // When a Strategy brief is already visible, omit "first" ("What should I do first?") in favor of "quickWin".
+    expect(
+      seoAgentPrompts({
+        competitors: true,
+        searches: true,
+        unranked: false,
+        hasPlan: true,
+      }),
+    ).toEqual(["quickWin", "queries", "competitors"]);
   });
 });
 

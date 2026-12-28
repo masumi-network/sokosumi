@@ -22,6 +22,7 @@ const {
   reserveDriveUploadResourceMock,
   activateDriveUploadResourceMock,
   nudgeFileIndexingMock,
+  requireTaskReadForWorkspaceMock,
 } = vi.hoisted(() => ({
   requireAuthorizedUserContextMock: vi.fn(),
   requireUserDriveFileUploadAccessMock: vi.fn(),
@@ -38,6 +39,12 @@ const {
   reserveDriveUploadResourceMock: vi.fn(),
   activateDriveUploadResourceMock: vi.fn(),
   nudgeFileIndexingMock: vi.fn(),
+  requireTaskReadForWorkspaceMock: vi.fn(),
+}));
+
+vi.mock("@/helpers/access-control", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/access-control")>()),
+  requireTaskReadForWorkspace: requireTaskReadForWorkspaceMock,
 }));
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
@@ -103,6 +110,7 @@ const USER_AUTH_CONTEXT: AuthenticationContext = {
 };
 
 const PROJECT_ID = "019a0000-0000-7000-8000-000000000001";
+const TASK_ID = "019a0000-0000-7000-8000-000000000002";
 
 function createApp() {
   const app = new OpenAPIHonoWithAuth();
@@ -160,6 +168,55 @@ describe("Drive file upload projectId linking", () => {
     activateDriveUploadResourceMock.mockResolvedValue({
       resourceId: "res_1",
     });
+  });
+
+  it("records the Task a file was saved from once the uploader can read that Task", async () => {
+    requireTaskReadForWorkspaceMock.mockResolvedValue({ id: TASK_ID });
+    const app = createApp();
+    const res = await app.request("http://localhost/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filename: "Plan.md",
+        contentType: "text/markdown",
+        size: 12,
+        scope: "me",
+        sourceTaskId: TASK_ID,
+      }),
+    });
+
+    expect(res.status).toBe(201);
+    expect(requireTaskReadForWorkspaceMock).toHaveBeenCalledWith(
+      { workspaceId: "ws_personal" },
+      TASK_ID,
+      expect.anything(),
+      "user_123",
+    );
+    expect(reserveDriveUploadResourceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceTaskId: TASK_ID }),
+    );
+  });
+
+  it("refuses a source Task the uploader cannot read before touching Blob", async () => {
+    requireTaskReadForWorkspaceMock.mockRejectedValue(
+      notFound("Task not found"),
+    );
+    const app = createApp();
+    const res = await app.request("http://localhost/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filename: "Plan.md",
+        contentType: "text/markdown",
+        size: 12,
+        scope: "me",
+        sourceTaskId: TASK_ID,
+      }),
+    });
+
+    expect(res.status).toBe(404);
+    expect(createBlobUploadGrantMock).not.toHaveBeenCalled();
+    expect(reserveDriveUploadResourceMock).not.toHaveBeenCalled();
   });
 
   it("validates project access and non-CMO status when minting an upload session with projectId", async () => {
@@ -266,4 +323,33 @@ describe("Drive file upload projectId linking", () => {
       actorUserId: "user_123",
     });
   });
+
+  it.each([
+    ["page.html", "text/html"],
+    ["page.htm", "application/octet-stream"],
+    ["app.js", "text/javascript"],
+  ])(
+    "grants Drive upload %s (%s) as text/plain only",
+    async (filename, contentType) => {
+      const app = createApp();
+      const res = await app.request("http://localhost/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename,
+          contentType,
+          size: 42,
+          scope: "me",
+        }),
+      });
+
+      expect(res.status).toBe(201);
+      expect(createBlobUploadGrantMock).toHaveBeenCalledWith(
+        expect.objectContaining({ contentType: "text/plain" }),
+      );
+      expect(reserveDriveUploadResourceMock).toHaveBeenCalledWith(
+        expect.objectContaining({ mimeType: "text/plain" }),
+      );
+    },
+  );
 });

@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 /** Runs `onReturn` once when the page opens with `?connected=<provider>`. */
 export function useConnectionReturn(
   provider: string | null,
   onReturn: (provider: string) => void,
 ) {
+  const handleReturn = useEffectEvent(onReturn);
+
   useEffect(() => {
-    if (provider) onReturn(provider);
+    if (provider) handleReturn(provider);
   }, [provider]);
 }

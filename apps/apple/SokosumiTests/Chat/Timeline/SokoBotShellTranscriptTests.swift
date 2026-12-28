@@ -10,9 +10,9 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 38d: since web #5617 (`isMentionThoughtShell`) the transcript keeps a Soko Bot's bodiless mention
+    /// Since web #5617 (`isMentionThoughtShell`) the transcript keeps a Soko Bot's bodiless mention
     /// shell as it keeps a coworker's, so the live Thinking (clock and tool-step beats) and "Failed to reply"
-    /// with the mentioner's Retry show in the room. The rows themselves are 38a's and 37's, unchanged.
+    /// with the mentioner's Retry show in the room. The rows themselves are the Thought view's and mention retry's, unchanged.
     @MainActor struct SokoBotShellTranscriptTests {
       private static let reader = Components.Schemas.ChatRoomUserParticipant(id: "user_1", name: "Ada Lovelace", email: "ada@example.com", presence: .online)
       private static let sokoBot = Components.Schemas.ChatRoomMessageSender.case3(.init(_type: .sokoBot, sokoBot: .init(

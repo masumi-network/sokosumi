@@ -1,3 +1,4 @@
+import type { z } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 
 import { requireSeoRouteActor } from "@/helpers/project-seo-access";
@@ -8,11 +9,15 @@ import {
   isUserAuthContext,
 } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
+import { seoAnalysisOutputKindSchema } from "@/schemas/seo-analysis-enums.schema";
+
+export type TaskSeoAuditKind = z.infer<typeof seoAnalysisOutputKindSchema>;
 
 export interface TaskSeoAuditLink {
   resultAvailable: boolean;
   auditId: string | null;
   projectId: string | null;
+  kind?: TaskSeoAuditKind;
 }
 
 /**
@@ -49,10 +54,12 @@ export async function loadTaskSeoAuditLink(
           : { kind: "project", id: analysis.projectId! },
       ),
     );
+    const parsedKind = seoAnalysisOutputKindSchema.safeParse(analysis.kind);
     return {
       auditId: owner.auditId,
       projectId: owner.projectId,
       resultAvailable: await hasImportedSeoTaskResult(prisma, taskId, analysis),
+      ...(parsedKind.success ? { kind: parsedKind.data } : {}),
     };
   } catch (error) {
     if (

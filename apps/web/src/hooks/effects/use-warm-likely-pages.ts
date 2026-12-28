@@ -39,8 +39,11 @@ export function useWarmLikelyPages(hrefFor: (href: string) => string): void {
   // The sidebar links carry the reader's project scope, so the loop loads
   // the same URLs a click opens. The loop starts once and reads the latest.
   const resolveHref = useEffectEvent(hrefFor);
+  const readRouter = useEffectEvent(() => router);
 
   useEffect(() => {
+    // Navigation can change the router object without restarting the warm loop.
+    const warmRouter = readRouter();
     let lastActivityAt = Date.now();
     const markActive = () => {
       lastActivityAt = Date.now();
@@ -53,7 +56,7 @@ export function useWarmLikelyPages(hrefFor: (href: string) => string): void {
         readVisitCounts(),
         window.location.pathname,
       )) {
-        prefetchRouteContent(router, resolveHref(href));
+        prefetchRouteContent(warmRouter, resolveHref(href));
       }
     };
 

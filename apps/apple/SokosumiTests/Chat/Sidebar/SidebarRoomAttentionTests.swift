@@ -11,7 +11,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 24g1: the real sidebar draws web's ADR 0037 rows. Thread replies alone leave a room quiet, a
+    /// The real sidebar draws web's ADR 0037 rows. Thread replies alone leave a room quiet, a
     /// Thread mention bolds and badges it, a row draws one number (the badge, or else the muted count at
     /// the trailing edge), and a Direct of two draws its count instead of a badge.
     @MainActor struct SidebarRoomAttentionTests {

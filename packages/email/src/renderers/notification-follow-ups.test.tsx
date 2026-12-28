@@ -33,7 +33,7 @@ describe("reminder emails", () => {
   /**
    * One reminder covers a room for a day, so it can stand for several unread
    * mentions. No one of them speaks for the rest, so they are counted and
-   * none is quoted (SOK-1142).
+   * none is quoted.
    */
   it("counts the unread mentions when it stands for several", async () => {
     const rendered = await renderChatMentionFollowUpEmail({

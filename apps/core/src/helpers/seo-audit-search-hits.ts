@@ -22,16 +22,16 @@ import prisma from "@/lib/db/prisma";
  * the rows whose visible text holds the term. A row written after that list
  * was read is missed until the next search; it never matches by its line.
  */
+const ALL_HIDDEN_MARKERS = [...SEO_PRIVATE_MARKERS, "seo_job"] as const;
 const PRIVATE_MARKER = {
-  OR: [...SEO_PRIVATE_MARKERS, "seo_job"].map((marker) => ({
+  OR: ALL_HIDDEN_MARKERS.map((marker) => ({
     description: {
       contains: marker.replaceAll("_", String.raw`\_`),
       mode: "insensitive" as const,
     },
   })),
 };
-const LINE_PREFIX = seoRequestLinePrefix(SEO_PRIVATE_MARKERS);
-const FOCUSED_LINE_PREFIX = seoRequestLinePrefix("seo_job");
+const LINE_PREFIX = seoRequestLinePrefix(ALL_HIDDEN_MARKERS);
 const OUTER_SPACE = `^${SEO_LINE_SPACE}+|${SEO_LINE_SPACE}+$`;
 
 /**
@@ -44,15 +44,14 @@ const OUTER_SPACE = `^${SEO_LINE_SPACE}+|${SEO_LINE_SPACE}+$`;
 const MAX_JSON_OPENERS = 1000;
 
 /**
- * SQL twin of `hideSeoAuditRequest`: the description without its `seo_audit`
- * and `seo_crawl_next` lines (the marker, then JSON that is an object or an array), the same text
- * the JS rule returns. A parity test runs the same cases through both.
- * `json`, not `jsonb`: `jsonb` refuses `\u0000` and lone surrogates, which
- * JSON.parse accepts.
+ * SQL twin of `hideSeoAuditRequest`: the description without its `seo_audit`,
+ * `seo_job` and `seo_crawl_next` lines (the marker, then JSON that is an object
+ * or an array), the same text the JS rule returns. A parity test runs the same
+ * cases through both. `json`, not `jsonb`: `jsonb` refuses `\u0000` and lone
+ * surrogates, which JSON.parse accepts.
  */
 export function visibleDescriptionSql(description: Prisma.Sql): Prisma.Sql {
   const rest = Prisma.sql`regexp_replace(s.line, ${LINE_PREFIX}, '', 'i')`;
-  const focused = Prisma.sql`regexp_replace(s.line, ${FOCUSED_LINE_PREFIX}, '', 'i')`;
   return Prisma.sql`(
     SELECT CASE WHEN bool_or(l.hidden)
       THEN regexp_replace(
@@ -67,12 +66,6 @@ export function visibleDescriptionSql(description: Prisma.Sql): Prisma.Sql {
             THEN true
           WHEN pg_input_is_valid(${rest}, 'json')
             THEN json_typeof(${rest}::json) IN ('object', 'array')
-          ELSE false END
-        WHEN s.line ~* ${FOCUSED_LINE_PREFIX} THEN CASE
-          WHEN length(${focused}) - length(translate(${focused}, '[{', '')) > ${MAX_JSON_OPENERS}
-            THEN true
-          WHEN pg_input_is_valid(${focused}, 'jsonb')
-            THEN coalesce((${focused}::jsonb -> 'lightAudit') = 'true'::jsonb, false)
           ELSE false END
         ELSE false END AS hidden
       FROM regexp_split_to_table(${description}, E'\r?\n') WITH ORDINALITY s(line, n)

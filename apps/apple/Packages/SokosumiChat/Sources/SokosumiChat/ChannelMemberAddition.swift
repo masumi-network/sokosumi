@@ -2,7 +2,7 @@ import Combine
 import CoreAPI
 import Foundation
 
-/// The members panel's Add picker (SOK-1258): organization people, Coworkers and the caller's own Soko Bot who are
+/// The members panel's Add picker: organization people, Coworkers and the caller's own Soko Bot who are
 /// not in the Channel yet, added together in one request. A failed member page hides only People (web
 /// `participant-checkboxes.tsx`); Coworkers and the assistant still add.
 @MainActor

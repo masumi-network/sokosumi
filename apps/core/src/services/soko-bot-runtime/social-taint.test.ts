@@ -14,7 +14,6 @@ const {
   prepareMediaMock,
   botSocialPostUpdateProblemsMock,
   monthSiblingsStampMock,
-  requireMonthPostPictureMock,
   commitActionReceiptMock,
   tx,
 } = vi.hoisted(() => {
@@ -41,7 +40,6 @@ const {
     ),
     botSocialPostUpdateProblemsMock: vi.fn(async () => []),
     monthSiblingsStampMock: vi.fn(async () => null),
-    requireMonthPostPictureMock: vi.fn(async () => undefined),
     commitActionReceiptMock: vi.fn(async () => undefined),
     tx: {
       sokoBotTurn: { findUnique: turnFindUniqueMock },
@@ -99,7 +97,6 @@ vi.mock("@/services/social-posts.service", () => ({
   prepareSocialPostMutationMedia: prepareMediaMock,
   botSocialPostUpdateProblems: botSocialPostUpdateProblemsMock,
   monthSiblingsStamp: monthSiblingsStampMock,
-  requireMonthPostPicture: requireMonthPostPictureMock,
   ownMessageProblem: vi.fn(async () => null),
   linkedInOpeningProblem: vi.fn(async () => null),
   listSocialPosts: vi.fn(),

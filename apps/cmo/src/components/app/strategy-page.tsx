@@ -1,11 +1,17 @@
 "use client";
 
+import "./strategy-page.css";
+
 import type { CmoOverview } from "@sokosumi/core-client";
 import { ArrowRight, CalendarDays } from "lucide-react";
 import { useTransition } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { formatDay } from "../../lib/calendar";
 import { PlanReview } from "../onboarding/plan-step";
+import {
+  ShareStrategyButton,
+  type ShareStrategyResult,
+} from "../share-strategy-button";
 import { StatusText } from "../status";
 import { WriteNewStrategy } from "./write-new-strategy";
 
@@ -74,11 +80,13 @@ interface StrategyPageProps {
   /** Opens Chat prefilled to convene the marketing council on this strategy. */
   onAskCouncil?: () => void;
   /** The owner's Yes or No to ads; returns why it did not go through. */
-  onSetAds: (monthly: number, currency: string) => Promise<string | null>;
+  onSetAds: (monthly: number) => Promise<string | null>;
   /** Approves an earlier version again: Cuso goes back to that plan. */
   onApprove?: (versionId: string) => Promise<void>;
   /** Asks for a whole new strategy; returns why it could not start. */
   onWriteNew?: () => Promise<string | null>;
+  /** Mints a public link so the founder can share this strategy with teammates. */
+  onShare?: () => Promise<ShareStrategyResult>;
 }
 
 /**
@@ -92,6 +100,7 @@ export function StrategyPage({
   onSetAds,
   onApprove,
   onWriteNew,
+  onShare,
 }: StrategyPageProps) {
   const strategy = overview.strategy;
   if (!strategy) {
@@ -123,6 +132,7 @@ export function StrategyPage({
           See your month in the calendar
           <ArrowRight size={15} aria-hidden="true" />
         </button>
+        {onShare ? <ShareStrategyButton onShare={onShare} /> : null}
         <StrategyVersions overview={overview} onApprove={onApprove} />
         {onAskCouncil ? (
           <button

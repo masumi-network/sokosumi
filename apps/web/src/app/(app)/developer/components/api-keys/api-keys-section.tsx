@@ -3,6 +3,8 @@
 import { useCallback } from "react";
 
 import { Card, CardContent } from "@/components/ui/card";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { PREPROD } from "@/lib/network/network-choice";
 
 import { ApiKeysHeader } from "./api-keys-header";
 import { ApiKeysList } from "./api-keys-list";
@@ -23,6 +25,8 @@ export function ApiKeysSection() {
     delete: deleteApiKey,
   } = useApiKeys();
   const dialogState = useDialogState();
+  const network = useCoreNetwork();
+  const targetNetwork = network === PREPROD ? network : undefined;
 
   const handleRetry = useCallback(() => {
     void refresh(true);
@@ -82,6 +86,7 @@ export function ApiKeysSection() {
           onOpenChange={dialogState.createDialog.setOpen}
           onSuccess={handleCreateSuccess}
           createApiKey={create}
+          targetNetwork={targetNetwork}
         />
 
         <DeleteApiKeyDialog

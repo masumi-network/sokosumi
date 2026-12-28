@@ -1,18 +1,17 @@
 import type { SeoAuditBrief } from "@sokosumi/core-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, expect, it, vi } from "vitest";
 import messages from "../../../../../messages/en.json";
 import { SeoActions } from "./seo-actions";
 import { SeoAnalysisDialog } from "./seo-analysis-dialog";
 import { SeoBriefDialog } from "./seo-brief-dialog";
 import { selectedBriefPages } from "./seo-brief-model";
-import {
-  SeoBriefControl,
-  SeoBriefDetails,
-  SeoBriefSummary,
-} from "./seo-brief-summary";
+import { SeoBriefControl, SeoBriefDetails } from "./seo-brief-summary";
+import { SeoSiteHealthTab } from "./seo-site-health-tab";
 import { seoTestWorkspace } from "./seo-test-fixture";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -62,22 +61,36 @@ const model = (
 ) =>
   ({
     data,
+    owner: { kind: "project", id: data.projectId },
     filters: { pageId: page.id },
     setDialog: vi.fn(),
     brief: { data: brief, save, reload: vi.fn() },
   }) as unknown as SeoWorkspaceModel;
+// No viewer is signed in, so no test reads the page.
+vi.mock("@/lib/auth/auth.client", () => ({
+  useSession: () => ({ data: null }),
+}));
+const client = new QueryClient();
+// The page has read this connection before a form opens.
+client.setQueryData(["seo-connection", undefined, undefined, "ga4"], {
+  provider: "ga4",
+  name: "Google Analytics",
+  status: "not_connected",
+  source: "none",
+});
 const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <NextIntlClientProvider messages={messages} timeZone="UTC" locale="en">
-    {children}
-  </NextIntlClientProvider>
+  <QueryClientProvider client={client}>
+    <NextIntlClientProvider messages={messages} timeZone="UTC" locale="en">
+      {children}
+    </NextIntlClientProvider>
+  </QueryClientProvider>
 );
 
-it("shares only selected page IDs and their saved revision after the reader sees the role and action", async () => {
-  const user = userEvent.setup();
+it("includes only reviewed page IDs and rejects stale revisions and pages outside the scope", () => {
   const saved = model(fixture);
   const { container, rerender } = render(
     <form>
-      <SeoBriefSummary model={saved} edit={() => {}} />
+      <SeoBriefDetails model={saved} />
     </form>,
     { wrapper },
   );
@@ -86,16 +99,13 @@ it("shares only selected page IDs and their saved revision after the reader sees
   expect(screen.queryByText(fixture.constraints!)).toBeNull();
   expect(
     screen.getByText(
-      /public SEO task will show its URL, role and desired action/,
+      /Only the URL, role and goals go to the SEO agent and task viewers/,
     ),
   ).toBeVisible();
-  expect(
-    screen.getByRole("checkbox", { name: /Guide · Read/ }),
-  ).not.toBeChecked();
-  expect(
-    selectedBriefPages(new FormData(form), fixture, [page.id]),
-  ).toBeUndefined();
-  await user.click(screen.getByRole("checkbox"));
+  expect(screen.getByText("Guide · Read")).toBeVisible();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByText(page.url.replace("https://", ""))).toBeVisible();
+  const original = new FormData(form);
   expect(selectedBriefPages(new FormData(form), fixture, [page.id])).toEqual({
     revision: 3,
     pageIds: [page.id],
@@ -104,10 +114,14 @@ it("shares only selected page IDs and their saved revision after the reader sees
   const changed = { ...fixture, revision: 4 };
   rerender(
     <form>
-      <SeoBriefSummary model={model(changed)} edit={() => {}} />
+      <SeoBriefDetails model={model(changed)} />
     </form>,
   );
-  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  expect(() => selectedBriefPages(original, changed, [page.id])).toThrow();
+  expect(selectedBriefPages(new FormData(form), changed, [page.id])).toEqual({
+    revision: 4,
+    pageIds: [page.id],
+  });
 });
 
 it("keeps other pages, the private visibility decision and the original revision when the reader edits the site goal", async () => {
@@ -178,7 +192,7 @@ it("sends only the selected goal reference when the reader starts a full audit",
   expect(
     screen.queryByText("Purchases and signups from organic search"),
   ).toBeNull();
-  await user.click(screen.getByRole("checkbox", { name: /Guide · Read/ }));
+  expect(screen.getByText("Guide · Read")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Run full audit" }));
   expect(execute).toHaveBeenCalledOnce();
   const command = execute.mock.calls[0][0];
@@ -201,7 +215,7 @@ it("sends only the selected goal reference when the reader starts a full audit",
   }
 });
 
-it("explains why a rankings check cannot save a draft, and sends the goal alone when the reader keeps the full audit private", async () => {
+it("shows why rankings cannot save a draft and includes the changed goal in full audits", async () => {
   const user = userEvent.setup();
   const execute = vi.fn().mockResolvedValue(true);
   const review = (analysisKind: "audit_full" | "rankings") => ({
@@ -213,7 +227,6 @@ it("explains why a rankings check cannot save a draft, and sends the goal alone 
       revision: fixture.revision,
       action: "buy" as const,
       changed: true,
-      share: true,
     },
     execute,
     operationKey: () => "7aef7be8-3fcb-488f-84d8-35283331c737",
@@ -227,11 +240,7 @@ it("explains why a rankings check cannot save a draft, and sends the goal alone 
   rankings.unmount();
   render(<SeoAnalysisDialog model={review("audit_full")} />, { wrapper });
   expect(screen.queryByText(hint)).toBeNull();
-  // The review of the full audit shares the goal only while the reader leaves its box ticked.
-  const checkbox = screen.getByRole("checkbox", { name: /Guide · Buy/ });
-  expect(checkbox).toBeChecked();
-  await user.click(checkbox);
-  expect(checkbox).not.toBeChecked();
+  expect(screen.getByText("Guide · Buy")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Run full audit" }));
   expect(execute).toHaveBeenCalledOnce();
   const body = execute.mock.calls[0][0].body;
@@ -240,10 +249,13 @@ it("explains why a rankings check cannot save a draft, and sends the goal alone 
     expectedRevision: fixture.revision,
     action: "buy",
   });
-  expect(body).not.toHaveProperty("sharedBrief");
+  expect(body.sharedBrief).toEqual({
+    revision: fixture.revision,
+    pageIds: [page.id],
+  });
 });
 
-it("shows the ranked sales or support page on Actions and its advice in the matching action", async () => {
+it("ranks the brief's pages on the Pages sub tab of Advanced, and shows the advice for the page of an action in its detail", async () => {
   const user = userEvent.setup();
   const price = {
     ...page,
@@ -301,12 +313,25 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
         ],
       }),
       data: workspace,
-      filters: { ...model(fixture).filters, pageId: null },
+      filters: {
+        ...model(fixture).filters,
+        pageId: null,
+        tab: "health" as const,
+      },
     };
   }
-  const { rerender } = render(
-    <SeoActions model={withGoal("sales", [sales, help])} openPage={vi.fn()} />,
-    { wrapper },
+  // The ranked list lives on Advanced > Pages: a page with a priority and no open action shows it only there.
+  const onPages = ({ children }: { children: React.ReactNode }) => (
+    <NuqsTestingAdapter searchParams="?advancedView=pages">
+      {wrapper({ children })}
+    </NuqsTestingAdapter>
+  );
+  const { rerender, unmount } = render(
+    <SeoSiteHealthTab
+      model={withGoal("sales", [sales, help])}
+      openPage={vi.fn()}
+    />,
+    { wrapper: onPages },
   );
   const recommendation = () =>
     within(screen.getByRole("region", { name: "Priority from your brief" }));
@@ -315,17 +340,29 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
   ).toHaveAttribute("href", price.url);
   expect(recommendation().getByText(sales.nextStep)).toBeVisible();
   rerender(
-    <SeoActions
+    <SeoSiteHealthTab
       model={withGoal("support", [help, sales])}
       openPage={vi.fn()}
     />,
   );
-  expect(recommendation().getByRole("link", { name: "Help" })).toHaveAttribute(
-    "href",
-    support.url,
+  expect(recommendation().getAllByRole("listitem")[0]).toHaveTextContent(
+    help.nextStep,
   );
   expect(recommendation().getByText(help.why[0])).toBeVisible();
-  expect(recommendation().queryByText(fixture.audience!)).toBeNull();
+  unmount();
+  // The sales page ranks first; the action on the help page still shows the help page's advice.
+  render(
+    <SeoActions
+      model={{
+        ...withGoal("sales", [sales, help]),
+        filters: {
+          ...withGoal("sales", [sales, help]).filters,
+          actions: "fixes" as const,
+        },
+      }}
+    />,
+    { wrapper },
+  );
   await user.click(screen.getByRole("button", { name: action.title }));
   const detail = within(
     await screen.findByRole("dialog", { name: action.title }),
@@ -333,6 +370,7 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
   expect(
     detail.getByRole("region", { name: "Priority from your brief" }),
   ).toHaveTextContent(help.nextStep);
+  expect(detail.queryByText(sales.nextStep)).toBeNull();
   const priority = within(
     detail.getByRole("region", { name: "Priority from your brief" }),
   );
@@ -418,14 +456,18 @@ type BriefRead = { data?: SeoAuditBrief; error?: boolean; retrying?: boolean };
 const showBriefLine = (brief: BriefRead) => {
   const reload = vi.fn();
   const edit = vi.fn();
-  const component = (read: BriefRead) => (
-    <SeoBriefSummary
-      model={
-        { data, brief: { ...read, reload } } as unknown as SeoWorkspaceModel
-      }
-      edit={edit}
-    />
-  );
+  const component = (read: BriefRead) => {
+    const lineModel = {
+      data,
+      brief: { ...read, reload },
+    } as unknown as SeoWorkspaceModel;
+    return (
+      <>
+        <SeoBriefControl model={lineModel} edit={edit} />
+        <SeoBriefDetails model={lineModel} />
+      </>
+    );
+  };
   const { rerender } = render(component(brief), { wrapper });
   return {
     reload,
@@ -476,7 +518,6 @@ it("offers Add brief only once a read says there is none", async () => {
     },
     error: false,
   });
-  expect(screen.getByText(messages.App.Seo.brief.empty)).toBeVisible();
   expect(screen.queryByRole("status")).toBeNull();
   await userEvent.click(
     screen.getByRole("button", { name: messages.App.Seo.brief.add }),
@@ -525,4 +566,49 @@ it("renders compact brief control and details across loading, retry, saved, and 
   rerender(renderCompact({ data: fixture, error: false }, false));
   expect(screen.queryByRole("button", { name: "Brief: Sales" })).toBeNull();
   expect(screen.getByText("Brief: Sales")).toBeVisible();
+});
+
+it("offers an inline retry button beside the brief read error for read-only viewers", async () => {
+  const reload = vi.fn();
+  const readOnlyModel = (read: BriefRead) =>
+    ({
+      data: {
+        ...data,
+        availableActions: { ...data.availableActions, canEdit: false },
+      },
+      brief: { ...read, reload },
+    }) as unknown as SeoWorkspaceModel;
+  const { rerender } = render(
+    <>
+      <SeoBriefControl
+        model={readOnlyModel({ data: undefined, error: true })}
+        edit={vi.fn()}
+      />
+      <SeoBriefDetails
+        model={readOnlyModel({ data: undefined, error: true })}
+      />
+    </>,
+    { wrapper },
+  );
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent(messages.App.Seo.brief.readFailed);
+  expect(alert.className).toContain("text-destructive");
+  await userEvent.click(
+    screen.getByRole("button", { name: messages.App.Seo.brief.retry }),
+  );
+  expect(reload).toHaveBeenCalledTimes(1);
+  rerender(
+    <>
+      <SeoBriefControl
+        model={readOnlyModel({ retrying: true })}
+        edit={vi.fn()}
+      />
+      <SeoBriefDetails model={readOnlyModel({ retrying: true })} />
+    </>,
+  );
+  const retry = screen.getByRole("button", {
+    name: messages.App.Seo.brief.retry,
+  });
+  expect(retry).toHaveFocus();
+  expect(retry).toHaveAttribute("aria-busy", "true");
 });

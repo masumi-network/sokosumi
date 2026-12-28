@@ -17,7 +17,7 @@ export default async function AccountNotificationsPage() {
   const session = await getSessionOrRedirect();
 
   return (
-    <div className={cn(HOLDER_CLASS, "w-full p-3")}>
+    <div className={cn(HOLDER_CLASS, "w-full")}>
       <NotificationPreferences
         marketingOptIn={session.user.marketingOptIn ?? false}
         pushDevices={<PushDevices userId={session.user.id} />}

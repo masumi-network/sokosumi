@@ -95,11 +95,12 @@ export class SokoBotTurnsSyncService {
       interrupted: 0,
     };
     if (!getEnv().SOKO_BOT_ENABLED) return result;
-    if (!input.shouldContinue()) return result;
 
     const scope = input.sokoBotIds
       ? { sokoBotId: { in: [...input.sokoBotIds] } }
       : {};
+    result.expired += await this.endPreCutoverGuestTurns(scope, input);
+    if (input.abortSignal.aborted || !input.shouldContinue()) return result;
     const networks = await eligibleTurnNetworks();
     const now = await databaseNow();
     result.expired += await this.expireTurns(
@@ -202,7 +203,79 @@ export class SokoBotTurnsSyncService {
     } finally {
       await recoveredDrain;
     }
+    // Switched off, Preprod's active turns are outside `networks` and would
+    // stay active for good: each ends as a reset one does (#8659).
+    if (!isPreprodOn() && input.shouldContinue())
+      result.expired += await this.endSwitchedOffPreprodTurns(scope);
     return result;
+  }
+
+  /**
+   * A guest turn started before guest turns ran in Core may still run in a
+   * VM that never calls back: it is stopped and ended here (item 735).
+   * shortcut: remove this scan once all pre-cutover turns and VM cleanups have ended.
+   */
+  private async endPreCutoverGuestTurns(
+    scope: Prisma.SokoBotTurnWhereInput,
+    input: SokoBotTurnsSyncInput,
+  ): Promise<number> {
+    let after: string | undefined;
+    let ended = 0;
+    while (!input.abortSignal.aborted && input.shouldContinue()) {
+      const turns: { id: string }[] = await prisma.sokoBotTurn.findMany({
+        where: {
+          ...scope,
+          ...(after ? { id: { gt: after } } : {}),
+          sokoBot: { userId: { not: null } },
+          OR: [
+            { status: { in: [...ACTIVE_TURN_STATUSES] } },
+            {
+              status: "CANCELLED",
+              errorKind: "guest_turn_cutover",
+              errorDetail: null,
+            },
+          ],
+        },
+        select: { id: true },
+        orderBy: { id: "asc" },
+        take: BATCH_SIZE,
+      });
+      const outcomes = await Promise.allSettled(
+        turns.map(({ id }) => sokoBotControlPlane.endPreCutoverGuestTurn(id)),
+      );
+      for (const [index, outcome] of outcomes.entries()) {
+        if (outcome.status === "rejected")
+          logInterrupted(turns[index]?.id, outcome.reason, {
+            message: "Guest sandbox cleanup will retry",
+            why: "The provider or database did not confirm cleanup",
+          });
+        else if (outcome.value) ended++;
+      }
+      if (turns.length < BATCH_SIZE) return ended;
+      after = turns[turns.length - 1].id;
+    }
+    return ended;
+  }
+
+  private async endSwitchedOffPreprodTurns(
+    scope: Prisma.SokoBotTurnWhereInput,
+  ): Promise<number> {
+    const turns = await prisma.sokoBotTurn.findMany({
+      where: {
+        ...scope,
+        network: "preprod",
+        status: { in: [...ACTIVE_TURN_STATUSES] },
+      },
+      select: { id: true },
+      orderBy: { id: "asc" },
+      take: BATCH_SIZE,
+    });
+    const outcomes = await Promise.allSettled(
+      turns.map(({ id }) => sokoBotControlPlane.endSwitchedOffPreprodTurn(id)),
+    );
+    return outcomes.filter(
+      (outcome) => outcome.status === "fulfilled" && outcome.value,
+    ).length;
   }
 
   private async claimStaleTurns(

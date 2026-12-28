@@ -8,7 +8,7 @@ import { doesPurchaseMatchJobTerms } from "@/helpers/purchase";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import { createCoreLogger, emitCoreError, emitCoreWarning } from "@/lib/evlog";
 import { captureExternalServiceError } from "@/lib/external-service-errors";
-import { networkKey } from "@/lib/network";
+import { networkCursorKey } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { jobSyncInclude } from "@/services/job-sync-state.service";
 import {
@@ -373,7 +373,7 @@ async function readCursor(
   stableThrough: Date,
 ): Promise<PurchaseDiffCursorStart> {
   const { sharedDb, network } = options.scope;
-  const key = networkKey(network, PURCHASE_DIFF_SYNC_METADATA_KEY);
+  const key = networkCursorKey(network, PURCHASE_DIFF_SYNC_METADATA_KEY);
   if (options.resetCursor) {
     const replayStart = new Date(0);
     await options.lease.writeShared((db) =>
@@ -475,7 +475,7 @@ async function persistCursor(
   stableThrough: Date,
 ): Promise<void> {
   const encodedCursor = encodePersistedCursor(cursor, stableThrough);
-  const key = networkKey(scope.network, PURCHASE_DIFF_SYNC_METADATA_KEY);
+  const key = networkCursorKey(scope.network, PURCHASE_DIFF_SYNC_METADATA_KEY);
   await lease.writeShared((db) =>
     db.syncMetadata.upsert({
       where: { key },
@@ -506,7 +506,7 @@ async function markCursorDrained(
   await lease.writeShared((db) =>
     db.syncMetadata.updateMany({
       where: {
-        key: networkKey(scope.network, PURCHASE_DIFF_SYNC_METADATA_KEY),
+        key: networkCursorKey(scope.network, PURCHASE_DIFF_SYNC_METADATA_KEY),
       },
       data: { cursorId: null, lastSyncedAt: stableThrough },
     }),

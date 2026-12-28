@@ -9,23 +9,14 @@ import { SeoFoldSummary, SeoPageLink } from "./seo-shared";
 
 type Report = NonNullable<ProjectSeoWorkspace["auditSearchConsole"]>[number];
 
-export function SeoPropertyPageDiscovery({
-  report,
-  actionsOnly = false,
-}: {
-  report: Report;
-  actionsOnly?: boolean;
-}) {
+export function SeoPropertyPageDiscovery({ report }: { report: Report }) {
   const t = useSeoResultTranslations("App.Seo.pageDiscovery");
   const discovery = report.pageDiscovery;
   if (!discovery) return null;
-  const pages = actionsOnly
-    ? discovery.pages.filter((page) => page.suggestion)
-    : discovery.pages;
-  if (actionsOnly && !pages.length) return null;
+  const { pages } = discovery;
   return (
     <section lang="en" className="min-w-0 space-y-2">
-      <h4 className="font-semibold">{t(actionsOnly ? "reviews" : "title")}</h4>
+      <h4 className="font-semibold">{t("title")}</h4>
       {discovery.comparisonIncomplete && (
         <p className="text-sm text-muted-foreground">{t("partial")}</p>
       )}
@@ -76,14 +67,15 @@ export function SeoPropertyPageFacts({
   const format = useSeoResultFormatter();
   if (!discovery) return null;
   const period = (value: { from: Date | string; to: Date | string }) =>
-    t("range", {
-      from: new Date(value.from).toISOString().slice(0, 10),
-      to: new Date(value.to).toISOString().slice(0, 10),
-    });
+    format.dateTimeRange(
+      new Date(`${new Date(value.from).toISOString().slice(0, 10)}T12:00:00Z`),
+      new Date(`${new Date(value.to).toISOString().slice(0, 10)}T12:00:00Z`),
+      { dateStyle: "medium", timeZone: "UTC" },
+    );
   return (
     <>
       {page.expectedEffect && <p className="mt-2">{page.expectedEffect}</p>}
-      <dl className="mt-3 space-y-2">
+      <dl className="mt-3 space-y-2 tabular-nums">
         {(
           [
             ["audit", report, page.totals],

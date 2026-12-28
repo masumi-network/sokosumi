@@ -4,7 +4,9 @@ import type { StudioProductIdentity } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useTrackActivity } from "@/app/components/activity/use-activity";
 import { useGenerationQueueMountLifecycle } from "@/hooks/effects/use-generation-queue-mount-lifecycle";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { startImageGeneration } from "@/lib/actions/image-studio/action";
 
 import type { StudioJob, StudioSettings } from "./types";
@@ -105,6 +107,7 @@ export function useGenerationQueue({
    */
   onAccepted: (accepted: { remaining: number }) => void;
 }): GenerationQueue {
+  const tracker = useLatestRef(useTrackActivity());
   const [queued, setQueued] = useState<QueuedGeneration[]>([]);
   const [waitingForSlot, setWaitingForSlot] = useState(false);
   const [failed, setFailed] = useState<FailedGeneration[]>([]);
@@ -170,6 +173,7 @@ export function useGenerationQueue({
    * away, and a queue could churn instead of draining.
    */
   const headId = queued[0]?.id ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies(retryTick): The retry timer offers the same queue head again after Core replies busy.
   useEffect(() => {
     if (pendingAcceptedRef.current) {
       pendingAcceptedRef.current = false;
@@ -179,6 +183,8 @@ export function useGenerationQueue({
     const next = queuedRef.current[0];
     if (!next || next.id !== headId) return;
 
+    // A session refresh must not restart this paid request or move it to a new workspace.
+    const trackActivity = tracker.current;
     sendingRef.current = true;
 
     void (async () => {
@@ -223,6 +229,12 @@ export function useGenerationQueue({
         // side effects (`onAccepted` and the retry timer) wait for the tree
         // to be active.
         if (result.ok) {
+          if (result.job?.id)
+            trackActivity({
+              kind: "studio",
+              projectId: next.projectId,
+              jobId: result.job.id,
+            });
           setWaitingForSlot(false);
           uncertainIdsRef.current.delete(next.id);
           updateQueued((current) =>
@@ -298,7 +310,7 @@ export function useGenerationQueue({
         sendingRef.current = false;
       }
     })();
-  }, [headId, retryTick, updateQueued]);
+  }, [headId, retryTick, updateQueued, tracker]);
 
   const enqueue = useCallback(
     (requests: QueuedGeneration[]) => {

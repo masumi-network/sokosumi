@@ -11,6 +11,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 import {
+  attachmentsNotedIn,
   buildRoomMentionPrompt,
   loadRoomContextMessages,
   roomMessagePromptText,
@@ -178,6 +179,25 @@ describe("loadRoomContextMessages", () => {
       },
     ]);
   });
+
+  it("leaves out empty bot replies, still thinking or failed, but keeps people's", async () => {
+    findMany.mockResolvedValue([]);
+
+    await loadRoomContextMessages({
+      roomId: "room-a",
+      messageId: "mention-a",
+      createdAt: new Date("2026-12-28T01:10:00.000Z"),
+      threadRootId: null,
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          NOT: { content: "", senderUserId: null },
+        }),
+      }),
+    );
+  });
 });
 
 describe("withAttachmentNote", () => {
@@ -189,6 +209,13 @@ describe("withAttachmentNote", () => {
     expect(withAttachmentNote(content, content)).toBe(
       `${content}\n\nAttached to this message (save one to Files with upload_file and its link as attachmentUrl):\n- 1-sign-in.png: ${url}`,
     );
+  });
+
+  it("reads the attachments back from the prompt around them", () => {
+    const content = `post this\n![a: b.png](${url})`;
+    const prompt = `CONTEXT\n- Ada: old\n\n${withAttachmentNote(content, content)}\n\nPage: Calendar`;
+    expect(attachmentsNotedIn(prompt)).toEqual([{ name: "a: b.png", url }]);
+    expect(attachmentsNotedIn(content)).toEqual([]);
   });
 
   it("leaves a message without attachments alone", () => {

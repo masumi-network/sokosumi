@@ -40,7 +40,9 @@ function FilterLinks({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="text-muted-foreground w-14 text-xs">{label}</span>
+      <span className="text-muted-foreground min-w-18 shrink-0 text-xs">
+        {label}
+      </span>
       <nav className="flex flex-wrap gap-1" aria-label={label}>
         {options.map((option) => (
           <Link
@@ -48,7 +50,7 @@ function FilterLinks({
             href={option.href}
             aria-current={option.current ? "page" : undefined}
             className={cn(
-              "rounded-md px-2.5 py-1 text-sm",
+              "focus-visible:ring-ring rounded-md px-2.5 py-1 text-sm focus-visible:ring-2 focus-visible:outline-none",
               option.current
                 ? "bg-muted text-foreground font-medium"
                 : "text-muted-foreground hover:text-foreground",
@@ -92,7 +94,7 @@ export async function SeoImpactTable({
     });
 
   const count = (value: number) => (
-    <span className="ml-1.5 tabular-nums">{value}</span>
+    <span className="ms-1.5 tabular-nums">{format.number(value)}</span>
   );
   // A Core deploy that lags Web sends no counts yet.
   const counts = verdicts.counts ?? [];
@@ -150,8 +152,8 @@ export async function SeoImpactTable({
 
       <p className="text-sm">
         {t("summary", {
-          shown: verdicts.rows.length,
-          total: verdicts.total,
+          shown: format.number(verdicts.rows.length),
+          total: format.number(verdicts.total),
         })}
       </p>
 
@@ -160,7 +162,14 @@ export async function SeoImpactTable({
           {filters.state || filters.source ? t("emptyFiltered") : t("empty")}
         </p>
       ) : (
-        <Table>
+        <Table
+          containerClassName="scroll-edge-x focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+          containerProps={{
+            role: "region",
+            "aria-label": t("title"),
+            tabIndex: 0,
+          }}
+        >
           <TableHeader>
             <TableRow>
               <TableHead>{t("customer")}</TableHead>

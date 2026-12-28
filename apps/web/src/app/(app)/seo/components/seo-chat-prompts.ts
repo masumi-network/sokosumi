@@ -1,5 +1,6 @@
 const SEO_AGENT_PROMPTS = [
   "first",
+  "quickWin",
   "unranked",
   "queries",
   "track",
@@ -9,6 +10,7 @@ const SEO_AGENT_PROMPTS = [
 /** Questions that follow on from a starter question. Each needs the data its starter needed. */
 const SEO_FOLLOW_UPS = {
   first: ["howToDo", "whyFirst"],
+  quickWin: ["howToDo", "whyFirst"],
   unranked: ["whichPage", "howLong"],
   queries: ["moreClicks"],
   track: ["whyKeywords"],
@@ -40,6 +42,8 @@ type SeoChatData = {
   competitors: boolean;
   /** False where no search statistics are synced: the question about keywords to track stands in. */
   searches: boolean;
+  /** True when a Strategy brief is already shown, so "What should I do first?" would duplicate the UI. */
+  hasPlan?: boolean;
 };
 
 /** The example questions the saved data can answer: no search statistics, no question about searches. */
@@ -47,12 +51,16 @@ export function seoAgentPrompts({
   competitors,
   searches,
   unranked,
+  hasPlan = false,
 }: SeoChatData): SeoStarter[] {
   return SEO_AGENT_PROMPTS.filter(
     (prompt) =>
       (competitors || prompt !== "competitors") &&
       prompt !== (searches ? "track" : "queries") &&
-      prompt !== (unranked ? "first" : "unranked"),
+      (hasPlan
+        ? prompt !== "first" && prompt !== (unranked ? "quickWin" : "unranked")
+        : prompt !== "quickWin" &&
+          prompt !== (unranked ? "first" : "unranked")),
   );
 }
 

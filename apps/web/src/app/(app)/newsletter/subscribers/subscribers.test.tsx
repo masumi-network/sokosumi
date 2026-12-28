@@ -16,6 +16,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getEnvPublicConfig } from "@/config/env.public";
 import de from "@/messages/de.json";
@@ -99,6 +100,7 @@ function renderSubscribers({
         hasMemory
       >
         <Subscribers
+          title="Newsletter"
           projectId="p1"
           newsletterName="Weekly"
           contactListId="list1"
@@ -170,38 +172,21 @@ afterEach(() => {
 });
 
 describe("newsletter subscribers", () => {
-  it.each(["en", "de", "es"] as const)(
-    "labels subscriber card metadata in %s",
-    (locale) => {
-      const copy = { en, de, es }[locale].App.Projects.Newsletter.Subscribers;
-      const email = `${"long-address".repeat(6)}@example.com`;
-      renderSubscribers({
-        locale,
-        data: { ...DATA, subscribers: [{ ...PERSON, email }] },
-      });
-      const card = within(
-        within(screen.getByRole("list", { name: copy.title })).getByRole(
-          "listitem",
-        ),
-      );
-      expect(card.getByRole("heading", { name: email })).toBeInTheDocument();
-      expect(card.getByText(copy.statuses.ACTIVE)).toBeInTheDocument();
-      expect(card.getByText(copy.columns.source).tagName).toBe("DT");
-      expect(card.getByText(copy.sources.MANUAL).tagName).toBe("DD");
-      expect(card.getByText(copy.columns.subscribedAt).tagName).toBe("DT");
-      expect(
-        card.getByText(copy.columns.subscribedAt).nextElementSibling,
-      ).toHaveTextContent("2026");
-    },
-  );
+  it("shows a long address in full on its title", () => {
+    const email = `${"long-address".repeat(6)}@example.com`;
+    renderSubscribers({
+      data: { ...DATA, subscribers: [{ ...PERSON, email }] },
+    });
+    expect(screen.getByText(email)).toHaveAttribute("title", email);
+  });
 
-  it("keeps a zero-result card and filter recovery when the audience exists", () => {
+  it("says nobody matches, and offers filter recovery, when the audience exists", () => {
     renderSubscribers({
       data: { ...DATA, subscribers: [] },
       searchParams: "?search=missing",
     });
-    const cards = within(screen.getByRole("list", { name: COPY.title }));
-    expect(cards.getByText("No matching subscribers")).toBeInTheDocument();
+    expect(screen.getByText("No matching subscribers")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: COPY.clearFilters }),
     ).toBeEnabled();
@@ -244,18 +229,38 @@ describe("newsletter subscribers", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
-  it("uses the shared table with translated columns, status, source and date", () => {
-    renderSubscribers();
-    const table = within(screen.getByRole("table"));
-    for (const label of Object.values(COPY.columns))
+  it.each(["en", "de", "es"] as const)(
+    "uses the shared table with columns, status, source and date in %s",
+    (locale) => {
+      const copy = { en, de, es }[locale].App.Projects.Newsletter.Subscribers;
+      renderSubscribers({ locale });
+      const table = within(screen.getByRole("table", { name: copy.title }));
+      for (const label of Object.values(copy.columns))
+        expect(
+          table.getByRole("columnheader", { name: label }),
+        ).toBeInTheDocument();
+      expect(table.getByText(PERSON.email)).toBeInTheDocument();
+      expect(table.getByText(copy.statuses.ACTIVE)).toBeInTheDocument();
       expect(
-        table.getByRole("columnheader", { name: label }),
+        table.getByRole("cell", { name: copy.sources.MANUAL }),
       ).toBeInTheDocument();
-    expect(table.getByText(PERSON.email)).toBeInTheDocument();
-    expect(table.getByText(COPY.statuses.ACTIVE)).toBeInTheDocument();
-    expect(table.getByText(COPY.sources.MANUAL)).toBeInTheDocument();
-    expect(table.getByText("Oct 1, 2026")).toBeInTheDocument();
-    expect(screen.getByText("12")).toBeInTheDocument();
+      expect(
+        table.getByRole("cell", { name: /^[^@]*2026[^@]*$/ }),
+      ).toBeInTheDocument();
+      // A narrow list says under the address what its columns leave out.
+      expect(
+        table.getByRole("cell", {
+          name: new RegExp(
+            `^${PERSON.email} ${PERSON.name} · .*2026.* · ${copy.sources.MANUAL}$`,
+          ),
+        }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("12")).toBeInTheDocument();
+    },
+  );
+
+  it("counts every match, not only the rows of this page", () => {
+    renderSubscribers();
     expect(screen.getByText("18 matching subscribers")).toBeInTheDocument();
   });
 
@@ -319,6 +324,64 @@ describe("newsletter subscribers", () => {
     expect(mocks.url).not.toHaveBeenCalled();
   });
 
+  it("cancels a pending debounced search on project change, external status change, and Activity hide", async () => {
+    vi.useFakeTimers();
+    const tree = (
+      projectId: string,
+      searchParams: string,
+      mode: "visible" | "hidden" = "visible",
+    ) => (
+      <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+        <NuqsTestingAdapter
+          searchParams={searchParams}
+          onUrlUpdate={mocks.url}
+          hasMemory
+        >
+          <Activity mode={mode}>
+            <Subscribers
+              title="Newsletter"
+              projectId={projectId}
+              newsletterName="Weekly"
+              contactListId="list1"
+              data={DATA}
+              pagination={PAGINATION}
+            />
+          </Activity>
+        </NuqsTestingAdapter>
+      </NextIntlClientProvider>
+    );
+    const advanceDebounce = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(
+          getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME + 50,
+        );
+      });
+
+    const { rerender } = render(tree("p1", "?status=ACTIVE"));
+    const searchbox = screen.getByRole("searchbox");
+    fireEvent.change(searchbox, { target: { value: "old project" } });
+    expect(searchbox).toHaveValue("old project");
+
+    rerender(tree("p2", "?status=ACTIVE"));
+    expect(searchbox).toHaveValue("");
+    await advanceDebounce();
+    expect(mocks.url).not.toHaveBeenCalled();
+
+    fireEvent.change(searchbox, { target: { value: "old status" } });
+    expect(searchbox).toHaveValue("old status");
+    rerender(tree("p2", "?status=PENDING"));
+    expect(searchbox).toHaveValue("");
+    await advanceDebounce();
+    expect(mocks.url).not.toHaveBeenCalled();
+
+    fireEvent.change(searchbox, { target: { value: "while visible" } });
+    rerender(tree("p2", "?status=PENDING", "hidden"));
+    await advanceDebounce();
+    rerender(tree("p2", "?status=PENDING", "visible"));
+    await advanceDebounce();
+    expect(mocks.url).not.toHaveBeenCalled();
+  });
+
   it("links the subscriber's current contact name and the newsletter's list to Contacts", () => {
     renderSubscribers({
       data: {
@@ -332,13 +395,13 @@ describe("newsletter subscribers", () => {
         ],
       },
     });
-    for (const surface of [
-      screen.getByRole("table"),
-      screen.getByRole("list", { name: COPY.title }),
-    ]) {
-      expect(
-        within(surface).getByRole("link", { name: "Ada Lovelace" }),
-      ).toHaveAttribute("href", "/contacts?contact=c1");
+    // Its column, and the second line of a narrow row.
+    const links = within(screen.getByRole("table")).getAllByRole("link", {
+      name: "Ada Lovelace",
+    });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", "/contacts?contact=c1");
     }
     expect(
       screen.getByRole("link", { name: COPY.openContactList }),
@@ -349,7 +412,7 @@ describe("newsletter subscribers", () => {
   it("keeps names without a contact as plain text", () => {
     renderSubscribers();
     expect(
-      within(screen.getByRole("list", { name: COPY.title })).getByText("Ada"),
+      within(screen.getByRole("table")).getByRole("cell", { name: "Ada" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ada" })).not.toBeInTheDocument();
   });
@@ -711,49 +774,41 @@ describe("newsletter subscribers", () => {
     );
   });
 
-  it.each(["list", "table"] as const)(
-    "unsubscribes an active subscriber from the %s",
-    async (surface) => {
-      const user = userEvent.setup();
-      renderSubscribers({
-        data: { ...DATA, subscribers: [PERSON] },
-      });
-      await user.click(
-        within(
-          screen.getByRole(
-            surface,
-            surface === "list" ? { name: COPY.title } : undefined,
-          ),
-        ).getByRole("button", { name: `Manage subscriber ${PERSON.email}` }),
-      );
-      await user.click(
-        screen.getByRole("menuitem", { name: COPY.unsubscribe }),
-      );
-      const dialog = within(screen.getByRole("alertdialog"));
-      expect(
-        dialog.getByText(
-          COPY.Unsubscribe.description.replace("{email}", PERSON.email),
-        ),
-      ).toBeInTheDocument();
-      expect(mocks.status).not.toHaveBeenCalled();
-      await user.click(dialog.getByRole("button", { name: COPY.unsubscribe }));
-      await waitFor(() =>
-        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
-      );
-      expect(mocks.status).toHaveBeenCalledWith({
-        projectId: "p1",
-        subscriberId: PERSON.id,
-        status: NewsletterSubscriberStatus.UNSUBSCRIBED,
-      });
-      expect(mocks.refresh).not.toHaveBeenCalled();
-    },
-  );
+  it("unsubscribes an active subscriber from its row", async () => {
+    const user = userEvent.setup();
+    renderSubscribers({
+      data: { ...DATA, subscribers: [PERSON] },
+    });
+    await user.click(
+      within(screen.getByRole("table")).getByRole("button", {
+        name: `Manage subscriber ${PERSON.email}`,
+      }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: COPY.unsubscribe }));
+    const dialog = within(screen.getByRole("alertdialog"));
+    expect(
+      dialog.getByText(
+        COPY.Unsubscribe.description.replace("{email}", PERSON.email),
+      ),
+    ).toBeInTheDocument();
+    expect(mocks.status).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole("button", { name: COPY.unsubscribe }));
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+    );
+    expect(mocks.status).toHaveBeenCalledWith({
+      projectId: "p1",
+      subscriberId: PERSON.id,
+      status: NewsletterSubscriberStatus.UNSUBSCRIBED,
+    });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
 
   it("leaves the subscriber untouched when unsubscribe is cancelled", async () => {
     const user = userEvent.setup();
     renderSubscribers();
     await user.click(
-      within(screen.getByRole("list", { name: COPY.title })).getByRole(
+      within(screen.getByRole("table", { name: COPY.title })).getByRole(
         "button",
         { name: `Manage subscriber ${PERSON.email}` },
       ),
@@ -777,7 +832,7 @@ describe("newsletter subscribers", () => {
     const user = userEvent.setup();
     renderSubscribers();
     await user.click(
-      within(screen.getByRole("list", { name: COPY.title })).getByRole(
+      within(screen.getByRole("table", { name: COPY.title })).getByRole(
         "button",
         { name: `Manage subscriber ${PERSON.email}` },
       ),
@@ -807,7 +862,7 @@ describe("newsletter subscribers", () => {
       },
     });
     await user.click(
-      within(screen.getByRole("list", { name: COPY.title })).getByRole(
+      within(screen.getByRole("table", { name: COPY.title })).getByRole(
         "button",
         { name: `Manage subscriber ${PERSON.email}` },
       ),
@@ -842,7 +897,7 @@ describe("newsletter subscribers", () => {
     const user = userEvent.setup();
     renderSubscribers();
     await user.click(
-      within(screen.getByRole("list", { name: COPY.title })).getByRole(
+      within(screen.getByRole("table", { name: COPY.title })).getByRole(
         "button",
         { name: `Manage subscriber ${PERSON.email}` },
       ),
@@ -862,7 +917,7 @@ describe("newsletter subscribers", () => {
     const user = userEvent.setup();
     renderSubscribers();
     await user.click(
-      within(screen.getByRole("list", { name: COPY.title })).getByRole(
+      within(screen.getByRole("table", { name: COPY.title })).getByRole(
         "button",
         { name: `Manage subscriber ${PERSON.email}` },
       ),
@@ -888,7 +943,7 @@ describe("newsletter subscribers", () => {
     const user = userEvent.setup();
     renderSubscribers();
     await user.click(
-      within(screen.getByRole("list", { name: COPY.title })).getByRole(
+      within(screen.getByRole("table", { name: COPY.title })).getByRole(
         "button",
         { name: `Manage subscriber ${PERSON.email}` },
       ),
@@ -940,7 +995,9 @@ describe("newsletter subscribers", () => {
           table.getAllByText(copy.statuses[status]).length,
         ).toBeGreaterThan(0);
       for (const source of sources)
-        expect(table.getByText(copy.sources[source])).toBeInTheDocument();
+        expect(
+          table.getByRole("cell", { name: copy.sources[source] }),
+        ).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: copy.add }),
       ).toBeInTheDocument();

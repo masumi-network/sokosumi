@@ -15,6 +15,7 @@ import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.clie
 import { projectService } from "@/lib/services/project.service";
 import { isWorkspaceReady, WORKSPACE_GATE_PATH } from "@/lib/workspace-gate";
 
+import { HomeContinue } from "./components/home-continue.client";
 import { countOverdue, loadMyDay, MyDay } from "./components/my-day";
 import { SokoBotHome, SokoBotHomeFeed } from "./components/soko-bot-home";
 import {
@@ -235,6 +236,13 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
                         now,
                       )}
                       schedules={toNewSchedules(sokoBot.schedules ?? [], now)}
+                      continueList={
+                        <HomeContinue
+                          userId={userId}
+                          organizationId={activeOrganizationId}
+                          now={now}
+                        />
+                      }
                       needsYou={needsYouPanel(
                         [welcomeLead, failedLead].filter(
                           (lead) => lead !== undefined,

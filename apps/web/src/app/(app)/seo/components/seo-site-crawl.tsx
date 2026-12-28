@@ -1,14 +1,14 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { Check } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoCopyButton } from "./seo-action-copy";
+import { SeoDate } from "./seo-date";
 import { seoPageKey } from "./seo-serp-features-model";
 import {
   SEO_ROW_LIST_CLASS,
   SEO_SEVERITY_MARK_CLASS,
-  SeoDate,
   SeoFoldSummary,
   SeoMetaLine,
   SeoSection,
@@ -59,7 +59,7 @@ export function SeoSiteCrawl({
   /** The section's own action, beside its date. */
   action?: ReactNode;
 }) {
-  const t = useSeoResultTranslations("App.Seo.siteCrawl");
+  const t = useTranslations("App.Seo.siteCrawl");
   const full = workspace.observations.find((row) => row.kind === "audit_full");
   const view = seoSiteCrawlView(full?.siteCrawl);
   if (!full || !view) return null;
@@ -73,7 +73,7 @@ export function SeoSiteCrawl({
     return (
       <button
         type="button"
-        className="focus-visible:ring-ring cursor-pointer rounded-sm text-start underline decoration-muted-foreground underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2"
+        className="focus-visible:ring-ring max-w-full cursor-pointer wrap-anywhere rounded-sm text-start underline decoration-muted-foreground underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2"
         onClick={() => openPage(id)}
       >
         {text}
@@ -95,12 +95,11 @@ export function SeoSiteCrawl({
     tip !== undefined && tip === workspace.availableActions.continueCrawlFrom;
   return (
     <SeoSection
-      lang="en"
       title={t("title")}
       actions={
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-muted-foreground">
-            <SeoDate report day value={full.observedAt} />
+            <SeoDate day value={full.observedAt} />
           </span>
           {offered && action}
         </div>
@@ -122,7 +121,7 @@ export function SeoSiteCrawl({
             <SeoFoldSummary className="min-h-11 gap-3 px-2 py-2.5 text-sm">
               <span className="font-medium">{t("next.heading")}</span>
               <span className="text-xs text-muted-foreground">
-                <SeoDate report day value={row.observedAt} />
+                <SeoDate day value={row.observedAt} />
               </span>
             </SeoFoldSummary>
             <div className="content-rise space-y-2">
@@ -273,7 +272,7 @@ function UndecidedRow({
   /** A fold around the row already says "not determined". */
   stated?: boolean;
 }) {
-  const t = useSeoResultTranslations("App.Seo.siteCrawl");
+  const t = useTranslations("App.Seo.siteCrawl");
   return (
     <li className="flex items-start gap-3 px-4 py-2.5 text-sm">
       <UndecidedMark className="mt-0.5" />
@@ -306,7 +305,7 @@ function FoundRow({
   pageText: PageText;
   t: T;
 }) {
-  const seo = useSeoResultTranslations("App.Seo");
+  const seo = useTranslations("App.Seo");
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? row.items : row.items.slice(0, FIRST_ITEMS);
   const name = (url: string) => seoPageName(url, site, "/");
@@ -315,21 +314,24 @@ function FoundRow({
     <li>
       <details>
         <SeoFoldSummary className="min-h-11 gap-3 px-4 py-2.5 text-sm">
-          <span aria-hidden className={MARK_BOX}>
-            <span
-              className={cn(
-                "pop-in stagger-delay size-2 rounded-full",
-                SEO_SEVERITY_MARK_CLASS[row.severity],
-              )}
-            />
+          <span className="inline-flex shrink-0 items-center gap-3">
+            <span aria-hidden className={MARK_BOX}>
+              <span
+                className={cn(
+                  "pop-in stagger-delay size-2 rounded-full",
+                  SEO_SEVERITY_MARK_CLASS[row.severity],
+                )}
+              />
+            </span>
+            <span className="w-8 shrink-0 font-semibold tabular-nums">
+              {row.total}
+            </span>
           </span>
-          {/* The dot's colour says the impact: a screen reader hears it in words. */}
-          <span className="sr-only">{seo(`severity.${row.severity}`)}, </span>
-          <span className="w-8 shrink-0 font-semibold tabular-nums">
-            {row.total}
-          </span>
-          <span className="min-w-0 flex-1 sm:flex-none sm:shrink-0">
+          <span className="min-w-0 flex-1 wrap-anywhere sm:flex sm:flex-initial sm:items-center sm:gap-3">
             {t(`checks.${row.check}`)}
+            <span className="block text-xs text-muted-foreground">
+              {seo(`severity.${row.severity}`)}
+            </span>
           </span>
           {/* A glance at the first entry while the fold is shut; once open, the list says it. */}
           <span
@@ -343,7 +345,8 @@ function FoundRow({
           </span>
         </SeoFoldSummary>
         {/* On a phone the list starts under the count, not the label: the URLs need the width. */}
-        <div className="content-rise space-y-2 ps-11 pe-4 pb-3 text-sm sm:ps-22">
+        <div className="content-rise space-y-2 wrap-anywhere ps-11 pe-4 pb-3 text-sm sm:ps-22">
+          <p className="max-w-prose">{t(`explain.${row.check}`)}</p>
           {/* A list of bare addresses reads as one block; entries with facts need room between them. */}
           <ul
             className={cn(
@@ -403,6 +406,7 @@ function FoundRow({
           <SeoCopyButton
             text={seoCrawlInstructions(row, stop, t)}
             label={t("copy.button")}
+            ariaLabel={`${t("copy.button")}: ${t(`checks.${row.check}`)}`}
           />
         </div>
       </details>

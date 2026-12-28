@@ -5,12 +5,12 @@ import {
   CLI_COMMAND_CATALOG,
   type CliCommandCatalogEntry,
 } from "../../src/cli/commands/catalog.js";
+import { HELP_GROUPS } from "../../src/cli/help.js";
+import { type CliDependencies, runCli } from "../../src/cli/index.js";
 import {
   GLOBAL_BOOLEAN_FLAG_BY_TOKEN,
   GLOBAL_VALUE_OPTIONS,
-  HELP_GROUPS,
-} from "../../src/cli/help.js";
-import { type CliDependencies, runCli } from "../../src/cli/index.js";
+} from "../../src/cli/option-names.js";
 
 const noCore = {
   get: async () => {
@@ -90,7 +90,7 @@ test("help, --help and -h print one short overview of the groups", async () => {
   assert.equal(await run(["-h"]), overview);
 
   const lines = overview.trimEnd().split("\n");
-  assert.ok(lines.length <= 52, `overview has ${lines.length} lines`);
+  assert.ok(lines.length <= 53, `overview has ${lines.length} lines`);
   for (const line of lines) assert.ok(line.length <= 100, line);
   assert.match(overview, /sokosumi auth login/);
   assert.match(overview, /sokosumi skills install/);
@@ -126,6 +126,13 @@ test("help GROUP and GROUP --help list that group's commands and notes", async (
   assert.doesNotMatch(tasks, /sokosumi chats /);
   assert.match(tasks, /--organization-slug WORKSPACE_SLUG/);
   assert.match(tasks, /sokosumi help tasks COMMAND/);
+  assert.match(tasks, /--label NAME \(repeatable\)/);
+  assert.match(tasks, /--remove-label NAME/);
+  assert.match(
+    tasks,
+    /tasks wait --task TASK_ID returns on that Task's next event/,
+  );
+  assert.match(tasks, /exits 8 and prints --cursor CURSOR/);
 
   const skills = await run(["skills", "--help"]);
   assert.match(skills, /^  sokosumi skills install /m);
@@ -232,6 +239,26 @@ test("--all only goes with help", async () => {
   assert.match(message, /--all only works with sokosumi help/);
 });
 
+test("--agent goes with coworkers setup, nowhere else", async () => {
+  // Past the flag check the run fails for another reason (no login), never the misplaced-flag error.
+  const past = await fail(["coworkers", "setup", "--agent", "claude-code"]);
+  assert.doesNotMatch(past.message, /only works with/);
+  const other = await fail([
+    "coworkers",
+    "setup",
+    "--agent",
+    "codex",
+    "--skill",
+    "x",
+  ]);
+  assert.match(
+    other.message,
+    /--skill only works with sokosumi skills install/,
+  );
+  const { message } = await fail(["tasks", "list", "--agent", "claude-code"]);
+  assert.match(message, /--agent only works with sokosumi skills install/);
+});
+
 test("bare sokosumi prints the overview without a terminal, the TUI with one", async () => {
   assert.equal(await run([], { interactive: false }), await run(["help"]));
   let launched = false;
@@ -295,4 +322,34 @@ test("sokosumi status prints the status without a terminal, for agents", async (
 test("sokosumi status takes no arguments", async () => {
   const { message } = await fail(["status", "now"]);
   assert.match(message, /Unexpected argument: now/);
+});
+
+test("the label flags show in each command's help and in help --json", async () => {
+  assert.equal(
+    await run(["tasks", "update", "--help"]),
+    "Usage: sokosumi tasks update TASK_ID [--organization-slug WORKSPACE_SLUG] [--label NAME]... [--remove-label NAME]...\nRun sokosumi help tasks for the options it takes.\n",
+  );
+  assert.match(
+    await run(["tasks", "create", "--help"]),
+    /^Usage: sokosumi tasks create .*\[--label NAME\]\.\.\.\n/,
+  );
+  assert.match(
+    await run(["tasks", "list", "--help"]),
+    /^Usage: sokosumi tasks list \[--label NAME\] /,
+  );
+  const usage = new Map(
+    (
+      JSON.parse(await run(["help", "--json"])) as {
+        groups: { commands: { command: string; usage: string }[] }[];
+      }
+    ).groups.flatMap((group) =>
+      group.commands.map((row) => [row.command, row.usage] as const),
+    ),
+  );
+  assert.match(usage.get("tasks list") ?? "", /--label NAME/);
+  assert.match(usage.get("tasks create") ?? "", /--label NAME/);
+  assert.match(
+    usage.get("tasks update") ?? "",
+    /--label NAME\]\.\.\. \[--remove-label NAME\]/,
+  );
 });

@@ -15,11 +15,20 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
  */
 export function useSeoAnalyticsLine(
   model: SeoWorkspaceModel,
-  /** The tab has an Analytics step: without one, nothing is read. */
+  /** Only the owner who can sync statistics sees connection prompts. */
   enabled: boolean,
 ) {
-  const status = useSeoConnectionStatus("ga4", enabled).status.data?.status;
+  const ga = useSeoConnectionStatus("ga4", enabled).status;
+  const search = useSeoConnectionStatus("search_console", enabled).status;
+  const status = ga.isSuccess ? ga.data.status : undefined;
+  const searchStatus = search.isSuccess ? search.data.status : undefined;
   const connected = status === "connected";
+  const searchDisconnected =
+    searchStatus !== undefined &&
+    searchStatus !== "unavailable" &&
+    searchStatus !== "connected";
+  const analyticsDisconnected =
+    status !== undefined && status !== "unavailable" && status !== "connected";
   const { properties, propertyId } = useSeoStatisticsProperties(
     model.data,
     "ga4",
@@ -33,13 +42,29 @@ export function useSeoAnalyticsLine(
     properties: listed?.length ?? null,
     picked: Boolean(propertyId),
   });
+  const missingProviders: "both" | "analytics" | "search_console" | null =
+    analyticsDisconnected && searchDisconnected
+      ? "both"
+      : analyticsDisconnected
+        ? "analytics"
+        : searchDisconnected
+          ? "search_console"
+          : null;
+  const hidden =
+    // Wait for both initial reads so the direct OAuth trigger isn't replaced mid-approval.
+    ga.isPending ||
+    search.isPending ||
+    (missingProviders === null && seoAnalyticsHidden(analytics, connected));
   return {
-    analytics,
+    analytics: missingProviders ? ("missing" as const) : analytics,
+    missingProviders,
     count: listed?.length ?? 0,
     // The one property of an account is read even when its name is not the site's: the line names it.
     property: listed?.find((item) => item.id === propertyId)?.name ?? "",
-    action: seoAnalyticsAction(analytics, connected, listed?.length ?? 0),
-    hidden: seoAnalyticsHidden(analytics, connected),
+    action: missingProviders
+      ? ("connect" as const)
+      : seoAnalyticsAction(analytics, connected, listed?.length ?? 0),
+    hidden,
   };
 }
 

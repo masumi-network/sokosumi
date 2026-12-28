@@ -1,7 +1,7 @@
 "use client";
 
 import type { Virtualizer } from "@tanstack/react-virtual";
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useEffectEvent } from "react";
 
 /**
  * A rich-text editor. The one below the transcript is blurred when the
@@ -35,6 +35,12 @@ export function useTranscriptViewportScrollActivity({
   followResize,
   onScrollIdle,
 }: TranscriptViewportScrollActivityParams): void {
+  const recordScrollDistance = useEffectEvent(recordDistance);
+  const handleResize = useEffectEvent((element: HTMLElement) => {
+    if (!followResize(element)) recordDistance(element);
+  });
+  const handleScrollIdle = useEffectEvent(onScrollIdle);
+
   useEffect(() => {
     if (!scroller) {
       return;
@@ -51,12 +57,12 @@ export function useTranscriptViewportScrollActivity({
           return;
         }
         scrollingRef.current = false;
-        onScrollIdle();
+        handleScrollIdle();
       }, 200);
     };
     const record = () => {
       scrollingRef.current = true;
-      recordDistance(scroller);
+      recordScrollDistance(scroller);
       settle();
     };
     const touchStart = () => {
@@ -88,7 +94,7 @@ export function useTranscriptViewportScrollActivity({
     // a draft growing a line changes none: watch the scroller itself too.
     // A resize it does not follow still moves the end, so record that.
     const scrollerResize = new ResizeObserver(() => {
-      if (!followResize(scroller)) recordDistance(scroller);
+      handleResize(scroller);
     });
     scrollerResize.observe(scroller);
     // An overlaid composer changes list padding without resizing the scroller.
@@ -110,5 +116,5 @@ export function useTranscriptViewportScrollActivity({
       scroller.removeEventListener("touchcancel", touchEnd);
       scroller.removeEventListener("touchmove", onTouchMove);
     };
-  }, [scroller, virtualizer]);
+  }, [scroller, virtualizer, touchingRef, scrollingRef]);
 }

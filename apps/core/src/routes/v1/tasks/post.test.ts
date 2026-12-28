@@ -612,6 +612,9 @@ describe("POST /tasks", () => {
     prismaTransactionMock.mockImplementation(
       async (callback: (tx: unknown) => unknown) => {
         return await callback({
+          coworker: {
+            findFirst: async () => null,
+          },
           project: {
             findFirst: projectFindFirstMock,
           },
@@ -814,33 +817,43 @@ describe("POST /tasks", () => {
     );
   });
 
-  it("queues a Task that starts at its Run at", async () => {
-    const response = await createApp().request("http://localhost/", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "Later",
-        assigneeId: "cow_123",
-        runAt: FUTURE_RUN_AT,
-      }),
-    });
-
-    expect(response.status).toBe(201);
-    expect(taskCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          status: TaskStatus.QUEUED,
-          runAt: new Date(FUTURE_RUN_AT),
-          events: {
-            create: [
-              expect.objectContaining({ status: TaskStatus.CREATED }),
-              expect.objectContaining({ status: TaskStatus.QUEUED }),
-            ],
-          },
+  it.each([undefined, "Claude Code"])(
+    "creates both events with optional agent %s",
+    async (agentName) => {
+      const response = await createApp().request("http://localhost/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(agentName && { "X-Sokosumi-Agent-Name": agentName }),
+        },
+        body: JSON.stringify({
+          name: "Later",
+          assigneeId: "cow_123",
+          runAt: FUTURE_RUN_AT,
         }),
-      }),
-    );
-  });
+      });
+
+      expect(response.status).toBe(201);
+      for (const event of taskCreateMock.mock.calls[0]![0].data.events.create) {
+        if (agentName) expect(event).toHaveProperty("agentName", agentName);
+        else expect(event).not.toHaveProperty("agentName");
+      }
+      expect(taskCreateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: TaskStatus.QUEUED,
+            runAt: new Date(FUTURE_RUN_AT),
+            events: {
+              create: [
+                expect.objectContaining({ status: TaskStatus.CREATED }),
+                expect.objectContaining({ status: TaskStatus.QUEUED }),
+              ],
+            },
+          }),
+        }),
+      );
+    },
+  );
 
   it("rejects a Run at that has passed", async () => {
     const response = await createApp().request("http://localhost/", {
@@ -1785,6 +1798,7 @@ describe("POST /tasks delegated coworker create grant", () => {
       async (callback: (tx: unknown) => unknown) => {
         return await callback({
           $queryRaw: vi.fn().mockResolvedValue([{ id: initialTagId }]),
+          coworker: { findFirst: async () => null },
           taskWorkspaceTagDecision: { deleteMany: vi.fn() },
           taskWorkspaceTag: {
             findMany: vi.fn().mockResolvedValue([]),
@@ -2255,6 +2269,7 @@ describe("POST /tasks inline tag classification failure modes", () => {
       async (callback: (tx: unknown) => unknown) =>
         await callback({
           $queryRaw: allowedLabels,
+          coworker: { findFirst: async () => null },
           taskWorkspaceTagDecision: {
             deleteMany: vi.fn(),
             createMany: createWorkspaceTagDecisions,

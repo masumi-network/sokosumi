@@ -76,12 +76,13 @@ function observeCalls(state: { calls: unknown[][] }): void {
     );
   }
   const watch = (calls: unknown[][]): unknown[][] => {
-    for (const args of calls) observe(args);
+    // observe converts rejections to outcomes for the test's drain.
+    for (const args of calls) void observe(args);
     return new Proxy(calls, {
       set(target, property, value, receiver) {
         const result = Reflect.set(target, property, value, receiver);
         if (typeof property === "string" && /^\d+$/.test(property)) {
-          observe(value as unknown[]);
+          void observe(value as unknown[]);
         }
         return result;
       },

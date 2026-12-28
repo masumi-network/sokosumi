@@ -73,12 +73,6 @@ describe("TrendProviderRegistry", () => {
       circuitBreaker: new TrendProviderCircuitBreaker({ onOpen: vi.fn() }),
     });
 
-    expect(registry.getConfiguredPlatforms()).toEqual([
-      "tiktok",
-      "youtube",
-      "meta_ads",
-    ]);
-
     const ytRes = await registry.fetchAccountPosts({
       platform: "youtube",
       handle: "@acme",

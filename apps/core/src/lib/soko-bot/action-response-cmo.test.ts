@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getWebAppBaseUrl } from "@/config/env";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { ACTION_CAPABILITIES } from "./action-receipts";
+import { ACTION_CAPABILITIES } from "@/lib/soko-bot/tool-effects";
 import { buildActionResponse as buildScopedActionResponse } from "./action-response";
 
 const db = vi.hoisted(() => ({

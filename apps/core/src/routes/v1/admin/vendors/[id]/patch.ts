@@ -68,6 +68,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           ...(body.name !== undefined && { name: body.name }),
           ...(body.slug !== undefined && { slug: body.slug }),
           ...(body.listed !== undefined ? { listed: body.listed } : {}),
+          ...(body.trustTier !== undefined
+            ? { trustTier: body.trustTier }
+            : {}),
           ...vendorLogoPatchData(body.logos),
         },
       });

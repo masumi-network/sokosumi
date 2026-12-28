@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { Activity } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", () => ({
@@ -40,4 +41,43 @@ describe("TurnProgress face", () => {
     renderProgress(null);
     expect(screen.getByTestId("thinking-orb")).toBeInTheDocument();
   });
+});
+
+it("updates the elapsed label and escalation clock only while visible", () => {
+  vi.useFakeTimers();
+  try {
+    const startedAt = Date.now();
+    const tree = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <TurnProgress
+          chips={[]}
+          startedAt={startedAt}
+          orbState="solving"
+          cancelRequested={false}
+        />
+      </Activity>
+    );
+    const { rerender, unmount } = render(tree("visible"));
+    expect(screen.getByText("0s")).toBeVisible();
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(screen.getByText("1s")).toBeVisible();
+    rerender(tree("hidden"));
+    act(() => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(screen.getByText("1s")).not.toBeVisible();
+    expect(screen.queryByText("stillWorking")).toBeNull();
+
+    rerender(tree("visible"));
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(screen.getByText("17s")).toBeVisible();
+    expect(screen.getByText("stillWorking")).toBeVisible();
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });

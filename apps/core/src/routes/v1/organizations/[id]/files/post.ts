@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
 import {
   isOrganizationLogoAllowedContentType,
@@ -18,14 +18,7 @@ import {
   createOrganizationLogoUploadRequestSchema,
   organizationLogoUploadSessionSchema,
 } from "@/schemas/organization-logo-upload.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "post",
@@ -38,14 +31,14 @@ const route = createRoute({
     "",
     "Agent / REST:",
     "1. POST this endpoint with `filename`, `contentType`, and `size`.",
-    "2. PUT the raw file bytes to `data.uploadUrl` with header `Content-Type` from `data.headers`.",
+    "2. PUT the raw file bytes to `data.uploadUrl` with the headers in `data.headers` (`Content-Type` and `x-content-type`).",
     "3. Store the final public Blob URL on `organization.logo`.",
     "",
     "Reference: https://vercel.com/docs/vercel-blob/vercel-signed-urls",
   ].join("\n"),
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
     body: {
       required: true,
       content: {
@@ -65,7 +58,10 @@ const route = createRoute({
             "https://store.public.blob.vercel-storage.com/organizations/org_123/logos/logo.png?vercel-blob-delegation=…",
           access: "public",
           method: "PUT",
-          headers: { "Content-Type": "image/png" },
+          headers: {
+            "Content-Type": "image/png",
+            "x-content-type": "image/png",
+          },
           pathname: "organizations/org_123/logos/logo.png",
           addRandomSuffix: true,
           maxSizeBytes: ORGANIZATION_LOGO_MAX_SIZE_BYTES,

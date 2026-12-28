@@ -27,6 +27,7 @@ export interface TaskMetadataStatusFieldLabels {
   reopenToReadyCommentRequired: string;
   updateStatusSuccess: string;
   updateStatusError: string;
+  statusChanged: string;
 }
 
 interface TaskMetadataStatusFieldProps {
@@ -56,8 +57,14 @@ export function TaskMetadataStatusField({
   const [isPending, startTransition] = useTransition();
   const [isReopenDialogOpen, setIsReopenDialogOpen] = useState(false);
   const [reopenComment, setReopenComment] = useState("");
+  // What the viewer saw on opening: a refresh can move the status under the dialog.
+  const [reopenFromStatus, setReopenFromStatus] = useState(status);
 
-  function applyStatusChange(desiredStatus: TaskStatus, comment?: string) {
+  function applyStatusChange(
+    desiredStatus: TaskStatus,
+    comment?: string,
+    expectedStatus: TaskStatus = currentStatus,
+  ) {
     startTransition(async () => {
       // Shown here and in the header menu until the write has its answer.
       showStatus(desiredStatus);
@@ -65,6 +72,7 @@ export function TaskMetadataStatusField({
         const result = await setTaskStatusFromDrag({
           taskId,
           desiredStatus,
+          expectedStatus,
           comment,
         });
         if (!result.ok) {
@@ -74,6 +82,11 @@ export function TaskMetadataStatusField({
             // The offered list went stale (assignee or schedule changed
             // elsewhere); refresh so the picker shows what Core allows now.
             toast.error(labels.updateStatusError);
+            router.refresh();
+            return;
+          }
+          if (result.error.kind === CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT) {
+            toast.error(labels.statusChanged);
             router.refresh();
             return;
           }
@@ -99,6 +112,7 @@ export function TaskMetadataStatusField({
       )
     ) {
       setReopenComment("");
+      setReopenFromStatus(currentStatus);
       setIsReopenDialogOpen(true);
       return;
     }
@@ -114,7 +128,7 @@ export function TaskMetadataStatusField({
     }
 
     setIsReopenDialogOpen(false);
-    applyStatusChange(TaskStatus.READY, trimmedComment);
+    applyStatusChange(TaskStatus.READY, trimmedComment, reopenFromStatus);
     setReopenComment("");
   }
 

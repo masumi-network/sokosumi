@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { Activity, StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TaskTitleHeading } from "./task-title-heading";
@@ -8,6 +9,7 @@ import { TaskTitleHeading } from "./task-title-heading";
 // heading makes screen readers read the task name on every open.
 describe("TaskTitleHeading", () => {
   it("focuses the task heading when the task opens", () => {
+    const focusSpy = vi.spyOn(HTMLElement.prototype, "focus");
     render(<TaskTitleHeading focusKey="task-1" title="Spring menu" />);
     const heading = screen.getByRole("heading", {
       level: 1,
@@ -15,6 +17,8 @@ describe("TaskTitleHeading", () => {
     });
     expect(heading).toHaveFocus();
     expect(heading).toHaveAttribute("tabindex", "-1");
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    focusSpy.mockRestore();
   });
 
   // A keyboard user who opens a task with Enter must still see where focus is.
@@ -128,6 +132,19 @@ describe("TaskTitleHeading", () => {
       ).toHaveFocus();
     });
 
+    it.each(["/tasks", "/tasks/archived", "/tasks/archived/task-1"])(
+      "leaves focus alone on a fresh load of %s",
+      async (path) => {
+        loadedAt(`https://app.test${path}`);
+        vi.resetModules();
+        const { TaskTitleHeading: Heading } = await import(
+          "./task-title-heading"
+        );
+        render(<Heading focusKey="task-1" title="Spring menu" />);
+        expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
+      },
+    );
+
     it("focuses the heading when the document loaded at the board or Edit", async () => {
       loadedAt("https://app.test/tasks/task-1/edit");
       vi.resetModules();
@@ -137,6 +154,44 @@ describe("TaskTitleHeading", () => {
       render(<Heading focusKey="task-1" title="Spring menu" />);
       expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
     });
+  });
+
+  it("matches StrictMode replay and Activity hide/reveal focus counts", async () => {
+    vi.resetModules();
+    const { TaskTitleHeading: Heading } = await import("./task-title-heading");
+    const focusSpy = vi.spyOn(HTMLElement.prototype, "focus");
+
+    const { rerender, unmount } = render(
+      <StrictMode>
+        <Activity mode="visible">
+          <Heading focusKey="task-1" title="Spring menu" />
+        </Activity>
+      </StrictMode>,
+    );
+    expect(screen.getByRole("heading", { name: "Spring menu" })).toHaveFocus();
+    expect(focusSpy).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <StrictMode>
+        <Activity mode="hidden">
+          <Heading focusKey="task-1" title="Spring menu" />
+        </Activity>
+      </StrictMode>,
+    );
+    expect(focusSpy).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <StrictMode>
+        <Activity mode="visible">
+          <Heading focusKey="task-1" title="Spring menu" />
+        </Activity>
+      </StrictMode>,
+    );
+    expect(screen.getByRole("heading", { name: "Spring menu" })).toHaveFocus();
+    expect(focusSpy).toHaveBeenCalledTimes(4);
+
+    focusSpy.mockRestore();
+    unmount();
   });
 
   it("takes extra classes, so the board can keep its heading for screen readers only", () => {

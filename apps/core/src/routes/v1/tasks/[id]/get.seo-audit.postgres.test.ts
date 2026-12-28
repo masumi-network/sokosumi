@@ -180,12 +180,14 @@ describe.skipIf(!enabled)("GET /tasks/{id} SEO audit link", () => {
     expect(await readSeoAudit(await seedTask({ auditId }))).toMatchObject({
       auditId,
       projectId,
+      kind: "audit_full",
     });
   });
   it("links a Project analysis Task to the Project SEO workspace", async () => {
     expect(await readSeoAudit(await seedTask({ projectId }))).toMatchObject({
       auditId: null,
       projectId,
+      kind: "audit_full",
     });
   });
   it("returns null for a Task without an SEO analysis", async () => {

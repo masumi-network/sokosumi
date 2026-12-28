@@ -692,6 +692,44 @@ export async function hasCmoVipTableAccess(userId: string): Promise<boolean> {
 }
 
 /**
+ * Checks whether an email address matches an active VIP invite row in the CMO
+ * waitlist table, for pre-account registration flows (`cuso_register`).
+ * Returns `false` gracefully when the table does not exist in local/test DBs.
+ */
+export async function hasCmoVipEmailAccess(rawEmail: string): Promise<boolean> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email) return false;
+  if (!prisma.dataTable?.findUnique || !prisma.tableRow?.findMany) {
+    return false;
+  }
+  const tableId = getEnv().CMO_WAITLIST_TABLE_ID;
+  const table = await prisma.dataTable
+    .findUnique({
+      where: { id: tableId },
+      include: { columns: { orderBy: { position: "asc" } } },
+    })
+    .catch(() => null);
+  if (!table || table.archivedAt) return false;
+
+  const cols = mapColumnsByName(table.columns);
+  if (!cols["VIP Token"] && !cols["Claimed User ID"]) return false;
+
+  const rows = await prisma.tableRow.findMany({
+    where: { tableId: table.id, archivedAt: null },
+    select: { id: true, values: true, createdAt: true, updatedAt: true },
+  });
+  const parsed = parseRows(rows, cols);
+
+  return parsed.some(
+    (row) =>
+      row.status !== "archived" &&
+      row.email.toLowerCase() === email &&
+      (row.status === "vip_invited" ||
+        (row.status === "registered" && Boolean(row.vipToken))),
+  );
+}
+
+/**
  * Whether this user qualifies for the automatic Polar 1-month free discount
  * (`CMO_VIP_FREE_MONTH_DISCOUNT_ID`) on their monthly CMO checkout.
  */

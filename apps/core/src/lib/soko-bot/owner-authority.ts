@@ -27,7 +27,6 @@ import {
   SOKO_BOT_DIRECT_READ_CAPABILITIES,
   SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
   SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
-  SOKO_BOT_TOOL_INPUT_SCHEMAS,
   SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
   type SokoBotCapability,
@@ -45,12 +44,17 @@ import prisma from "@/lib/db/prisma";
 import {
   ACTION_CAPABILITIES,
   isExternalEffectToolCall,
-} from "./action-receipts";
+} from "@/lib/soko-bot/tool-effects";
 import {
   isOwnerRequest,
   type OwnerRequestTurn,
   ownerAskedIn,
 } from "./owner-request";
+import {
+  isBrandPictureWrite,
+  isProductionPauseWrite,
+  isTrendWatchlistWrite,
+} from "./tool-effects";
 
 /** Turns Core starts when delegated work changes (`sokoBotEventClientTurnId`). */
 export const DELEGATION_EVENT_TURN_PREFIX = "event:";
@@ -452,6 +456,7 @@ const TAINTED_EXISTING_POST_MUTATION = new Set<string>([
 const DRAFT_AND_WORKSPACE_EXCLUDED = new Set<string>([
   ...SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
   "hire_agent",
+  "call_x402_resource",
   "provide_job_input",
   "send_email_draft",
   "start_background_run",
@@ -483,6 +488,9 @@ const SOCIAL_WRITE = new Set<string>([
  */
 const INPUT_DEPENDENT_EFFECT_CAPABILITIES = new Set<string>([
   "investor_warm_paths",
+  "manage_trend_watchlist",
+  "manage_brand_pictures",
+  "pause_production",
 ]);
 
 let cachedReadOnlyCapabilities: ReadonlySet<string> | null = null;
@@ -535,25 +543,6 @@ export function isReadOnlyCapability(capability: SokoBotCapability): boolean {
 }
 
 /**
- * Input-aware read-only check reusing Core's `isExternalEffectToolCall`.
- * Unconditionally read-only capabilities return true; `investor_warm_paths`
- * returns true ONLY for valid non-research reads (`research !== true`) and
- * fails closed on `research: true` or invalid input.
- */
-export function isReadOnlyToolCall(
-  capability: SokoBotCapability,
-  rawInput: unknown,
-): boolean {
-  if (readOnlyCapabilities().has(capability)) return true;
-  if (capability === "investor_warm_paths") {
-    const parsed =
-      SOKO_BOT_TOOL_INPUT_SCHEMAS.investor_warm_paths.safeParse(rawInput);
-    return parsed.success && !isExternalEffectToolCall(capability, rawInput);
-  }
-  return false;
-}
-
-/**
  * Input-aware call-time gate complementing `EffectiveOwnerAuthority.allowedCapabilities`.
  * Refuses hard-denied turns, paid `investor_warm_paths({ research: true })`
  * outside untainted `owner_writes`, and `create_social_post({ scheduledAt })`
@@ -577,6 +566,18 @@ export function isToolCallAllowedByAuthority(
     capability === "investor_warm_paths" &&
     isExternalEffectToolCall(capability, rawInput)
   ) {
+    return effective.authority.scope === "owner_writes" && !effective.tainted;
+  }
+  if (
+    capability === "manage_trend_watchlist" &&
+    isTrendWatchlistWrite(rawInput)
+  ) {
+    return effective.authority.scope === "owner_writes" && !effective.tainted;
+  }
+  if (capability === "manage_brand_pictures" && isBrandPictureWrite(rawInput)) {
+    return effective.authority.scope === "owner_writes" && !effective.tainted;
+  }
+  if (capability === "pause_production" && isProductionPauseWrite(rawInput)) {
     return effective.authority.scope === "owner_writes" && !effective.tainted;
   }
   if (
@@ -1160,6 +1161,15 @@ export function isCapabilityWebTaintSensitive(
   if (TAINTED_BLOCKED.has(capability)) return true;
   if (capability === "investor_warm_paths") {
     return isExternalEffectToolCall(capability, rawInput);
+  }
+  if (capability === "manage_trend_watchlist") {
+    return isTrendWatchlistWrite(rawInput);
+  }
+  if (capability === "manage_brand_pictures") {
+    return isBrandPictureWrite(rawInput);
+  }
+  if (capability === "pause_production") {
+    return isProductionPauseWrite(rawInput);
   }
   return false;
 }

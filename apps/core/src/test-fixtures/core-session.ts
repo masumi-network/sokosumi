@@ -3,6 +3,7 @@
 import "@hono/zod-openapi";
 
 import { createHash, randomUUID } from "node:crypto";
+import { VendorTrustTier } from "@sokosumi/database";
 import { AUTH_CAPTCHA_ACTION, AUTH_CAPTCHA_HEADER } from "@sokosumi/utils";
 import { hashPassword } from "better-auth/crypto";
 import { Hono } from "hono";
@@ -69,10 +70,19 @@ export function sessionTokenCookie(response: Response): string {
   return cookie;
 }
 
+/** Every cookie a browser keeps, Better Auth's session cache included. */
+export function browserCookies(response: Response): string {
+  return response.headers
+    .getSetCookie()
+    .map((header) => header.split(";", 1)[0] ?? "")
+    .join("; ");
+}
+
 /** Signs in with email and password through `/auth`. */
 export async function signIn(
   app: ReturnType<typeof createCoreApp>,
   email: string,
+  readCookie = sessionTokenCookie,
 ): Promise<string> {
   const captcha = vi
     .spyOn(globalThis, "fetch")
@@ -92,7 +102,7 @@ export async function signIn(
     if (response.status !== 200) {
       throw new Error(`Sign-in answered ${response.status}`);
     }
-    return sessionTokenCookie(response);
+    return readCookie(response);
   } finally {
     captcha.mockRestore();
   }
@@ -155,8 +165,14 @@ export async function createOAuthToken(
   return { token, clientId };
 }
 
-/** A key of a new Coworker of a new vendor, and the vendor's id, which the test deletes. */
-export async function createCoworkerKey(): Promise<{
+/**
+ * A key of a new Coworker of a new vendor, and the vendor's id, which the test deletes.
+ * Defaults to `FIRST_PARTY` for legacy coworker integration fixtures; pass
+ * `{ trustTier: VendorTrustTier.THIRD_PARTY }` to exercise third-party restrictions.
+ */
+export async function createCoworkerKey(options?: {
+  trustTier?: VendorTrustTier;
+}): Promise<{
   token: string;
   vendorId: string;
 }> {
@@ -164,7 +180,11 @@ export async function createCoworkerKey(): Promise<{
     "@/lib/coworker-api-key"
   );
   const vendor = await prisma.vendor.create({
-    data: { name: "Fixture", slug: `fixture-${randomUUID()}` },
+    data: {
+      name: "Fixture",
+      slug: `fixture-${randomUUID()}`,
+      trustTier: options?.trustTier ?? VendorTrustTier.FIRST_PARTY,
+    },
   });
   const coworker = await prisma.coworker.create({
     data: {

@@ -72,6 +72,19 @@ const taskIdQuerySchema = z
     example: "01a1ddca-e1fd-771a-bb5e-0b40c2177dfc",
   });
 
+const coworkerIdQuerySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .optional()
+  .openapi({
+    param: { name: "coworkerId", in: "query" },
+    description:
+      "Only ledger rows attributed to this Coworker (Task events, Jobs, usage, and refunds).",
+    example: "cow_123",
+  });
+
 /**
  * A Task filter narrows the ledger to one Task, so it reads only a Task the
  * caller may open in the active workspace: a private Task only for its owner.
@@ -89,6 +102,7 @@ export async function requireLedgerTaskFilter(
 
 /** The ledger filters every Transactions endpoint shares. */
 export const transactionFilterQuerySchema = z.object({
+  coworkerId: coworkerIdQuerySchema,
   projectId: projectIdQuerySchema,
   q: searchQuerySchema,
   scope: scopeQuerySchema,

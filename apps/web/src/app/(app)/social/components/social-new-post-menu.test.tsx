@@ -58,12 +58,13 @@ beforeEach(() => {
 });
 
 describe("SocialNewPostMenu", () => {
-  it("gives New post a 40px desktop target and 44px menu rows", async () => {
+  it("is a header button with 44px menu rows", async () => {
     const user = userEvent.setup();
     setup();
 
     const trigger = screen.getByRole("button", { name: "New post" });
-    expect(trigger).toHaveClass("h-11", "shrink-0", "md:h-10");
+    expect(trigger).toHaveClass("h-8");
+    expect(trigger).toHaveClass("shrink-0");
     expect(trigger).not.toHaveClass("size-14");
 
     await user.click(trigger);

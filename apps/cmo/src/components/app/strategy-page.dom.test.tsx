@@ -1,13 +1,23 @@
 // @vitest-environment happy-dom
 
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { cmoJargonIn } from "@sokosumi/utils";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { FixtureApp } from "../../app/design-system/app/fixture-app";
 import { MARKETING_COUNCIL_STRATEGY_PROMPT } from "./cmo-app";
+import { preloadViewsInTurn } from "./view-chunks";
+
+// Strategy loads on its own chunk; load it before the first
+// render, or the test races its import() against act().
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
 
 MotionGlobalConfig.skipAnimations = true;
 
@@ -43,12 +53,24 @@ it("offers Ask the marketing council on Strategy and Chat starters, prefilling C
 
   await act(async () => askCouncil?.click());
 
-  expect(container.querySelector(".nav a.active")?.textContent).toBe("Chat");
+  expect(container.querySelector(".chat-dock[open]")).not.toBeNull();
   const textarea = container.querySelector<HTMLTextAreaElement>(
     "form.composer textarea",
   );
   expect(textarea?.value).toBe(MARKETING_COUNCIL_STRATEGY_PROMPT);
+  // A draft folds the suggestions away; an empty field brings them back.
+  expect(container.querySelector(".suggest")?.hasAttribute("inert")).toBe(true);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set?.call(textarea, "");
+    textarea?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 
+  expect(container.querySelector(".suggest")?.hasAttribute("inert")).toBe(
+    false,
+  );
   const chips = [...container.querySelectorAll(".suggest button.chip")].map(
     (chip) => chip.textContent?.trim(),
   );

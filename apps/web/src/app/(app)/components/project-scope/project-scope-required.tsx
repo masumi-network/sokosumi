@@ -12,6 +12,10 @@ import { useRequireProjectScope } from "@/hooks/effects/use-require-project-scop
 import { cn } from "@/lib/utils";
 
 import {
+  type ProjectPickerPage,
+  ProjectScopePicker,
+} from "./project-scope-picker";
+import {
   openProjectScope,
   openScopeCreate,
   type ProjectScopeRequest,
@@ -37,10 +41,10 @@ export function RequireProjectScope(
 
 /**
  * What a project-only page (Newsletter, Social, Ads, the studio) shows before
- * it knows which project it is working in: its own backdrop (`children`), its
- * copy, and a primary button. Navigation never opens the selector: project
- * availability only changes the button from Select project (also while pending)
- * to Create project for an empty workspace. The Create button seeds a required
+ * it knows which project it is working in: the shared `ProjectScopePicker`, or
+ * in `action` mode only a primary button. Navigation never opens the selector:
+ * project availability only changes that button from Select project (also while
+ * pending) to Create project for an empty workspace. Create seeds a required
  * request before opening Create. Choosing or creating writes the scope back
  * into the URL the way every other scoped page does. Explicit user-initiated
  * actions can use autoOpen or RequireProjectScope to open it on mount before
@@ -51,8 +55,11 @@ export function ProjectScopeRequired({
   body,
   children,
   createActionLabel,
+  headerSlot,
   onCreated,
   onSelect,
+  page,
+  pageTitle,
   testId,
   title,
   variant = "prompt",
@@ -64,12 +71,18 @@ export function ProjectScopeRequired({
    */
   autoOpen?: boolean;
   body: string;
-  /** The page's backdrop; a plain project tile when it has none. */
+  /** Backdrop under an `autoOpen` selector; a project tile when it has none. */
   children?: React.ReactNode;
   /** Offers project creation as an explicit second entry point. */
   createActionLabel?: string;
+  /** A tabbed page's own header takes the picker's controls in this node. */
+  headerSlot?: HTMLElement | null;
   onCreated?: ProjectScopeRequest["onCreated"];
   onSelect?: ProjectScopeRequest["onSelect"];
+  /** Says why this page needs a project when the workspace has none. */
+  page?: ProjectPickerPage;
+  /** The picker then renders the page's header, with this title. */
+  pageTitle?: string;
   testId?: string;
   title?: string;
   variant?: "prompt" | "action";
@@ -97,6 +110,20 @@ export function ProjectScopeRequired({
     }
   }
 
+  if (variant === "prompt" && !shouldAutoOpen) {
+    return (
+      <ProjectScopePicker
+        body={body}
+        headerSlot={headerSlot}
+        onCreate={(opener) => handleProjectAction(opener, true)}
+        onSelect={onSelect}
+        page={page}
+        pageTitle={pageTitle}
+        testId={testId}
+      />
+    );
+  }
+
   const Wrapper = variant === "action" ? "div" : "section";
 
   return (
@@ -104,7 +131,8 @@ export function ProjectScopeRequired({
       aria-labelledby={variant === "prompt" && title ? headingId : undefined}
       className={
         variant === "action"
-          ? "flex flex-wrap justify-center gap-2"
+          ? // The host lays the buttons out with its own siblings (Studio hero).
+            "contents"
           : // A panel, so the tile and the backdrop's cards sit on a surface, not the page.
             cn(
               HOLDER_CLASS,

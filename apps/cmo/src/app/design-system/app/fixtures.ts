@@ -107,6 +107,13 @@ const plan: Plan = {
     { channel: "facebook", cadence: "1 a week" },
     { channel: "newsletter", cadence: "1 a month" },
   ],
+  // This plan posts on Facebook, so the channel it leaves out is another one.
+  leftOut: [
+    {
+      channel: "tiktok",
+      why: "Product teams do not look for software vendors on TikTok.",
+    },
+  ],
   calendar,
   questions: [],
 };
@@ -123,18 +130,32 @@ const WAITING_DRAFT: CmoOverview["drafts"][number] = {
   scheduledAt: null,
   publishedUrl: null,
   media: [{ kind: "image", url: PICTURE, name: "test-stand.jpg" }],
+  heldForReview: false,
 };
 
-/** A TikTok video of the month: it goes out only once the owner confirms it. */
+/**
+ * A TikTok video of the month, planned two days out: it goes out only once
+ * the owner confirms it, so Post asks before its day.
+ */
 const TIKTOK_DRAFT: CmoOverview["drafts"][number] = {
   id: "d2",
   provider: "tiktok",
   text: "Three things nobody tells you about a test burn.",
   status: "NEEDS_APPROVAL",
   revision: 0,
-  scheduledAt: null,
+  scheduledAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1_000),
   publishedUrl: null,
   media: [{ kind: "image", url: PICTURE, name: "test-burn.jpg" }],
+  heldForReview: false,
+};
+
+/** A TikTok video no review passed: Alexa checks it before anyone can post it. */
+const HELD_DRAFT: CmoOverview["drafts"][number] = {
+  ...TIKTOK_DRAFT,
+  id: "d3",
+  text: "What a full burn sounds like from two metres away.",
+  media: [{ kind: "image", url: PICTURE, name: "full-burn.jpg" }],
+  heldForReview: true,
 };
 
 export const overview: CmoOverview = cmoOverview({
@@ -143,6 +164,7 @@ export const overview: CmoOverview = cmoOverview({
   websiteUrl: "https://acme.io",
   projectLogo: PICTURE,
   presenterSet: false,
+  chatPictures: true,
   upgrade: null,
   brandBrain: {
     ...richBrain,
@@ -266,12 +288,49 @@ export const overview: CmoOverview = cmoOverview({
       personalProfile: false,
     },
   ],
-  adProviders: ["google_ads"],
+  adProviders: ["google_ads", "meta_ads"],
   postRevisions: Object.fromEntries(
     calendar.flatMap((item) =>
       item.socialPostId ? [[item.socialPostId, 1]] : [],
     ),
   ),
+  humanApprovals: Object.fromEntries(
+    ["e4-x", "e6-linkedin", "e9-instagram"].map((id) => [
+      id,
+      {
+        reviewerName: "Alexa",
+        approvedAt: new Date("2026-11-03T10:00:00Z"),
+        ...(id === "e6-linkedin" ? { edited: true as const } : {}),
+      },
+    ]),
+  ),
+  humanReviewRequests: {
+    "e16-facebook": { reviewerName: "Alexa", target: "visual" },
+  },
+  postMetrics: {
+    "e2-linkedin": {
+      views: 4200,
+      likes: 96,
+      comments: 14,
+      shares: 18,
+      saves: 12,
+      clicks: 62,
+      reactions: 140,
+      fetchedAt: at("04T08:00:00"),
+      publishedUrl: "https://linkedin.com/posts/acme-why-we-built-it",
+    },
+    "e4-x": {
+      views: 1420,
+      likes: 64,
+      comments: 8,
+      shares: 11,
+      saves: 5,
+      clicks: 28,
+      reactions: 88,
+      fetchedAt: at("04T08:30:00"),
+      publishedUrl: "https://x.com/acme_rockets/status/1004",
+    },
+  },
   mailingListSize: 128,
   comments: [
     {
@@ -285,6 +344,9 @@ export const overview: CmoOverview = cmoOverview({
       note: null,
       handledAt: "2026-11-22T08:05:00.000Z",
       postUrl: "https://x.com/acme/status/1",
+      commentUrl: "https://x.com/i/web/status/1900111222333444555",
+      replyUrl: "https://x.com/i/web/status/1900111222333444999",
+      postText: "Metadata validation runs automatically before every mint.",
     },
     {
       id: "cmt-2",
@@ -315,6 +377,22 @@ export const overview: CmoOverview = cmoOverview({
     status: "active",
     periodEnd: new Date("2026-12-13T10:00:00Z"),
     availableCredits: 8400,
+    usage: {
+      since: new Date("2026-11-13T10:00:00Z"),
+      period: "billing_period",
+      allowanceCredits: 25_000,
+      usedCredits: 1600,
+      writingCredits: 320,
+      picturesCredits: 336,
+      picturesCount: 42,
+      shortVideosCredits: 194,
+      shortVideosCount: 14,
+      talkingVideosCredits: 0,
+      talkingVideosCount: 0,
+      seoCredits: 750,
+      seoCount: 1,
+      otherCredits: 0,
+    },
   }),
   posts: { draft: 3, scheduled: 5, published: 2, failed: 0 },
   upNext: [
@@ -394,7 +472,7 @@ export const overview: CmoOverview = cmoOverview({
       media: [],
     },
   ],
-  drafts: [WAITING_DRAFT, TIKTOK_DRAFT],
+  drafts: [WAITING_DRAFT, TIKTOK_DRAFT, HELD_DRAFT],
   tiktokEnabled: true,
   measurement: [
     {
@@ -459,6 +537,13 @@ export const messages: CusoMessage[] = [
     },
   },
   message("m4", false, "Great. Keep X posts short.", "04T10:03:00"),
+  message("events-ask", false, "Any launch events nearby?", "04T10:04:00"),
+  message(
+    "events",
+    true,
+    "Two next week that fit Acme:\n\n- **Tue, 10 Nov at [Space Founders Night](https://example.com/founders), Berlin.** Builders showing what they shipped.\n- **Thu, 12 Nov at [Orbit Meetup](https://example.com/orbit), Munich.** A short talk slot is open.\n\nI'd pick Space Founders Night.",
+    "04T10:05:00",
+  ),
   {
     ...message(
       "week",
@@ -585,13 +670,177 @@ export const quietOverview: CmoOverview = (() => {
 })();
 
 /**
+ * An owner who posts by hand: no account connected, today's X, LinkedIn and
+ * Instagram posts made, one already ticked Posted. Dated today, wherever the
+ * page is opened.
+ */
+export function byHandOverview(now: Date = new Date()): CmoOverview {
+  const today = now.toLocaleDateString("en-CA", {
+    timeZone: overview.timeZone,
+  });
+  const tomorrow = new Date(now.getTime() + 86_400_000).toLocaleDateString(
+    "en-CA",
+    { timeZone: overview.timeZone },
+  );
+  const post = (
+    id: string,
+    channel: string,
+    time: string,
+    title: string,
+    patch: Partial<Entry> = {},
+  ): Entry => ({
+    ...entry(1, channel, title, patch),
+    id,
+    socialPostId: id,
+    date: today,
+    time,
+    status: "draft",
+    ...patch,
+  });
+  const calendar: Entry[] = [
+    post("hand-x0", "x", "08:30", "Countdown starts", {
+      status: "published",
+      postedBy: "owner",
+    }),
+    post("hand-x1", "x", "12:20", "What a slipped launch costs", {
+      draft:
+        "A slipped launch costs more than the week. It costs the team's trust in the next date.\n\nWe plan every window backwards from the weather.",
+    }),
+    post("hand-li", "linkedin", "15:00", "How we plan a launch window"),
+    post("hand-ig", "instagram", "18:00", "Inside the test stand", {
+      draft:
+        "Inside the test stand, two minutes before a full burn. #rockets #launchday",
+    }),
+    post("hand-next", "x", "09:00", "Tomorrow's thread", {
+      date: tomorrow,
+    }),
+  ];
+  const strategy = {
+    ...plan,
+    channels: [
+      { channel: "x", cadence: "daily" },
+      { channel: "linkedin", cadence: "3 a week" },
+      { channel: "instagram", cadence: "3 a week" },
+    ],
+    calendar,
+  };
+  return {
+    ...overview,
+    postingMode: "self",
+    channels: [],
+    strategy,
+    approvedStrategy: strategy,
+    drafts: [],
+    production: {
+      ...overview.production,
+      state: "ready" as const,
+      publishing: undefined,
+      parkedForChannel: [],
+      upcomingForHorizon: [],
+    },
+    media: [
+      { entryId: "hand-x1", kind: "image", url: "/images/alexa.jpg" },
+      { entryId: "hand-ig", kind: "image", url: "/images/alexa.jpg" },
+    ],
+  };
+}
+
+/** A member's email to Cuso, its thread folded under it (ADR 0093). */
+const emailThread: CusoMessage = {
+  ...message(
+    "email-1",
+    false,
+    "Subject: Launch week\n\nCan you move the launch posts to Tuesday? The demo slips a day.",
+    "04T10:04:30",
+  ),
+  byEmail: true,
+  replies: [
+    message(
+      "email-2",
+      true,
+      "Done. The three launch posts now go out on Tuesday, and the X thread follows at noon.",
+      "04T10:06:00",
+    ),
+    {
+      ...message(
+        "email-3",
+        false,
+        "Thanks. Keep the LinkedIn one as it is.",
+        "04T10:09:00",
+      ),
+      byEmail: true,
+    },
+  ],
+};
+
+export const PROPOSAL_STATES = [
+  "proposal",
+  "proposal-long",
+  "proposal-member",
+  "proposal-short",
+  "proposal-approved",
+] as const;
+export type ProposalState = (typeof PROPOSAL_STATES)[number];
+
+/**
+ * The strategy card Cuso posts in the chat. A new version waits for the
+ * owner, and its calendar holds only example posts, as it does before Core
+ * writes the month. long: a long goal and seven networks. member: someone who
+ * cannot approve. short: a draft that cannot be approved. approved: the
+ * strategy approved before hiring.
+ */
+export function proposalOverview(state: ProposalState): CmoOverview {
+  const waiting = at("04T13:00:00");
+  const version =
+    state === "proposal-approved"
+      ? { ...cmoStrategyVersion(waiting, waiting), hiredAt: null }
+      : {
+          ...cmoStrategyVersion(null, waiting),
+          hiredAt: at("01T09:10:00"),
+        };
+  const long = state === "proposal-long";
+  const strategy: Plan = {
+    ...plan,
+    calendar: calendar.slice(0, 3),
+    monthWriter: { state: "examples", attempts: 0 },
+    audience: "Product teams of ten to fifty that ship hardware on a deadline",
+    ...(long
+      ? {
+          objective: {
+            ...plan.objective,
+            outcome:
+              "Become the reusable rocket that hardware product teams of ten to fifty people name first when a launch date is at risk",
+          },
+          audience:
+            "Product leads and heads of engineering at hardware companies of ten to fifty people in Germany, Austria and Switzerland who have slipped a launch in the last year",
+          channels: [
+            ...plan.channels,
+            { channel: "youtube", cadence: "1 a week" },
+            { channel: "tiktok", cadence: "2 a week" },
+          ],
+        }
+      : {}),
+  };
+  return {
+    ...overview,
+    ...version,
+    strategy,
+    viewerCanApprove: state !== "proposal-member",
+    strategyShort:
+      state === "proposal-short" ? { planned: 12, promised: 40 } : null,
+  };
+}
+
+/**
  * The chat page's own state: a long German message, to check how the thread
- * wraps, and Cuso at work, so the typing row shows above the composer.
+ * wraps, an email thread, and Cuso at work, so the typing row shows above
+ * the composer.
  */
 export const chat = {
   overview: { ...overview, botStatus: "RUNNING" as const },
   messages: [
     ...messages,
+    emailThread,
     message(
       "m6",
       false,
@@ -757,7 +1006,7 @@ export const chat = {
       at: new Date("2026-11-04T10:31:00Z"),
       title: "Weekly audit of your site",
       by: "The SEO specialist",
-      text: "86 of 110 checks passed. 5 things to fix are in your SEO tab.",
+      text: "86 of 110 checks passed. 5 things to fix, starting with:\nShorten the homepage title\nAdd a meta description\nFix the FAQ markup",
     },
     {
       ...media,
@@ -770,42 +1019,26 @@ export const chat = {
         {
           id: "0198c0de-0000-7000-8000-0000000000a1",
           kind: "page_change",
-          source: "cuso",
           title: "Say minting platform in the homepage title",
           keyword: "nft minting platform",
           pageUrl: "https://nmkr.io/",
           why: "Seen 1,300 times at position 7; the title never says it.",
-          body: "Replace the homepage title.",
           newText: "NFT Minting Platform for Cardano | NMKR",
           currentText: "NMKR | The Leading Web3 Platform",
           element: "title",
-          draft: null,
-          sources: [],
-          evidence: [],
-          status: "open",
-          createdAt: new Date("2026-11-04T10:32:00Z"),
-          doneAt: null,
-          verifiedAt: null,
+          hasDraft: false,
         },
         {
           id: "0198c0de-0000-7000-8000-0000000000a2",
           kind: "article",
-          source: "cuso",
           title: "How to launch an NFT collection on Cardano",
           keyword: "cardano nft marketplace",
           pageUrl: null,
           why: "Google showed nmkr.io 115 times at 8.1; no page answers it yet.",
-          body: "## Plan the collection\n## Mint it\n## List it",
           newText: null,
           currentText: null,
           element: null,
-          draft: null,
-          sources: [],
-          evidence: [],
-          status: "open",
-          createdAt: new Date("2026-11-04T10:32:00Z"),
-          doneAt: null,
-          verifiedAt: null,
+          hasDraft: false,
         },
       ],
     },
@@ -815,6 +1048,40 @@ export const chat = {
 const seoAt = (iso: string) => new Date(iso);
 
 /** The SEO tab over a week's real-shaped data: an audit, Search Console, ideas. */
+export const searchBrief: NonNullable<CmoSeo["brief"]> = {
+  observationId: "teams-audit",
+  observedAt: seoAt("2026-11-17T08:00:00Z"),
+  thesis: "People looking for team booking almost find you.",
+  alternative:
+    "A second booking guide can wait. The Teams page already appears for this search.",
+  revisit: "Compare clicks after Google reads the new title.",
+  decisions: [
+    {
+      key: "teams",
+      actionIds: ["teams"],
+      suggestionId: "0198c0de-0000-7000-8000-000000000001",
+      title: "Put team booking in the page title",
+      kind: "edit",
+      why: "Google showed the Teams page 1,820 times. The title still leaves out what buyers searched for.",
+      pageUrl: "https://acme.io/teams",
+      query: "team booking software",
+      evidence: ["The page appeared around position 11."],
+      nextCheck: "Check the live title after you update it.",
+    },
+    {
+      key: "opportunity:comparison",
+      suggestionId: "0198c0de-0000-7000-8000-000000000005",
+      actionIds: [],
+      title: "Show how switching works",
+      kind: "content",
+      why: "Buyers comparing booking tools need to know what happens to existing meetings.",
+      evidence: [],
+      nextCheck:
+        "Confirm which bookings can move before drafting a comparison.",
+    },
+  ],
+};
+
 export const seo: CmoSeo = {
   websiteUrl: "https://acme.io",
   countryCode: "US",
@@ -980,6 +1247,79 @@ export const seo: CmoSeo = {
       doneAt: null,
       verifiedAt: null,
     },
+    {
+      id: "0198c0de-0000-7000-8000-000000000021",
+      kind: "page_change",
+      source: "cuso",
+      title: "Say what Routing does in its description",
+      keyword: null,
+      pageUrl: "https://acme.io/routing",
+      why: "People see the page in search and scroll past: its description says nothing.",
+      body: "Replace the page description.",
+      newText:
+        "Send every booking to the right person: by region, team or deal size.",
+      currentText: "Routing by Acme.",
+      element: "description",
+      draft: null,
+      sources: [],
+      evidence: [],
+      status: "approved",
+      createdAt: seoAt("2026-10-12T09:00:00Z"),
+      doneAt: null,
+      verifiedAt: null,
+    },
+    {
+      id: "0198c0de-0000-7000-8000-000000000022",
+      kind: "page_change",
+      source: "cuso",
+      title: "Put the price in the Pricing description",
+      keyword: null,
+      pageUrl: "https://acme.io/pricing",
+      why: "Searches with a price in them skipped the page.",
+      body: "Replace the page description.",
+      newText: "Team booking from $12 a seat. Free for one calendar.",
+      currentText: "Pricing | Acme",
+      element: "description",
+      draft: null,
+      sources: [],
+      evidence: [],
+      status: "verified",
+      createdAt: seoAt("2026-10-12T09:00:00Z"),
+      doneAt: seoAt("2026-10-14T10:00:00Z"),
+      verifiedAt: seoAt("2026-10-19T06:12:00Z"),
+      impact: {
+        state: "up",
+        changedAt: seoAt("2026-10-14T10:00:00Z"),
+        windowStart: "2026-10-15",
+        windowEnd: "2026-11-11",
+      },
+    },
+    {
+      id: "0198c0de-0000-7000-8000-000000000023",
+      kind: "page_change",
+      source: "cuso",
+      title: "Name the integrations on the Integrations page",
+      keyword: null,
+      pageUrl: "https://acme.io/integrations",
+      why: "People search for each tool by name.",
+      body: "Replace the page description.",
+      newText: "Acme works with Salesforce, HubSpot, Zoom and Google Calendar.",
+      currentText: "Integrations | Acme",
+      element: "description",
+      draft: null,
+      sources: [],
+      evidence: [],
+      status: "done",
+      createdAt: seoAt("2026-10-12T09:00:00Z"),
+      doneAt: seoAt("2026-11-10T10:00:00Z"),
+      verifiedAt: null,
+      impact: {
+        state: "waiting",
+        changedAt: seoAt("2026-11-10T10:00:00Z"),
+        windowStart: "2026-11-11",
+        windowEnd: "2026-12-08",
+      },
+    },
   ],
   articles: [
     {
@@ -1109,4 +1449,37 @@ export const seo: CmoSeo = {
     },
   ],
   keywordSearchesLeft: 24,
+  next: [
+    "0198c0de-0000-7000-8000-000000000001",
+    "0198c0de-0000-7000-8000-000000000002",
+  ],
+  ideas: [
+    {
+      id: "0198c0de-0000-7000-8000-000000000031",
+      kind: "idea",
+      source: "audit",
+      title: "Give each team size its own page",
+      keyword: null,
+      pageUrl: "https://acme.io/teams",
+      why: "One Teams page tries to speak to a 5-person team and a 500-person one. People searching for either leave.",
+      body: "Two pages, each in the words of its buyer, can each show for their own searches.",
+      newText: null,
+      currentText: null,
+      element: null,
+      draft: null,
+      sources: [],
+      evidence: [],
+      status: "open",
+      createdAt: seoAt("2026-11-16T06:20:00Z"),
+      doneAt: null,
+      verifiedAt: null,
+    },
+  ],
+  brandClicks: { brand: 290, other: 91 },
+  siteBuilder: {
+    name: "Dana",
+    email: "dana@studio.example",
+    sentAt: seoAt("2026-11-18T09:30:00Z"),
+    shareUrl: "/share/seo-changes/fixture",
+  },
 };

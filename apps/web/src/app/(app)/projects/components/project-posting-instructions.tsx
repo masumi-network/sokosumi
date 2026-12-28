@@ -59,7 +59,7 @@ export function ProjectPostingInstructions({
   return (
     <section
       aria-labelledby="posting-instructions-title"
-      className="bg-card-background space-y-3 rounded-lg border p-4"
+      className="bg-card-background space-y-3 rounded-lg p-4"
       data-testid="project-posting-instructions"
     >
       <div className="space-y-1">

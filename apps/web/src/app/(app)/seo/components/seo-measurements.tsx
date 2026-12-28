@@ -7,7 +7,9 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
+import { SeoDate, SeoPeriod } from "./seo-date";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import { seoRequestWorkspace } from "./seo-form-model";
 import {
   SEO_MIN_COMPARE_IMPRESSIONS,
   seoPeriodChange,
@@ -15,14 +17,7 @@ import {
   seoWeekOverWeek,
 } from "./seo-performance-model";
 import { SeoSearchPeriodInsight } from "./seo-search-period-insight";
-import {
-  SEO_CHOSEN_CLASS,
-  SeoDate,
-  SeoFoldSummary,
-  SeoPeriod,
-  SeoSection,
-  SeoState,
-} from "./seo-shared";
+import { SeoFoldSummary, SeoSection, SeoState } from "./seo-shared";
 import {
   latestSeoMeasurements,
   seoChartMarkers,
@@ -40,7 +35,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const positionHintId = useId();
-  const workspace = model.data;
+  const workspace = seoRequestWorkspace(model.data);
   const metrics = latestSeoMeasurements(workspace.metrics);
   const providers = [...new Set(metrics.map((metric) => metric.source))];
   const [chosenProvider, setProvider] = useState("");
@@ -199,23 +194,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
       { month: "short", day: "numeric", timeZone: "UTC" },
     );
   }
-  // Sync sits in the header next to the date it changes, as on Keywords.
-  const syncButton = !active ? null : canSync ? (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={() =>
-        model.openStatistics(
-          active.source === "ga4" || active.source === "search_console"
-            ? active.source
-            : undefined,
-        )
-      }
-    >
-      <Settings2 />
-      {t("manageStatistics")}
-    </Button>
-  ) : null;
+  // The way to the Google accounts is in the header menu while the data arrives; a failed read offers it in its notice.
   return (
     <SeoSection
       title={t("siteTraffic.saved")}
@@ -225,6 +204,12 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
           <>
             {/* The dots are glued to both sides: a line never starts on one. */}
             {t(`statistics.${active.source}`)}
+            {workspace.scope.pageIds.length < model.data.scope.pageIds.length
+              ? `\u00a0·\u00a0${t("planMessage.scope.pagesOf", {
+                  pages: workspace.scope.pageIds.length,
+                  sitePages: model.data.scope.pageIds.length,
+                })}`
+              : null}
             {"\u00a0·\u00a0"}
             <SeoPeriod from={active.from} to={reported?.to ?? active.to} />
             {/* Search Console only counts Google search, so its channel says nothing. */}
@@ -238,26 +223,21 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
       }
       actions={
         active && providers.length > 1 ? (
-          <div className="flex flex-wrap items-end gap-2">
-            <SeoField
+          <SeoField
+            id="seo-performance-source"
+            label={t("statistics.provider")}
+          >
+            <SeoSelect
               id="seo-performance-source"
-              label={t("statistics.provider")}
-            >
-              <SeoSelect
-                id="seo-performance-source"
-                value={provider}
-                onValueChange={setProvider}
-                options={providers.map((source) => ({
-                  value: source,
-                  label: t(`statistics.${source}`),
-                }))}
-              />
-            </SeoField>
-            {syncButton}
-          </div>
-        ) : (
-          (syncButton ?? undefined)
-        )
+              value={provider}
+              onValueChange={setProvider}
+              options={providers.map((source) => ({
+                value: source,
+                label: t(`statistics.${source}`),
+              }))}
+            />
+          </SeoField>
+        ) : undefined
       }
     >
       {sitesWithoutProperty.length > 0 ? (
@@ -300,7 +280,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
       ) : null}
       {active ? (
         <div className={cn(HOLDER_ITEM_CLASS, "space-y-5 p-4 sm:p-5")}>
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2 lg:grid-cols-4">
             {visible.map((metric) => {
               const week =
                 quietWeeks || (tooFew && isRate(metric.key))
@@ -319,11 +299,14 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
                   }
                   className={cn(
                     "h-auto min-w-0 flex-col items-start justify-start gap-1 px-3 py-3 text-start whitespace-normal",
-                    active.id === metric.id && SEO_CHOSEN_CLASS,
+                    // No outline on a tile at rest: four boxes in a card read as cards in a card.
+                    active.id === metric.id
+                      ? "bg-card-background border-border"
+                      : "border-transparent shadow-none",
                   )}
                   onClick={() => setMetric(metric.id)}
                 >
-                  <span className="text-muted-foreground flex items-center gap-2 text-xs font-normal max-sm:min-h-[2lh] max-sm:items-start">
+                  <span className="text-muted-foreground flex max-w-full items-center gap-2 text-xs font-normal wrap-anywhere max-sm:min-h-[2lh] max-sm:items-start">
                     {/* Every tile carries the line marker, so each one reads as a chart choice. */}
                     <span
                       aria-hidden
@@ -403,19 +386,28 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
           {/* The chart and its two disclosures read as one block. */}
           <div>
             <div className="space-y-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <p className="text-sm font-medium">
-                  {t("overview.perDay", { metric: label(active) })}
+              <p className="text-sm font-medium">
+                {t("overview.perDay", { metric: label(active) })}
+              </p>
+              {active.points.length === 1 &&
+              (active.from !== active.points[0]?.date ||
+                (reported?.to ?? active.to) !== active.points[0]?.date) ? (
+                <p className="text-muted-foreground text-xs">
+                  {t("overview.singleDay")}
                 </p>
-                {/* The tiles are the chart's switch; say so, since they read as plain numbers. */}
-                {visible.length > 1 ? (
-                  <p className="text-muted-foreground text-xs">
-                    {t("overview.pickTile")}
-                  </p>
-                ) : null}
-              </div>
+              ) : null}
               {seoCoverageIsNews(active) ? (
-                <SeoState>{t(`coverageStatus.${active.coverage}`)}</SeoState>
+                <SeoState
+                  tooltip={
+                    active.coverage === "partial"
+                      ? t("tooltips.coveragePartial")
+                      : active.coverage === "unavailable"
+                        ? t("tooltips.coverageUnavailable")
+                        : undefined
+                  }
+                >
+                  {t(`coverageStatus.${active.coverage}`)}
+                </SeoState>
               ) : null}
               {active.points.some((point) => point.value !== null) ? (
                 <SeoTrendChart

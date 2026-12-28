@@ -1,24 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { versionIntegrityProblems } from "./__tests__/support/integrity.js";
+import {
+  allContractSources,
+  checkCardAndFieldReferences,
+  checkUniversalRuleContracts,
+  checkUnknownToolNames,
+  checkVersionToolReferences,
+  evaluateContractFindings,
+} from "./__tests__/support/skill-contracts.js";
 import {
   applyVersionCapabilities,
   CMO_PLAYBOOKS_SKILL,
-  cmoUsesTrendRadar,
   getSokoBotVersion,
-  isSokoBotCmoTrendCapability,
-  listTrendWhatsNewInputSchema,
-  MAX_PROJECT_TREND_SOURCES,
-  readTrendAccountInputSchema,
-  readTrendBreakoutsInputSchema,
-  readTrendPostInputSchema,
   SOKO_BOT_CAPABILITIES,
   SOKO_BOT_CMO_TREND_CAPABILITIES,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_VERSIONS,
-  searchTrendPatternsInputSchema,
   sokoBotToolDescription,
   sokoBotToolInputSchema,
+} from "./index.js";
+import { isSokoBotCmoTrendCapability } from "./policy.js";
+import {
+  cmoUsesTrendRadar,
+  MAX_PROJECT_TREND_SOURCES,
+  readTrendBreakoutsInputSchema,
+  readTrendPostInputSchema,
   TREND_FORMAT_ARCHETYPES,
   TREND_HOOK_TYPES,
   TREND_PLATFORMS,
@@ -27,18 +35,8 @@ import {
   trendHookTypeSchema,
   trendPatternExtractionSchema,
   trendPlatformSchema,
-  trendStatusSchema,
   trendWatchlistInputSchema,
-  versionIntegrityProblems,
-} from "./index.js";
-import {
-  allContractSources,
-  checkCardAndFieldReferences,
-  checkUniversalRuleContracts,
-  checkUnknownToolNames,
-  checkVersionToolReferences,
-  evaluateContractFindings,
-} from "./versions/skill-contracts.js";
+} from "./trends.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
@@ -70,9 +68,6 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
     }
 
     expect(TREND_STATUSES).toEqual(["rising", "steady", "emerging"]);
-    for (const status of TREND_STATUSES) {
-      expect(trendStatusSchema.parse(status)).toBe(status);
-    }
   });
 
   it("validates trendPatternExtractionSchema strictly and rejects unknown keys", () => {
@@ -173,28 +168,6 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
       }),
     ).toEqual({ action: "remove", platform: "x", handle: "example_handle" });
 
-    expect(searchTrendPatternsInputSchema.parse({})).toEqual({
-      days: 30,
-      includeNoise: false,
-      limit: 10,
-    });
-    expect(listTrendWhatsNewInputSchema.parse({})).toEqual({
-      days: 14,
-      includeWatchlist: true,
-      includeNiche: true,
-      limit: 10,
-    });
-    expect(readTrendAccountInputSchema.safeParse({}).success).toBe(false);
-    expect(
-      readTrendAccountInputSchema.parse({
-        platform: "youtube",
-        handle: "channel-one",
-      }),
-    ).toEqual({
-      platform: "youtube",
-      handle: "channel-one",
-      recentLimit: 10,
-    });
     expect(readTrendBreakoutsInputSchema.parse({})).toEqual({
       windowDays: 14,
       includeNichePeers: true,
@@ -213,9 +186,6 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
     for (const schema of [
       trendPatternExtractionSchema,
       trendWatchlistInputSchema,
-      searchTrendPatternsInputSchema,
-      listTrendWhatsNewInputSchema,
-      readTrendAccountInputSchema,
       readTrendBreakoutsInputSchema,
       readTrendPostInputSchema,
     ]) {
@@ -227,7 +197,24 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
 
   it("keeps trendRadar omitted on every frozen version (enabled only on cmo-v30) and enforces integrity rules", () => {
     for (const version of ALL_VERSIONS) {
-      const enabled = version.id === "cmo-v30";
+      const enabled =
+        version.id === "cmo-v30" ||
+        version.id === "cmo-v31" ||
+        version.id === "cmo-v32" ||
+        version.id === "cmo-v33" ||
+        version.id === "cmo-v34" ||
+        version.id === "cmo-v35" ||
+        version.id === "cmo-v36" ||
+        version.id === "cmo-v37" ||
+        version.id === "cmo-v38" ||
+        version.id === "cmo-v39" ||
+        version.id === "cmo-v40" ||
+        version.id === "cmo-v41" ||
+        version.id === "cmo-v42" ||
+        version.id === "cmo-v43" ||
+        version.id === "cmo-v44" ||
+        version.id === "cmo-v45" ||
+        version.id === "cmo-v46";
       expect(version.trendRadar, version.id).toBe(enabled ? true : undefined);
       expect(cmoUsesTrendRadar(version), version.id).toBe(enabled);
     }

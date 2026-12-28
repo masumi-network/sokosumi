@@ -52,7 +52,7 @@ const DYNAMIC_NAMESPACES: Record<string, DynamicNamespace> = {
   "components/vendor-grants/vendor-grant-vendor-list.tsx": {
     passedAs: "namespace",
   },
-  "hooks/effects/use-files-archive-download.ts": {
+  "hooks/use-files-archive-download.ts": {
     passedAs: "useFilesArchiveDownload",
     always: ["Components.FilesArchive"],
   },
@@ -74,7 +74,8 @@ describe("client message bags", () => {
     });
 
     expect(gaps).toEqual([]);
-  });
+    // Reads all of src: 2 to 4 s in CI, over 6 s when file reads or CPU stall.
+  }, 20_000);
 
   it("names only modules that still read a dynamic namespace", () => {
     const constants = exportedStringConstants(SRC_DIR);

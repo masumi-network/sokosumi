@@ -2,7 +2,6 @@ import { createRoute } from "@hono/zod-openapi";
 import { OrganizationOwnerRetentionError } from "@sokosumi/database/helpers";
 import { memberRepository } from "@sokosumi/database/repositories";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-
 import { deliverOrganizationCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import {
   applyOrganizationExitChatRevocation,
@@ -11,6 +10,7 @@ import {
 } from "@/helpers/chat-room-organization-exit";
 import { badRequest, notFound } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
+import { empty } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { adminOrganizationMemberIdParamSchema } from "@/schemas/admin.schema";
@@ -92,6 +92,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw error;
     }
 
+    // awaited-publish: Revocation notice: the removed member's open tabs must drop the room
+    // awaited-publish: before this answer says the removal happened.
     await Promise.all([
       publishOrganizationExitChatRevocation(member.userId, chatRevocation),
       deliverOrganizationCalendarInvalidationsNow(
@@ -104,6 +106,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ),
     ]);
 
-    return c.body(null, 204);
+    return empty(c);
   });
 }

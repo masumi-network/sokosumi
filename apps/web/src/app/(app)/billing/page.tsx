@@ -5,6 +5,7 @@ import {
 } from "@sokosumi/utils";
 import { getTranslations } from "next-intl/server";
 import { AutoContextSwitch } from "@/app/components/auto-context-switch";
+import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
 import { BalanceBillingPortalLink } from "@/components/billing/balance-billing-portal-link";
 import { BalanceSection } from "@/components/billing/balance-section";
 import { BillingPortalErrorToast } from "@/components/billing/billing-portal-error-toast";
@@ -25,10 +26,14 @@ import { SubscriptionSuccessModal } from "@/components/billing/subscription-succ
 import CouponForm from "@/components/credits/coupon-form";
 import CreditsForm from "@/components/credits/credits-form";
 import DefaultLoading from "@/components/default-loading";
+import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
+import { PreprodStatusGate } from "@/components/network/preprod-outage-banner.client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { getSession } from "@/lib/auth/auth.server";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { getEnterpriseContractBillingSummary } from "@/lib/services/enterprise-contract-summary.service";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { userService } from "@/lib/services/user.service";
@@ -46,6 +51,7 @@ interface BillingPageProps {
   searchParams: Promise<{
     cancel?: string;
     checkout_session_id?: string;
+    network?: string;
     /** Opens billing on this organization; CMO links here with Cuso's. */
     organizationId?: string;
     session_id?: string;
@@ -72,18 +78,35 @@ function parseBillingTab(tab: string | undefined): BillingTab {
 }
 
 export default async function BillingPage({ searchParams }: BillingPageProps) {
+  const [query, requestNetwork] = await Promise.all([
+    searchParams,
+    getRequestNetwork(),
+  ]);
+
+  if (requestNetwork.status === PREPROD) {
+    if (query.network === PREPROD) {
+      const tTitle = await getTranslations("Components.UserAvatar");
+      return (
+        <WorkspacePageShell title={tTitle("billing")}>
+          <MainnetOnlyNotice variant="billing" />
+        </WorkspacePageShell>
+      );
+    }
+    return <PreprodStatusGate status="billing" />;
+  }
+
   const [
     t,
+    tTitle,
     tSubscriptions,
     tPurchaseSuccess,
-    query,
     session,
     activeOrganization,
   ] = await Promise.all([
     getTranslations("App.Billing"),
+    getTranslations("Components.UserAvatar"),
     getTranslations("App.Subscriptions"),
     getTranslations("App.Billing.PurchaseSuccess"),
-    searchParams,
     getSession(),
     userService.getActiveOrganization(),
   ]);
@@ -157,7 +180,7 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
     if (!isOwnerOrAdmin) {
       return (
         <div className="min-h-full w-full">
-          <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+          <div className={cn(HOLDER_CLASS, "space-y-6")}>
             {personalPlanNotice}
             <Card>
               <CardHeader>
@@ -261,11 +284,12 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
 
     return (
       <div className="min-h-full w-full">
+        <h1 className="sr-only">{tTitle("billing")}</h1>
         <BillingPortalErrorToast
           generalMessage={t("Errors.general")}
           unauthorizedMessage={t("Errors.unauthorized")}
         />
-        <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+        <div className={cn(HOLDER_CLASS, "space-y-6")}>
           {personalPlanNotice}
           {enterpriseContractSummary ? (
             <EnterpriseContractSummary summary={enterpriseContractSummary} />
@@ -382,11 +406,12 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
 
   return (
     <div className="min-h-full w-full">
+      <h1 className="sr-only">{tTitle("billing")}</h1>
       <BillingPortalErrorToast
         generalMessage={t("Errors.general")}
         unauthorizedMessage={t("Errors.unauthorized")}
       />
-      <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+      <div className={cn(HOLDER_CLASS, "space-y-6")}>
         <BalanceSection
           title={t("balanceTitle")}
           description={t("balanceDescriptionPersonal")}

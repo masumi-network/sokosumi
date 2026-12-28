@@ -24,7 +24,7 @@ const route = withOrganizationSlugHeaderParameter(
     method: "post",
     path: "/{id}/x402-jobs",
     description:
-      "Hire a listed x402 agent as a Job. User API keys and sessions only; coworkers use POST /tasks/{id}/x402-jobs. Core calls the resource, verifies its 402 against the agent's registered x402 payment source, signs the payment, charges the key owner or the X-Organization-Slug organization, replays the call, and stores the answer on the Job. Nothing is charged when a step before the charge fails. After the charge, the charge stands: a failed paid call is a FAILED Job. Repeating the idempotencyKey returns the same Job.",
+      "Hire a listed x402 agent as a Job. User API keys and sessions only; coworkers use POST /tasks/{id}/x402-jobs. Core calls the resource, verifies its 402 against the agent's registered x402 payment source, signs the payment, charges the key owner or the X-Organization-Slug organization, replays the call, and stores the answer on the Job. Nothing is charged when a step before the charge fails. After the charge, the charge stands: a failed paid call is a FAILED Job. Only when the seller never settles the payment is the charge refunded, after the payment authorization expires. Repeating the idempotencyKey returns the same Job.",
     tags: ["Agents"],
     request: {
       params: x402JobParams,

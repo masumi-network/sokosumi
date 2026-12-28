@@ -8,6 +8,10 @@ const { getTaskTotalMock } = vi.hoisted(() => ({
   getTaskTotalMock: vi.fn(),
 }));
 
+vi.mock("next/server", () => ({
+  connection: async () => undefined,
+}));
+
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string, values?: { credits: number }) =>
     values ? `${key}: ${values.credits}` : key,

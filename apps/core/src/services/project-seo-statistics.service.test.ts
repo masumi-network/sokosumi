@@ -107,6 +107,11 @@ vi.mock("@/lib/db/prisma", () => {
       findFirst: async () => scope,
       findMany: async () => [scope],
     },
+    // No sync here has a seo-bot derivation: reads compute it the old way.
+    projectSeoDerivation: {
+      findMany: async () => [],
+      findUnique: async () => null,
+    },
     projectSeoObservation: {
       findUnique: async ({
         where,
@@ -242,6 +247,7 @@ vi.mock("@/lib/db/prisma", () => {
     },
     projectSeoKeyword: { findMany: async () => state.keywords },
     projectSeoCompetitor: { findMany: async () => [] },
+    trackedCompetitor: { findMany: async () => [] },
     projectSeoAnalysis: {
       // A retry check reads the audit's approved connection.
       findMany: async ({ where }: { where?: { taskId?: { in: string[] } } }) =>

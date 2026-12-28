@@ -11,7 +11,7 @@
   import Testing
 
   extension NativeWindowTests {
-    /// Row 24f1: the real `CrossRoomThreadsView` (web `/chat/threads`) and the sidebar's Threads row. The test
+    /// The real `CrossRoomThreadsView` (web `/chat/threads`) and the sidebar's Threads row. The test
     /// host builds no accessibility tree, so text is read back with Vision (nil on the CI runner, where only
     /// the pixel checks run) and an unread row is found by its neutral wash.
     @MainActor struct CrossRoomThreadsViewTests {

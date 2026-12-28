@@ -5,7 +5,7 @@ alwaysApply: true
 
 ## Result Type Convention
 
-When you need a Result type for error handling, **always use `neverthrow`**. Do not invent custom Result types. Do **not** reintroduce `@/lib/ts-res`.
+When you need a Result type for error handling, **always use `neverthrow`**. Do not invent custom Result types.
 
 ```typescript
 import { ok, err, type Result } from "neverthrow";
@@ -14,7 +14,6 @@ import { ok, err, type Result } from "neverthrow";
 ### Don't
 
 - Create custom in-process `Result<T, E>` types or parallel Ok/Err libraries (including `{ ok, data }` shapes)
-- Import `@/lib/ts-res` (module deleted; do not recreate)
 - Import Result types from other packages (unless they re-export neverthrow)
 - Return raw neverthrow `Result` instances from Next.js server actions (methods do not survive Flight)
 
@@ -23,7 +22,6 @@ Exception: the documented **`ActionResultDto` wire shape** below is the only all
 ### Do
 
 - Import `Result`, `ok`, and `err` from `neverthrow`
-- Use `isOk()` / `isErr()` for type-safe checks
 - Use `.map()`, `.mapErr()`, `.andThen()` for transformations
 
 ## Server actions (web) — wire DTO
@@ -65,8 +63,6 @@ if (!result.ok) {
 }
 // result.value
 ```
-
-Never `result.data` (that was `@/lib/ts-res`).
 
 This plain DTO is the **only** allowed non-neverthrow Result shape. Do not add parallel Ok/Err helpers.
 

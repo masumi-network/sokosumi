@@ -3,6 +3,10 @@ import { err, ok, type Result } from "neverthrow";
 import { extractNodeErrorMessageForLog } from "./node-error.js";
 import { createClient } from "./openapi/generated/registry/client/index.js";
 import {
+  type GetRegistryEntrySpecResponse,
+  getPaymentInformation,
+  getRegistryEntrySpec,
+  type PaymentInformation,
   type PostRegistryDiffResponse,
   type PostRegistryEntryData,
   type PostRegistryEntryResponse,
@@ -21,7 +25,9 @@ type RegistryEntryStatus = NonNullable<
 export type RegistryEntry =
   PostRegistryEntryResponse["data"]["entries"][number];
 
-export interface ListRegistryEntriesParams {
+export type RegistryEntrySpec = GetRegistryEntrySpecResponse["data"];
+
+interface ListRegistryEntriesParams {
   cursorId?: string;
   limit: number;
   /** Omit for the registry default, which returns only Online entries. */
@@ -116,6 +122,59 @@ export function createRegistryClient(
         signal: options.signal,
       });
       return readEntries(response, apiKey);
+    },
+
+    async getPaymentInformation(
+      agentIdentifier: string,
+      options: RegistryClientRequestOptions = {},
+    ): Promise<Result<PaymentInformation, string>> {
+      const response = await getPaymentInformation({
+        client: client(),
+        query: { agentIdentifier },
+        signal: options.signal,
+      });
+      if (
+        !response.data ||
+        response.error ||
+        !response.data.data ||
+        response.response?.status !== 200
+      ) {
+        return err(
+          response.error
+            ? extractNodeErrorMessageForLog(response.error, apiKey)
+            : "Unknown error",
+        );
+      }
+      return ok(response.data.data);
+    },
+
+    /**
+     * The registry's cached, validated spec of one OpenApi, X402 or A2A
+     * entry. `null` when the registry has no such entry or the entry is a
+     * Standard one (both 404).
+     */
+    async getEntrySpec(
+      agentIdentifier: string,
+      options: RegistryClientRequestOptions = {},
+    ): Promise<Result<RegistryEntrySpec | null, string>> {
+      const result = await getRegistryEntrySpec({
+        client: client(),
+        query: { network, agentIdentifier },
+        signal: options.signal,
+      });
+      if (result.response?.status === 404) return ok(null);
+      if (
+        !result.data?.data ||
+        result.error ||
+        result.response?.status !== 200
+      ) {
+        return err(
+          result.error
+            ? extractNodeErrorMessageForLog(result.error, apiKey)
+            : "Unknown error",
+        );
+      }
+      return ok(result.data.data);
     },
   };
 }

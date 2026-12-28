@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { ChunkBoundary } from "@/components/lazy-chunk";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { cn } from "@/lib/utils";
 import {
   type DocumentPreviewKind,
@@ -71,8 +72,10 @@ function DocumentTextBody({
   fileName: string;
 }) {
   const t = useTranslations("Components.DocumentViewer");
+  const tUi = useUiMessages();
   // Loads the renderer beside the document's fetch, not after it.
   usePreloadWhenIdle(textPreview.preload);
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{
     status: "loading" | "loaded" | "error";
     content?: string;
@@ -82,6 +85,7 @@ function DocumentTextBody({
   // also renders on the public /share pages, which don't mount a
   // QueryClientProvider. Cleanup below avoids the race condition that
   // exception normally guards against.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): incrementing attempt intentionally retries the fetch
   useEffect(() => {
     const controller = new AbortController();
     setState({ status: "loading" });
@@ -97,7 +101,7 @@ function DocumentTextBody({
       });
 
     return () => controller.abort();
-  }, [url]);
+  }, [url, attempt]);
 
   const loading = (
     <div
@@ -117,6 +121,14 @@ function DocumentTextBody({
       <div className="flex size-full flex-col items-center justify-center gap-3 px-10 text-center">
         <FileText aria-hidden className="text-muted-foreground size-9" />
         <p className="text-muted-foreground text-sm">{t("fetchError")}</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setAttempt((count) => count + 1)}
+        >
+          {tUi("retry")}
+        </Button>
       </div>
     );
   }

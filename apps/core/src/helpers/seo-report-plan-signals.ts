@@ -29,7 +29,27 @@ function measuredWindows(idea: Idea) {
   });
 }
 
-export function seasonalPlanFields(idea: Idea, through?: string) {
+/** `passedAt` is the instant seo-bot says the step can no longer be done; without it, the day after `through` is. */
+export function seasonalPlanFields(
+  idea: Idea,
+  through?: string,
+  passedAt?: string | null,
+) {
+  const decided = idea.seasonalDecisions;
+  if (decided)
+    return {
+      queries: decided.queries,
+      ...(through && {
+        season: {
+          country: idea.country,
+          through,
+          ...(passedAt && { passedAt }),
+          windows: decided.planWindows,
+          pageGap: decided.pageGap,
+        },
+      }),
+    };
+  // Legacy: reports from before seo-bot seasonalDecisions. Remove when no shown report predates it.
   return {
     queries: [
       ...new Set([
@@ -43,6 +63,7 @@ export function seasonalPlanFields(idea: Idea, through?: string) {
       season: {
         country: idea.country,
         through,
+        ...(passedAt && { passedAt }),
         windows: measuredWindows(idea),
         pageGap: idea.contentPlan?.disposition === "clarify",
       },
@@ -110,9 +131,15 @@ export function reportPlanSignals(
       idea.language !== data.languageCode
     )
       continue;
+    const identity = { pageUrl: idea.url, query: idea.keyword };
+    if (idea.seasonalDecisions) {
+      for (const signal of idea.seasonalDecisions.planSignals)
+        add({ ...identity, ...signal });
+      continue;
+    }
+    // Legacy: reports from before seo-bot seasonalDecisions. Remove when no shown report predates it.
     const windows = measuredWindows(idea);
     const peaks = windows.flatMap((w) => w.peaks);
-    const identity = { pageUrl: idea.url, query: idea.keyword };
     if (idea.contentPlan?.disposition === "keep")
       add({
         ...identity,

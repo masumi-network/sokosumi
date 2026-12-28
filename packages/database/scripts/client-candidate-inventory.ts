@@ -23,9 +23,20 @@ const COMPUTED_SITES: { from: string; expression: string; reason: string }[] = [
     reason: "Runtime: two literal package.json metadata paths",
   },
   {
+    from: "apps/core/scripts/hono-cli-app.ts",
+    expression: "import(api)",
+    reason: "Tool: literal Core src/api.ts, already inventoried",
+  },
+  {
     from: "apps/core/scripts/ownerbench-world-check.mts",
     expression: "import(\n    pathToFileURL(resolve(values.scripts)).href\n  )",
     reason: "Tool: optional user-supplied evaluation scripts",
+  },
+  {
+    from: "apps/core/scripts/studio-image-evals-env.mts",
+    expression:
+      'import(\n    new URL("../../../scripts/local-env/bootstrap.mjs", import.meta.url).href\n  )',
+    reason: "Tool: fixed local development environment sanitizer",
   },
   {
     from: "apps/core/scripts/write-openapi-snapshot.mts",
@@ -49,6 +60,11 @@ const COMPUTED_SITES: { from: string; expression: string; reason: string }[] = [
     expression: "import(resolved)",
     reason: "Fixture tool: Core dependency resolution",
   },
+  {
+    from: "scripts/ci/web-affected-tests.mjs",
+    expression: 'import(\n    requireWeb.resolve("vitest/node")\n  )',
+    reason: "CI: resolve the fixed Vitest runner from Web's peer set",
+  },
 ];
 
 export function inventoryCandidateImports(
@@ -61,6 +77,7 @@ export function inventoryCandidateImports(
     execFileSync("git", ["ls-files", "-z", ...CANDIDATE_INVENTORY_ROOTS], {
       cwd: root,
       encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
     })
       .split("\0")
       .filter(Boolean);

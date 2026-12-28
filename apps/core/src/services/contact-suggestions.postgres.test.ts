@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { creditBucketRepository } from "@sokosumi/database/repositories";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createContactList } from "./contact-lists.service";
 import {
@@ -22,6 +23,8 @@ import {
   inContactTransaction,
   upsertContact,
 } from "./contacts.service";
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -135,11 +138,11 @@ describe.runIf(enabled)("Find people on PostgreSQL", () => {
     await prisma.workspace.create({
       data: { id: workspaceId, organizationId },
     });
-    const topUp = await prisma.transaction.create({
+    const topUp = await mainnetDb.transaction.create({
       data: { amount: 20n * CREDIT, organizationId },
       select: { id: true },
     });
-    await prisma.creditBucket.create({
+    await mainnetDb.creditBucket.create({
       data: {
         amount: 20n * CREDIT,
         organizationId,
@@ -157,11 +160,11 @@ describe.runIf(enabled)("Find people on PostgreSQL", () => {
     await prisma.contactPeopleSearch.deleteMany({ where: { workspaceId } });
     await prisma.contact.deleteMany({ where: { workspaceId } });
     await prisma.workspace.deleteMany({ where: { id: workspaceId } });
-    await prisma.creditConsumption.deleteMany({
+    await mainnetDb.creditConsumption.deleteMany({
       where: { bucket: { organizationId } },
     });
-    await prisma.creditBucket.deleteMany({ where: { organizationId } });
-    await prisma.transaction.deleteMany({ where: { organizationId } });
+    await mainnetDb.creditBucket.deleteMany({ where: { organizationId } });
+    await mainnetDb.transaction.deleteMany({ where: { organizationId } });
     await prisma.organization.deleteMany({ where: { id: organizationId } });
     await prisma.user.deleteMany({ where: { id: alice } });
   });
@@ -356,17 +359,78 @@ describe.runIf(enabled)("Find people on PostgreSQL", () => {
     expect(await listContactSuggestions(asAlice, listId)).toEqual([]);
   });
 
+  it("keeps a Soko Bot's lookups under its daily limit, one at a time and together", async () => {
+    const bot = await prisma.sokoBot.create({
+      data: { userId: alice, workspaceId, dailyCreditCap: 1 },
+      select: { id: true },
+    });
+    const asBot = { ...asAlice, sokoBotId: bot.id };
+    const [first, second] = await Promise.all(
+      ["Lena Vogt", "Omar Said"].map((name) =>
+        inContactTransaction((tx) =>
+          upsertContact(tx, asAlice, { name, channels: [], upsert: false }),
+        ),
+      ),
+    );
+    if (!first || !second) throw new Error("missing contacts");
+    const before = await balance();
+
+    // Up to 5 credits: refused before the search.
+    const refused = scripted();
+    await expect(
+      findPeopleForList(asBot, listId, { size: 10 }, refused),
+    ).rejects.toThrow("daily credit limit is 1 credits");
+    expect(refused.searched).toEqual([]);
+
+    // Both lookups pass the first check, then both want the last credit.
+    const bothSearched = Promise.withResolvers<void>();
+    const deps = scripted();
+    const search = deps.search.bind(deps);
+    deps.search = async (input) => {
+      const found = await search(input);
+      if (deps.searched.length === 2) bothSearched.resolve();
+      await bothSearched.promise;
+      // No profile to add: the two write no row in common.
+      return { ...found, hits: [{ ...hits[0]!, url: "https://x.test/a" }] };
+    };
+    const results = await Promise.allSettled(
+      [first, second].map(({ contact }) =>
+        enrichContactFromWeb(asBot, contact.id, deps),
+      ),
+    );
+
+    expect(results.map(({ status }) => status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+    expect(
+      await prisma.contactPeopleSearch.findMany({
+        where: { sokoBotId: bot.id },
+      }),
+    ).toMatchObject([{ chargedCents: CREDIT }]);
+    expect(await balance()).toBe(before - CREDIT);
+    // The refused lookup filled nothing either.
+    expect(
+      await prisma.contact.count({
+        where: {
+          id: { in: [first.contact.id, second.contact.id] },
+          organization: null,
+        },
+      }),
+    ).toBe(1);
+  });
+
   it("refuses a run the balance cannot pay for, before searching", async () => {
-    await prisma.creditConsumption.create({
+    await mainnetDb.creditConsumption.create({
       data: {
         bucketId: (
-          await prisma.creditBucket.findFirstOrThrow({
+          await mainnetDb.creditBucket.findFirstOrThrow({
             where: { organizationId },
           })
         ).id,
         amount: 12n * CREDIT,
         transactionId: (
-          await prisma.transaction.create({
+          await mainnetDb.transaction.create({
             data: { amount: -12n * CREDIT, organizationId },
             select: { id: true },
           })

@@ -610,6 +610,7 @@ function Metadata({
         </Field>
       )}
       <Field label={labels.created}>
+        {/** biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing. */}
         <span>{formatDate(asset.createdAt as unknown as string)}</span>
       </Field>
       {asset.parentId ? (

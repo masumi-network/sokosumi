@@ -560,10 +560,20 @@ function handedBackIds(value: unknown): { handedBack?: string[] } {
  * plus the addresses of one that had to be cut.
  */
 export function persistedToolResult(
+  value: object,
+  capability?: string,
+  options?: PersistedToolResultOptions,
+): Prisma.InputJsonValue;
+export function persistedToolResult(
   value: unknown,
   capability?: string,
   options?: PersistedToolResultOptions,
-): Prisma.InputJsonValue {
+): Prisma.InputJsonValue | typeof Prisma.JsonNull;
+export function persistedToolResult(
+  value: unknown,
+  capability?: string,
+  options?: PersistedToolResultOptions,
+): Prisma.InputJsonValue | typeof Prisma.JsonNull {
   const sanitized = sanitizePersistedValue(value);
   const cursor =
     capability === "search_inbox" &&

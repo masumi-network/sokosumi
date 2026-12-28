@@ -35,7 +35,7 @@ private class ImageFetchProtocol: URLProtocol, @unchecked Sendable {
   override func stopLoading() {}
 }
 
-/// Rows 15a2a/15a2b: the image fetch behind web's Copy image (`copyImageToClipboard`,
+/// The image fetch behind web's Copy image (`copyImageToClipboard`,
 /// image-viewer.tsx), which Apple's Print shares: the bytes, typed `image/png` when the server
 /// names no type, or nil when they cannot be fetched. Fixed URLs.
 struct ImageFetchTests {

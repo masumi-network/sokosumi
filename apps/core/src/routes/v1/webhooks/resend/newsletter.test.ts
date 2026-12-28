@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
+import { NEWSLETTER_WEBHOOK_SCOPE } from "@/lib/newsletter/feature";
 import {
+  matchesNewsletterBetaScope,
   NEWSLETTER_ID,
   NEWSLETTER_ISSUE_ID,
   NEWSLETTER_NOW,
@@ -197,8 +199,10 @@ describe("POST /v1/webhooks/resend/newsletter", () => {
       // The send exists, but only outside the beta-scoped lookup.
       m.findSend.mockImplementation(({ where }) =>
         !where.issue ||
-        where.issue.project.workspace.organization.slug ===
-          workspace.organization?.slug
+        matchesNewsletterBetaScope(
+          where.issue.project,
+          workspace.organization?.slug,
+        )
           ? { id: SEND_ID }
           : null,
       );
@@ -231,7 +235,7 @@ describe("POST /v1/webhooks/resend/newsletter", () => {
       expect.objectContaining({
         where: {
           providerMessageId: EMAIL_ID,
-          issue: { project: { workspace: { organization: { slug: "utxo" } } } },
+          issue: NEWSLETTER_WEBHOOK_SCOPE,
         },
       }),
     );

@@ -2,6 +2,7 @@
 
 import { err, ok } from "neverthrow";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import {
   type ActionResultDto,
@@ -14,6 +15,8 @@ import { isAdminAccessRequiredError } from "@/lib/auth/errors";
 import { toCoreApiActionError } from "@/lib/clients/core.request";
 import {
   markSeoAlertHandled,
+  readAdminSeoAuditStep,
+  readAdminSeoAuditTimeline,
   reopenSeoAlert,
   type SeoAlertHandledBody,
 } from "@/lib/services/admin-seo-alerts.service";
@@ -71,6 +74,44 @@ export const reopenSeoAlertAction = withSession<
     await reopenSeoAlert(id, seenAt);
     revalidatePath(SEO_ALERTS_PATH);
     return toActionResult(ok(undefined));
+  } catch (error) {
+    return toActionResult(err(mapError(error)));
+  }
+});
+
+export const readAdminSeoAuditTimelineAction = withSession<
+  AuthenticatedRequest & { id: string },
+  ActionResultDto<
+    Awaited<ReturnType<typeof readAdminSeoAuditTimeline>>,
+    ActionError
+  >
+>(async ({ session, id }) => {
+  try {
+    assertAdminSession(session);
+    return toActionResult(ok(await readAdminSeoAuditTimeline(id)));
+  } catch (error) {
+    return toActionResult(err(mapError(error)));
+  }
+});
+
+export const readAdminSeoAuditStepAction = withSession<
+  AuthenticatedRequest & { id: string; index: number; offset?: number },
+  ActionResultDto<
+    Awaited<ReturnType<typeof readAdminSeoAuditStep>>,
+    ActionError
+  >
+>(async ({ session, id, index, offset = 0 }) => {
+  try {
+    assertAdminSession(session);
+    return toActionResult(
+      ok(
+        await readAdminSeoAuditStep(
+          z.uuid().parse(id),
+          z.int().min(0).max(1499).parse(index),
+          z.int().min(0).max(99_999_999).parse(offset),
+        ),
+      ),
+    );
   } catch (error) {
     return toActionResult(err(mapError(error)));
   }

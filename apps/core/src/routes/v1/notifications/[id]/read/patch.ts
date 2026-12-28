@@ -5,6 +5,7 @@ import { waitUntil } from "@vercel/functions";
 
 import { forbidden, notFound } from "@/helpers/error";
 import { cancelNotificationEmails } from "@/helpers/notification-email-dispatch";
+import { canReadMailboxNotifications } from "@/helpers/notification-feed";
 import { mapNotificationToItem } from "@/helpers/notification-item";
 import { publishClearedNotifications } from "@/helpers/notifications";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -16,6 +17,7 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
+import { hasPreprodAccess } from "@/middleware/network-scope";
 import { notificationItemSchema } from "@/schemas/notification.schema";
 
 const paramsSchema = z.object({
@@ -80,7 +82,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       where: { id },
     });
 
-    if (!notification) {
+    if (
+      !notification ||
+      (notification.kind === NotificationKind.MAILBOX &&
+        !canReadMailboxNotifications(c.var.authContext)) ||
+      (notification.network === "preprod" &&
+        (notification.userId !== userContext.userId ||
+          !(await hasPreprodAccess(c.var.authContext, c))))
+    ) {
       throw notFound("Notification not found");
     }
 

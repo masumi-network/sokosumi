@@ -7,12 +7,15 @@ import {
   simulatedEvalTool,
 } from "@/lib/evals/eval-guard";
 import { runInEvalWorld } from "@/lib/evals/eval-world-context";
+import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
 import { withModelCallTurn } from "@/lib/soko-bot/model-calls";
 import {
   type ExecuteSokoBotToolInput,
   SokoBotRefusedUnsentError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
+import { executeCmoBrandPicturesTool } from "./cmo-brand-pictures";
+import { executeCmoProductionPauseTool } from "./cmo-production-pause";
 import { executeCmoRead } from "./cmo-reads";
 import { executeCmoSeoTool } from "./cmo-seo";
 import { executeCmoTrendTool } from "./cmo-trends";
@@ -30,6 +33,7 @@ import { dispatchTablesTools } from "./dispatch-tables";
 import { dispatchTaskInterestTools } from "./dispatch-task-interest";
 import { dispatchTasksTools } from "./dispatch-tasks";
 import { type RuntimeOperations } from "./operations";
+import { writeOwnerEmail } from "./owner-email";
 import { readSkill } from "./read-skill";
 import { updatePlan } from "./update-plan";
 
@@ -73,6 +77,23 @@ async function executeTool(
   return runTool(runtime, input, authorized);
 }
 
+/**
+ * Tools that charge credits: the owner's daily limit gates them. x402 and
+ * hires are not here: a cached x402 result or a free hire costs nothing, so
+ * each checks the limit where its price is known (the x402 debit, the
+ * mainnet hire at accept).
+ */
+const PAID_CAPABILITIES = new Set<string>([
+  "find_people",
+  "enrich_contact",
+  "check_competitors",
+  "generate_image",
+  "generate_video",
+  "generate_edited_video",
+  "generate_talking_video",
+  "generate_voiceover",
+]);
+
 async function runTool(
   runtime: RuntimeOperations,
   input: ExecuteSokoBotToolInput,
@@ -80,6 +101,15 @@ async function runTool(
 ): Promise<unknown> {
   if (isSokoBotSeoCapability(input.capability))
     return runtime.executeSeoTool(input, authorized);
+  if (PAID_CAPABILITIES.has(input.capability)) {
+    // The owner's daily limit, before a paid tool: refused once it is used
+    // up. Prices are known only deeper; the spend checks again with its own.
+    const capped = await dailyCreditCapRefusalNow(
+      authorized.turn.sokoBotId,
+      0n,
+    );
+    if (capped) throw new SokoBotRefusedUnsentError(capped);
+  }
   switch (input.capability) {
     case "newsletter_draft_issue":
     case "get_newsletter":
@@ -181,6 +211,8 @@ async function runTool(
     case "check_competitors":
     case "save_competitor_feed":
       return dispatchOtherTools(runtime, input, authorized);
+    case "write_owner_email":
+      return writeOwnerEmail(input, authorized);
     case "read_skill":
       return readSkill(authorized, input.input);
     case "update_plan":
@@ -195,7 +227,12 @@ async function runTool(
       return executeCmoRead(input, authorized);
     case "read_trend_breakouts":
     case "read_trend_post":
+    case "manage_trend_watchlist":
       return executeCmoTrendTool(input, authorized);
+    case "manage_brand_pictures":
+      return executeCmoBrandPicturesTool(input, authorized);
+    case "pause_production":
+      return executeCmoProductionPauseTool(input, authorized);
     case "read_seo":
     case "research_keywords":
     case "research_competitor_keywords":
@@ -224,6 +261,9 @@ async function runTool(
     case "find_agents":
     case "get_agent_input_schema":
     case "hire_agent":
+    case "list_x402_resources":
+    case "quote_x402_resource":
+    case "call_x402_resource":
     case "get_job_status":
     case "provide_job_input":
       return dispatchTasksTools(runtime, input, authorized);
@@ -248,6 +288,7 @@ async function runTool(
     case "get_image":
     case "generate_video":
     case "get_video":
+    case "generate_edited_video":
     case "generate_talking_video":
     case "read_file":
       return dispatchFilesTools(runtime, input, authorized);

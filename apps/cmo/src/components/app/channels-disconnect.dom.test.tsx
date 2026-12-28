@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cmoOverview } from "../../test-fixtures/cmo";
-import { ChannelsPage, type DisconnectChannel } from "./pages";
+import { ChannelsPage, type DisconnectChannel } from "./channels-page";
 
 let root: Root | null = null;
 let host: HTMLDivElement;
@@ -60,7 +60,7 @@ function ChannelsHarness({
       change={async () => ({ url: null, error: null })}
       disconnect={disconnect}
       connectAds={async () => ({ url: null, error: null })}
-      addMailingList={async () => ({ overview: null, error: null })}
+      openNewsletter={() => {}}
       openSeo={() => {}}
       connectMeasurement={async () => ({ url: null, error: null })}
       onChange={setOverview}

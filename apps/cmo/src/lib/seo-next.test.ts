@@ -3,7 +3,7 @@ import { seo } from "../app/design-system/app/fixtures";
 import { changeText, positionChangeText, seoSteps } from "./seo-next";
 
 describe("seoSteps", () => {
-  it("puts open page changes before articles, and connecting first when Search Console is off", () => {
+  it("puts open page changes before articles, even when Search Console is off", () => {
     const kinds = seoSteps(seo).map((step) => step.kind);
     expect(kinds[0]).toBe("change");
     expect(kinds.indexOf("article")).toBeGreaterThan(
@@ -13,7 +13,7 @@ describe("seoSteps", () => {
       ...seo,
       searchConsole: { ...seo.searchConsole, status: "not_connected" as const },
     };
-    expect(seoSteps(off)[0]).toEqual({ kind: "connect" });
+    expect(seoSteps(off)).toEqual(seoSteps(seo));
   });
 });
 

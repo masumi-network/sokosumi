@@ -167,8 +167,8 @@ describe("assertReplayMatchesStoredDemand", () => {
 
   it("narrows to the re-verified entry, dropping a sibling for a different asset on the same chain", async () => {
     // The residual the narrowing exists for, and the one the same-pair fence
-    // cannot reach. A sibling on the STORED pair is refused outright (next
-    // test); a sibling for a DIFFERENT, unregistered asset on the same chain
+    // cannot reach. A same-payTo sibling at another amount on the STORED pair
+    // is refused outright (next test); a sibling for a DIFFERENT, unregistered asset on the same chain
     // conflicts with nothing, so the 402 re-verifies and the payload is
     // forwarded to the node — which picks the entry it signs, constrained only
     // by preferredNetwork/preferredAsset. Whether the attacker's entry gets
@@ -207,7 +207,7 @@ describe("assertReplayMatchesStoredDemand", () => {
     expect(normalized.normalized.accepts).toEqual([verified]);
   });
 
-  it("holds a poisoned sibling at the catalog verify step (defense in depth)", async () => {
+  it("holds a same-payTo price variant at the catalog verify step (defense in depth)", async () => {
     // In production the resolver's catalog-free fingerprint proof rejects
     // this input before any catalog read; if this function is ever reached
     // with disagreeing same-pair entries anyway, it must still refuse to
@@ -225,14 +225,16 @@ describe("assertReplayMatchesStoredDemand", () => {
             amount: "250000",
             payTo: PAY_TO,
             maxTimeoutSeconds: 60,
+            extra: { name: "USDC", version: "2" },
           },
           {
             scheme: "exact",
             network: BASE_SEPOLIA,
             asset: USDC,
             amount: "999999999",
-            payTo: OTHER_PAY_TO,
+            payTo: PAY_TO,
             maxTimeoutSeconds: 60,
+            extra: { name: "USDC", version: "2" },
           },
         ]),
         tx,

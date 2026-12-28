@@ -1,11 +1,11 @@
 import { z } from "zod";
 
-export const designMdSubmitInputSchema = z.object({
+const designMdSubmitInputSchema = z.object({
   url: z.url(),
   force: z.boolean().optional(),
 });
 
-export const designMdDonePayloadSchema = z.object({
+const designMdDonePayloadSchema = z.object({
   status: z.literal("done"),
   /** Null when the API built the file without a stored extraction (source "heuristic"). */
   extractionId: z.union([z.string(), z.number(), z.null()]),
@@ -14,17 +14,17 @@ export const designMdDonePayloadSchema = z.object({
   source: z.string().optional(),
 });
 
-export const designMdQueuedPayloadSchema = z.object({
+const designMdQueuedPayloadSchema = z.object({
   status: z.literal("queued"),
   jobId: z.string().min(1),
 });
 
-export const designMdRunningPayloadSchema = z.object({
+const designMdRunningPayloadSchema = z.object({
   status: z.literal("running"),
   jobId: z.string().min(1),
 });
 
-export const designMdFailedPayloadSchema = z.object({
+const designMdFailedPayloadSchema = z.object({
   status: z.literal("failed"),
   error: z.string().optional(),
   message: z.string().optional(),
@@ -48,10 +48,8 @@ export const designMdApiResponseSchema = z
 
 export type DesignMdSubmitInput = z.infer<typeof designMdSubmitInputSchema>;
 export type DesignMdDonePayload = z.infer<typeof designMdDonePayloadSchema>;
-export type DesignMdQueuedPayload = z.infer<typeof designMdQueuedPayloadSchema>;
-export type DesignMdRunningPayload = z.infer<
-  typeof designMdRunningPayloadSchema
->;
+type DesignMdQueuedPayload = z.infer<typeof designMdQueuedPayloadSchema>;
+type DesignMdRunningPayload = z.infer<typeof designMdRunningPayloadSchema>;
 export type DesignMdJobPayload = z.infer<typeof designMdPayloadSchema>;
 
 export function isDesignMdJobInProgress(

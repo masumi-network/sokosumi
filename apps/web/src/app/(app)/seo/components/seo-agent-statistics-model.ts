@@ -1,6 +1,7 @@
 /** Why no Google Analytics data is saved: each state names its cause and, where one exists, its fix. */
 export type SeoAnalyticsState =
   | "unknown"
+  | "unavailable"
   | "missing"
   | "loading"
   | "failed"
@@ -34,8 +35,9 @@ export function seoAnalyticsState({
 }): SeoAnalyticsState {
   // A read that failed, the connection's own too, is the upkeep line's: one alert, one Try again.
   if (sync.failed) return "failed";
-  // Not read yet, or not offered here: the connect button speaks for itself.
-  if (status === undefined || status === "unavailable") return "unknown";
+  // Connections unavailable in this environment: stay quiet on Agent tab; manage from the header menu.
+  if (status === "unavailable") return "unavailable";
+  if (status === undefined) return "unknown";
   if (status !== "connected") return "missing";
   if (properties === 0) return "no_property";
   if (properties !== null && !picked) return "choose";
@@ -45,15 +47,19 @@ export function seoAnalyticsState({
 }
 
 /**
- * The line has nothing to say: a connected account with no cause yet, or a sync that runs or failed, which the
- * upkeep line of the verdict card says once, with its Try again.
+ * The Agent tab displays this bar ONLY as a warning when Google connections (Analytics or Search Console)
+ * are not connected. Once connected (or when connections are unavailable in this environment), management
+ * lives cleanly in the three-dots Manage SEO menu.
  */
 export function seoAnalyticsHidden(
   state: SeoAnalyticsState,
   connected: boolean,
 ): boolean {
+  if (state === "missing") return false;
   return (
-    (state === "unknown" && connected) ||
+    connected ||
+    state === "unavailable" ||
+    state === "unknown" ||
     state === "loading" ||
     state === "failed"
   );

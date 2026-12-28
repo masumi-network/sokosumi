@@ -1,4 +1,5 @@
 import type { TaskStatus } from "@sokosumi/core-client";
+import { removeSeoTaskRequest } from "@sokosumi/utils";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { AutoContextSwitch } from "@/app/components/auto-context-switch";
@@ -177,7 +178,9 @@ export async function loadTaskEdit(
       tags: taskResult.tags,
       workspaceTags: taskResult.workspaceTags,
       name: taskResult.name,
-      description: taskResult.description ?? "",
+      description: taskResult.description
+        ? removeSeoTaskRequest(taskResult.description)
+        : "",
       assigneeId: taskFormAssigneeId(taskResult),
       assigneeSokoBotId: taskResult.assigneeSokoBotId ?? null,
       assigneeUserId: taskResult.assigneeUserId ?? null,

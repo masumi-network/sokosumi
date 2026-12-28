@@ -1,13 +1,32 @@
 "use client";
 
 import type { SpeedInsights as SpeedInsightsComponent } from "@vercel/speed-insights/next";
+import dynamic from "next/dynamic";
 import type { ComponentProps } from "react";
 
-import { useClientAnalyticsModules } from "@/hooks/effects/use-client-analytics-modules";
+import { withoutMailboxQuery } from "@/lib/analytics/mailbox-search";
 
 type BeforeSend = NonNullable<
   ComponentProps<typeof SpeedInsightsComponent>["beforeSend"]
 >;
+
+const Analytics = dynamic(
+  () => import("@vercel/analytics/next").then((module) => module.Analytics),
+  { ssr: false },
+);
+
+const SpeedInsights = dynamic(
+  () =>
+    import("@vercel/speed-insights/next").then(
+      (module) => module.SpeedInsights,
+    ),
+  { ssr: false },
+);
+
+const cleanAddress = <T extends { url: string }>(event: T): T => ({
+  ...event,
+  url: withoutMailboxQuery(event.url),
+});
 
 // The Speed Insights script loads after mount, which in a background tab is
 // after the tab becomes visible. Its web-vitals then treat the load as visible
@@ -17,20 +36,12 @@ type BeforeSend = NonNullable<
 const dropBackgroundTabLoads: BeforeSend = (event) =>
   performance.getEntriesByType("visibility-state")[0]?.name === "hidden"
     ? null
-    : event;
+    : cleanAddress(event);
 
 export function ClientAnalytics() {
-  const loaded = useClientAnalyticsModules();
-
-  if (!loaded) {
-    return null;
-  }
-
-  const { Analytics, SpeedInsights } = loaded;
-
   return (
     <>
-      <Analytics />
+      <Analytics beforeSend={cleanAddress} />
       <SpeedInsights beforeSend={dropBackgroundTabLoads} />
     </>
   );

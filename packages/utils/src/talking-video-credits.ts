@@ -61,6 +61,11 @@ export interface TalkingVideoExtras {
   broll?: boolean;
   /** Generated music plays under the voice. */
   music?: boolean;
+  /**
+   * Its words are captioned. On unless turned off: only a video delivered as
+   * the presenter's own clip comes without them.
+   */
+  captions?: boolean;
 }
 
 /** Credits (= cents) for one talking video of this script. */
@@ -73,7 +78,9 @@ export function creditsPerTalkingVideoCents(
   const usd =
     seconds * price.perSecondUsd +
     (script.length / 1000) * price.voicePer1000CharactersUsd +
-    (seconds / 60) * price.captionsPerMinuteUsd +
+    (extras.captions === false
+      ? 0
+      : (seconds / 60) * price.captionsPerMinuteUsd) +
     (extras.siteShots ? seconds * price.cutoutPerSecondUsd : 0) +
     (extras.broll ? price.brollUsd : 0) +
     (extras.music ? price.musicUsd : 0);

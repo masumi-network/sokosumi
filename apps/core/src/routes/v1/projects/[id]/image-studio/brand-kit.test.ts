@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/image-studio/reference-files", () => ({
   requireStudioReferenceFiles: mocks.referenceFiles,
+  validateBrandImageBytes: vi.fn(),
 }));
 vi.mock("@/lib/db/transaction", () => ({
   serializableTransaction: (
@@ -84,6 +85,7 @@ describe("Studio website research", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
+    mocks.referenceFiles.mockResolvedValue(["drive/users/u/mascot.png"]);
     mocks.project.findUniqueOrThrow.mockResolvedValueOnce({
       studioBrandAssets: [other],
     });
@@ -99,6 +101,7 @@ describe("Studio website research", () => {
           userId: scope.userId,
           organizationId: null,
         },
+        brandImage: true,
         resourceIds: [mascot.id],
       },
       expect.anything(),

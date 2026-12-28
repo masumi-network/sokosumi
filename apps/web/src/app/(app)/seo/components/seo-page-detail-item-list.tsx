@@ -10,6 +10,7 @@ import {
   pageDetailItemName,
   pageDetailLinkName,
 } from "./seo-overview-model";
+import { SeoTooltip } from "./seo-shared";
 
 /** A note's first items always show; the rest of its list opens on request. */
 const FIRST_ITEMS = 3;
@@ -38,7 +39,21 @@ export function SeoPageDetailItemList({
   pageUrl: string;
 }) {
   const t = useTranslations("App.Seo.overview");
+  const tooltips = useTranslations("App.Seo.tooltips");
   const [open, setOpen] = useState(false);
+  const httpTooltip = (status: string) => {
+    if (status === RETRY_STATUS)
+      return tooltips("httpStatus429", { code: status });
+    if (status.startsWith("2"))
+      return tooltips("httpStatus2xx", { code: status });
+    if (status.startsWith("3"))
+      return tooltips("httpStatus3xx", { code: status });
+    if (status.startsWith("4"))
+      return tooltips("httpStatus4xx", { code: status });
+    if (status.startsWith("5"))
+      return tooltips("httpStatus5xx", { code: status });
+    return tooltips("httpStatusOther", { code: status });
+  };
   const restId = useId();
   const rest = values.slice(FIRST_ITEMS);
   const shown = open ? values : values.slice(0, FIRST_ITEMS);
@@ -68,7 +83,7 @@ export function SeoPageDetailItemList({
                     title={value}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="underline underline-offset-4"
+                    className="focus-visible:ring-ring rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2"
                   >
                     {label}
                   </a>
@@ -81,15 +96,18 @@ export function SeoPageDetailItemList({
                   {/* The arrow parts link and status for a screen reader, as it did before the badge. */}
                   <span className="sr-only"> → </span>
                   {HTTP_STATUS.test(status) ? (
-                    <Badge
-                      variant={isError(status) ? "destructive" : "outline"}
-                      className={cn(
-                        "text-2xs px-1.5 font-mono",
-                        !isError(status) && "text-muted-foreground",
-                      )}
-                    >
-                      {status}
-                    </Badge>
+                    <SeoTooltip content={httpTooltip(status)}>
+                      <Badge
+                        data-slot="badge"
+                        variant={isError(status) ? "destructive" : "outline"}
+                        className={cn(
+                          "text-2xs px-1.5 font-mono",
+                          !isError(status) && "text-muted-foreground",
+                        )}
+                      >
+                        {status}
+                      </Badge>
+                    </SeoTooltip>
                   ) : (
                     // Any other answer is words, not a code: it wraps instead of pushing the link out of the row.
                     <span className="text-muted-foreground max-w-[50%] text-xs break-words">
@@ -113,7 +131,7 @@ export function SeoPageDetailItemList({
           aria-expanded={open}
           aria-controls={restId}
           onClick={() => setOpen((was) => !was)}
-          className="focus-visible:ring-ring rounded-sm py-1 text-xs font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none"
+          className="focus-visible:ring-ring -my-2.5 rounded-sm py-2.5 text-xs font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none md:my-0 md:py-1"
         >
           {open ? t("showLess") : t("showMoreItems", { count: rest.length })}
         </button>

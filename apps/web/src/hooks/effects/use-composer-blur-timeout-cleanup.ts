@@ -15,5 +15,5 @@ export function useComposerBlurTimeoutCleanup(
         clearTimeout(blurTimeoutRef.current);
       }
     };
-  }, []);
+  }, [blurTimeoutRef]);
 }

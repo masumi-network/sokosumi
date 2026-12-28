@@ -20,7 +20,15 @@ export function getHistoryEmptyState(
   filters: HistoryFilters,
   activeOrganizationId: string | null,
 ) {
-  if (!(filters.q || filters.type || filters.projectId || filters.taskId)) {
+  if (
+    !(
+      filters.q ||
+      filters.type ||
+      filters.projectId ||
+      filters.coworkerId ||
+      filters.taskId
+    )
+  ) {
     return {
       labels: { title: t("Empty.title"), description: t("Empty.description") },
       clearFilters: null,
@@ -28,7 +36,14 @@ export function getHistoryEmptyState(
   }
   const query = buildHistoryFiltersSearchParams(
     new URLSearchParams(),
-    { ...filters, q: null, type: null, projectId: null, taskId: null },
+    {
+      ...filters,
+      q: null,
+      type: null,
+      projectId: null,
+      coworkerId: null,
+      taskId: null,
+    },
     activeOrganizationId,
   ).toString();
   return {

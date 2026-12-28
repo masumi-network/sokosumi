@@ -47,6 +47,42 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("local Coworker chat runtimes", () => {
+  it("are off unless switched on", () => {
+    vi.stubEnv("COWORKER_CHAT_RUNTIME_ENABLED", undefined);
+    expect(validateEnv().COWORKER_CHAT_RUNTIME_ENABLED).toBe(false);
+    vi.stubEnv("COWORKER_CHAT_RUNTIME_ENABLED", "true");
+    expect(validateEnv().COWORKER_CHAT_RUNTIME_ENABLED).toBe(true);
+  });
+});
+
+describe("video music switches", () => {
+  it("default to the designed sound and the Lyria clip", () => {
+    vi.stubEnv("CMO_VIDEO_MUSIC", undefined);
+    vi.stubEnv("CMO_LAUNCH_FILM_MUSIC", undefined);
+    const env = validateEnv();
+    expect(env.CMO_VIDEO_MUSIC).toBe("on");
+    expect(env.CMO_LAUNCH_FILM_MUSIC).toBe("lyria");
+  });
+
+  it("read any case, and a typo falls back to the default instead of stopping Core", () => {
+    vi.stubEnv("CMO_VIDEO_MUSIC", "OFF");
+    vi.stubEnv("CMO_LAUNCH_FILM_MUSIC", " Structured ");
+    let env = validateEnv();
+    expect(env.CMO_VIDEO_MUSIC).toBe("off");
+    expect(env.CMO_LAUNCH_FILM_MUSIC).toBe("structured");
+
+    vi.stubEnv("CMO_LAUNCH_FILM_MUSIC", "LYRIA");
+    expect(validateEnv().CMO_LAUNCH_FILM_MUSIC).toBe("lyria");
+
+    vi.stubEnv("CMO_VIDEO_MUSIC", "of");
+    vi.stubEnv("CMO_LAUNCH_FILM_MUSIC", "structrued");
+    env = validateEnv();
+    expect(env.CMO_VIDEO_MUSIC).toBe("on");
+    expect(env.CMO_LAUNCH_FILM_MUSIC).toBe("lyria");
+  });
+});
+
 describe("automatic ad eval configuration", () => {
   it("defaults off with bounded daily budgets", () => {
     for (const key of [
@@ -381,6 +417,43 @@ describe("Newsletter environment", () => {
   );
 });
 
+describe("Cuso email environment", () => {
+  const variables = [
+    "RESEND_INBOUND_WEBHOOK_SECRET",
+    "CUSO_EMAIL_FROM",
+    "CUSO_EMAIL_INBOX_ID",
+  ] as const;
+
+  it("allows a deployment without Cuso email settings", () => {
+    for (const variable of variables) vi.stubEnv(variable, undefined);
+
+    const env = validateEnv();
+
+    for (const variable of variables) expect(env[variable]).toBeUndefined();
+  });
+
+  it("accepts a complete configuration", () => {
+    vi.stubEnv("RESEND_INBOUND_WEBHOOK_SECRET", "whsec_inbound");
+    vi.stubEnv("CUSO_EMAIL_FROM", "cuso@sokosumi.com");
+    vi.stubEnv("CUSO_EMAIL_INBOX_ID", "1d6d290f-2aca-4de9-86ea-e9e83c8e4964");
+
+    expect(validateEnv()).toMatchObject({
+      RESEND_INBOUND_WEBHOOK_SECRET: "whsec_inbound",
+      CUSO_EMAIL_FROM: "cuso@sokosumi.com",
+      CUSO_EMAIL_INBOX_ID: "1d6d290f-2aca-4de9-86ea-e9e83c8e4964",
+    });
+  });
+
+  it.each([
+    ["RESEND_INBOUND_WEBHOOK_SECRET", ""],
+    ["CUSO_EMAIL_FROM", "Cuso <cuso@sokosumi.com>"],
+    ["CUSO_EMAIL_INBOX_ID", "cuso@sandbox.cmo.xyz"],
+  ])("rejects an invalid %s", (variable, value) => {
+    vi.stubEnv(variable, value);
+    expectInvalidEnvironment(variable);
+  });
+});
+
 describe("Polar environment", () => {
   it("allows a deployment without Polar settings", () => {
     vi.stubEnv("POLAR_ACCESS_TOKEN", undefined);
@@ -425,6 +498,23 @@ describe("CMO hire allowlist", () => {
       "tester@acme.io",
       "@qa.io",
     ]);
+  });
+});
+
+describe("connected calendar sync accounts", () => {
+  it.each([
+    [undefined, []],
+    ["", []],
+    [" u1 , u2 ", ["u1", "u2"]],
+    [" * ", "*"],
+  ])("parses %j as %j", (value, owners) => {
+    vi.stubEnv("CONNECTED_CALENDAR_SYNC_USER_IDS", value);
+    expect(validateEnv().CONNECTED_CALENDAR_SYNC_USER_IDS).toEqual(owners);
+  });
+
+  it("rejects * inside a list", () => {
+    vi.stubEnv("CONNECTED_CALENDAR_SYNC_USER_IDS", "u1,*");
+    expectInvalidEnvironment('\\"*\\" must stand alone');
   });
 });
 

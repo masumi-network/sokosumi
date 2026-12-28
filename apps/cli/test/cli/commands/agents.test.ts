@@ -83,6 +83,7 @@ test("agents list emits a stable JSON collection", async () => {
         description: "Finds facts",
         credits: 1,
         tags: ["research"],
+        kind: null,
       },
     ],
   });

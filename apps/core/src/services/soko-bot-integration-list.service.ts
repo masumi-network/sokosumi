@@ -5,6 +5,7 @@ import {
 } from "@sokosumi/soko-bot";
 
 import { getComposio } from "@/clients/composio.client";
+import { ME_SOKO_BOT, memberSokoBot } from "@/helpers/soko-bot-resolver";
 import prisma from "@/lib/db/prisma";
 import { requireBot } from "@/services/soko-bot-integration-connection.service";
 
@@ -45,12 +46,47 @@ function composioLogoUrl(provider: string): string {
   return `https://logos.composio.dev/api/${encodeURIComponent(provider)}`;
 }
 
+function featuredIntegrations(
+  connectedProviders: ReadonlySet<string>,
+): SokoBotIntegrationView[] {
+  return SOKO_BOT_INTEGRATION_PROVIDERS.filter(
+    (provider) => !connectedProviders.has(provider.id),
+  ).map((provider) => ({
+    provider: provider.id,
+    name: provider.name,
+    logoUrl: provider.logoUrl || composioLogoUrl(provider.id),
+    kinds: provider.kinds,
+    status: "DISCONNECTED",
+    connectedAt: null,
+    lastIngestAt: null,
+    lastError: null,
+  }));
+}
+
 /** The member's own bot's integrations, as the `me` route lists them. */
 export async function listSokoBotIntegrations(
   userId: string,
   workspaceId: string,
 ): Promise<SokoBotIntegrationList> {
   const bot = await requireBot(userId, workspaceId);
+  return listSokoBotIntegrationsForBot(bot.id);
+}
+
+/**
+ * The member's own bot's integrations when they have a live personal bot in
+ * this workspace, or the disconnected featured list when they do not.
+ */
+export async function listOptionalSokoBotIntegrations(
+  userId: string,
+  workspaceId: string,
+): Promise<SokoBotIntegrationList> {
+  const bot = await memberSokoBot(userId, workspaceId, ME_SOKO_BOT);
+  if (!bot) {
+    return {
+      configured: (await getComposio()) !== null,
+      integrations: featuredIntegrations(new Set()),
+    };
+  }
   return listSokoBotIntegrationsForBot(bot.id);
 }
 
@@ -84,19 +120,9 @@ export async function listSokoBotIntegrationsForBot(
   });
   // Mail and calendar providers are always offered; everything else comes
   // from the catalog search.
-  const featured: SokoBotIntegrationView[] =
-    SOKO_BOT_INTEGRATION_PROVIDERS.filter(
-      (provider) => !rows.some((row) => row.provider === provider.id),
-    ).map((provider) => ({
-      provider: provider.id,
-      name: provider.name,
-      logoUrl: provider.logoUrl || composioLogoUrl(provider.id),
-      kinds: provider.kinds,
-      status: "DISCONNECTED",
-      connectedAt: null,
-      lastIngestAt: null,
-      lastError: null,
-    }));
+  const featured = featuredIntegrations(
+    new Set(rows.map((row) => row.provider)),
+  );
   return {
     configured: (await getComposio()) !== null,
     integrations: [...connected, ...featured],

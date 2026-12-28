@@ -2,6 +2,7 @@ import type {
   Prisma,
   SeoAuditChatTurn as StoredTurn,
 } from "@sokosumi/database";
+import { netTable } from "@sokosumi/database/sql-tables";
 import { convertCentsToCredits } from "@sokosumi/utils";
 import { generateText } from "ai";
 import { DAY_MS } from "@/config/constants";
@@ -14,6 +15,7 @@ import {
 } from "@/helpers/error";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import { networkUsesSharedSchema, type SharedDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { captureExternalServiceError } from "@/lib/external-service-errors";
@@ -57,14 +59,64 @@ const SEO_CHAT_TIMEOUT_MS = 25_000;
 const SEO_CHAT_LEASE_MS = 60_000;
 const SEO_CHAT_MAX_OUTPUT_TOKENS = 3_000;
 const SEO_CHAT_HISTORY_MAX_CHARS = 16_000;
-const SEO_CHAT_AUTHOR_INCLUDE = {
+const SEO_CHAT_USER_INCLUDE = {
   user: { select: { id: true, name: true } },
+} as const;
+const SEO_CHAT_AUTHOR_INCLUDE = {
+  ...SEO_CHAT_USER_INCLUDE,
   transaction: { select: { amount: true } },
 } as const;
+type TurnWithUser = StoredTurn & {
+  user: { id: string; name: string | null };
+  transaction?: { amount: bigint } | null;
+};
 type TurnWithAuthor = StoredTurn & {
   user: { id: string; name: string | null };
   transaction: { amount: bigint } | null;
 };
+
+export function seoChatTurnInclude() {
+  return networkUsesSharedSchema()
+    ? SEO_CHAT_AUTHOR_INCLUDE
+    : SEO_CHAT_USER_INCLUDE;
+}
+
+export async function withSeoChatTransactions<T extends TurnWithUser>(
+  db: SharedDb,
+  turns: T[],
+): Promise<TurnWithAuthor[]> {
+  if (networkUsesSharedSchema()) {
+    return turns.map((turn) => ({
+      ...turn,
+      transaction: turn.transaction ?? null,
+    }));
+  }
+  const ids = [
+    ...new Set(
+      turns.flatMap((turn) =>
+        turn.transactionId === null ? [] : [turn.transactionId],
+      ),
+    ),
+  ];
+  if (ids.length === 0) {
+    return turns.map((turn) => ({ ...turn, transaction: null }));
+  }
+  const debits = await db.$queryRaw<{ id: string; amount: bigint | string }[]>`
+    SELECT "id", "amount"
+    FROM ${netTable("mainnet", "Transaction")}
+    WHERE "id" = ANY(${ids}::text[])
+  `;
+  const byId = new Map(
+    debits.map((debit) => [debit.id, { amount: BigInt(debit.amount) }]),
+  );
+  return turns.map((turn) => ({
+    ...turn,
+    transaction:
+      turn.transactionId === null
+        ? null
+        : (byId.get(turn.transactionId) ?? null),
+  }));
+}
 
 function conversationWhere(actor: SeoActor, auditId: string) {
   return {
@@ -145,16 +197,17 @@ export async function listSeoChat(actor: SeoActor) {
   await requireSeoOwner(actor);
   const turns = await prisma.seoAuditChatTurn.findMany({
     where: conversationWhere(actor, auditId),
-    include: SEO_CHAT_AUTHOR_INCLUDE,
+    include: seoChatTurnInclude(),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: SEO_CHAT_HISTORY_LIMIT,
   });
+  const turnsWithTransactions = await withSeoChatTransactions(prisma, turns);
   const executor = await findSeoAnalysisExecutor(actor);
   // Membership may have changed during the read. Never return a stale private projection.
   const currentOwner = await requireSeoOwner(actor);
   return {
     sharing: seoSharingFor(actor),
-    turns: turns
+    turns: turnsWithTransactions
       .reverse()
       .map((row) =>
         turnView(
@@ -228,7 +281,7 @@ export async function sendSeoChat(
   const reservation = await serializableTransaction(async (tx) => {
     await requireLockedSeoOwner(tx, actor);
     const previous = await tx.seoAuditChatTurn.findUnique({
-      include: SEO_CHAT_AUTHOR_INCLUDE,
+      include: seoChatTurnInclude(),
       where: {
         auditId_userId_idempotencyKey: {
           auditId,
@@ -245,7 +298,8 @@ export async function sendSeoChat(
         throw conflict(
           "This chat request key was already used for another message",
         );
-      return { row: previous, fresh: false as const };
+      const [row] = await withSeoChatTransactions(tx, [previous]);
+      return { row, fresh: false as const };
     }
     if (input.plan && !selectedPlan)
       throw conflict(
@@ -291,7 +345,7 @@ export async function sendSeoChat(
       projectId: owner.projectId,
     };
     await requireSeoChatBalance(tx, payer);
-    const row = await tx.seoAuditChatTurn.create({
+    const created = await tx.seoAuditChatTurn.create({
       data: {
         auditId,
         userId: actor.userId,
@@ -304,8 +358,9 @@ export async function sendSeoChat(
         createdAt: now,
         leaseExpiresAt: new Date(now.getTime() + SEO_CHAT_LEASE_MS),
       },
-      include: SEO_CHAT_AUTHOR_INCLUDE,
+      include: seoChatTurnInclude(),
     });
+    const [row] = await withSeoChatTransactions(tx, [created]);
     return { row, fresh: true as const, payer };
   }, "The audit conversation changed. Try again.");
   if (!reservation.fresh)
@@ -404,10 +459,11 @@ export async function sendSeoChat(
         where: { id: reservation.row.id },
         data: { transactionId },
       });
-      const row = await tx.seoAuditChatTurn.findUniqueOrThrow({
+      const savedTurn = await tx.seoAuditChatTurn.findUniqueOrThrow({
         where: { id: reservation.row.id },
-        include: SEO_CHAT_AUTHOR_INCLUDE,
+        include: seoChatTurnInclude(),
       });
+      const [row] = await withSeoChatTransactions(tx, [savedTurn]);
       const executor = await findSeoAnalysisExecutor(actor, tx);
       return turnView(
         row,

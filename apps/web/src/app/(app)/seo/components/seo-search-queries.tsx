@@ -16,9 +16,12 @@ import {
 } from "@/components/ui/table";
 import { type SeoBrandView, seoBrandRows } from "./seo-brand-model";
 import { SeoBrandSplit } from "./seo-brand-terms";
+import { SeoDate, SeoPeriod } from "./seo-date";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoQueriesExport } from "./seo-export-model";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import { seoFoldCount } from "./seo-list-model";
+import { SeoQueryFilter } from "./seo-query-filter";
 import {
   hiddenImpressions,
   nextQuerySort,
@@ -31,11 +34,11 @@ import {
 } from "./seo-search-model";
 import {
   SEO_STACKED_TABLE_CLASS,
-  SeoDate,
   SeoEmpty,
   SeoPageLink,
-  SeoPeriod,
   SeoSection,
+  SeoShowMore,
+  seoSiteUrl,
 } from "./seo-shared";
 import { SeoSortHead } from "./seo-sort-head";
 import { savedSeoStatistics, seoQueryPeriod } from "./seo-statistics-model";
@@ -60,19 +63,6 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
   const [sort, setSort] = useState(SEO_DEFAULT_QUERY_SORT);
   const source = model.data.searchQueries;
   const saved = savedSeoStatistics(model.data.metrics, "search_console");
-  // Performance above names the period and sync when Search Console is its only source and this read is from that sync and window.
-  const sameSync = Boolean(
-    source &&
-      saved &&
-      model.data.metrics.every(
-        (metric) => metric.source === "search_console",
-      ) &&
-      saved.propertyId === source.propertyId &&
-      saved.from === source.from &&
-      saved.to === source.to &&
-      new Date(saved.observedAt).getTime() ===
-        new Date(source.observedAt).getTime(),
-  );
   const canSync = model.data.availableActions.canSyncMetrics;
   // Only the empty card asks: a connected account with nothing synced is not "not connected".
   const hasQueries = seoSearchTypeHasQueries(model.filters.searchType);
@@ -91,10 +81,23 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
   const checkFailed = connection.isError || status === "unavailable";
 
   const [brandView, setBrandView] = useState<SeoBrandView>("all");
+  const [retryingSync, setRetryingSync] = useState(false);
+  if (
+    retryingSync &&
+    model.statisticsSync.state !== "loading" &&
+    model.statisticsSync.state !== "failed"
+  ) {
+    setRetryingSync(false);
+  }
   const rows = sortQueryRows(
     seoBrandRows(model.filteredQueries, model.data.brandTerms ?? [], brandView),
     sort,
   );
+  // The first rows answer which searches bring people; the rest wait behind one button. Sort, filter and export read them all.
+  const [allRows, setAllRows] = useState(false);
+  const fold = seoFoldCount(rows.length);
+  const shownRows = allRows ? rows : rows.slice(0, fold);
+  const site = seoSiteUrl(model.data);
   const buckets = positionBuckets(rows);
   const hidden = hiddenImpressions(model.data);
   // With one page selected, every row is about that page; the URL only repeats.
@@ -127,16 +130,12 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
         ) : undefined
       }
     >
-      {source && (!sameSync || source.truncated) ? (
+      {source ? (
         <p className="text-muted-foreground px-2 pb-3 text-xs">
-          {sameSync ? null : (
-            <>
-              <SeoPeriod {...seoQueryPeriod(source, model.data.metrics)} /> ·{" "}
-              {t("queries.lastSynced")} <SeoDate value={source.observedAt} />
-            </>
-          )}
+          <SeoPeriod {...seoQueryPeriod(source, model.data.metrics)} /> ·{" "}
+          {t("queries.lastSynced")} <SeoDate value={source.observedAt} />
           {source.truncated
-            ? `${sameSync ? "" : " · "}${t("queries.truncated", { count: source.rowLimit })}`
+            ? ` · ${t("queries.truncated", { count: source.rowLimit })}`
             : ""}
         </p>
       ) : null}
@@ -147,6 +146,11 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
           view={brandView}
           onView={setBrandView}
         />
+      ) : null}
+      {source ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1 empty:hidden">
+          <SeoQueryFilter model={model} rows={source.rows.length} />
+        </div>
       ) : null}
       {/* While the connection is read, a card titled "Search Console" over "Loading" read as a setup prompt. The
           rows come as bones; the status text is for a screen reader. */}
@@ -179,15 +183,13 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
           }
         >
           {checkFailed ? (
-            // With a sync allowed, the Traffic report above retries this same connection read.
-            canSync ? null : (
-              <Button
-                variant="outline"
-                onClick={() => void connection.refetch()}
-              >
-                {t("retry")}
-              </Button>
-            )
+            <Button
+              variant="outline"
+              loading={connection.isFetching}
+              onClick={() => void connection.refetch()}
+            >
+              {t("retry")}
+            </Button>
           ) : canSync && status ? (
             <Button
               variant="outline"
@@ -202,8 +204,17 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
           title={t(`queries.${empty}`)}
           body={t(`queries.${empty}Body`)}
         >
-          {canSync && model.statisticsSync.state === "failed" ? (
-            <Button variant="outline" onClick={model.statisticsSync.retry}>
+          {canSync &&
+          (model.statisticsSync.state === "failed" ||
+            (retryingSync && model.statisticsSync.state === "loading")) ? (
+            <Button
+              variant="outline"
+              loading={model.statisticsSync.state === "loading"}
+              onClick={() => {
+                setRetryingSync(true);
+                model.statisticsSync.retry();
+              }}
+            >
               <RefreshCw />
               {t("retry")}
             </Button>
@@ -285,26 +296,34 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
                   {SORT_COLUMNS.map((column) => (
                     <SeoSortHead
                       key={column.key}
-                      className="text-right"
+                      // Number columns take only their width, so the query column gets the rest.
+                      className="w-px text-right"
                       label={t(column.label)}
                       active={sort.key === column.key}
                       ascending={sort.ascending}
                       onSort={() => setSort(nextQuerySort(sort, column.key))}
                     />
                   ))}
-                  <TableHead>
+                  <TableHead className="w-px">
                     <span className="sr-only">{t("queries.rowActions")}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((row) => (
+                {shownRows.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="min-w-48 whitespace-normal">
                       <p className="font-medium break-words">
                         <bdi>{row.query}</bdi>
                       </p>
-                      {manyPages ? <SeoPageLink url={row.pageUrl} /> : null}
+                      {manyPages ? (
+                        <SeoPageLink
+                          url={row.pageUrl}
+                          site={site}
+                          quiet
+                          clamp
+                        />
+                      ) : null}
                     </TableCell>
                     <TableCell
                       className="text-right tabular-nums"
@@ -368,14 +387,39 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
               </p>
             ) : null}
           </div>
+          {rows.length > fold ? (
+            <SeoShowMore
+              more={t("queries.showMore", { count: rows.length - fold })}
+              expanded={allRows}
+              onToggle={() => setAllRows(!allRows)}
+            />
+          ) : null}
         </>
       ) : (
         <SeoEmpty
-          title={t(model.keywordSearch ? "queries.noMatch" : "queries.empty")}
-          body={t(
-            model.keywordSearch ? "queries.noMatchBody" : "queries.emptyBody",
+          title={t(
+            model.keywordSearch ||
+              (Boolean(source?.rows.length) && brandView !== "all")
+              ? "queries.noMatch"
+              : "queries.empty",
           )}
-        />
+          body={t(
+            model.keywordSearch ||
+              (Boolean(source?.rows.length) && brandView !== "all")
+              ? "queries.noMatchBody"
+              : "queries.emptyBody",
+          )}
+        >
+          {Boolean(source?.rows.length) && brandView !== "all" ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setBrandView("all")}
+            >
+              {t("traffic.brandViews.all")}
+            </Button>
+          ) : null}
+        </SeoEmpty>
       )}
     </SeoSection>
   );

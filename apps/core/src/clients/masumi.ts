@@ -35,6 +35,7 @@ function readOnlyPayment(payment: Payment): Payment {
       payment.getPurchaseByBlockchainIdentifier,
     getPurchasesDiff: payment.getPurchasesDiff,
     getCardanoV2RailReadiness: payment.getCardanoV2RailReadiness,
+    listX402OutboundAttempts: payment.listX402OutboundAttempts,
     resolveMasumiTaskPaymentPurchase: payment.resolveMasumiTaskPaymentPurchase,
     createPurchase: refusePurchase,
     createPurchaseFromMasumiTaskPayment: refusePurchase,

@@ -152,7 +152,7 @@ function TaskComposerModal({
         showCloseButton={false}
         data-expanded={isExpanded}
         className={cn(
-          "flex h-dvh w-svw max-w-none! flex-col gap-0 rounded-none border-0 p-0 outline-none sm:max-w-none!",
+          "flex h-dvh max-h-none w-svw max-w-none! flex-col gap-0 rounded-none border-0 p-0 outline-none sm:max-w-none!",
           "md:h-auto md:max-h-[min(640px,85dvh)] md:min-h-80 md:w-[min(768px,92vw)] md:rounded-xl md:border",
           "md:data-[expanded=true]:h-[min(860px,90dvh)] md:data-[expanded=true]:max-h-none md:data-[expanded=true]:w-[min(1120px,92vw)]",
         )}
@@ -276,7 +276,7 @@ function TaskSheetModal({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="w-svw max-w-6xl! border-none bg-transparent p-0 shadow-none focus:ring-0 focus:outline-none md:w-[92vw] [&>button]:hidden"
+        className="max-h-none w-svw max-w-6xl! border-none bg-transparent p-0 shadow-none focus:ring-0 focus:outline-none md:w-[92vw] [&>button]:hidden"
         onOpenAutoFocus={onOpenAutoFocus}
         onCloseAutoFocus={onCloseAutoFocus}
         onPointerDownOutside={(event) => {

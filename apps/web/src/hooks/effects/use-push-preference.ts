@@ -280,7 +280,7 @@ export function usePushPreference(userId: string | undefined): PushPreference {
       unsubscribe();
       unsubscribeRepair();
     };
-  }, []);
+  }, [refreshSubscriptionRow]);
 
   /**
    * Runs one save against the session user, and leaves the reported device

@@ -106,7 +106,7 @@ export function DeveloperListPageSkeleton(): React.ReactElement {
 export function DeveloperDetailPageSkeleton(): React.ReactElement {
   return (
     <div data-testid="developer-detail-loading" className="min-h-full w-full">
-      <div className="mx-auto max-w-3xl space-y-6 px-4 py-2">
+      <div className="mx-auto max-w-3xl space-y-6 py-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-2">
             <Skeleton className="h-8 w-52" />
@@ -144,7 +144,7 @@ export function DeveloperTaskDetailPageSkeleton(): React.ReactElement {
       className="min-h-full w-full"
     >
       <div className={TASK_DETAIL_CONTEXT_STRIP_CLASS}>
-        <div className="bg-card-background flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2">
+        <div className="bg-card-background flex flex-wrap items-center justify-between gap-3 rounded-md px-3 py-2">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <Skeleton className="h-4 w-28" />
             <Skeleton className="h-4 w-40" />

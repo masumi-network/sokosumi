@@ -1,10 +1,8 @@
-import { createHash } from "node:crypto";
 import { Prisma } from "@sokosumi/database";
 import { z } from "zod";
 
 import prisma from "@/lib/db/prisma";
 import { pageOpening } from "@/lib/seo/landing-page-check";
-
 import type { PresetRoute } from "@/lib/soko-bot/classifier";
 import {
   type CmoSeo,
@@ -23,24 +21,27 @@ import {
   requireCuso,
   startCmoTurn,
 } from "@/services/cmo-cuso.service";
+import { keywordSearchesLeft } from "@/services/cmo-keyword-purchases";
 import {
   type CmoSeoLandingPageInput,
   checkCmoLandingPage,
   landingPageSources,
 } from "@/services/cmo-seo-landing-pages.service";
-
 import { normalizeSeoUrl } from "@/services/project-seo-store";
-
 import {
-  auditSuggestionKey,
   latestCmoSeoAudit,
   pageCarriesText,
   readCmoSeoAudit,
 } from "./cmo-seo-audit.service";
-import { cmoSeoMarket } from "./cmo-seo-market";
-
+import { cmoBrandClicks, cmoSeoSuggestionRows } from "./cmo-seo-briefing";
 import {
-  keywordSearchesLeft,
+  pageEditKey,
+  readSearchSelection,
+  saveOpportunityEdit,
+} from "./cmo-seo-decisions";
+import { cmoSeoMarket } from "./cmo-seo-market";
+import { cmoSeoOutcomes } from "./cmo-seo-outcomes";
+import {
   normalizeKeyword,
   readCmoSearchConsole,
   recentKeywordSearches,
@@ -48,14 +49,11 @@ import {
   storedSearchConsole,
   withSiteSearches,
 } from "./cmo-seo-research.service";
-
-export {
-  CMO_KEYWORD_SEARCHES_PER_DAY,
-  keywordSearchesLeft,
-  readCmoSearchConsole,
-  searchCmoKeywords,
-  searchConsoleOpportunities,
-} from "./cmo-seo-research.service";
+import {
+  findSuggestionForSave,
+  includeLinkedSuggestions,
+  updateOpenSuggestion,
+} from "./cmo-seo-seed";
 
 const KEYWORD_SEARCHES_SHOWN = 3;
 export const CMO_SEO_SUGGESTIONS_PER_SAVE = 5;
@@ -66,10 +64,6 @@ export const CMO_SEO_ROUTE: PresetRoute = {
   writeScope: "WORK",
   reason: "CMO SEO: article ideas and drafts from real search data.",
 };
-
-function hash(value: string): string {
-  return createHash("sha256").update(value).digest("hex").slice(0, 16);
-}
 
 // Suggestions: articles and page changes
 // ---------------------------------------------------------------------------
@@ -262,56 +256,6 @@ async function pageEvidence(
   return evidence.slice(0, 8);
 }
 
-/** The latest audit's own fixes, as page changes on the to-do list. Made once each. */
-async function seedAuditPageChanges(projectId: string): Promise<void> {
-  const audit = await latestCmoSeoAudit(projectId);
-  if (!audit) return;
-  const at = audit.observedAt.toISOString();
-  const rowIdOf = new Map(
-    audit.payload.findings.map((finding) => [finding.id, finding.rowId]),
-  );
-  for (const action of audit.payload.actions) {
-    // A report of several pages prefixes its finding ids with the page's index.
-    const rowIds = action.findingIds.flatMap((id) => rowIdOf.get(id) ?? []);
-    if (rowIds.length === 0) continue;
-    const key = auditSuggestionKey(action.pageUrl, rowIds);
-    const findings = audit.payload.findings.filter(
-      (finding) =>
-        rowIds.includes(finding.rowId) &&
-        normalizeSeoUrl(finding.pageUrl) === normalizeSeoUrl(action.pageUrl),
-    );
-    const evidence: CmoSeoEvidence[] = [
-      ...new Map(findings.map((f) => [f.rowId, f])).values(),
-    ].map((finding) => ({
-      metric: "auditIssue",
-      keyword: null,
-      pageUrl: action.pageUrl,
-      value: finding.title,
-      source: "weekly_audit",
-      observedAt: at,
-    }));
-    await prisma.projectSeoSuggestion.upsert({
-      where: { projectId_key: { projectId, key } },
-      create: {
-        projectId,
-        kind: "page_change",
-        key,
-        source: "audit",
-        observationId: audit.id,
-        title: action.title,
-        pageUrl: action.pageUrl,
-        why: action.why,
-        body: action.edit
-          ? `Change the ${action.edit.target}${action.edit.before ? ` from "${action.edit.before}"` : ""}.`
-          : action.expectedEffect,
-        newText: action.edit?.after ?? null,
-        evidence,
-      },
-      update: {},
-    });
-  }
-}
-
 export function toSuggestion(
   row: Prisma.ProjectSeoSuggestionGetPayload<object>,
 ): CmoSeoSuggestion {
@@ -319,7 +263,9 @@ export function toSuggestion(
   return {
     id: row.id,
     kind:
-      row.kind === "article" || row.kind === "landing_page"
+      row.kind === "article" ||
+      row.kind === "landing_page" ||
+      row.kind === "idea"
         ? row.kind
         : "page_change",
     source: row.source === "audit" ? "audit" : "cuso",
@@ -337,19 +283,14 @@ export function toSuggestion(
     draft: row.draft,
     sources: row.kind === "landing_page" ? landingPageSources(row.body) : [],
     evidence: evidence.success ? evidence.data : [],
-    status: (["open", "done", "verified", "dismissed"] as const).find(
-      (status) => status === row.status,
-    )!,
+    status: (
+      ["open", "approved", "done", "verified", "dismissed"] as const
+    ).find((status) => status === row.status)!,
     createdAt: row.createdAt.toISOString(),
     doneAt: row.doneAt?.toISOString() ?? null,
     verifiedAt: row.verifiedAt?.toISOString() ?? null,
   };
 }
-
-export {
-  cmoSeoArticleInputSchema,
-  cmoSeoPageChangeInputSchema,
-} from "@/schemas/cmo-seo.schema";
 
 export function sameHost(url: string, websiteUrl: string): boolean {
   const host = (value: string) =>
@@ -388,7 +329,8 @@ export async function saveCmoSeoSuggestions(
       `Save at most ${CMO_SEO_SUGGESTIONS_PER_SAVE} suggestions at once.`,
     );
   const open = await prisma.projectSeoSuggestion.count({
-    where: { projectId: cuso.projectId, status: "open" },
+    // The audit's ideas are not Cuso's to fill the list with.
+    where: { projectId: cuso.projectId, status: "open", kind: { not: "idea" } },
   });
   const market = await cmoSeoMarket(cuso);
   const saved: Array<{ id: string; title: string }> = [];
@@ -399,26 +341,42 @@ export async function saveCmoSeoSuggestions(
    * new row, or nowhere, with the reason for Cuso.
    */
   const place = async (
-    suggestion: { id?: string; title: string },
+    suggestion: { id?: string; title: string; pageUrl?: string },
     kind: string,
     key: string,
-  ): Promise<{ id: string | null } | { refusal: string }> => {
-    const select = { id: true, status: true } as const;
-    const row =
-      (suggestion.id
-        ? await prisma.projectSeoSuggestion.findFirst({
-            where: { id: suggestion.id, projectId: cuso.projectId, kind },
-            select,
-          })
-        : null) ??
-      (await prisma.projectSeoSuggestion.findUnique({
-        where: { projectId_key: { projectId: cuso.projectId, key } },
-        select,
-      }));
+  ): Promise<
+    | { id: string | null; opportunityKey?: string; promote?: boolean }
+    | { refusal: string }
+  > => {
+    const row = await findSuggestionForSave(
+      cuso.projectId,
+      suggestion.id,
+      kind,
+      key,
+      suggestion.pageUrl,
+    );
+    if (suggestion.id && !row && kind === "page_change")
+      return {
+        refusal: `"${suggestion.title}": read the current page change before saving.`,
+      };
     // read_seo hides what the owner skipped, so Cuso cannot know.
     if (row?.status === "dismissed")
       return {
         refusal: `"${suggestion.title}": the owner skipped this one, so it was not saved. Suggest something else.`,
+      };
+    if (row && row.status !== "open")
+      return {
+        refusal: `"${suggestion.title}": this suggestion is already ${row.status} and cannot be overwritten. Suggest something new instead.`,
+      };
+    if (row?.key?.startsWith("opportunity:") || row?.kind === "idea")
+      return {
+        id: row.id,
+        opportunityKey: row.key,
+        promote: row.kind === "idea",
+      };
+    if (row?.source === "audit")
+      return {
+        refusal: `"${suggestion.title}": audit findings are managed by the weekly audit and cannot be overwritten directly. Suggest a separate change instead.`,
       };
     if (row) return { id: row.id };
     if (open + added >= OPEN_SUGGESTIONS_MAX)
@@ -455,10 +413,7 @@ export async function saveCmoSeoSuggestions(
       continue;
     }
     const row = placed.id
-      ? await prisma.projectSeoSuggestion.update({
-          where: { id: placed.id },
-          data,
-        })
+      ? await updateOpenSuggestion(placed.id, data)
       : await prisma.projectSeoSuggestion.create({
           data: {
             projectId: cuso.projectId,
@@ -468,6 +423,12 @@ export async function saveCmoSeoSuggestions(
             ...data,
           },
         });
+    if (!row) {
+      refused.push(
+        `"${article.title}": the article changed during drafting. Read it again before saving.`,
+      );
+      continue;
+    }
     saved.push({ id: row.id, title: row.title });
   }
   for (const change of pageChanges) {
@@ -510,17 +471,36 @@ export async function saveCmoSeoSuggestions(
       keyword: change.keyword ?? null,
       evidence,
     };
-    const key = `page:${normalizeSeoUrl(change.pageUrl)}:${hash(normalizeKeyword(change.title))}`;
+    const key = pageEditKey(change.pageUrl, change.title);
     const placed = await place(change, "page_change", key);
     if ("refusal" in placed) {
       refused.push(placed.refusal);
       continue;
     }
-    const row = placed.id
-      ? await prisma.projectSeoSuggestion.update({
-          where: { id: placed.id },
+    if (placed.opportunityKey && placed.id) {
+      const updated =
+        before &&
+        (!placed.promote || open + added < OPEN_SUGGESTIONS_MAX) &&
+        (await saveOpportunityEdit(
+          cuso,
+          market,
+          placed.id,
+          placed.opportunityKey,
+          !!placed.promote,
           data,
-        })
+        ));
+      if (!updated)
+        refused.push(
+          `"${change.title}": read the current opportunity and the live page before saving a change. Check the open suggestion limit.`,
+        );
+      else {
+        if (placed.promote) added++;
+        saved.push({ id: placed.id, title: change.title });
+      }
+      continue;
+    }
+    const row = placed.id
+      ? await updateOpenSuggestion(placed.id, data)
       : await prisma.projectSeoSuggestion.create({
           data: {
             projectId: cuso.projectId,
@@ -530,6 +510,12 @@ export async function saveCmoSeoSuggestions(
             ...data,
           },
         });
+    if (!row) {
+      refused.push(
+        `"${change.title}": the owner answered this suggestion meanwhile, so it was not overwritten. Suggest something new instead.`,
+      );
+      continue;
+    }
     saved.push({ id: row.id, title: row.title });
   }
   for (const page of landingPages) {
@@ -593,28 +579,66 @@ export async function readCmoSeo(
   now: Date = new Date(),
 ): Promise<CmoSeo> {
   const cuso = "sokoBotId" in target ? target : await requireCuso(target);
-  await seedAuditPageChanges(cuso.projectId);
-  const [market, audit, searchConsole, suggestions, searches, left] =
-    await Promise.all([
-      cmoSeoMarket(cuso),
-      readCmoSeoAudit(cuso),
-      readCmoSearchConsole(cuso, now),
-      prisma.projectSeoSuggestion.findMany({
-        where: { projectId: cuso.projectId, status: { not: "dismissed" } },
-        orderBy: [{ createdAt: "desc" }],
-        take: 100,
-      }),
-      recentKeywordSearches(cuso.projectId, KEYWORD_SEARCHES_SHOWN),
-      keywordSearchesLeft(cuso.projectId, now),
-    ]);
-  const site = await siteSearchesFor(cuso.projectId);
-  const all = suggestions.map(toSuggestion);
+  const latestAudit = latestCmoSeoAudit(cuso.projectId);
+  const consoleRead = readCmoSearchConsole(cuso, now);
+  const [
+    market,
+    audit,
+    [searchConsole, site, brandClicks],
+    { rows: suggestions, impacts, plan, next: ranked, approvedCount },
+    searches,
+    left,
+    googleAuditAccess,
+    outcomes,
+  ] = await Promise.all([
+    cmoSeoMarket(cuso),
+    readCmoSeoAudit(cuso, latestAudit),
+    consoleRead.then(
+      async (searchConsole) =>
+        [
+          searchConsole,
+          await siteSearchesFor(cuso.projectId, latestAudit),
+          await cmoBrandClicks(cuso.projectId, await latestAudit),
+        ] as const,
+    ),
+    latestAudit.then((latest) => cmoSeoSuggestionRows(cuso.projectId, latest)),
+    recentKeywordSearches(cuso.projectId, KEYWORD_SEARCHES_SHOWN),
+    keywordSearchesLeft(cuso.projectId, now),
+    "userId" in target
+      ? import("./cmo-audit-access").then(({ readCmoAuditAccess }) =>
+          readCmoAuditAccess(cuso, target.userId),
+        )
+      : undefined,
+    consoleRead.then((report) =>
+      cmoSeoOutcomes(cuso, report.status === "connected"),
+    ),
+  ]);
+  const { brief, hiddenKeys } = await readSearchSelection(
+    cuso,
+    await latestAudit,
+    market,
+    now,
+    true,
+  );
+  await includeLinkedSuggestions(cuso.projectId, suggestions, brief);
+  const all = suggestions
+    .filter((row) => row.status !== "open" || !hiddenKeys?.has(row.key))
+    .map((row) => ({ ...toSuggestion(row), impact: impacts.get(row.id) }));
+  const next = ranked.filter((id) => all.some((row) => row.id === id));
   return {
     websiteUrl: cuso.websiteUrl,
     countryCode: market.countryCode,
     languageCode: market.languageCode,
     audit,
+    brief,
+    outcomes,
+    ...(googleAuditAccess && { googleAuditAccess }),
     searchConsole,
+    ...(brandClicks && { brandClicks }),
+    ...(plan && { plan }),
+    ...(next.length > 0 && { next }),
+    approvedCount,
+    ideas: all.filter((item) => item.kind === "idea"),
     articles: all.filter((item) => item.kind === "article"),
     pageChanges: all.filter((item) => item.kind === "page_change"),
     landingPages: all.filter((item) => item.kind === "landing_page"),
@@ -700,6 +724,11 @@ export async function requestCmoArticleDraft(
     where: { id, projectId: cuso.projectId, kind: "article" },
   });
   if (!row) throw new CmoNotFoundError("Article not found");
+  if (row.status !== "open") {
+    throw new CmoConflictError(
+      `This article is already ${row.status} and cannot be rewritten`,
+    );
+  }
   return startCmoTurn(cuso, target.userId, {
     clientTurnId: `cmo:seo-draft:${id}:${Date.now()}`,
     message: [

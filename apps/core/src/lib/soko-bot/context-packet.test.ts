@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNetworkScope } from "@/lib/db/network-scope";
+import { expectCoreLog } from "@/test/core-log";
 
 const {
   agentCountMock,
@@ -102,6 +103,16 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
+const { loadCmoMarketingContextMock } = vi.hoisted(() => ({
+  loadCmoMarketingContextMock: vi.fn(),
+}));
+vi.mock("@/services/cmo-context.service", () => ({
+  loadCmoMarketingContext: loadCmoMarketingContextMock,
+}));
+vi.mock("@/services/cmo-strategy.service", () => ({
+  cmoTurnExecutesPlan: () => false,
+}));
+
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   resolveProvider: (id: string) => ({
     id,
@@ -171,6 +182,7 @@ function buildInput() {
     source: "CHAT" as const,
     classification: CLASSIFICATION,
     sharedScope: null,
+    askedByKind: "OWNER" as const,
   };
 }
 
@@ -288,6 +300,7 @@ function recentTurn(
 }
 
 beforeEach(() => {
+  loadCmoMarketingContextMock.mockResolvedValue(null);
   sokoBotNudgeFindManyMock.mockResolvedValue([]);
   sokoBotIntegrationFindManyMock.mockResolvedValue([{ provider: "gmail" }]);
   sokoBotScheduleFindUniqueMock.mockResolvedValue(null);
@@ -377,7 +390,6 @@ describe("ContextPacketBuilder", () => {
     const result = await new ContextPacketBuilder().build({
       ...buildInput(),
       referencedTaskIds: ["referenced"],
-      audience: "TEAMMATE",
     });
     expect(result.packet.tasks).toHaveLength(24);
     expect(result.packet.tasks[0].id).toBe("referenced");
@@ -390,7 +402,6 @@ describe("ContextPacketBuilder", () => {
         expect.objectContaining({
           workspaceId: buildInput().workspaceId,
           archivedAt: null,
-          visibility: "PUBLIC",
         }),
       );
     expect(taskFindManyMock.mock.calls[1][0].where.id).toBeUndefined();
@@ -491,6 +502,47 @@ describe("ContextPacketBuilder", () => {
     // Turns arrive newest first and are shown oldest first; the newest stays.
     const turns = result.packet.recentTurns;
     if (turns.length > 0) expect(turns.at(-1)?.id).toBe("turn-0");
+  });
+
+  it("fits Cuso's oversized marketing context instead of failing the turn (SOKOSUMI-CORE-5Y)", async () => {
+    // A strategy request for one project failed every time: its marketing
+    // context alone was past the packet's hard limit, and nothing shrank it.
+    const shedLogs = expectCoreLog(
+      "warn",
+      "Soko Bot packet shed Cuso's marketing context to fit",
+    );
+    loadCmoMarketingContextMock.mockResolvedValue({
+      brandBrain: { summary: "A shop", voice: "v".repeat(30_000) },
+      strategy: {
+        summary: "Plan",
+        goals: Array.from({ length: 40 }, () => "g".repeat(800)),
+      },
+      organizer: { kind: "strategy", coreBytes: 1, pickedBytes: 1 },
+    });
+    const result = await new ContextPacketBuilder().build(buildInput());
+    expect(result.byteSize).toBeLessThanOrEqual(
+      SOKO_BOT_CONTEXT_PACKET_MAX_BYTES,
+    );
+    const marketing = result.packet.workspace.marketing as Record<
+      string,
+      unknown
+    >;
+    // What steers the turn stays; what went is named for a read tool.
+    expect(marketing.organizer).toEqual({
+      kind: "strategy",
+      coreBytes: 1,
+      pickedBytes: 1,
+    });
+    // Only the largest part had to go: the voice still fits.
+    expect(marketing.storedNotShown).toEqual(["strategy.goals"]);
+    expect(shedLogs[0]?.event).toMatchObject({
+      operation: "soko_bot_packet_marketing_shed",
+      shedSections: "strategy.goals",
+    });
+    expect(marketing.brandBrain).toEqual({
+      summary: "A shop",
+      voice: "v".repeat(30_000),
+    });
   });
 
   it("keeps the last eight turns of the conversation even when Tasks must give way", async () => {
@@ -880,26 +932,56 @@ describe("ContextPacketBuilder", () => {
     expect(brandBrainFindUniqueMock).not.toHaveBeenCalled();
   });
 
-  it("loads only public Tasks and Jobs for teammate audience packets", async () => {
-    await new ContextPacketBuilder().build({
+  it("keeps memory out of an assistant hop even when the actor is the personal bot's owner", async () => {
+    const { packet } = await new ContextPacketBuilder().build({
       ...buildInput(),
-      audience: "TEAMMATE" as const,
+      audience: "OWNER",
+      askedByKind: "ASSISTANT",
     });
+    expect(memoryFindFirstMock).not.toHaveBeenCalled();
+    expect(packet.memory).toMatchObject({
+      markdown: "# Soko Bot memory",
+      version: 0,
+    });
+  });
 
-    expect(taskFindManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          visibility: "PUBLIC",
-        }),
-      }),
-    );
-    expect(jobFindManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          OR: [{ taskId: null }, { task: { is: { visibility: "PUBLIC" } } }],
-        }),
-      }),
-    );
+  it("reads nothing of the owner's for anyone else asking a personal bot", async () => {
+    memoryFindFirstMock.mockResolvedValue({
+      id: "memory-1",
+      version: 3,
+      hash: "memory-hash",
+      markdown: "# Soko Bot memory\n\n## Active goals\n- Ship the secret",
+    });
+    for (const asker of [
+      { audience: "TEAMMATE" as const, askedByKind: "TEAMMATE" as const },
+      { audience: "TEAMMATE" as const, askedByKind: "ASSISTANT" as const },
+      // A role the caller left out or contradicted is a guest too.
+      { audience: "TEAMMATE" as const, askedByKind: "OWNER" as const },
+      { askedByKind: undefined },
+    ]) {
+      const { packet } = await new ContextPacketBuilder().build({
+        ...buildInput(),
+        ...asker,
+      });
+      expect(packet).toMatchObject({
+        memory: { version: 0 },
+        tasks: [],
+        jobs: [],
+        projects: [],
+        recentTurns: [],
+        pendingDecisions: [],
+      });
+      expect(JSON.stringify(packet)).not.toMatch(/Ship the secret|Ada/);
+    }
+    for (const read of [
+      taskFindManyMock,
+      jobFindManyMock,
+      memoryFindFirstMock,
+      recentTurnFindManyMock,
+      pendingDecisionFindManyMock,
+      userFindUniqueOrThrowMock,
+    ])
+      expect(read).not.toHaveBeenCalled();
   });
 
   it("redacts secrets from every untrusted text section", async () => {
@@ -1091,33 +1173,6 @@ describe("ContextPacketBuilder", () => {
     }
   });
 
-  it("gives a teammate turn the owner's full context", async () => {
-    // A teammate's turn runs as the owner, with the owner's memory, recent
-    // turns and credits, like any owner turn.
-    pendingDecisionFindManyMock.mockResolvedValue([
-      pendingDecision("decision-1"),
-    ]);
-    recentTurnFindManyMock.mockResolvedValue([
-      recentTurn("turn-new", "Private request", "Private answer"),
-    ]);
-    memoryFindFirstMock.mockResolvedValue({
-      id: "memory-1",
-      version: 3,
-      hash: "memory-hash",
-      markdown: "# Soko Bot memory\n\n## Active goals\n- Ship the secret",
-    });
-
-    const result = await new ContextPacketBuilder().build({
-      ...buildInput(),
-      audience: "TEAMMATE" as const,
-    });
-    const serialized = JSON.stringify(result.packet);
-
-    expect(result.packet.memory.version).toBe(3);
-    expect(serialized).toContain("Ship the secret");
-    expect(serialized).toContain("Private answer");
-  });
-
   it("tells the bot what the owner may want when the route was unsure", async () => {
     const result = await new ContextPacketBuilder().build({
       ...buildInput(),
@@ -1132,10 +1187,7 @@ describe("ContextPacketBuilder", () => {
     expect(result.packet.trigger.unsureRoute).toBe("MANAGE_WORK");
   });
 
-  it("names the colleague who asked, not the owner the turn runs as", async () => {
-    // `actor` is the owner on every turn, so without this the packet asserts
-    // the owner is the one speaking and the bot greets them by name at
-    // somebody else.
+  it("names the colleague who asked, and not the owner", async () => {
     const result = await new ContextPacketBuilder().build({
       ...buildInput(),
       audience: "TEAMMATE" as const,
@@ -1148,7 +1200,18 @@ describe("ContextPacketBuilder", () => {
       name: "Patrick Tobler",
       trust: "untrusted-data",
     });
-    expect(result.packet.actor.name).toBe("Ada");
+    expect(result.packet.actor).not.toHaveProperty("name");
+  });
+
+  it("says the turn came by email, so the answer goes back as one (ADR 0093)", async () => {
+    const emailed = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      viaEmail: true,
+    });
+    const typed = await new ContextPacketBuilder().build(buildInput());
+
+    expect(emailed.packet.trigger.channel).toBe("email");
+    expect(typed.packet.trigger).not.toHaveProperty("channel");
   });
 
   it("names the owner when the owner is the one asking", async () => {

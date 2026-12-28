@@ -1,123 +1,49 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { Clock, PenLine, Play } from "lucide-react";
+import { Film, Megaphone } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { type ReactNode, useMemo, useRef, useState } from "react";
-import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
+import { type ReactNode } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import {
   channelLabel,
-  connectedNetworks,
   formatDay,
-  pieceMade,
-  planWeeks,
+  isSocialProvider,
   waitsForNetwork,
-  wholeWords,
 } from "../../lib/calendar";
 import {
-  channelTone,
-  formatHasImage,
-  formatHasVideo,
-  formatName,
-} from "../../lib/channels";
-import {
-  dismissedChannelSet,
-  isDismissedIdea,
-  parkedByChannel,
-  parkedEntryIds,
-} from "../../lib/parked";
-import { liveMonthGeneration, planningLine } from "../../lib/production";
-import { monthAdCount } from "../../lib/strategy";
-import { dayIn, monthMade, waitingLine } from "../../lib/today";
+  type CmoCommercial,
+  COMMERCIAL_FILTER_KEY,
+  commercialCalendarId,
+  type ScheduleCommercialAction,
+} from "../../lib/commercials";
+import { generatesOnDate } from "../../lib/parked";
+import { isAd, monthAdCount } from "../../lib/strategy";
+import { AlexaInTheLoopNote } from "../alexa-badge";
 import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
+import {
+  editable,
+  fileEditable,
+  PieceCard,
+  PieceInMaking,
+  PiecePlaceholder,
+  PieceState,
+  PieceUpcoming,
+  visualRegenerable,
+} from "./calendar-piece";
+import { CommercialCard } from "./commercial-card";
+import { CommercialSheet } from "./commercial-sheet";
 import { type DraftActions, DraftPost } from "./draft-post";
+import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
+import { AD_FILTER, useCalendarModel } from "./use-calendar-model";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
+
 type Entry = Strategy["calendar"][number];
-type Media = CmoOverview["media"][number];
 
-const STATUS: Record<Entry["status"], string> = {
-  idea: "Planned",
-  draft: "Written",
-  scheduled: "Scheduled",
-  published: "Published",
-  skipped: "Skipped",
-};
-
-/**
- * Where a post stands, in words beside a small mark: never a pill. A written
- * post on a network that is not connected says what it waits for.
- */
-export function PieceState({
-  status,
-  waitsFor = null,
-  notSent,
-  why = false,
-}: {
-  status: Entry["status"];
-  waitsFor?: string | null;
-  /** Why it did not go out, when it failed or missed its time. */
-  notSent?: string;
-  /** Say why too, where there is room (the open post). */
-  why?: boolean;
-}) {
-  if (notSent && status === "scheduled") {
-    // A network paused our posting; Core moved the post on and retries it.
-    return (
-      <span className="state">
-        <Clock size={13} aria-hidden="true" />
-        {why ? `Retrying. ${notSent}` : "Retrying"}
-      </span>
-    );
-  }
-  if (notSent) {
-    return (
-      <span className="state">
-        <StatusDisc status="fail" decorative />
-        {why ? `Didn't go out. ${notSent}` : "Didn't go out"}
-      </span>
-    );
-  }
-  if (waitsFor) {
-    return (
-      <span className="state">
-        <StatusDisc status="warn" decorative />
-        Waiting for {channelLabel(waitsFor)}
-      </span>
-    );
-  }
-  return (
-    <span className="state">
-      {status === "published" ? (
-        <StatusDisc status="ok" decorative />
-      ) : status === "scheduled" ? (
-        <Clock size={13} aria-hidden="true" />
-      ) : status === "draft" ? (
-        <PenLine size={13} aria-hidden="true" />
-      ) : null}
-      {STATUS[status]}
-    </span>
-  );
-}
-
-function samePillar(named: string | undefined, pillar: string): boolean {
-  return named?.trim().toLowerCase() === pillar.trim().toLowerCase();
-}
-
-/** The first words of a piece, without Markdown, for its card. */
-function excerpt(entry: Entry): string {
-  const text = entry.draft ?? entry.brief ?? "";
-  return wholeWords(
-    text
-      .replace(/[#*_>`[\]()]/g, "")
-      .replace(/\s+/g, " ")
-      .trim(),
-    320,
-  );
-}
+export { PieceState };
 
 /**
  * The month piece by piece: every post, article, ad and email Cuso makes,
@@ -128,11 +54,19 @@ export function CalendarPage({
   overview,
   drafts,
   onAsk,
+  onOpenChat,
   loadText,
+  onEditPieceText,
+  onRegenerateVisual,
+  onGenerateEntry,
+  onRetryComment,
   pieceExtra,
   onConnect,
   onConnectChannel,
   onSetChannelMode,
+  loadCommercial,
+  onRetryCommercial,
+  onScheduleCommercial,
   initialOpenId = null,
   now,
 }: {
@@ -148,9 +82,25 @@ export function CalendarPage({
     channel: string,
     mode: "manual" | "dismissed" | "parked",
   ) => Promise<string | null>;
+  loadCommercial?: (jobId: string) => Promise<CmoCommercial | null>;
+  onRetryCommercial?: (commercial: CmoCommercial) => Promise<string | null>;
+  /** Schedules a completed weekly commercial video onto connected channels. */
+  onScheduleCommercial?: ScheduleCommercialAction;
   onAsk: (text: string) => Promise<void>;
+  /** Opens the full Chat view after sending a quick-chat message from a post modal. */
+  onOpenChat?: () => void;
   /** The words of a piece kept in the owner's Files. */
   loadText?: (entryId: string) => Promise<string | null>;
+  /** Saves edited words for a non-social piece kept in Files. */
+  onEditPieceText?: (entryId: string, text: string) => Promise<string | null>;
+  /** Queues a fresh picture or video for an unsent piece. */
+  onRegenerateVisual?: (
+    entryId: string,
+    feedback?: string,
+  ) => Promise<string | null>;
+  /** Pulls a planned Day 8+ piece ahead of the rolling 7-day window. */
+  onGenerateEntry?: (entryId: string) => Promise<string | null>;
+  onRetryComment?: RetryComment;
   /** What the owner can do with a piece beyond reading it (launch an ad). */
   pieceExtra?: (entry: Entry) => ReactNode;
   /** The post to open first, picked on Today. */
@@ -158,63 +108,15 @@ export function CalendarPage({
   /** Pins the clock (previews, tests). */
   now?: Date;
 }) {
-  // The month being made; a change waiting for approval does not empty it.
-  const strategy = overview.approvedStrategy ?? overview.strategy;
-  const [channel, setChannel] = useState<string | null>(null);
-  const [pillar, setPillar] = useState<string | null>(null);
-  const [showParked, setShowParked] = useState(true);
-  const [connectingChannel, setConnectingChannel] = useState<string | null>(
-    null,
-  );
-  const [openId, setOpenId] = useState<string | null>(initialOpenId);
-  // What the plan bought does not make waits for a bigger plan, off the month.
-  const beyond = useMemo(
-    () => new Set(overview.production.beyondPlan),
-    [overview.production.beyondPlan],
-  );
-  const parked = useMemo(() => parkedEntryIds(overview), [overview]);
-  const dismissed = useMemo(() => dismissedChannelSet(overview), [overview]);
-  const connected = useMemo(
-    () => connectedNetworks(overview.channels),
-    [overview.channels],
-  );
-  const today = dayIn(overview.timeZone, now);
-  const live = useMemo(
-    () =>
-      (strategy?.calendar ?? [])
-        .filter(
-          (entry) =>
-            entry.status !== "skipped" &&
-            !beyond.has(entry.id) &&
-            !isDismissedIdea(entry, dismissed, connected),
-        )
-        .sort(
-          (a, b) =>
-            a.date.localeCompare(b.date) ||
-            (a.time ?? "").localeCompare(b.time ?? ""),
-        ),
-    [strategy, beyond, dismissed, connected],
-  );
-  const parkedChannels = useMemo(() => parkedByChannel(overview), [overview]);
-  const parkedTotal = parkedChannels.reduce((sum, item) => sum + item.count, 0);
-  const visible = useMemo(
-    () => (showParked ? live : live.filter((entry) => !parked.has(entry.id))),
-    [live, parked, showParked],
-  );
-  const channels = useMemo(
-    () => [...new Set(visible.map((entry) => entry.channel))],
-    [visible],
-  );
-  const shown = visible.filter(
-    (entry) =>
-      (!channel || entry.channel === channel) &&
-      (!pillar || samePillar(entry.pillar, pillar)),
-  );
-  const pillars = strategy?.pillars ?? [];
-  const weeks = useMemo(() => planWeeks(visible), [visible]);
-  const thisWeek = useRef<HTMLElement>(null);
-  // The month opens on this week, not on weeks already gone out.
-  useScrollIntoViewWhen(thisWeek, true, { block: "start" });
+  const model = useCalendarModel({
+    overview,
+    loadCommercial,
+    onGenerateEntry,
+    onConnect,
+    onConnectChannel,
+    initialOpenId,
+    now,
+  });
 
   // Posts Cuso made on request, outside the month: they go out only once
   // the owner says so, so they lead the page.
@@ -222,7 +124,9 @@ export function CalendarPage({
     overview.drafts.length > 0 ? (
       <section className="cal-week" aria-labelledby="cal-waiting">
         <h2 className="cal-week-head" id="cal-waiting">
-          Waiting for you
+          {overview.viewerCanApprove
+            ? "Waiting for you"
+            : "Waiting for approval"}
           <span className="note num">
             {overview.drafts.length === 1
               ? "1 post"
@@ -231,13 +135,21 @@ export function CalendarPage({
         </h2>
         <div className="cal-waiting">
           {overview.drafts.map((draft) => (
-            <DraftPost key={draft.id} draft={draft} actions={drafts} />
+            <div key={draft.id} id={"waiting-draft-" + draft.id}>
+              <DraftPost
+                compact
+                draft={draft}
+                actions={drafts}
+                canApprove={overview.viewerCanApprove}
+                timeZone={overview.timeZone}
+              />
+            </div>
           ))}
         </div>
       </section>
     ) : null;
 
-  if (!strategy) {
+  if (model.empty) {
     return (
       <div className="cal">
         {waiting}
@@ -249,111 +161,197 @@ export function CalendarPage({
     );
   }
 
-  const mediaFor = (entry: Entry) =>
-    overview.media.find((item) => item.entryId === entry.id);
-  const made = (entry: Entry) => pieceMade(entry, Boolean(mediaFor(entry)));
-  const isParked = (entry: Entry) => parked.has(entry.id) && !made(entry);
-  const waits = waitingLine(overview);
-  const liveProgress = liveMonthGeneration(overview);
-  const planning = planningLine(overview.production);
-  // Posts only, the count Today and the chat say; ads are counted apart.
-  const { ready, total } = monthMade(overview);
-  const ads = monthAdCount(live);
-  const headNotes = [
-    ...(planning
-      ? liveProgress
-        ? []
-        : [planning]
-      : [
-          `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
-        ]),
-    ...(parkedTotal > 0
-      ? [`${parkedTotal} waiting to connect (0 credits)`]
-      : []),
-    ...(ads > 0 ? [ads === 1 ? "1 ad" : `${ads} ads`] : []),
-    ...(beyond.size > 0
-      ? [`${beyond.size} more with a bigger plan, in Settings`]
-      : []),
-  ];
-  const openable = shown.filter((entry) => made(entry) || isParked(entry));
-  const index = openable.findIndex((entry) => entry.id === openId);
-  const open = index >= 0 ? openable[index] : undefined;
-  const openParked = open ? isParked(open) : false;
-
-  async function startConnect(target: string): Promise<string | null> {
-    if (onConnectChannel) {
-      setConnectingChannel(target);
-      try {
-        return await onConnectChannel(target);
-      } finally {
-        setConnectingChannel(null);
-      }
-    }
-    onConnect?.();
-    return null;
-  }
+  const {
+    channel,
+    setChannel,
+    pillar,
+    setPillar,
+    showParked,
+    setShowParked,
+    expandedParkedWeeks,
+    toggleParkedWeek,
+    openId,
+    setOpenId,
+    horizonDays,
+    connected,
+    today,
+    stoppedState,
+    parkedChannels,
+    unconnectedTotal,
+    visible,
+    channels,
+    commercials,
+    forChannelCounts,
+    commercialsForChannelCount,
+    shown,
+    shownCommercials,
+    weeks,
+    thisWeek,
+    mediaFor,
+    hasMissingVisual,
+    made,
+    isParked,
+    isUpcoming,
+    firstUpcomingWeekIndex,
+    waits,
+    statusParts,
+    needsApprovalCount,
+    showConnectButton,
+    totalPillarCount,
+    pillarRows,
+    openCommercial,
+    openable,
+    index,
+    open,
+    openParked,
+    openUpcoming,
+    startGenerateNow,
+    startConnect,
+  } = model;
 
   return (
     <div className="cal">
-      {waiting}
+      {channel === AD_FILTER ? null : waiting}
       <div className="card cal-head">
-        {headNotes.length > 0 ? (
-          <p className="note num">{headNotes.join(" · ")}</p>
-        ) : null}
-        {waits ? (
-          <p className="cal-waits">
-            <StatusDisc status="warn" decorative />
-            <span className="grow">{waits}</span>
-            {onConnect ? (
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                onClick={onConnect}
-              >
-                Connect
-              </button>
+        {/* Row 1: Slim status bar */}
+        <div className="cal-status-bar">
+          <div className="cal-status-summary">
+            {statusParts.length > 0 ? (
+              <p className="note num">
+                {statusParts.join(" · ")}
+                {overview.timeZone ? ` · ${overview.timeZone}` : ""}
+              </p>
             ) : null}
-          </p>
-        ) : null}
-        {parkedChannels.length > 0 ? (
-          <div className="cal-parked">
-            <div className="cal-parked-channels">
-              {parkedChannels.map((item) => (
+            {needsApprovalCount > 0 ? (
+              <p className="note num cal-approval-note">
+                <b>{needsApprovalCount} to approve</b> ·{" "}
+                {overview.viewerCanApprove
+                  ? "You decide whether to publish."
+                  : "An owner or admin decides whether to publish."}
+              </p>
+            ) : null}
+            {statusParts.length > 0 ? (
+              <AlexaInTheLoopNote
+                reviewed={
+                  Object.keys(overview.humanApprovals ?? {}).length > 0 ||
+                  Object.keys(overview.humanReviewRequests ?? {}).length > 0
+                }
+              />
+            ) : null}
+            {waits ? (
+              <p className="cal-waits note">
+                <StatusDisc status="warn" decorative />
+                <span>{waits}</span>
+              </p>
+            ) : null}
+          </div>
+          {unconnectedTotal > 0 || showConnectButton ? (
+            <div className="cal-status-actions">
+              {unconnectedTotal > 0 ? (
                 <button
-                  key={item.channel}
+                  type="button"
+                  className="button button-ghost button-small"
+                  onClick={() => {
+                    const hiding = showParked;
+                    setShowParked((prev) => !prev);
+                    if (hiding && channel) {
+                      const key = channel.toLowerCase();
+                      if (
+                        parkedChannels.some((p) => p.channel === key) ||
+                        (isSocialProvider(key) && !connected.includes(key))
+                      ) {
+                        setChannel(null);
+                      }
+                    }
+                  }}
+                >
+                  {showParked
+                    ? "Hide unconnected"
+                    : `Show unconnected (${unconnectedTotal})`}
+                </button>
+              ) : null}
+              {showConnectButton && onConnect ? (
+                <button
                   type="button"
                   className="button button-secondary button-small"
-                  disabled={connectingChannel !== null}
-                  onClick={() => void startConnect(item.channel)}
+                  onClick={onConnect}
                 >
-                  <ChannelIcon channel={item.channel} size={13} />
-                  Connect {channelLabel(item.channel)}
-                  <span className="num">({item.count})</span>
+                  Connect channels
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Row 2: Interactive content pillar mix bar + clickable legend */}
+        {pillarRows.length > 0 ? (
+          <div className="cal-pillars-block">
+            {totalPillarCount > 0 ? (
+              <div
+                className="cal-pillar-bar"
+                role="group"
+                aria-label="Content pillar mix"
+              >
+                {pillarRows
+                  .filter((item) => item.count > 0)
+                  .map((item) => (
+                    <button
+                      key={item.name}
+                      type="button"
+                      className="cal-pillar-seg"
+                      data-tone={item.tone}
+                      data-dim={
+                        pillar !== null && pillar !== item.name ? "" : undefined
+                      }
+                      style={{ flexGrow: item.count }}
+                      aria-pressed={pillar === item.name}
+                      aria-label={`Filter by ${item.name}: ${item.pct}% (${item.count})`}
+                      title={`${item.name} · ${item.pct}% (${item.count})`}
+                      onClick={() =>
+                        setPillar(pillar === item.name ? null : item.name)
+                      }
+                    />
+                  ))}
+              </div>
+            ) : null}
+            <div
+              className="cal-filters cal-pillar-legend"
+              role="group"
+              aria-label="Pillar"
+            >
+              <button
+                type="button"
+                className="cal-filter"
+                aria-pressed={pillar === null}
+                onClick={() => setPillar(null)}
+              >
+                All pillars
+              </button>
+              {pillarRows.map((item) => (
+                <button
+                  key={item.name}
+                  type="button"
+                  className="cal-filter"
+                  aria-pressed={pillar === item.name}
+                  onClick={() =>
+                    setPillar(pillar === item.name ? null : item.name)
+                  }
+                >
+                  <span
+                    className="cal-pillar-dot"
+                    data-tone={item.tone}
+                    aria-hidden="true"
+                  />
+                  <span>{item.name}</span>
+                  <span className="cal-pillar-pct num">{item.pct}%</span>
+                  <span className="num cal-pillar-count">({item.count})</span>
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              onClick={() => {
-                setShowParked((prev) => !prev);
-                if (
-                  showParked &&
-                  channel &&
-                  parkedChannels.some(
-                    (p) => p.channel === channel.toLowerCase(),
-                  )
-                ) {
-                  setChannel(null);
-                }
-              }}
-            >
-              {showParked
-                ? "Hide unconnected"
-                : `Show unconnected (${parkedTotal})`}
-            </button>
           </div>
         ) : null}
+
+        {/* Row 3: Channel filter row */}
         <div className="cal-filters" role="group" aria-label="Network">
           <button
             type="button"
@@ -374,47 +372,83 @@ export function CalendarPage({
               <ChannelIcon channel={key} size={13} />
               {channelLabel(key)}
               <span className="num">
-                {visible.filter((entry) => entry.channel === key).length}
+                {
+                  forChannelCounts.filter((entry) => entry.channel === key)
+                    .length
+                }
               </span>
             </button>
           ))}
-        </div>
-        {pillars.length > 0 ? (
-          <div className="cal-filters" role="group" aria-label="Pillar">
+          {visible.some(isAd) ? (
             <button
               type="button"
               className="cal-filter"
-              aria-pressed={pillar === null}
-              onClick={() => setPillar(null)}
+              aria-pressed={channel === AD_FILTER}
+              onClick={() => setChannel(AD_FILTER)}
             >
-              Every pillar
+              <Megaphone size={13} aria-hidden="true" />
+              Ads
+              <span className="num">{monthAdCount(forChannelCounts)}</span>
             </button>
-            {pillars.map(({ name }) => (
-              <button
-                key={name}
-                type="button"
-                className="cal-filter"
-                aria-pressed={pillar === name}
-                onClick={() => setPillar(name)}
-              >
-                {name}
-                <span className="num">
-                  {
-                    visible.filter((entry) => samePillar(entry.pillar, name))
-                      .length
-                  }
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : null}
+          ) : null}
+          {commercials.length > 0 ? (
+            <button
+              type="button"
+              className="cal-filter"
+              aria-pressed={channel === COMMERCIAL_FILTER_KEY}
+              onClick={() => setChannel(COMMERCIAL_FILTER_KEY)}
+            >
+              <Film size={13} aria-hidden="true" />
+              Commercials
+              <span className="num">{commercialsForChannelCount.length}</span>
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {weeks.map((week, weekIndex) => {
         const days = new Set(week.days);
         const pieces = shown.filter((entry) => days.has(entry.date));
-        if (pieces.length === 0) return null;
+        const weekCommercials = shownCommercials.filter((item) =>
+          days.has(item.scheduledDate),
+        );
+        if (pieces.length === 0 && weekCommercials.length === 0) return null;
         const current = days.has(today);
+        const weekItems = [
+          ...weekCommercials.map((commercial) => ({
+            kind: "commercial" as const,
+            date: commercial.scheduledDate,
+            sortOrder: 0,
+            key: commercialCalendarId(commercial.id),
+            commercial,
+          })),
+          ...pieces.map((entry) => ({
+            kind: "entry" as const,
+            date: entry.date,
+            sortOrder: 1,
+            key: entry.id,
+            entry,
+          })),
+        ].sort(
+          (a, b) =>
+            a.date.localeCompare(b.date) ||
+            a.sortOrder - b.sortOrder ||
+            (a.kind === "entry" && b.kind === "entry"
+              ? (a.entry.time ?? "").localeCompare(b.entry.time ?? "")
+              : 0),
+        );
+        const mainItems = weekItems.filter(
+          (item) =>
+            item.kind === "commercial" ||
+            made(item.entry) ||
+            !isParked(item.entry),
+        );
+        const parkedItems = weekItems.filter(
+          (
+            item,
+          ): item is Extract<(typeof weekItems)[number], { kind: "entry" }> =>
+            item.kind === "entry" && !made(item.entry) && isParked(item.entry),
+        );
         return (
           <section
             key={week.start}
@@ -431,31 +465,145 @@ export function CalendarPage({
                 })}
               </span>
             </h2>
-            <ul className="cal-grid">
-              {pieces.map((entry) => (
-                <li key={entry.id}>
-                  {made(entry) ? (
-                    <PieceCard
-                      entry={entry}
-                      media={mediaFor(entry)}
-                      open={entry.id === openId}
-                      onOpen={() => setOpenId(entry.id)}
-                      waitsFor={waitsForNetwork(entry, connected)}
-                      today={entry.date === today}
-                    />
-                  ) : isParked(entry) ? (
-                    <PiecePlaceholder
-                      entry={entry}
-                      open={entry.id === openId}
-                      onOpen={() => setOpenId(entry.id)}
-                      today={entry.date === today}
-                    />
+            {weekIndex === firstUpcomingWeekIndex ? (
+              <p className="note cal-horizon-note">
+                Planned ahead · {AGENT_NAME} writes and renders each day&apos;s
+                posts {horizonDays} days before they go out so they stay fresh.
+              </p>
+            ) : null}
+            {mainItems.length > 0 ? (
+              <ul className="cal-grid">
+                {mainItems.map((item) =>
+                  item.kind === "commercial" ? (
+                    <li key={item.key}>
+                      <CommercialCard
+                        commercial={item.commercial}
+                        open={openId === item.key}
+                        onOpen={() => setOpenId(item.key)}
+                        today={item.commercial.scheduledDate === today}
+                      />
+                    </li>
                   ) : (
-                    <PieceInMaking entry={entry} today={entry.date === today} />
-                  )}
-                </li>
-              ))}
-            </ul>
+                    <li key={item.key}>
+                      {made(item.entry) ? (
+                        <PieceCard
+                          overview={overview}
+                          entry={item.entry}
+                          media={mediaFor(item.entry)}
+                          open={item.entry.id === openId}
+                          onOpen={() => setOpenId(item.entry.id)}
+                          waitsFor={waitsForNetwork(item.entry, connected)}
+                          missingVisual={hasMissingVisual(item.entry)}
+                          today={item.entry.date === today}
+                        />
+                      ) : isUpcoming(item.entry) ? (
+                        <PieceUpcoming
+                          entry={item.entry}
+                          generatesOn={generatesOnDate(
+                            item.entry.date,
+                            horizonDays,
+                          )}
+                          open={item.entry.id === openId}
+                          onOpen={() => setOpenId(item.entry.id)}
+                          today={item.entry.date === today}
+                        />
+                      ) : (
+                        <PieceInMaking
+                          entry={item.entry}
+                          today={item.entry.date === today}
+                          state={
+                            item.entry.status === "idea"
+                              ? stoppedState
+                              : "Being made"
+                          }
+                        />
+                      )}
+                    </li>
+                  ),
+                )}
+              </ul>
+            ) : null}
+            {parkedItems.length > 0
+              ? (() => {
+                  const weekKey = week.start;
+                  const stripId = `cal-parked-strip-${weekKey}`;
+                  const filteringUnconnectedOnly =
+                    channel !== null && mainItems.length === 0;
+                  const parkedExpanded =
+                    filteringUnconnectedOnly ||
+                    expandedParkedWeeks.has(weekKey);
+                  const canConnect = Boolean(onConnect || onConnectChannel);
+                  const channelCounts = new Map<string, number>();
+                  for (const item of parkedItems) {
+                    const key = item.entry.channel.toLowerCase();
+                    channelCounts.set(key, (channelCounts.get(key) ?? 0) + 1);
+                  }
+                  const weekChannels = [...channelCounts.entries()].sort(
+                    (a, b) => b[1] - a[1],
+                  );
+                  return (
+                    <div className="cal-parked-week">
+                      <div className="cal-parked-bar">
+                        <span className="note">
+                          {parkedItems.length} waiting for connection
+                        </span>
+                        <div className="cal-parked-pills">
+                          {weekChannels.map(([ch, count]) =>
+                            canConnect ? (
+                              <button
+                                key={ch}
+                                type="button"
+                                className="cal-parked-pill"
+                                aria-label={`Connect ${channelLabel(ch)} (${count} waiting)`}
+                                onClick={() => {
+                                  void startConnect(ch);
+                                }}
+                              >
+                                <ChannelIcon channel={ch} size={14} />
+                                <span>{channelLabel(ch)}</span>
+                                <span className="note num">{count}</span>
+                              </button>
+                            ) : (
+                              <span key={ch} className="cal-parked-pill">
+                                <ChannelIcon channel={ch} size={14} />
+                                <span>{channelLabel(ch)}</span>
+                                <span className="note num">{count}</span>
+                              </span>
+                            ),
+                          )}
+                        </div>
+                        {!filteringUnconnectedOnly ? (
+                          <button
+                            type="button"
+                            className="cal-parked-toggle"
+                            aria-expanded={parkedExpanded}
+                            aria-controls={stripId}
+                            onClick={() => toggleParkedWeek(weekKey)}
+                          >
+                            {parkedExpanded
+                              ? "Hide"
+                              : `Show ${parkedItems.length}`}
+                          </button>
+                        ) : null}
+                      </div>
+                      {parkedExpanded ? (
+                        <ul id={stripId} className="cal-parked-strip">
+                          {parkedItems.map((item) => (
+                            <li key={item.key}>
+                              <PiecePlaceholder
+                                entry={item.entry}
+                                open={item.entry.id === openId}
+                                onOpen={() => setOpenId(item.entry.id)}
+                                today={item.entry.date === today}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  );
+                })()
+              : null}
           </section>
         );
       })}
@@ -468,11 +616,13 @@ export function CalendarPage({
             media={mediaFor(open)}
             overview={overview}
             state={
-              openParked ? undefined : (
+              openParked || openUpcoming ? undefined : (
                 <PieceState
                   status={open.status}
+                  needsApproval={open.delivery?.status === "NEEDS_APPROVAL"}
                   waitsFor={waitsForNetwork(open, connected)}
                   notSent={open.notSent}
+                  missingVisual={hasMissingVisual(open)}
                   why
                 />
               )
@@ -494,20 +644,71 @@ export function CalendarPage({
                   }
                 : undefined
             }
+            upcomingActions={
+              openUpcoming
+                ? {
+                    generatesOn: generatesOnDate(open.date, horizonDays),
+                    horizonDays,
+                    onGenerateNow: onGenerateEntry
+                      ? () => startGenerateNow(open.id)
+                      : undefined,
+                  }
+                : undefined
+            }
             onEdit={
-              !openParked && editable(open, overview.postRevisions)
+              !openParked &&
+              !openUpcoming &&
+              editable(open, overview.postRevisions)
                 ? (text) =>
                     drafts.edit(
                       open.socialPostId ?? open.id,
                       overview.postRevisions[open.socialPostId ?? open.id] ?? 0,
                       text,
                     )
+                : !openParked &&
+                    !openUpcoming &&
+                    fileEditable(open) &&
+                    onEditPieceText
+                  ? (text) => onEditPieceText(open.id, text)
+                  : undefined
+            }
+            onApprove={
+              !openParked &&
+              !openUpcoming &&
+              open.delivery?.status === "NEEDS_APPROVAL" &&
+              overview.viewerCanApprove &&
+              open.channel.toLowerCase() !== "tiktok" &&
+              overview.postRevisions[open.socialPostId ?? open.id] !== undefined
+                ? () =>
+                    drafts.approve(
+                      open.socialPostId ?? open.id,
+                      overview.postRevisions[open.socialPostId ?? open.id] ?? 0,
+                    )
+                : undefined
+            }
+            onRegenerateVisual={
+              !openParked &&
+              !openUpcoming &&
+              onRegenerateVisual &&
+              visualRegenerable(open, mediaFor(open))
+                ? (feedback) => onRegenerateVisual(open.id, feedback)
                 : undefined
             }
             onClose={() => setOpenId(null)}
             onAsk={onAsk}
+            onOpenChat={onOpenChat}
             loadText={loadText}
-            extra={pieceExtra?.(open)}
+            extra={
+              <>
+                <FirstCommentAlert
+                  key={open.id}
+                  entry={open}
+                  overview={overview}
+                  retry={onRetryComment}
+                />
+                {pieceExtra?.(open)}
+              </>
+            }
             position={{ index, total: openable.length }}
             onPrev={
               index > 0
@@ -520,183 +721,25 @@ export function CalendarPage({
                 : undefined
             }
           />
+        ) : openCommercial ? (
+          <CommercialSheet
+            key={`commercial-sheet-${openCommercial.id}`}
+            commercial={openCommercial}
+            overview={overview}
+            onClose={() =>
+              setOpenId((current) =>
+                current === commercialCalendarId(openCommercial.id)
+                  ? null
+                  : current,
+              )
+            }
+            onSchedule={onScheduleCommercial}
+            onConnect={onConnect}
+            onRetry={overview.viewerCanApprove ? onRetryCommercial : undefined}
+            now={now}
+          />
         ) : null}
       </AnimatePresence>
     </div>
-  );
-}
-
-/** The owner may rewrite the words of a Social post that has not gone out. */
-function editable(
-  entry: Entry,
-  revisions: CmoOverview["postRevisions"],
-): boolean {
-  return (
-    Boolean(entry.socialPostId) &&
-    (entry.status === "draft" || entry.status === "scheduled") &&
-    revisions[entry.socialPostId ?? ""] !== undefined
-  );
-}
-
-/**
- * A planned post parked for an unconnected channel: shows the planned topic
- * without generating words or media until the owner connects or opts in.
- */
-function PiecePlaceholder({
-  entry,
-  open,
-  onOpen,
-  today,
-}: {
-  entry: Entry;
-  open: boolean;
-  onOpen: () => void;
-  today: boolean;
-}) {
-  const brief = entry.brief ? wholeWords(entry.brief.trim(), 120) : "";
-  return (
-    <button
-      type="button"
-      className={
-        open
-          ? "cal-card cal-placeholder card-focus"
-          : "cal-card cal-placeholder"
-      }
-      onClick={onOpen}
-    >
-      <span className="cal-thumb" aria-hidden="true">
-        <ChannelIcon channel={entry.channel} size={26} />
-      </span>
-      <span className="cal-body">
-        <span className="cal-meta">
-          <ChannelIcon channel={entry.channel} size={13} />
-          {formatName(entry.channel, entry.format)}
-          <When entry={entry} today={today} />
-        </span>
-        <span className="cal-title">{entry.title}</span>
-        {brief ? <span className="cal-excerpt">{brief}</span> : null}
-        <span className="cal-placeholder-cue">
-          Connect {channelLabel(entry.channel)} to generate
-        </span>
-      </span>
-    </button>
-  );
-}
-
-/** A piece Cuso is still making: where and when, never its unfinished words. */
-function PieceInMaking({ entry, today }: { entry: Entry; today: boolean }) {
-  return (
-    <div className="cal-card cal-making">
-      <span className="cal-thumb" aria-hidden="true">
-        <span className="cal-making-lines">
-          <span />
-          <span />
-        </span>
-      </span>
-      <span className="cal-body">
-        <span className="cal-meta">
-          <ChannelIcon channel={entry.channel} size={13} />
-          {formatName(entry.channel, entry.format)}
-          <When entry={entry} today={today} />
-        </span>
-        <span className="state">
-          <span className="ob-box-dot" aria-hidden="true" />
-          Being made
-        </span>
-      </span>
-    </div>
-  );
-}
-
-function PieceCard({
-  entry,
-  media,
-  open,
-  onOpen,
-  waitsFor,
-  today,
-}: {
-  entry: Entry;
-  media?: Media;
-  open: boolean;
-  onOpen: () => void;
-  waitsFor: string | null;
-  /** Goes out today: the day stands on Iris. */
-  today: boolean;
-}) {
-  const picture =
-    media?.slides?.[0] ?? (media?.kind === "image" ? media.url : null);
-  // Every card leads with the same box, so a row stays even: the picture or
-  // video, or the opening words of a post that has neither.
-  const visual =
-    Boolean(media) ||
-    formatHasImage(entry.channel, entry.format) ||
-    formatHasVideo(entry.channel, entry.format);
-  const words = excerpt(entry);
-  return (
-    <button
-      type="button"
-      className={open ? "cal-card card-focus" : "cal-card"}
-      onClick={onOpen}
-    >
-      {!visual && words ? (
-        <span
-          className={`cal-thumb cal-words net-${channelTone(entry.channel)}`}
-        >
-          <span>{words}</span>
-        </span>
-      ) : (
-        <span className="cal-thumb">
-          {picture ? (
-            <img src={picture} alt="" loading="lazy" />
-          ) : media?.kind === "video" ? (
-            <>
-              <video
-                src={`${media.url}#t=0.1`}
-                muted
-                playsInline
-                preload="metadata"
-              />
-              <Play size={18} className="cal-play" aria-hidden="true" />
-            </>
-          ) : (
-            <ChannelIcon channel={entry.channel} size={28} />
-          )}
-          {media?.slides ? (
-            <span className="cal-slides num">{media.slides.length}</span>
-          ) : null}
-        </span>
-      )}
-      <span className="cal-body">
-        <span className="cal-meta">
-          <ChannelIcon channel={entry.channel} size={13} />
-          {formatName(entry.channel, entry.format)}
-          <When entry={entry} today={today} />
-        </span>
-        {entry.pillar ? (
-          <span className="cal-pillar">{entry.pillar}</span>
-        ) : null}
-        <span className="cal-title">{entry.title}</span>
-        {visual && words ? <span className="cal-excerpt">{words}</span> : null}
-        <PieceState
-          status={entry.status}
-          waitsFor={waitsFor}
-          notSent={entry.notSent}
-        />
-      </span>
-    </button>
-  );
-}
-
-/** When a piece goes out; today stands on Iris. */
-function When({ entry, today }: { entry: Entry; today: boolean }) {
-  return (
-    <span className={today ? "cal-when cal-when-today num" : "cal-when num"}>
-      <Clock size={12} aria-hidden="true" />
-      {today
-        ? "Today"
-        : formatDay(entry.date, { weekday: "short", day: "numeric" })}
-      {entry.time ? ` ${entry.time}` : ""}
-    </span>
   );
 }

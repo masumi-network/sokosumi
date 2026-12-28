@@ -12,6 +12,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AGENT_PRICING_READ_TRANSACTION_OPTIONS,
   buildAvailableAgentWhereClause,
+  isCardanoV2SourceReady,
+} from "@/lib/agent-catalog/availability";
+import {
   getAgentApiBaseUrl,
   getAgentAuthorImage,
   getAgentDescription,
@@ -21,7 +24,6 @@ import {
   getCardanoV2ReadySources,
   getCreditCostsOrThrow,
   getJobDetailsAgentOverrideFields,
-  isCardanoV2SourceReady,
   toMasumiAgent,
   toMasumiAgentForJob,
 } from "./agent";
@@ -34,9 +36,12 @@ const CARDANO_V2_READY_SOURCE = {
 const { getEnvMock } = vi.hoisted(() => ({
   // Default is set here (not only in beforeEach) because `@/lib/db/prisma`
   // reads getEnv().DATABASE_URL at module load, before any hook runs.
-  getEnvMock: vi.fn().mockReturnValue({
+  getEnvMock: vi.fn(() => ({
     DATABASE_URL: "https://example.com/database",
-  }),
+    DATABASE_SCHEMA_SHARED: "public",
+    DATABASE_SCHEMA_MAINNET: "public",
+    DATABASE_SCHEMA_PREPROD: "public",
+  })),
 }));
 
 vi.mock("@/config/env", () => ({

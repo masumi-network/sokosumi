@@ -8,6 +8,7 @@ vi.mock("@/clients/zernio.client", () => ({
 
 import {
   createZernioIntent,
+  getZernioAuthUrl,
   zernioProofDigest,
 } from "./zernio-tiktok-connection.service";
 
@@ -16,7 +17,7 @@ const PROFILE = "0123456789abcdef01234567";
 describe("createZernioIntent", () => {
   beforeEach(() => {
     zernioRequest.mockReset();
-    zernioRequest.mockResolvedValue({ profile: { _id: PROFILE } });
+    zernioRequest.mockResolvedValue({ id: PROFILE });
   });
 
   it("comes back to the caller's origin with the connection and a proof only Core can check", async () => {
@@ -43,9 +44,34 @@ describe("createZernioIntent", () => {
     expect(searchParams.get("project")).toBe("project-2");
     expect(searchParams.get("from")).toBe("app");
     expect(searchParams.has("next")).toBe(false);
-    expect(searchParams.get("pendingDataOnly")).toBe("true");
     // The proof is Core's own, never the caller's.
     expect(searchParams.getAll("proof")).toHaveLength(1);
     expect(searchParams.get("proof")).not.toBe("forged");
+  });
+});
+
+describe("getZernioAuthUrl", () => {
+  it.each([
+    { id: undefined },
+    { profileId: "other" },
+    { platform: "linkedin" },
+    { status: "failed" },
+    { authUrl: "http://example.com" },
+  ])("rejects a malformed or unbound authorization %j", async (changes) => {
+    zernioRequest.mockResolvedValueOnce({
+      id: "conn_1",
+      platform: "tiktok",
+      profileId: PROFILE,
+      authUrl: "https://example.com",
+      status: "awaiting_authorization",
+      ...changes,
+    });
+    await expect(
+      getZernioAuthUrl(
+        "tiktok",
+        PROFILE,
+        new URL("https://app.cmo.xyz/zernio/callback"),
+      ),
+    ).rejects.toThrow();
   });
 });

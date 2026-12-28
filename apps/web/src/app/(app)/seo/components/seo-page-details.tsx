@@ -1,16 +1,12 @@
 "use client";
 
-import { Bot, ChevronDown } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useId, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useLayoutResizeObserver } from "@/hooks/effects/use-resize-observer";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoAgentButton } from "./seo-agent-button";
+import { SeoDate } from "./seo-date";
+import { SeoFold } from "./seo-fold";
 import {
   actionablePageDetails,
   checkName,
@@ -23,6 +19,7 @@ import {
   pageDetailLines,
   pageDetailReferences,
   plainNote,
+  plainNoteHidesLines,
   seoCheckedAt,
   seoOverviewModel,
   toolRangeFit,
@@ -33,7 +30,6 @@ import { SeoPageDetailItemList } from "./seo-page-detail-item-list";
 import { SeoRankDetailRow } from "./seo-rank-detail";
 import { seoRankDetail } from "./seo-rank-detail-model";
 import {
-  SeoDate,
   SeoFoldSummary,
   SeoPageLink,
   SeoSource,
@@ -44,9 +40,9 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 type Diagnostic = ReturnType<typeof seoOverviewModel>["diagnostics"][number];
 
-/** Gold marks a counted suggestion (the newest value outside a tool range), grey a note or any other value. */
+/** Dark ink marks a counted suggestion (the newest value outside a tool range), grey a note or any other value. */
 const PAGE_DETAIL_MARK = {
-  suggestion: "bg-chart-3",
+  suggestion: "bg-foreground",
   note: "bg-chart-5",
   inside: "bg-chart-5",
 } as const;
@@ -87,8 +83,7 @@ function PageDetail({
   noteHeading: "h4" | "h5";
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
-  const format = useSeoResultFormatter();
+  const format = useFormatter();
   const headingId = useId();
   const valueId = useId();
   const pageLabelId = useId();
@@ -172,7 +167,7 @@ function PageDetail({
           <span id={headingId} className="font-medium">
             {name}:
           </span>{" "}
-          <span className="tabular-nums">{value ?? result("none")}</span>
+          <span className="tabular-nums">{value ?? t("none")}</span>
           {fit?.outside.length ? (
             // Google sets no limit for these; the tools' ranges say whether a value stands out.
             <span
@@ -192,8 +187,8 @@ function PageDetail({
                     : PAGE_DETAIL_MARK.inside,
                 )}
               />
-              {suggested ? `${result("overview.suggestion")} ` : null}
-              {result("overview.outsideToolRanges", {
+              {suggested ? `${t("overview.suggestion")} ` : null}
+              {t("overview.outsideToolRanges", {
                 outside: fit.outside.length,
                 total: fit.total,
                 tools: format.list(fit.outside),
@@ -210,14 +205,14 @@ function PageDetail({
             className="text-sm leading-snug font-semibold break-words"
           >
             {plain?.kind === "share" ? (
-              result(`overview.plainNote.${plain.key}.found`, plain)
+              t(`overview.plainNote.${plain.key}.found`, plain)
             ) : plain ? (
-              result(`overview.plainNote.${plain.key}.title`)
+              t(`overview.plainNote.${plain.key}.title`)
             ) : note ? (
               note.found
             ) : (
               <>
-                {result("overview.noteRule")}
+                {t("overview.noteRule")}
                 {/* Several such notes would read alike; a screen reader hears which rule each is. */}
                 <span className="sr-only">{`: ${name}`}</span>
               </>
@@ -237,18 +232,18 @@ function PageDetail({
           ) : null}
           {plain ? (
             <p className="text-muted-foreground max-w-prose text-sm leading-relaxed">
-              {result(`overview.plainNote.${plain.key}.why`)}
+              {t(`overview.plainNote.${plain.key}.why`)}
             </p>
           ) : null}
         </>
       )}
-      {titled ? (
+      {titled && !plainNoteHidesLines(plain.key) ? (
         // The check's own lines stay one click away; the title and why say what they mean.
         <details className="text-muted-foreground text-xs">
           <SeoFoldSummary className="py-1.5">
             {t("overview.checkFound")}
             {/* Every titled note has this fold; a screen reader hears which note it belongs to. */}
-            <span className="sr-only">{`: ${result(`overview.plainNote.${plain.key}.title`)}`}</span>
+            <span className="sr-only">{`: ${t(`overview.plainNote.${plain.key}.title`)}`}</span>
           </SeoFoldSummary>
           <ul className="list-disc space-y-0.5 ps-4 pt-1">
             {pageDetailLines(finding.evidence).map((line, index) => (
@@ -264,7 +259,7 @@ function PageDetail({
           {/* A plain note's heading already says what the items are. */}
           {plain ? null : (
             <p className="text-muted-foreground font-medium">
-              {result(`overview.flaggedItems.${group.label}`, {
+              {t(`overview.flaggedItems.${group.label}`, {
                 count: group.values.length + group.more,
               })}
             </p>
@@ -283,7 +278,7 @@ function PageDetail({
             <li key={`${index}:${line}`} className="break-words">
               {toolRangesList(line) === undefined
                 ? withoutRuleCodes(line)
-                : result("overview.toolRanges", {
+                : t("overview.toolRanges", {
                     ranges: toolRangesList(line) ?? "",
                   })}
             </li>
@@ -307,9 +302,7 @@ function PageDetail({
             </button>
           ) : null}
           {ask ? (
-            <Button
-              variant="outline"
-              size="sm"
+            <SeoAgentButton
               // Many rows have this button; their name and page tell them apart.
               aria-describedby={
                 showPage ? `${headingId} ${pageLabelId}` : headingId
@@ -334,9 +327,8 @@ function PageDetail({
                 )
               }
             >
-              <Bot />
               {t(measure ? "agent.draftFix" : "overview.askAgent")}
-            </Button>
+            </SeoAgentButton>
           ) : null}
           {showPage ? (
             <>
@@ -356,7 +348,7 @@ function PageDetail({
         // The date is the link to the check; its hit area grows down, off the page link over it.
         <div className="text-muted-foreground flex flex-wrap gap-3 pt-2 text-xs">
           <SeoSource observationId={finding.observationId} workspace={data}>
-            <SeoDate report value={finding.observedAt} />
+            <SeoDate value={finding.observedAt} />
           </SeoSource>
         </div>
       ) : null}
@@ -377,7 +369,6 @@ export function SeoPageDetails({
   overview: ReturnType<typeof seoOverviewModel>;
 }) {
   const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
   const { data } = model;
 
   // Set on the first render with rows, then kept: a new check that adds actions does not close a fold the reader
@@ -433,7 +424,7 @@ export function SeoPageDetails({
       })),
   );
   // A question or fix request goes to the agent's chat as a draft; the owner sends it.
-  const showRankings = () => void model.setFilters({ tab: "rankings" });
+  const showRankings = () => void model.setFilters({ tab: "keywords" });
   const askAgent = data.auditId
     ? (question: string) => model.openChat(question)
     : undefined;
@@ -444,7 +435,7 @@ export function SeoPageDetails({
       {references.length ? (
         <details className="text-muted-foreground border-border border-t pt-2 text-sm">
           <SeoFoldSummary className="py-2.5">
-            {result("overview.references", { count: references.length })}
+            {t("overview.references", { count: references.length })}
           </SeoFoldSummary>
           <ul className="list-disc space-y-1 ps-4 pt-1">
             {references.map((reference) => (
@@ -460,157 +451,108 @@ export function SeoPageDetails({
     </>
   );
   const fold = (
-    <details
+    <SeoFold
       open={startOpen ?? false}
-      className={cn(HOLDER_ITEM_CLASS, "group/details text-sm")}
-    >
-      {/* The same shape as an action row: the rail, the name, its counts as marks, and the arrow at the end. */}
-      {/* A grid, not wrappers: a summary holds phrasing content and a heading, so the heading is its own child. */}
-      {/* Without counts the grid has no counts column and no second row of counts on a phone. */}
-      {/* The line under the name says what the fold holds: on a phone it is the last row, under the counts. */}
-      <summary
-        className={cn(
-          "focus-visible:ring-ring grid cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 rounded-[calc(var(--radius-lg)-1px)] px-3 py-2.5 hover:bg-accent focus-visible:ring-2 group-open/details:rounded-b-none focus-visible:outline-none [&::-webkit-details-marker]:hidden",
-          counted && "sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
-        )}
-      >
-        <span
-          aria-hidden
-          className={cn(
-            "row-span-2 row-start-1 w-1 self-stretch rounded-full forced-colors:bg-[CanvasText]",
-            counted && "max-sm:row-span-3",
-            suggestions ? PAGE_DETAIL_MARK.suggestion : "bg-border",
-          )}
-        />
-        <h3 className="col-start-2 row-start-1 min-w-0 text-sm font-semibold break-words">
-          {t("overview.diagnostics")}
-        </h3>
-        {counted ? (
-          // On a phone the counts are a line of their own under the name.
-          <span className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs max-sm:col-start-2 max-sm:row-start-2 sm:col-start-3 sm:row-start-1">
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                aria-hidden
-                className={cn(
-                  "size-1.5 rounded-full forced-colors:bg-[CanvasText]",
-                  PAGE_DETAIL_MARK.suggestion,
-                )}
-              />
-              {result("overview.suggestionCount", { count: suggestions })}
-            </span>
+      title={t("overview.diagnostics")}
+      description={t("overview.diagnosticsHelp")}
+      meta={
+        counted ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className={cn(
+                "size-1.5 rounded-full forced-colors:bg-[CanvasText]",
+                PAGE_DETAIL_MARK.suggestion,
+              )}
+            />
+            {t("overview.suggestionCount", { count: suggestions })}
           </span>
-        ) : null}
-        {/* After the counts, as on a phone, where it is the last row. */}
-        <span
-          className={cn(
-            "text-muted-foreground col-start-2 min-w-0 text-xs break-words",
-            counted
-              ? "max-sm:row-start-3 sm:col-[2/4] sm:row-start-2"
-              : "row-start-2",
-          )}
-        >
-          {result("overview.diagnosticsHelp")}
-        </span>
-        <ChevronDown
-          aria-hidden
-          className={cn(
-            "text-muted-foreground col-start-3 row-start-1 size-4 shrink-0 transition-transform duration-150 ease-out group-open/details:rotate-180 motion-reduce:transition-none",
-            counted && "sm:col-start-4",
-          )}
-        />
-      </summary>
-      <div className="border-border space-y-6 border-t p-4 sm:p-5">
-        {oneCheck ? (
-          // The date of the tests tile, the check's row in the details of its day or its page card links its results.
-          <p className="text-muted-foreground text-xs">
-            {result.rich("overview.fromCheck", {
-              date: () => <SeoDate report value={oneCheckAt} />,
+        ) : null
+      }
+    >
+      {oneCheck ? (
+        // The date of the tests tile or the check's row in the details of its day links its results.
+        <p className="text-muted-foreground text-xs">
+          {t.rich("overview.fromCheck", {
+            date: () => <SeoDate value={oneCheckAt} />,
+          })}
+        </p>
+      ) : null}
+      {offTimeline.map((observation) => (
+        <div key={observation.id} className="text-muted-foreground space-y-2">
+          <p>
+            {t("overview.coverageCounts", {
+              checked: observation.coverage.checked,
+              skipped: observation.coverage.skipped,
+              failed: observation.coverage.failed,
             })}
           </p>
-        ) : null}
-        {offTimeline.map((observation) => (
-          <div key={observation.id} className="text-muted-foreground space-y-2">
+          {observation.coverage.modules ? (
             <p>
-              {result("overview.coverageCounts", {
-                checked: observation.coverage.checked,
-                skipped: observation.coverage.skipped,
-                failed: observation.coverage.failed,
+              {t("overview.moduleCoverage", {
+                notRequested: observation.coverage.modules.notRequested,
+                failed: observation.coverage.modules.failed,
               })}
             </p>
-            {observation.coverage.modules ? (
-              <p>
-                {result("overview.moduleCoverage", {
-                  notRequested: observation.coverage.modules.notRequested,
-                  failed: observation.coverage.modules.failed,
-                })}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap gap-3 text-xs">
-              <SeoSource observationId={observation.id} workspace={data}>
-                <SeoDate report value={observation.observedAt} />
-              </SeoSource>
-            </div>
+          ) : null}
+          <div className="flex flex-wrap gap-3 text-xs">
+            <SeoSource observationId={observation.id} workspace={data}>
+              <SeoDate value={observation.observedAt} />
+            </SeoSource>
           </div>
-        ))}
-        {measures.length ? (
-          <section className="space-y-3">
-            <h4 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
-              {t("overview.pageMeasurements")}
-            </h4>
-            <ul className="divide-border divide-y">
-              {measures.map((finding) => (
-                <PageDetail
-                  key={finding.id}
-                  finding={finding}
-                  data={data}
-                  dated={!oneCheck}
-                  showGuidance={guidanceRows.has(finding.id)}
-                  suggested={suggestedRows.has(finding.id)}
-                  offersFix={fixRows.has(finding.id)}
-                  onAsk={askAgent}
-                  onShowRankings={showRankings}
-                  noteHeading="h5"
-                />
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {sources}
-      </div>
-    </details>
+        </div>
+      ))}
+      {measures.length ? (
+        <section className="space-y-3">
+          <h4 className="text-muted-foreground text-xs font-medium">
+            {t("overview.pageMeasurements")}
+          </h4>
+          <ul className="divide-border divide-y">
+            {measures.map((finding) => (
+              <PageDetail
+                key={finding.id}
+                finding={finding}
+                data={data}
+                dated={!oneCheck}
+                showGuidance={guidanceRows.has(finding.id)}
+                suggested={suggestedRows.has(finding.id)}
+                offersFix={fixRows.has(finding.id)}
+                onAsk={askAgent}
+                onShowRankings={showRankings}
+                noteHeading="h5"
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {sources}
+    </SeoFold>
   );
   return (
     <>
       {notes.length > 0 && (
-        <details
-          className={HOLDER_ITEM_CLASS}
+        <SeoFold
           open={Boolean(startOpen && notes.length <= OPEN_DETAILS_MAX_ACTIONS)}
+          title={t("overview.pageNotes", { count: notes.length })}
         >
-          <SeoFoldSummary className="min-h-11 justify-between px-4 py-2">
-            <h3 className="text-sm font-semibold">
-              {result("overview.pageNotes", { count: notes.length })}
-            </h3>
-          </SeoFoldSummary>
-          <div className="space-y-3 border-t p-4">
-            <ul className="space-y-3">
-              {notes.map((finding) => (
-                <PageDetail
-                  key={finding.id}
-                  finding={finding}
-                  data={data}
-                  dated
-                  showGuidance={guidanceRows.has(finding.id)}
-                  suggested={false}
-                  offersFix={false}
-                  onAsk={askAgent}
-                  onShowRankings={showRankings}
-                  noteHeading="h4"
-                />
-              ))}
-            </ul>
-            {!hasPageDetails && sources}
-          </div>
-        </details>
+          <ul className="space-y-3">
+            {notes.map((finding) => (
+              <PageDetail
+                key={finding.id}
+                finding={finding}
+                data={data}
+                dated
+                showGuidance={guidanceRows.has(finding.id)}
+                suggested={false}
+                offersFix={false}
+                onAsk={askAgent}
+                onShowRankings={showRankings}
+                noteHeading="h4"
+              />
+            ))}
+          </ul>
+          {!hasPageDetails && sources}
+        </SeoFold>
       )}
       {hasPageDetails && fold}
     </>

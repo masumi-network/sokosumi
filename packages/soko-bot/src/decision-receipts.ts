@@ -62,9 +62,6 @@ export const decisionPendingIntentSnapshotSchema = z.object({
   writeScope: z.string().max(64).optional(),
   requiresApproval: z.boolean(),
 });
-export type DecisionPendingIntentSnapshot = z.infer<
-  typeof decisionPendingIntentSnapshotSchema
->;
 
 export const decisionInputSnapshotSchema = z.object({
   message: z.string().max(4_000).optional(),

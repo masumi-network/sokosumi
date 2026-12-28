@@ -7,9 +7,11 @@ import type {
 import { AGENT_NAME } from "./agent";
 import { connectedNetworks } from "./calendar";
 import { planningLine } from "./production";
+import { brandShare } from "./seo-briefing";
+import { withoutAuditIds } from "./seo-copy";
 import { isSiteFix, trendLine } from "./seo-next";
 import { strategyApproved } from "./strategy";
-import { dayIn, monthMade, waitingByNetwork } from "./today";
+import { dayIn, monthMade, waitingPosts } from "./today";
 import { type TrendPlatform, trendPlatformLabel } from "./trends";
 import type { View } from "./views";
 
@@ -103,6 +105,7 @@ function calendarTitle(overview: CmoOverview): string {
   // The examples are not the month: say what is being planned.
   const planning = planningLine(overview.production);
   if (planning) return planning;
+  if (overview.production.publishing) return "Publishing schedule";
   const { total } = monthMade(overview);
   if (total > 0) return `${count(total, "post", "posts")} this month.`;
   if (strategyApproved(overview)) return "Your month is being made.";
@@ -112,15 +115,12 @@ function calendarTitle(overview: CmoOverview): string {
 }
 
 function channelsLead(overview: CmoOverview): PageLeadText {
-  const waiting = [...waitingByNetwork(overview).values()].reduce(
-    (sum, n) => sum + n,
-    0,
-  );
+  const waiting = waitingPosts(overview).written;
   if (waiting > 0) {
     return {
       kicker: "Channels",
       title: `${count(waiting, "post waits", "posts wait")} for you.`,
-      line: "Connect the networks below and they go out on their days.",
+      line: "Connect a network to schedule posts there, or copy a draft from Calendar.",
     };
   }
   const connected = connectedNetworks(overview.channels).length;
@@ -128,7 +128,7 @@ function channelsLead(overview: CmoOverview): PageLeadText {
     ? {
         kicker: "Channels",
         title: `${count(connected, "network", "networks")} connected.`,
-        line: "Every post goes out on its day.",
+        line: "Check Calendar to see which posts are scheduled.",
       }
     : {
         kicker: "Channels",
@@ -180,21 +180,35 @@ export function pageLead(
   }
 }
 
-/** Pictures' lead: how many went on posts, from how many made. */
-export function picturesLead(groups: readonly CmoPictureGroup[]): PageLeadText {
+/** The gallery counts ads locally and pictures from the selected filters. */
+export function generatedContentLead(
+  groups: readonly CmoPictureGroup[],
+  ads: number,
+): PageLeadText {
   const made = groups.reduce(
-    (sum, group) => sum + group.alternatives.length,
+    (sum, group) =>
+      sum +
+      group.alternatives.filter(
+        (item) => item.hasImage && item.verdict !== "failed",
+      ).length,
     0,
   );
   const posted = groups.filter((group) =>
     group.alternatives.some((alternative) => alternative.chosen),
   ).length;
-  if (groups.length === 0)
-    return { kicker: "Settings · Pictures", title: "No pictures yet." };
+  const counts = [
+    ads ? count(ads, "ad", "ads") : null,
+    groups.length
+      ? `${count(posted, "picture", "pictures")} on your posts.`
+      : null,
+  ].filter(Boolean);
   return {
-    kicker: "Settings · Pictures",
-    title: `${count(posted, "picture", "pictures")} on your posts.`,
-    line: `I made ${count(made, "picture", "pictures")} to choose them: the one on each post, and beside it the ones I left out and why.`,
+    kicker: "Publishing",
+    title: "Generated content",
+    line:
+      !ads && made > posted
+        ? `${counts.join(" ")} I made ${count(made, "picture", "pictures")} to choose them: the one on each post, and beside it the ones I left out and why.`
+        : counts.join(" · "),
   };
 }
 
@@ -205,13 +219,34 @@ export function seoLead(
   now: Date = new Date(),
 ): PageLeadText {
   const latest = seo.audit.latest;
+  const first = seo.brief?.decisions[0];
+  const brand = brandShare(seo);
+  if (first && seo.brief)
+    return {
+      kicker: `SEO · ${hostOf(seo.websiteUrl)} · ${shortDate(seo.brief.observedAt)}`,
+      title: withoutAuditIds(seo.brief.thesis || first.title),
+      line: seo.brief.thesis
+        ? brand
+          ? `At least ${brand} in 10 clicks came from searches for your name.`
+          : undefined
+        : withoutAuditIds(first.why),
+    };
   const { totals, previousTotals } = seo.searchConsole;
-  if (totals)
+  if (totals) {
     return {
       kicker: `SEO · ${hostOf(seo.websiteUrl)} on Google`,
-      title: `${count(totals.clicks, "click", "clicks")} from Google.`,
-      line: trendLine(totals, previousTotals),
+      // Mostly found by name: the count alone would read as a win it is not.
+      ...(brand
+        ? {
+            title: "Most people find you by typing your name.",
+            line: `At least ${brand} in 10 clicks came from searches for your name. ${count(totals.clicks, "click", "clicks")} in all. ${trendLine(totals, previousTotals)}`,
+          }
+        : {
+            title: `${count(totals.clicks, "click", "clicks")} from Google.`,
+            line: trendLine(totals, previousTotals),
+          }),
     };
+  }
   const kicker = latest
     ? `SEO · audit of ${hostOf(seo.websiteUrl)}, ${shortDate(latest.observedAt)}`
     : "SEO";
@@ -326,8 +361,8 @@ export function trendsLead(data: {
   if (data.breakoutsCount > 0) {
     const line =
       data.risingCount > 0
-        ? `${count(data.risingCount, "rising format", "rising formats")} showing up across multiple accounts right now.`
-        : `Repeatable formats from your market, ready for ${AGENT_NAME} to adapt for your business.`;
+        ? `${count(data.risingCount, "rising format", "rising formats")} showing up across networks and in your market right now.`
+        : `Repeatable formats working across networks and in your market, ready for ${AGENT_NAME} to adapt for your business.`;
     return {
       kicker: scope,
       title: `${count(data.breakoutsCount, "breakout post", "breakout posts")} right now.`,

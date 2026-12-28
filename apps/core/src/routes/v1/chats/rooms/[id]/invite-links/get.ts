@@ -12,16 +12,7 @@ import { requireUserAuthContext } from "@/middleware/auth";
 import { chatRoomGuestInviteLinkSchema } from "@/schemas/chat-room-guest-invite-link.schema";
 
 import { requireRoomMemberCanInviteGuests } from "../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -31,7 +22,7 @@ const route = withOrganizationSlugHeaderParameter(
       "List shareable guest invite links for an external channel. Caller must be a host-org room member (`access=member`). Sorted by createdAt descending (newest first).",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

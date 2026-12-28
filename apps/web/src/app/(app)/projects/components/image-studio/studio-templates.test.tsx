@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ImageStudio } from "./image-studio";
@@ -76,6 +77,31 @@ vi.mock("@/lib/actions/image-studio/brand-kit", () => ({
   uploadStudioProjectLogo: mocks.uploadLogo,
 }));
 
+vi.mock("@/components/drive/drive-file-picker", () => ({
+  DriveFilePicker: ({
+    onSelect,
+    onOpenChange,
+  }: {
+    onSelect: (file: unknown) => void;
+    onOpenChange: (open: boolean) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onSelect({
+          name: "mascot.png",
+          pathname: "drive/users/u/mascot.png",
+          resourceId: "stored-mascot",
+          size: 9,
+        });
+        onOpenChange(false);
+      }}
+    >
+      mascot.png
+    </button>
+  ),
+}));
+
 vi.mock("@/lib/auth/auth.client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/auth.client")>()),
   authClient: {
@@ -137,6 +163,15 @@ function mount(websiteUrl?: string) {
       websiteUrl={websiteUrl}
     />,
   );
+}
+
+// A loading Button stays natively enabled and ignores clicks, so `toBeEnabled`
+// alone passes while the click would be dropped.
+async function waitUntilClickable(button: () => HTMLElement) {
+  await waitFor(() => {
+    expect(button()).toBeEnabled();
+    expect(button()).not.toHaveAttribute("aria-disabled");
+  });
 }
 
 function pickTemplate(name: string) {
@@ -626,10 +661,9 @@ describe("starting from a template", () => {
     const tone = await screen.findByLabelText("BrandKit.tone");
     await waitFor(() => expect(tone).toBeEnabled());
     fireEvent.change(tone, { target: { value: "Clear and warm" } });
-    const findLogo = () =>
-      fireEvent.click(
-        screen.getByRole("button", { name: "BrandKit.findWebsiteLogo" }),
-      );
+    const findButton = () =>
+      screen.getByRole("button", { name: "BrandKit.findWebsiteLogo" });
+    const findLogo = () => fireEvent.click(findButton());
     findLogo();
     const preview = await screen.findByRole("img", {
       name: "BrandKit.websiteLogoPreview",
@@ -647,11 +681,12 @@ describe("starting from a template", () => {
     expect(preview).not.toBeInTheDocument();
     expect(mocks.saveWebsiteLogo).not.toHaveBeenCalled();
 
+    await waitUntilClickable(findButton);
     findLogo();
     const approve = await screen.findByRole("button", {
       name: "BrandKit.useWebsiteLogo",
     });
-    await waitFor(() => expect(approve).toBeEnabled());
+    await waitUntilClickable(() => approve);
     fireEvent.click(approve);
     await screen.findByText("BrandKit.logoSaved");
     expect(
@@ -750,6 +785,56 @@ describe("starting from a template", () => {
     });
     expect(screen.getByText(other.name)).toBeInTheDocument();
   });
+
+  it.each(["addAsset", "uploadLogo"])(
+    "chooses an existing file for %s",
+    async (control) => {
+      mocks.loadBrandKit.mockResolvedValueOnce({
+        logo: null,
+        assets: [],
+        colors: [],
+        fonts: [],
+        summary: "",
+        tone: "",
+        audience: [],
+        approvedLines: [],
+        version: null,
+      });
+      const asset = { id: "stored-mascot", name: "mascot.png" };
+      if (control === "addAsset")
+        mocks.updateBrandAssets.mockResolvedValueOnce([asset]);
+      else
+        mocks.uploadLogo.mockResolvedValueOnce({
+          logo: "https://blob.example/project-logo.png",
+        });
+      mount();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "brandKit" }));
+      await user.click(
+        await screen.findByRole("button", { name: `BrandKit.${control}` }),
+      );
+      expect(
+        screen.getByRole("menuitem", { name: "uploadButton" }),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("menuitem", { name: "fromDrive" }));
+      await user.click(
+        await screen.findByRole("button", { name: "mascot.png" }),
+      );
+      if (control === "addAsset") {
+        expect(mocks.updateBrandAssets).toHaveBeenCalledWith({
+          projectId: "p",
+          change: { add: asset },
+        });
+        expect(await screen.findByText(asset.name)).toBeInTheDocument();
+      } else {
+        await screen.findByText("BrandKit.logoSaved");
+        expect(mocks.uploadLogo).toHaveBeenCalledWith({
+          projectId: "p",
+          resourceId: asset.id,
+        });
+      }
+    },
+  );
 
   it("uploads an approved logo while preserving an unsaved brand copy edit", async () => {
     mocks.loadBrandKit.mockResolvedValueOnce({
@@ -1056,6 +1141,57 @@ describe("website brand visuals", () => {
       look: { colors, fonts: ["Georgia"] },
       lookRevision: 2,
     });
+  });
+
+  // A save handler returns early while any brand-kit work is pending, so its
+  // button must say so. An enabled one swallows the click.
+  it("disables saving the look while the website logo is still saving", async () => {
+    const save = Promise.withResolvers<{ logo: string }>();
+    mocks.saveWebsiteLogo.mockClear().mockReturnValueOnce(save.promise);
+    mocks.prepareWebsiteDraft.mockResolvedValueOnce({
+      brandCopy: null,
+      products: null,
+      visual: {
+        logo: "https://blob.example/project/wordmark.png",
+        colors: ["#000000"],
+        fonts: [],
+      },
+    });
+    mocks.loadBrandKit.mockResolvedValueOnce({
+      logo: null,
+      colors: [],
+      fonts: [],
+      summary: "",
+      tone: "",
+      audience: [],
+      approvedLines: [],
+      version: null,
+      lookRevision: 0,
+    });
+    mount("https://ceramics.example");
+    fireEvent.click(screen.getByRole("button", { name: "prepare" }));
+    const review = await screen.findByRole("button", {
+      name: "WebsiteDraft.reviewBrand",
+    });
+    await waitFor(() => expect(review).toBeEnabled());
+    fireEvent.click(review);
+    const useLogo = await screen.findByRole("button", {
+      name: "BrandKit.useWebsiteLogo",
+    });
+    await waitFor(() => expect(useLogo).toBeEnabled());
+    const saveLook = screen.getByRole("button", { name: "BrandKit.saveLook" });
+    await waitFor(() => expect(saveLook).toBeEnabled());
+    fireEvent.click(useLogo);
+    try {
+      await waitFor(() => expect(saveLook).toBeDisabled());
+    } finally {
+      // A failed assertion must not leave the transition pending for later tests.
+      await act(async () =>
+        save.resolve({ logo: "https://blob.example/project/wordmark.png" }),
+      );
+    }
+    await screen.findByText("BrandKit.logoSaved");
+    await waitFor(() => expect(saveLook).toBeEnabled());
   });
 });
 

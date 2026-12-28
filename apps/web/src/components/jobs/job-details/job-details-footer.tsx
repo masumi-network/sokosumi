@@ -1,5 +1,4 @@
 import type { Agent } from "@sokosumi/core-client";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 interface JobDetailsFooterProps {
@@ -16,38 +15,46 @@ export function JobDetailsFooter({ legal }: JobDetailsFooterProps) {
   const { terms, privacyPolicy, dpa, other } = legal;
 
   return (
-    <div className="text-muted-foreground mt-4 mb-4 flex items-center justify-center gap-2">
+    <div className="text-muted-foreground mt-4 mb-4 flex flex-wrap items-center justify-center gap-2">
       {terms ? (
-        <Link
+        <a
           href={terms}
+          target="_blank"
+          rel="noopener noreferrer"
           className="hover:text-foreground text-sm transition-colors"
         >
           {t("termsAndConditions")}
-        </Link>
+        </a>
       ) : null}
       {privacyPolicy ? (
-        <Link
+        <a
           href={privacyPolicy}
+          target="_blank"
+          rel="noopener noreferrer"
           className="hover:text-foreground text-sm transition-colors"
         >
           {t("privacyPolicy")}
-        </Link>
+        </a>
       ) : null}
       {dpa ? (
-        <Link
+        <a
           href={dpa}
+          target="_blank"
+          rel="noopener noreferrer"
           className="hover:text-foreground text-sm transition-colors"
         >
           {t("dpa")}
-        </Link>
+        </a>
       ) : null}
       {other ? (
-        <Link
+        <a
           href={other}
+          target="_blank"
+          rel="noopener noreferrer"
           className="hover:text-foreground text-sm transition-colors"
         >
           {t("customerSupport")}
-        </Link>
+        </a>
       ) : null}
     </div>
   );

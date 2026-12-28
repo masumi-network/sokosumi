@@ -2,31 +2,21 @@
 
 import { Loader2 } from "lucide-react";
 import { useId, useRef, useState, useTransition } from "react";
+import { scalePicture, toBase64 } from "../../lib/chat-pictures";
 
 const MAX_SIDE = 1600;
 const PHOTO_TYPES = "image/jpeg,image/png,image/webp";
 
 /** The photo as a base64 JPEG no larger than MAX_SIDE, so the upload stays small. */
 async function shrink(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.88),
-  );
-  if (!blob) throw new Error("Could not read the photo");
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
+  return toBase64(await scalePicture(file, MAX_SIDE, "image/jpeg", 0.88));
 }
 
 interface PresenterCardProps {
   /** The owner already gave a photo with consent. */
   initiallySet: boolean;
+  /** True when rendered inside a Settings card that already carries its own box. */
+  embedded?: boolean;
   onSet: (photo: string) => Promise<{ error: string | null }>;
   onClear: () => Promise<{ error: string | null }>;
 }
@@ -38,6 +28,7 @@ interface PresenterCardProps {
  */
 export function PresenterCard({
   initiallySet,
+  embedded = false,
   onSet,
   onClear,
 }: PresenterCardProps) {
@@ -78,7 +69,7 @@ export function PresenterCard({
   }
 
   return (
-    <div className="card ob-presenter">
+    <div className={embedded ? "ob-presenter" : "card ob-presenter"}>
       <p className="ob-network-name">Want to be the face of your videos?</p>
       {set ? (
         <>

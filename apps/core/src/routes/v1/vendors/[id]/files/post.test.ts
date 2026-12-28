@@ -123,7 +123,10 @@ beforeEach(() => {
     uploadUrl: "https://blob.example/upload?sig=1",
     access: "public",
     method: "PUT",
-    headers: { "Content-Type": "image/png" },
+    headers: {
+      "Content-Type": "image/png",
+      "x-content-type": "image/png",
+    },
     pathname: `vendors/${vendorId}/logos/logo.png`,
     addRandomSuffix: true,
     maxSizeBytes: ORGANIZATION_LOGO_MAX_SIZE_BYTES,

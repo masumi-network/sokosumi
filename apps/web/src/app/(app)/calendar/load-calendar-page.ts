@@ -3,37 +3,40 @@ import "server-only";
 import type {
   CalendarConnection,
   CalendarTeamPerson,
+  ConnectedCalendarRef,
   Project,
   WorkspaceCalendarEntry,
   WorkspaceCalendarSource,
 } from "@sokosumi/core-client";
-import { isValidTimezone, type Session } from "@sokosumi/utils";
-import { cacheLife } from "next/cache";
+import {
+  CALENDAR_MAX_PAGE_LIMIT,
+  isValidTimezone,
+  type Session,
+} from "@sokosumi/utils";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { getTimeZone } from "next-intl/server";
 import { Temporal } from "temporal-polyfill";
-import { listTaskAssigneeOptions } from "@/app/tasks/utils/task-assignee-options";
+import { awayByUser } from "@/app/tasks/utils/assignee-away";
+import { getUserOptions } from "@/app/tasks/utils/coworker-options";
+import {
+  ASSIGNEE_LEAVE_LIMIT,
+  listAwayOn,
+  listTaskAssigneeOptions,
+  readerToday,
+} from "@/app/tasks/utils/task-assignee-options";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
-import { getSession, getSessionResult } from "@/lib/auth/auth.server";
-import { CoreAuthUnavailableError } from "@/lib/auth/errors";
+import { getSession } from "@/lib/auth/auth.server";
 import { coreClient } from "@/lib/clients/core.client";
-import { CoreApiRequestError } from "@/lib/clients/core.request";
 import { getProjectFilterOptions } from "@/lib/helpers/project-filter-options";
-import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
 import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
+import { reportCalendarConnectionsError } from "@/lib/sentry/report-calendar-connections-error";
 import { projectService } from "@/lib/services/project.service";
 import { taskService } from "@/lib/services/task.service";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import { collectCursorPages } from "@/lib/utils/collect-cursor-pages";
-import {
-  AGENDA_DAYS,
-  addDays,
-  dayKeyOf,
-  stitchCollapsed,
-  weekStartOf,
-} from "./calendar-model";
+import { AGENDA_DAYS, addDays, dayKeyOf, weekStartOf } from "./calendar-model";
 import {
   availableCalendarTypes,
   CALENDAR_VIEWS,
@@ -42,22 +45,6 @@ import {
   calendarTypesQuery,
 } from "./calendar-types";
 
-/** Core's calendar maximum: each page re-reads every layer, so most views take one. */
-const CALENDAR_PAGE_SIZE = 1000;
-/**
- * The maximum of a Core from before `CALENDAR_PAGE_SIZE`, which Web and Core
- * may meet during a deploy or a rollback; it refuses a larger page with 422.
- */
-const LEGACY_CALENDAR_PAGE_SIZE = 100;
-
-/** Whether Core refused the page size, as a Core with the old maximum does. */
-function refusesPageSize(error: unknown): boolean {
-  return (
-    error instanceof CoreApiRequestError &&
-    error.status === 422 &&
-    /\blimit\b/.test(error.message)
-  );
-}
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Core refuses a range further out than this; the month arrows stop there. */
 const HORIZON_DAYS = 90;
@@ -77,6 +64,8 @@ export interface CalendarPageSearchParams {
   fold?: string;
   auto?: string;
   hideCal?: string;
+  /** An entry whose details open on arrival. */
+  entry?: string;
 }
 
 export interface LoadedWorkspaceCalendarPage {
@@ -101,8 +90,8 @@ export interface LoadedWorkspaceCalendarPage {
   range: { fromDay: string; toDay: string };
   /**
    * The days Find a time may suggest in: the read's, up to the day Core's
-   * horizon cuts. Null when the read leaves out meetings or leave, or is
-   * someone else's: missing data would look free.
+   * horizon cuts. Null when the read leaves out meetings or leave, misses a
+   * connected calendar, or is someone else's: missing data would look free.
    */
   freeTimeRange: { fromDay: string; toDay: string } | null;
   renderedTimezone: string;
@@ -111,6 +100,13 @@ export interface LoadedWorkspaceCalendarPage {
   canViewAs: boolean;
   /** The viewer's own connected calendars; empty for an embed. */
   connections: CalendarConnection[];
+  /** Connected calendars whose meetings the read is missing: still loading, or unreadable. */
+  missingCalendars: MissingCalendars;
+}
+
+export interface MissingCalendars {
+  loading: ConnectedCalendarRef[];
+  unreadable: ConnectedCalendarRef[];
 }
 
 export function parseCalendarView(
@@ -152,16 +148,6 @@ export function calendarRangeDays(
 
 function isDayKey(value: string | undefined): value is string {
   return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
-}
-
-export async function loadCalendarPageContext(
-  activeOrganizationId: string | null,
-) {
-  const [catalog, coworkerOptions] = await Promise.all([
-    taskService.getWorkspaceCalendarSources({ includeSocialPosts: "true" }),
-    listTaskAssigneeOptions(activeOrganizationId),
-  ]);
-  return { ...catalog, coworkerOptions };
 }
 
 function projectOptionFromProject(project: Project): ProjectFilterOption {
@@ -226,7 +212,9 @@ export async function readWorkspaceCalendarPage(
       : ("day" as const);
   // Started once the range is known, so a bad date throws before any read is
   // left without a handler.
-  const catalogRead = loadCalendarPageContext(activeOrganizationId);
+  const catalogRead = taskService.getWorkspaceCalendarSources({
+    includeSocialPosts: "true",
+  });
   const projectRead = routeProjectId
     ? projectService.getProjectById(routeProjectId)
     : Promise.resolve(null);
@@ -251,11 +239,11 @@ export async function readWorkspaceCalendarPage(
       types: typesQuery,
       timeZone: calendarTimezone,
       collapse,
+      limit: CALENDAR_MAX_PAGE_LIMIT,
       viewAs: canViewAs && requested.viewAs ? requested.viewAs : undefined,
     };
-    let limit = CALENDAR_PAGE_SIZE;
     const read = (cursor?: string) => {
-      const query = { ...calendarQuery, limit, ...(cursor && { cursor }) };
+      const query = { ...calendarQuery, ...(cursor && { cursor }) };
       return project
         ? projectService.getProjectCalendar(project.id, query)
         : taskService.getWorkspaceCalendar({
@@ -263,23 +251,30 @@ export async function readWorkspaceCalendarPage(
             projectId: requested.projectId,
           });
     };
-    const load = async (cursor?: string) => {
-      try {
-        return await read(cursor);
-      } catch (error) {
-        if (limit === LEGACY_CALENDAR_PAGE_SIZE || !refusesPageSize(error)) {
-          throw error;
-        }
-        limit = LEGACY_CALENDAR_PAGE_SIZE;
-        return read(cursor);
-      }
+    // Only the workspace Calendar reads meetings. Each page answers for itself:
+    // a calendar can start loading between pages, so every page's gaps count.
+    const missingCalendars: MissingCalendars = { loading: [], unreadable: [] };
+    const note = (page: Awaited<ReturnType<typeof read>>) => {
+      const missing =
+        page.pagination && "connectedCalendars" in page.pagination
+          ? page.pagination.connectedCalendars
+          : undefined;
+      for (const state of ["loading", "unreadable"] as const)
+        for (const calendar of missing?.[state] ?? [])
+          if (
+            !missingCalendars[state].some(
+              (seen) => seen.connectionId === calendar.connectionId,
+            )
+          )
+            missingCalendars[state].push(calendar);
+      return page;
     };
-    const firstPage = await load();
-    const everyItem = await collectCursorPages(
+    const firstPage = note(await read());
+    const items = await collectCursorPages(
       firstPage.items,
       firstPage.pagination?.nextCursor,
       async (cursor) => {
-        const page = await load(cursor);
+        const page = note(await read(cursor));
         return { items: page.items, nextCursor: page.pagination?.nextCursor };
       },
     );
@@ -288,35 +283,83 @@ export async function readWorkspaceCalendarPage(
       selectedTypes,
       typesQuery,
       viewAs: calendarQuery.viewAs,
-      items: collapse
-        ? stitchCollapsed(everyItem, calendarTimezone)
-        : everyItem,
+      items,
+      missingCalendars,
     };
   });
-  const [catalog, project, connections, entries, allProjectOptions] =
-    await Promise.all([
-      catalogRead,
-      projectRead,
-      types
-        ? Promise.resolve([] as CalendarConnection[])
-        : coreClient
-            .getWorkspaceCalendarConnections()
-            .then((result) => result.data)
-            .catch((error: unknown) => {
-              unstable_rethrow(error);
-              return [] as CalendarConnection[];
-            }),
-      entriesRead,
-      routeProjectId ? [] : getProjectFilterOptions(requested.projectId),
-    ]);
+  const coworkerOptionsRead = listTaskAssigneeOptions(activeOrganizationId, {
+    // The catalog also has Company people without accounts, who cannot be assignees.
+    members: catalogRead.then(({ people }) => {
+      const members = people.filter((person) => person.email !== null);
+      return getUserOptions(
+        members.length
+          ? members.map((user) => ({ user }))
+          : [{ user: session?.user }],
+      );
+    }),
+    // The picker marks today's leave in the reader's time zone, even on a
+    // calendar for a different date or Project.
+    away:
+      activeOrganizationId &&
+      !routeProjectId &&
+      !requested.projectId &&
+      (!types || types.includes("leave"))
+        ? readerToday().then(async (day) => {
+            if (day < range.fromDay || day >= range.toDay) {
+              return listAwayOn(day);
+            }
+            const entries = await entriesRead;
+            return awayByUser(
+              entries?.items
+                .filter(
+                  (entry) =>
+                    entry.kind === "companyLeave" && entry.date === day,
+                )
+                .slice(0, ASSIGNEE_LEAVE_LIMIT) ?? [],
+            );
+          })
+        : undefined,
+  });
+  const [
+    catalog,
+    project,
+    connections,
+    entries,
+    allProjectOptions,
+    coworkerOptions,
+  ] = await Promise.all([
+    catalogRead,
+    projectRead,
+    types
+      ? Promise.resolve([] as CalendarConnection[])
+      : coreClient
+          .getWorkspaceCalendarConnections()
+          .then((result) => result.data)
+          .catch((error: unknown) => {
+            unstable_rethrow(error);
+            reportCalendarConnectionsError(error);
+            return [] as CalendarConnection[];
+          }),
+    entriesRead,
+    routeProjectId ? [] : getProjectFilterOptions(requested.projectId),
+    coworkerOptionsRead,
+  ]);
   if (!entries) return null;
-  const { sources, people, canViewAs, coworkerOptions } = catalog;
-  const { newsletterEnabled, selectedTypes, typesQuery, items } = entries;
+  const { sources, people, canViewAs } = catalog;
+  const {
+    newsletterEnabled,
+    selectedTypes,
+    typesQuery,
+    items,
+    missingCalendars,
+  } = entries;
   const horizonDay = dayKeyOf(horizon, calendarTimezone);
   const freeTimeRange =
     !project &&
     !requested.projectId &&
     !entries.viewAs &&
+    missingCalendars.loading.length === 0 &&
+    missingCalendars.unreadable.length === 0 &&
     selectedTypes.includes("meetings") &&
     selectedTypes.includes("leave")
       ? {
@@ -324,10 +367,15 @@ export async function readWorkspaceCalendarPage(
           toDay: range.toDay < horizonDay ? range.toDay : horizonDay,
         }
       : null;
+  // A phone opens with no view, then asks for Agenda. Both keep one key: a new
+  // key remounts the calendar and closes a form the person already opened.
+  // The loaded range, not the picked day, so a refresh after a pick inside it
+  // keeps the view; a different range still remounts.
   const calendarKey = [
     project?.id ?? requested.projectId ?? "all",
-    initialDate,
-    view ?? "default",
+    calendarRangeDays(view === "agenda" ? null : view, initialDate, todayKey)
+      .fromDay,
+    view === "agenda" ? "default" : (view ?? "default"),
     typesQuery,
     requested.viewAs ?? "me",
   ].join("-");
@@ -348,6 +396,7 @@ export async function readWorkspaceCalendarPage(
     people,
     canViewAs,
     connections,
+    missingCalendars,
   };
 
   if (project) {
@@ -399,24 +448,13 @@ export async function requestCalendarTimezone(
     : await getTimeZone();
 }
 
-async function readPrivateCachedWorkspaceCalendarPage(
-  input: WorkspaceCalendarPageInput,
-): Promise<LoadedWorkspaceCalendarPage | null> {
-  "use cache: private";
-  cacheLife({ stale: PREFETCHED_CONTENT_STALE_SECONDS });
-  const sessionResult = await getSessionResult();
-  // Thrown, never cached: an outage must not be kept as "signed out".
-  if (sessionResult.isErr()) {
-    throw new CoreAuthUnavailableError(sessionResult.error.reason);
-  }
-  return readWorkspaceCalendarPage(input, sessionResult.value);
-}
-
 /**
- * The calendar's Core reads, cached for the browser only, so a link prefetch
- * carries the page. A read that throws is never kept: the page then renders
- * fresh on the click, with the same reads uncached. "Today" can be one stale
- * window old.
+ * The calendar's Core reads, never cached and never part of a prefetch.
+ *
+ * People save here and look at the result on another day at once. With
+ * `"use cache: private"` the browser kept prefetched and visited weeks and
+ * opened them without asking the server, so the saved event was missing there.
+ * Do not add it back without a way to drop those copies on every save.
  */
 export async function loadWorkspaceCalendarPage({
   projectId,
@@ -430,6 +468,7 @@ export async function loadWorkspaceCalendarPage({
   types?: readonly CalendarType[];
   defaultView?: CalendarView;
 }): Promise<LoadedWorkspaceCalendarPage> {
+  await connection();
   const requested = await searchParams;
   const input: WorkspaceCalendarPageInput = {
     projectId,
@@ -438,13 +477,7 @@ export async function loadWorkspaceCalendarPage({
     defaultView,
     timezone: await requestCalendarTimezone(requested),
   };
-  const page = await readPrivateCachedWorkspaceCalendarPage(input).catch(
-    async (error: unknown) => {
-      unstable_rethrow(error);
-      await connection();
-      return readWorkspaceCalendarPage(input, await getSession());
-    },
-  );
+  const page = await readWorkspaceCalendarPage(input, await getSession());
   if (!page) notFound();
   return page;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Receipt } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -16,9 +17,11 @@ import {
   type HistoryEntry,
 } from "@/app/history/utils/group-soko-bot-turns";
 import type { HistoryFilters } from "@/app/history/utils/history-filters";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
 import { Button } from "@/components/ui/button";
+import { LIST_BOX_CLASS } from "@/components/ui/holder-surface";
 import type { TransactionHistoryItem } from "@/lib/services/history.service";
+import { cn } from "@/lib/utils";
 import { useLocalizedDateTime } from "@/lib/utils/datetime.client";
 
 export interface HistoryListLabels {
@@ -79,44 +82,42 @@ export function HistoryList({
   return (
     <div key={filterResetKey} className="flex flex-col gap-5">
       {hasHistory ? (
-        <div className="bg-card-background overflow-hidden rounded-xl p-2">
-          <ul className="flex flex-col gap-2">
-            {entries.map((entry, index) => {
-              const at = entryDate(entry);
-              const month = formatMonthYear(at);
-              // Newest first, so a heading opens each run of one month.
-              const startsMonth =
-                index === 0 ||
-                month !== formatMonthYear(entryDate(entries[index - 1]));
+        <ul className={cn(LIST_BOX_CLASS, "divide-border divide-y")}>
+          {entries.map((entry, index) => {
+            const at = entryDate(entry);
+            const month = formatMonthYear(at);
+            // Newest first, so a heading opens each run of one month.
+            const startsMonth =
+              index === 0 ||
+              month !== formatMonthYear(entryDate(entries[index - 1]));
 
-              return (
-                <Fragment key={entryKey(entry)}>
-                  {startsMonth ? (
-                    <li className="text-muted-foreground px-2 pt-3 text-sm font-medium first:pt-1">
-                      <h2>{month}</h2>
-                    </li>
-                  ) : null}
-                  <li>
-                    {entry.type === "item" ? (
-                      <HistoryListItem
-                        item={entry.item}
-                        labels={labels.row}
-                        activeOrganizationId={activeOrganizationId}
-                      />
-                    ) : (
-                      <HistorySokoBotGroup
-                        items={entry.items}
-                        credits={entry.credits}
-                        labels={labels.row}
-                        activeOrganizationId={activeOrganizationId}
-                      />
-                    )}
+            return (
+              <Fragment key={entryKey(entry)}>
+                {startsMonth ? (
+                  <li className="text-muted-foreground flex h-8 items-center px-3 text-xs font-medium sm:px-4">
+                    <h2>{month}</h2>
                   </li>
-                </Fragment>
-              );
-            })}
-          </ul>
-        </div>
+                ) : null}
+                <li>
+                  {entry.type === "item" ? (
+                    <HistoryListItem
+                      item={entry.item}
+                      labels={labels.row}
+                      activeOrganizationId={activeOrganizationId}
+                    />
+                  ) : (
+                    <HistorySokoBotGroup
+                      items={entry.items}
+                      credits={entry.credits}
+                      labels={labels.row}
+                      activeOrganizationId={activeOrganizationId}
+                    />
+                  )}
+                </li>
+              </Fragment>
+            );
+          })}
+        </ul>
       ) : showEmptyState ? (
         <HistoryEmptyState labels={labels.empty} clearFilters={clearFilters} />
       ) : null}
@@ -144,22 +145,22 @@ function HistoryEmptyState({
   clearFilters: HistoryListProps["clearFilters"];
 }) {
   return (
-    <div className="bg-card-background flex min-h-[320px] flex-col justify-center rounded-xl">
-      <EmptyState
-        className="wrap-anywhere"
-        title={labels.title}
-        description={labels.description}
-        action={
-          clearFilters ? (
-            <Button asChild variant="outline">
-              <Link href={clearFilters.href}>{clearFilters.label}</Link>
-            </Button>
-          ) : (
-            <NewTaskButton />
-          )
-        }
-      />
-    </div>
+    <PageEmpty
+      kind={clearFilters ? "none" : "first"}
+      icon={clearFilters ? undefined : Receipt}
+      className="wrap-anywhere"
+      title={labels.title}
+      description={labels.description}
+      action={
+        clearFilters ? (
+          <Button asChild variant="outline">
+            <Link href={clearFilters.href}>{clearFilters.label}</Link>
+          </Button>
+        ) : (
+          <NewTaskButton />
+        )
+      }
+    />
   );
 }
 

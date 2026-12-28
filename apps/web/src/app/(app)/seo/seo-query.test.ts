@@ -15,6 +15,25 @@ describe("SEO URL boundary", () => {
       }).success,
     ).toBe(true);
   });
+  it("reloads a Traffic shortcut for the figure period and keeps the original report on Agent", () => {
+    const query = {
+      to: "2026-12-26",
+      trafficFrom: "2026-09-26",
+      trafficTo: "2026-12-24",
+    };
+    expect(readSeoPageQuery({ ...query, tab: "traffic" }).data).toEqual({
+      tab: "traffic",
+      from: query.trafficFrom,
+      to: query.trafficTo,
+    });
+    expect(readSeoPageQuery({ ...query, tab: "agent" }).data).toEqual({
+      tab: "agent",
+      to: query.to,
+    });
+    expect(
+      readSeoPageQuery({ ...query, tab: "traffic", trafficTo: "bad" }).success,
+    ).toBe(false);
+  });
   it.each([
     { pageId: PAGE, scopeId: PROJECT },
     { pageIds: [PAGE, PROJECT] },
@@ -32,10 +51,11 @@ describe("SEO URL boundary", () => {
 describe("SEO tab in the URL", () => {
   it.each([
     ["overview", "agent"],
-    ["keywords", "rankings"],
-    ["competitors", "rankings"],
-    ["pages", "actions"],
-    ["health", "actions"],
+    ["rankings", "keywords"],
+    ["keywords", "keywords"],
+    ["competitors", "competitors"],
+    ["pages", "health"],
+    ["health", "health"],
     ["traffic", "traffic"],
     ["actions", "actions"],
   ])("opens %s links on the %s tab", (value, tab) => {

@@ -141,6 +141,8 @@ export interface ParsedAttendee {
   organizer: boolean;
   resource: boolean;
   declined: boolean;
+  /** Said yes, or organized it. Silence and "tentative" are not a yes. */
+  accepted: boolean;
 }
 
 export interface ParsedEvent {
@@ -170,16 +172,18 @@ export function parseCalendarAttendee(
   const response = text(
     field(entry, "responseStatus") ?? field(field(entry, "status"), "response"),
   ).toLowerCase();
+  const organizer =
+    field(entry, "organizer") === true || address.email === organizerEmail;
   return {
     ...address,
     self: field(entry, "self") === true,
-    organizer:
-      field(entry, "organizer") === true || address.email === organizerEmail,
+    organizer,
     resource:
       field(entry, "resource") === true ||
       text(field(entry, "type")).toLowerCase() === "resource" ||
       RESOURCE_DOMAIN.test(address.email.split("@")[1] ?? ""),
     declined: response === "declined",
+    accepted: organizer || response === "accepted" || response === "organizer",
   };
 }
 

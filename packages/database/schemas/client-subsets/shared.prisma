@@ -346,6 +346,112 @@ model ChatCatchUpSummary {
   @@map("chat_catch_up_summary")
 }
 
+/// Dedicated managed Google customer. Never attach a social or Composio credential.
+model CmoManagedAds {
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  projectId           String   @unique @db.Uuid
+  profileId           String?  @unique
+  enrollmentId        String?  @unique
+  managedAccountId    String?  @unique
+  accountId           String?  @unique
+  adAccountId         String?  @unique
+  platformAdAccountId String?  @unique
+  status              String   @default("new")
+  currency            String   @default("USD")
+  tracking            Boolean  @default(false)
+  monthlyCapCents     Int?
+  /// Keep the authorized monthly target independent of the invoice's actual refill.
+  refillSubscriptionId String?
+  targetPeriodStart    DateTime?
+  currentTargetCents   Int?
+  nextTargetCents      Int?
+  refillCheckAt        DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  project      Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  payments     CmoAdPayment[]
+  reservations CmoAdReservation[]
+
+  @@map("cmo_managed_ads")
+}
+
+
+/// Polar receipts for advertising only. Reversals block spending pending review.
+model CmoAdPayment {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  projectId       String    @db.Uuid
+  userId          String
+  amountCents     Int
+  checkoutId      String?   @unique
+  polarOrderId    String?   @unique
+  /// Set only for the advertising share of a paid monthly plan.
+  periodStart     DateTime?
+  paidAt          DateTime?
+  reversedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  account CmoManagedAds @relation(fields: [projectId], references: [projectId], onDelete: Restrict)
+
+  @@index([projectId])
+  @@map("cmo_ad_payment")
+}
+
+
+/// Reserve before provider creation. A timeout keeps the same idempotency key and hold.
+model CmoAdReservation {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  accountId     String   @db.Uuid
+  strategyId    String   @db.Uuid
+  entryId       String
+  campaignId    String?
+  providerId    String?  @unique
+  dailyCents    Int
+  reservedCents Int
+  endDate       String
+  createdAt     DateTime @default(now())
+
+  account CmoManagedAds @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, strategyId, entryId])
+  @@unique([accountId, campaignId])
+  @@index([endDate])
+  @@map("cmo_ad_reservation")
+}
+
+enum CmoVideoFormatStatus {
+  ANALYZING
+  READY
+  FAILED
+}
+
+
+/// A reference short video's format, kept as cards: the video itself is never stored.
+model CmoVideoFormat {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  createdById    String
+  sourceUrl      String               @unique
+  title          String               @default("")
+  /// From the fixed set in Core: brand_ident, product_demo, hook, list, story, meme.
+  kinds          String[]             @default([])
+  needsPresenter Boolean              @default(false)
+  aspectRatio    String?
+  durationSec    Float?
+  /// Seconds of each detected hard cut, ascending.
+  cutTimes       Json?
+  card           Json?
+  soundCard      Json?
+  status         CmoVideoFormatStatus @default(ANALYZING)
+  error          String?
+  enabled        Boolean              @default(true)
+
+  @@index([createdAt])
+  @@map("cmo_video_format")
+}
+
 // ---------------------------------------------------------------------------
 // Company: an organization's own records on its workspace: profile, team,
 // holidays and the round (docs/adr/0088-company-tab.md). Who
@@ -1077,11 +1183,14 @@ model ContactPeopleSearch {
   transactionId   String?             @unique
   costUsdMicros   Int                 @default(0)
   createdByUserId String?
+  /// The Soko Bot that ran the lookup; null when a member ran it by hand.
+  sokoBotId       String?             @db.Uuid
   createdAt       DateTime            @default(now())
   suggestions     ContactSuggestion[]
 
   @@index([listId, createdAt])
   @@index([contactId])
+  @@index([sokoBotId, createdAt])
   @@map("contact_people_search")
 }
 
@@ -1282,6 +1391,78 @@ model ContactLinkedInConnection {
   @@id([contactId, userId])
   @@index([workspaceId, userId])
   @@map("contact_linkedin_connection")
+}
+
+// Email threads with Cuso (ADR 0093, ADR 0094).
+
+enum CusoEmailThreadState {
+  /// The thread has a Cuso; its emails run turns in his shared room.
+  ROUTED
+  /// The sender has several Cusos and has not yet said which business.
+  NEEDS_CHOICE
+  /// An email from no-reply that starts no thread: recovery email A, to a
+  /// person with no Cuso yet. Its row only keeps that it was sent once.
+  NO_REPLY
+}
+
+
+/// One Email thread: a Resend Inbox thread that reached a member's Cuso, or
+/// waits for their choice of business (ADR 0094). Resend keeps the emails;
+/// this row keeps what Resend cannot hold. A NO_REPLY row is no thread: it
+/// records an ask sent from no-reply.
+model CusoEmailThread {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  /// Null only for a NO_REPLY row.
+  resendInboxId     String?
+  /// Null only for an ask nobody has answered yet: Resend's send result has
+  /// no thread, so the member's first reply tells Core.
+  resendThreadId    String?
+  userId            String
+  /// Null while the thread waits for the business choice.
+  sokoBotId         String?              @db.Uuid
+  /// Cuso's shared room. Null until routed.
+  roomId            String?              @db.Uuid
+  /// The top-level room message every later email and answer replies under.
+  rootChatMessageId String?              @db.Uuid
+  state             CusoEmailThreadState
+  /// Set when Cuso started the thread with a "Needs you" ask (SOKD-706): the
+  /// ask it emailed, so each ask goes to a member once.
+  askKey            String?
+  /// The ask's sent email, until a reply tells Core its thread.
+  askEmailId        String?              @unique
+  /// The email that named the business. It is never posted.
+  choiceEmailId     String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sokoBot         SokoBot?         @relation(fields: [sokoBotId], references: [id], onDelete: SetNull)
+  room            ChatRoom?        @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  rootChatMessage ChatRoomMessage? @relation("CusoEmailThreadRoot", fields: [rootChatMessageId], references: [id], onDelete: SetNull)
+
+  @@unique([resendInboxId, resendThreadId])
+  @@unique([userId, askKey])
+  @@index([userId, createdAt])
+  @@index([sokoBotId])
+  @@index([roomId])
+  @@index([rootChatMessageId])
+  @@map("cuso_email_thread")
+}
+
+
+/// A member who wants Cuso's "Needs you" asks by email too (SOKD-706). A row
+/// is the opt-in for that Cuso; none means off, the default.
+model CusoEmailAskOptIn {
+  userId    String
+  sokoBotId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sokoBot SokoBot @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+
+  @@id([userId, sokoBotId])
+  @@index([sokoBotId])
+  @@map("cuso_email_ask_opt_in")
 }
 
 /// Where a data room's bytes are. Moving runs in batches from a cron, so a
@@ -1690,6 +1871,276 @@ model FundraisingPortfolioCompany {
   @@map("fundraising_portfolio_company")
 }
 
+// Shared team Mailboxes on cmo.xyz (ADR 0098, docs/features/mailboxes).
+// Resend keeps the mail; these rows keep the inbox mapping, the roster and
+// one slim row per email. Core stores no subject, body, outside address or
+// file of an email; the text of internal notes is its only content.
+
+/// One address, kept as a tombstone after closing so it is never reused. A
+/// disconnect (`mailbox-disconnect.service.ts`) also ends CLOSED, but frees the
+/// address and inbox: the row keeps them only as text, as a record.
+/// `state` is PROVISIONING, ACTIVE, CLOSING or CLOSED (SQL CHECK
+/// `mailbox_state_check`). Live means ACTIVE with a Workspace.
+model Mailbox {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  /// The Organization workspace. Null once it is deleted, which counts as closed.
+  workspaceId          String?   @db.Uuid
+  /// Lower-case full address.
+  address              String    @unique
+  /// The inbox's `from_name`.
+  displayName          String
+  /// Null only while provisioning.
+  resendInboxId        String?   @unique
+  state                String
+  createdByUserId      String?
+  /// Set only by an operator registration (`mailbox-register.service.ts`): why
+  /// the inbox was registered, and any authorization of its earlier mail. A
+  /// disconnect adds a line: the inbox, the admin and the reason.
+  registrationReason   String?
+  /// Every verified member of the Organization reads and replies, with or
+  /// without a roster row. Managers switch it; membership is checked live.
+  sharedWithEveryone   Boolean   @default(false)
+  /// When the current sharing was switched on. The trigger
+  /// `mailbox_shared_with_everyone_at` sets it; never write it.
+  sharedWithEveryoneAt DateTime?
+  /// Mail before this is unread for nobody: when unread state shipped, or the
+  /// Mailbox's creation if later. UTC by the database: older code leaves it out.
+  unreadSince          DateTime  @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
+  createdAt            DateTime  @default(now())
+  closedAt             DateTime?
+
+  workspace Workspace?      @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  createdBy User?           @relation("MailboxCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  members   MailboxMember[]
+  emails    MailboxEmail[]
+  reads     MailboxThreadReadState[]
+  threads   MailboxThread[]
+  notes     MailboxThreadNote[]
+  drafts    MailboxSavedDraft[]
+  newMailSubscriptions MailboxNewMailSubscription[]
+
+  @@index([workspaceId, state])
+  @@index([createdByUserId])
+  @@map("mailbox")
+}
+
+
+/// The roster: who reads a Mailbox, shaped like `ChatRoomUserMember`.
+/// `access` is `read` or `reply` (SQL CHECK `mailbox_member_access_check`).
+/// The `member`-delete trigger `mailbox_member_leave_on_organization_member_delete`
+/// removes a person's rows for their Organization's Mailboxes.
+model MailboxMember {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  mailboxId     String   @db.Uuid
+  userId        String
+  access        String
+  addedByUserId String?
+  createdAt     DateTime @default(now())
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  user    User    @relation("MailboxMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  addedBy User?   @relation("MailboxMemberAddedBy", fields: [addedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([mailboxId, userId])
+  @@index([userId])
+  @@index([addedByUserId])
+  @@map("mailbox_member")
+}
+
+
+/// A person who switched new-mail alerts on for a Mailbox. It hangs on their
+/// membership, so leaving the Organization ends it; a change that ends their
+/// access otherwise deletes it (`deleteLostMailboxNotifications`).
+model MailboxNewMailSubscription {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  mailboxId String   @db.Uuid
+  memberId  String
+  createdAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  member  Member  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([mailboxId, memberId])
+  @@index([memberId])
+  @@map("mailbox_new_mail_subscription")
+}
+
+
+/// One email Core checked or sent. `direction` is `inbound` or `outbound`,
+/// `senderCheck` is `verified`, `unverified`, `mismatch` or `unchecked`
+/// (SQL CHECKs). A thread id is shared by every inbox a message reached, so
+/// no query uses `resendThreadId` without `mailboxId`.
+model MailboxEmail {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  mailboxId      String   @db.Uuid
+  resendEmailId  String
+  resendThreadId String
+  direction      String
+  senderCheck    String
+  /// The loop-guard reason, or null.
+  guard          String?
+  sentByUserId   String?
+  /// `forward` for an email of ours that answers no one (SQL CHECK
+  /// `mailbox_email_kind_check`). Null: any other email, and one whose kind we
+  /// do not know, such as a forward made in Resend's dashboard.
+  kind           String?
+  receivedAt     DateTime
+  /// These four are read only for emails sent before `MailboxEmailRecipient`,
+  /// which holds the same per address.
+  /// Why an email we sent failed: `failed`, `suppressed`, `bounced` or
+  /// `complained` (SQL CHECK `mailbox_email_delivery_problem_check`), from
+  /// Resend's events. Null: none known. Set together with the next two.
+  deliveryProblem   String?
+  deliveryProblemAt DateTime?
+  /// A keyed hash of who it was for, to count each address once. Never the
+  /// address itself.
+  deliveryProblemRecipient String?
+  /// When the recipient's mail server accepted an email we sent, from Resend's
+  /// `email.delivered`; a `deliveryProblem` outranks it.
+  deliveredAt              DateTime?
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  sentBy  User?   @relation("MailboxEmailSentBy", fields: [sentByUserId], references: [id], onDelete: SetNull)
+
+  recipients MailboxEmailRecipient[]
+
+  @@unique([mailboxId, resendEmailId])
+  @@index([mailboxId, resendThreadId])
+  @@index([mailboxId, resendThreadId, receivedAt], map: "mailbox_email_unread_idx", where: { direction: "inbound", guard: null })
+  @@index([sentByUserId])
+  @@index([mailboxId, deliveryProblemAt], map: "mailbox_email_delivery_problem_idx", where: { deliveryProblem: { not: null } })
+  @@map("mailbox_email")
+}
+
+
+/// What Resend's events said of one address an email went to. No row: no event
+/// yet. A `problem` outranks `deliveredAt`.
+model MailboxEmailRecipient {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  emailId     String    @db.Uuid
+  /// A keyed hash per Mailbox, to count and match an address. Never the
+  /// address itself.
+  recipient   String
+  /// When the recipient's mail server accepted it.
+  deliveredAt DateTime?
+  /// `failed`, `suppressed`, `bounced` or `complained` (SQL CHECK
+  /// `mailbox_email_recipient_problem_check`). Set together with `problemAt`.
+  problem     String?
+  problemAt   DateTime?
+
+  email MailboxEmail @relation(fields: [emailId], references: [id], onDelete: Cascade)
+
+  @@unique([emailId, recipient])
+  @@index([problemAt], map: "mailbox_email_recipient_problem_idx", where: { problem: { not: null } })
+  @@map("mailbox_email_recipient")
+}
+
+
+/// How far one person has read one thread, shaped like
+/// `ChatRoomThreadReadState`. Not a column of the roster: everyone reads a
+/// shared Mailbox without a roster row.
+model MailboxThreadReadState {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String
+  mailboxId      String   @db.Uuid
+  resendThreadId String
+  /// The `receivedAt` of the newest recorded email the person was shown.
+  lastReadAt     DateTime
+
+  user    User    @relation("MailboxThreadReader", fields: [userId], references: [id], onDelete: Cascade)
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mailboxId, resendThreadId])
+  /// With `lastReadAt`, counting unread threads never visits the table.
+  @@index([userId, mailboxId, resendThreadId, lastReadAt], map: "mailbox_thread_read_state_unread_idx")
+  @@index([mailboxId])
+  @@map("mailbox_thread_read_state")
+}
+
+
+/// What the people of a Mailbox decided about one thread, the same for all of
+/// them. No row: open and assigned to nobody.
+model MailboxThread {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  mailboxId      String    @db.Uuid
+  resendThreadId String
+  /// Shown only while they can still reply, and only when `assignedAt` is not
+  /// before that access began.
+  assigneeUserId String?
+  assignedAt     DateTime?
+  /// Done up to the received email of this time; a newer one makes the thread
+  /// open again by comparison. Null: open.
+  doneThrough    DateTime?
+  /// Where Resend keeps the thread, as Core last heard: `archive`, `spam` or
+  /// `trash` (`mailbox_thread_folder_check` in SQL). Null: the inbox, sent mail
+  /// only, or never heard of.
+  folder         String?
+  /// When it got there; anything older that arrives later is ignored.
+  folderAt       DateTime?
+
+  mailbox  Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  assignee User?   @relation("MailboxThreadAssignee", fields: [assigneeUserId], references: [id], onDelete: SetNull)
+
+  @@unique([mailboxId, resendThreadId])
+  /// With `doneThrough` and `folder`, counting unread threads never visits the table.
+  @@index([mailboxId, resendThreadId, doneThrough, folder], map: "mailbox_thread_unread_idx")
+  @@index([assigneeUserId, mailboxId])
+  @@map("mailbox_thread")
+}
+
+
+/// An internal note on a thread, for the people who read the Mailbox. It never
+/// goes to Resend: no send code reads this table (`mailbox-note.test.ts`).
+model MailboxThreadNote {
+  /// Made by the browser, one per draft: a repeated save keeps one note.
+  id             String   @id @db.Uuid
+  mailboxId      String   @db.Uuid
+  resendThreadId String
+  /// Null once the account is deleted.
+  authorUserId   String?
+  text           String
+  createdAt      DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  author  User?   @relation("MailboxThreadNoteAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
+
+  @@index([mailboxId, resendThreadId, createdAt])
+  @@index([authorUserId])
+  @@map("mailbox_thread_note")
+}
+
+
+/// A draft a person saved, so it opens again where it was left. Resend keeps
+/// its content; this row says which draft it is, who writes it and since when.
+/// Deleted once it is sent or discarded.
+model MailboxSavedDraft {
+  /// Made by the browser, one per form: a repeated first save keeps one draft.
+  id             String   @id @db.Uuid
+  mailboxId      String   @db.Uuid
+  /// Null until Resend confirmed the first save.
+  resendDraftId  String?
+  /// The thread and email it answers. Both null for a new email.
+  resendThreadId String?
+  repliedEmailId String?
+  /// The only person who may save it. Null once the account is deleted, and
+  /// when the draft was found in Resend: then anybody may take it over.
+  editorUserId   String?
+  /// Rises before every write to Resend, so a stale form never overwrites.
+  revision       Int
+  createdAt      DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
+  updatedAt      DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  editor  User?   @relation("MailboxSavedDraftEditor", fields: [editorUserId], references: [id], onDelete: SetNull)
+
+  /// Resend keeps one reply draft per answered email.
+  @@unique([mailboxId, repliedEmailId])
+  @@unique([mailboxId, resendDraftId])
+  @@index([mailboxId, resendThreadId])
+  @@index([editorUserId])
+  @@map("mailbox_saved_draft")
+}
+
 /// A Project's Marketing strategy, one row per version (ADR 0062). A write
 /// adds a version and never changes another; the Workspace's owners or
 /// admins approve one, and only the approved one is carried out. At most one
@@ -1764,6 +2215,8 @@ model MarketingStrategyFile {
   /// Project ad account and the provider's campaign id.
   adAccountId  String? @db.Uuid
   adCampaignId String?
+  adReview     Json?
+  metaPackage  Json?
 
   @@unique([marketingStrategyId, entryId])
   @@index([fileResourceId])
@@ -2127,6 +2580,62 @@ model Notification {
   @@map("notification")
 }
 
+/// One ingested Omi voice snippet or conversation for the beta user.
+model OmiSnippet {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Upstream Omi conversation/memory id when synced from API or memory webhook.
+  externalId      String?
+  /// Real-time Omi session id used to append streaming transcript chunks.
+  sessionId       String?
+  /// Ingestion channel: "audio_webhook" | "transcript_webhook" | "memory_webhook" | "api_sync".
+  source          String
+  recordedAt      DateTime
+  durationSeconds Int?
+  audioBlobUrl    String?
+  transcript      String
+  title           String?
+  summary         String?
+  keyPoints       Json     @default("[]")
+  actionItems     Json     @default("[]")
+  category        String?
+  /// Lifecycle status: "pending" | "transcribed" | "summarized" | "failed".
+  status          String   @default("pending")
+  error           String?
+  costUsd         Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([userId, externalId])
+  @@index([userId, recordedAt])
+  @@index([userId, sessionId])
+  @@map("omi_snippet")
+}
+
+
+/// Aggregated "Summary of the day" across all Omi snippets on one local date.
+model OmiDailySummary {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Local calendar date (YYYY-MM-DD, Europe/Berlin by default).
+  date          String
+  headline      String
+  summary       String
+  highlights    Json      @default("[]")
+  actionItems   Json      @default("[]")
+  snippetCount  Int       @default(0)
+  lastSnippetAt DateTime?
+  costUsd       Float     @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@map("omi_daily_summary")
+}
+
 /// Durable browser consent survives replacement of the Ably device ID.
 model PushDeviceConsent {
   id                    String    @id @default(uuid(7)) @db.Uuid
@@ -2416,6 +2925,9 @@ model Workspace {
   organizationId String?       @unique
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  /// Controls how third-party Coworkers join Tasks in this Workspace.
+  thirdPartyCoworkerTaskPolicy ThirdPartyCoworkerTaskPolicy @default(APPROVE_EACH_TASK)
+
 
   taskViewPreferences      TaskViewPreference[]
   tasks                    Task[]
@@ -2429,6 +2941,8 @@ model Workspace {
   scheduleCreateOperations TaskScheduleCreateOperation[]
   notifications            Notification[]
   vendorGrants             VendorGrant[]
+  coworkerGrants           CoworkerGrant[]
+  taskSpendApprovals       TaskSpendApproval[]
   coworkerWorkspaceAccess  CoworkerWorkspaceAccess[]
   sokoBotTurns             SokoBotTurn[]
   sokoBotPendingDecisions  SokoBotPendingDecision[]
@@ -2436,6 +2950,8 @@ model Workspace {
   sokoBotAuthoritySpends   SokoBotAuthoritySpend[]
 
   sokoBots SokoBot[]
+
+  mailboxes Mailbox[]
 
   imageSessions ProjectImageSession[]
   imageJobs     ProjectImageJob[]
@@ -2453,6 +2969,7 @@ model Workspace {
   fileLineages       FileLineage[]
   fileCollections    FileCollection[]
   driveShares        DriveShare[]
+  driveFolders       DriveFolder[]
   dataRooms          DataRoom[]
   fileAdmissions     FileAuthorizationAdmission[]
   fileResultWindows  FileResultWindow[]
@@ -2463,6 +2980,13 @@ model Workspace {
 
 enum VendorPermission {
   workspace @map("workspace")
+}
+
+
+enum VendorTrustTier {
+  FIRST_PARTY
+  VERIFIED
+  THIRD_PARTY
 }
 
 
@@ -2499,6 +3023,10 @@ model Vendor {
   /// Platform-created vendors are listed; self-service vendors stay unlisted
   /// until a platform admin lists them.
   listed Boolean @default(true)
+
+  /// Platform-managed trust classification gating direct coworker billing and
+  /// third-party credit safety rules. Self-service vendors default to THIRD_PARTY.
+  trustTier VendorTrustTier @default(THIRD_PARTY)
 
   coworkers     Coworker[]
   vendorGrants  VendorGrant[]
@@ -2648,6 +3176,135 @@ model CoworkerWorkspaceAccess {
 }
 
 
+enum ThirdPartyCoworkerTaskPolicy {
+  APPROVE_EACH_TASK
+  GRANTED_COWORKERS
+  BLOCK_THIRD_PARTY
+}
+
+
+enum CoworkerGrantStatus {
+  PENDING
+  GRANTED
+  DENIED
+  REVOKED
+}
+
+
+enum CoworkerSpendPolicy {
+  NONE
+  APPROVE_EACH
+  CAPPED
+  UNLIMITED
+}
+
+
+/// Per-Coworker × Workspace permissions, spend policy, limits, and pause/revoke state.
+model CoworkerGrant {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  coworkerId String
+  coworker   Coworker @relation(fields: [coworkerId], references: [id], onDelete: Cascade)
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  status      CoworkerGrantStatus @default(PENDING)
+  pausedAt    DateTime?
+  scopes      String[]            @default([])
+  spendPolicy CoworkerSpendPolicy @default(APPROVE_EACH)
+
+  maxPerChargeCents   BigInt?
+  maxDailyCents       BigInt?
+  maxMonthlyCents     BigInt?
+  defaultTaskMaxCents BigInt?
+  expiresAt           DateTime?
+
+  requestedByUserId String?
+  requestedBy       User?   @relation("CoworkerGrantRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+
+  resolvedAt   DateTime?
+  resolvedById String?
+  resolvedBy   User?     @relation("CoworkerGrantResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@unique([coworkerId, workspaceId])
+  @@index([workspaceId, status])
+  @@index([coworkerId, status])
+  @@map("coworker_grant")
+}
+
+
+enum TaskSpendApprovalStatus {
+  PENDING
+  APPROVED
+  CONSUMED
+  DENIED
+  EXPIRED
+  CANCELED
+}
+
+
+enum TaskSpendApprovalRail {
+  JOB
+  X402_JOB
+  X402_PAYMENT
+  MASUMI_PAYMENT
+}
+
+
+enum TaskSpendApprovalReason {
+  APPROVE_EACH
+  CAP_EXCEEDED
+}
+
+
+/// Single-use step-up spend approval voucher for third-party Coworker charges on a Task.
+/// At most one PENDING approval per Task (partial unique index).
+model TaskSpendApproval {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  coworkerId String
+  coworker   Coworker @relation(fields: [coworkerId], references: [id], onDelete: Cascade)
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  network        String                  @default("mainnet")
+  rail           TaskSpendApprovalRail
+  /// Plain Network Agent ID (no cross-schema FK).
+  agentId        String?
+  agentName      String?
+  quotedCents    BigInt
+  reason         TaskSpendApprovalReason
+  overageCents   BigInt?
+  idempotencyKey String?
+  status         TaskSpendApprovalStatus @default(PENDING)
+
+  expiresAt DateTime
+
+  approvedAt   DateTime?
+  approvedById String?
+  approvedBy   User?     @relation("TaskSpendApprovalApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  consumedAt            DateTime?
+  /// Plain Network Transaction ID (no cross-schema FK).
+  consumedTransactionId String?
+
+  @@unique([taskId], map: "task_spend_approval_taskId_pending_key", where: { status: "PENDING" })
+  @@index([taskId, status])
+  @@index([workspaceId, coworkerId, status])
+  @@index([taskId, idempotencyKey])
+  @@map("task_spend_approval")
+}
+
+
 enum HistoryKind {
   TASK
   JOB
@@ -2700,6 +3357,7 @@ enum NotificationKind {
   BILLING
   SYSTEM
   CHAT
+  MAILBOX
 }
 
 
@@ -2757,9 +3415,30 @@ model Project {
   presenterFileId         String?                 @db.Uuid
   /// When the owner confirmed they may use that photo in videos.
   presenterConsentAt      DateTime?
+  /// Owner preferences for Cuso's talking and short videos:
+  /// `{ music, broll, defaultPresenter, defaultVoice }`. Null uses defaults.
+  cmoVideoSettings        Json?
+  /// Provider to "always" or an exclusive UTC deadline for manual review of strategy posts.
+  cmoChannelReviews       Json?
   /// The ad budget the owner set while Cuso was busy, as
   /// `{ monthly, currency, userId }`: Cuso plans it when his turn ends.
   cmoPendingAdBudget      Json?
+  /// Who puts approved SEO changes on the site, as
+  /// `{ name, email, linkVersion, sentAt }`. A null email means the owner
+  /// does it. A link signed with an older linkVersion no longer opens.
+  cmoSiteBuilder          Json?
+  /// When the owner told Cuso in chat to pause making the month's pieces;
+  /// null while it is made. Core starts no production run, picture or
+  /// calendar write for the Project until he resumes it. Scheduled posts
+  /// still go out.
+  cmoProductionPausedAt   DateTime?
+  /// When the owner chose to post the month by hand; null while Cuso posts.
+  /// Core then makes the posts of unconnected networks too and never sends
+  /// them. Cleared when a social account connects.
+  cmoPostsByHandSince     DateTime?
+  /// The owner's local day (YYYY-MM-DD) of the last "what to post today"
+  /// email, so one goes out a day.
+  cmoPostByHandEmailedOn  String?
   /// When a member turned the weekly competitor check on for this Project;
   /// null while it is off. A CMO Project's check does not need it: it runs
   /// while its Cuso is paid for.
@@ -2839,6 +3518,7 @@ model Project {
 
   adConnections     ProjectAdConnection[]
   adAccounts        ProjectAdAccount[]
+  managedAds        CmoManagedAds?
   adMarketProfile   ProjectAdMarketProfile?
   adMarketSnapshots ProjectAdMarketSnapshot[]
   adMarketAdsJob    ProjectAdMarketAdsJob?
@@ -3047,6 +3727,7 @@ model ProjectSocialConnectionIntent {
   action             String
   socialConnectionId String?                  @db.Uuid
   socialConnection   ProjectSocialConnection? @relation(fields: [socialConnectionId], references: [id], onDelete: SetNull)
+  zernioConnectionId String?
   /// Composio auth configuration ID, or the digest of the one-use Zernio callback proof.
   authConfigId       String
   callbackRedeemedAt DateTime?
@@ -3114,6 +3795,9 @@ model ProjectAdAccount {
   name              String
   /// ISO 4217 code; money in API responses is a decimal in this currency.
   currency          String
+  /// What the owner lets CMO spend a month in this account, in its currency.
+  /// Meta only: the owner pays Meta directly. Null until the owner sets it.
+  monthlyBudget     Decimal? @db.Decimal(12, 2)
   timeZone          String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -3228,6 +3912,8 @@ model SocialPost {
   text         String
   /// Optional comment posted once after the post, on networks Composio supports.
   firstComment String?
+  /// Separate from publication. Null for historical posts or no first comment.
+  firstCommentStatus String?
   /// Drive files attached to the post (`SocialPostMediaRef[]`). Provider media ids are never stored.
   media        Json    @default("[]")
 
@@ -3434,6 +4120,8 @@ model Member {
   createdAt      DateTime       @default(now())
   notifications  Notification[] @relation("NotificationOrganizationMember")
 
+  mailboxNewMailSubscriptions MailboxNewMailSubscription[]
+
   @@unique([userId, organizationId])
   @@index([organizationId, seatAssignedAt])
   @@map("member")
@@ -3582,6 +4270,23 @@ model RateLimit {
   lastRequest BigInt?
 
   @@map("rateLimit")
+}
+
+
+/// Which of an agent's inputs a Coworker can work out itself, as Jev judged
+/// them, so a Task brief does not ask for them. Keyed by a hash of the inputs
+/// Jev saw: every agent with that schema shares the row, and a changed schema
+/// is a new row. Never expires. Shared, because a schema is the same on every
+/// Network.
+model AgentInputInference {
+  /// sha256 hex of the question version and the inputs Jev was shown.
+  schemaHash        String   @id @db.VarChar(64)
+  /// Positions of the inputs Jev was shown (`input0`), not their ids: agents
+  /// that share a hash can name their inputs differently.
+  inferableInputIds String[]
+  createdAt         DateTime @default(now())
+
+  @@map("agent_input_inference")
 }
 
 
@@ -3985,6 +4690,9 @@ model Coworker {
   archivedAt DateTime?
 
   isWhitelisted Boolean  @default(false)
+  /// One-way revocable Mainnet grandfathering flag for pre-existing whitelisted
+  /// coworkers. Always false for newly created coworkers and on Preprod.
+  legacyUnrestricted Boolean @default(false)
   priority      Int      @default(0)
   capabilities  String[] @default([])
 
@@ -4006,9 +4714,17 @@ model Coworker {
   sokoBotId String?  @unique @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
 
-  coworkerApiKeys CoworkerApiKey[]
-  assignments     CoworkerAssignment[]
-  workspaceAccess CoworkerWorkspaceAccess[]
+  /// Set only on a pull Coworker, which a local runtime (`sokosumi runtime
+  /// serve`) answers instead of a provider URL: the one person whose own
+  /// @mentions it takes. Platform admins set it.
+  chatRuntimeOwnerUserId String?
+  chatRuntimeOwner       User?   @relation("CoworkerChatRuntimeOwner", fields: [chatRuntimeOwnerUserId], references: [id], onDelete: SetNull)
+
+  coworkerApiKeys    CoworkerApiKey[]
+  assignments        CoworkerAssignment[]
+  workspaceAccess    CoworkerWorkspaceAccess[]
+  coworkerGrants     CoworkerGrant[]
+  taskSpendApprovals TaskSpendApproval[]
 
   assignedTasks           Task[]                   @relation("TaskAssignee")
   createdTasks            Task[]                   @relation("TaskCreatorCoworker")
@@ -4212,9 +4928,106 @@ model SokoBotIntegration {
   /// Provider event ids the owner hid one by one, whatever the visibility.
   hiddenCalendarEventIds   String[]                 @default([])
 
+  connectedCalendarSync   ConnectedCalendarSync?
+
   @@unique([sokoBotId, provider])
   @@index([status])
   @@map("soko_bot_integration")
+}
+
+
+/// A stored copy of one event of a connected Google Calendar or Outlook,
+/// written only by the calendar sync (docs/adr/0096-connected-calendars-are-stored.md).
+/// The owner's fields (title, time, place, links, attendees, description)
+/// plus the metadata the Meetings layer needs; nothing else of the provider's
+/// event. Deleted with its connection.
+model ConnectedCalendarEvent {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  integrationId   String                @db.Uuid
+  /// Events hang off the sync state, so deleting it always takes them along.
+  sync            ConnectedCalendarSync @relation(fields: [integrationId], references: [integrationId], onDelete: Cascade)
+  /// The provider's event id (`SokoBotCalendarEvent.id`).
+  providerEventId String
+  title           String
+  startsAt        DateTime
+  endsAt          DateTime?
+  allDay          Boolean
+  location        String?
+  /// The event's page at the provider.
+  link            String?
+  /// The Meet or Teams link.
+  joinUrl         String?
+  /// Attendee email addresses.
+  attendees       String[]
+  description     String?
+  /// workingLocation, outOfOffice, focusTime or birthday; null for a meeting.
+  eventType       String?
+  workingLocation String?
+  status          String?
+  declined        Boolean
+  /// The provider's private or confidential flag.
+  visibility      String?
+  /// The version: when the read that wrote it started, or when Sokosumi
+  /// wrote or deleted the event. An older read never overwrites it.
+  syncedAt        DateTime
+  /// Sokosumi deleted the event at the provider; kept so an older read cannot
+  /// bring it back, and gone with the next complete read.
+  deletedAt       DateTime?
+
+  @@unique([integrationId, providerEventId])
+  @@index([integrationId, startsAt])
+  @@map("connected_calendar_event")
+}
+
+
+/// The calendar sync's state for one connection: the window the stored copy
+/// covers, when it was last complete, and the back-off after a failure.
+model ConnectedCalendarSync {
+  integrationId      String             @id @db.Uuid
+  integration        SokoBotIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  /// The range the stored copy covers; null until the first complete sync.
+  windowFrom         DateTime?
+  windowTo           DateTime?
+  /// The last complete sync ("Last synced"); null when never synced.
+  syncedAt           DateTime?
+  failedAt           DateTime?
+  lastError          String?
+  /// Failed attempts in a row; reset by a sync that reads.
+  failures           Int                @default(0)
+  nextAttemptAt      DateTime           @default(now())
+  /// A sync run holds the connection until then.
+  leasedUntil        DateTime?
+  /// The run holding the connection; only it may save its read.
+  leaseId            String?            @db.Uuid
+  /// The last Refresh press, for the press limit.
+  refreshRequestedAt DateTime?
+  /// When Composio was asked to send this connection's change notifications; null while not.
+  changesSubscribedAt DateTime?
+  /// A change notification arrived after the last claim and is not synced yet.
+  changeNotifiedAt   DateTime?
+  events             ConnectedCalendarEvent[]
+
+  @@index([nextAttemptAt])
+  @@map("connected_calendar_sync")
+}
+
+
+/// A Composio webhook delivery Core accepted (`webhook-id`), kept until its
+/// signature's timestamp window closes so a replay within it does no work.
+model ComposioWebhookDelivery {
+  id        String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("composio_webhook_delivery")
+}
+
+
+/// A trigger created for a connection that went away during the provider call.
+model CalendarTriggerCleanup {
+  id String @id
+
+  @@map("calendar_trigger_cleanup")
 }
 
 
@@ -4275,6 +5088,8 @@ model SokoBot {
   eventInbox           SokoBotEventInbox[]      @relation("EventInboxBot")
   designatedEventInbox SokoBotEventInbox[]      @relation("EventInboxHandler")
   taskActionClaims     SokoBotTaskActionClaim[]
+  cusoEmailThreads     CusoEmailThread[]
+  cusoEmailAskOptIns   CusoEmailAskOptIn[]
   id                   String                   @id @default(uuid(7)) @db.Uuid
   createdAt            DateTime                 @default(now())
   updatedAt            DateTime                 @updatedAt
@@ -4353,6 +5168,17 @@ model SokoBot {
   proactivePaused     Boolean   @default(false)
   /// Max self-started turns per local day; beyond it the syncs skip the bot.
   proactiveDailyLimit Int       @default(20)
+  /// The morning brief preps today's meetings with outside guests.
+  meetingPrepInBrief  Boolean   @default(true)
+  /// Before the brief, research today's outside guests (Contacts web
+  /// enrichment, then x402 resources) within `meetingResearchCredits`.
+  meetingGuestResearch Boolean  @default(true)
+  /// Credits one brief may spend on guest research: 20, 50 or 100.
+  meetingResearchCredits Int    @default(50)
+  /// Optional limit on the credits this bot may spend in any 24 hours:
+  /// model turns, x402 calls, hires, Contacts lookups and media. Null: no
+  /// limit beyond the balance and the workspace x402 cap.
+  dailyCreditCap       Int?
   /// Each mail check marks the mail Jev tags bulk as read in the owner's
   /// mailbox; urgent and notable mail stays unread for them.
   mailAutoRead        Boolean   @default(false)
@@ -4602,6 +5428,9 @@ model SokoBotTurn {
   @@index([sokoBotId, parentTurnId, status])
   @@index([requestedByUserId, createdAt(sort: Desc)])
   @@index([sokoBotId, status, createdAt(sort: Desc)])
+  /// A Preprod turn's history reads (`turnHistoryNetworkWhere`): without it a
+  /// bot's whole Mainnet history is filtered to find its few Preprod turns.
+  @@index([sokoBotId, status, createdAt(sort: Desc)], map: "soko_bot_turn_preprod_history_idx", where: { network: "preprod" })
   @@index([status, reconcilerHeartbeatAt])
   @@map("soko_bot_turn")
 }
@@ -4972,6 +5801,9 @@ model SokoBotDelegation {
   @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@unique([turnId, toolCallId])
   @@index([taskId])
+  /// The Preprod Task page of the delegation scan (`readSplitPreprodTaskCandidateIds`):
+  /// without it each tick reads every delegation to find Preprod's few.
+  @@index([id], map: "soko_bot_delegation_preprod_id_idx", where: { network: "preprod" })
   @@map("soko_bot_delegation")
 }
 
@@ -5209,9 +6041,19 @@ model CoworkerApiKey {
   sokoBotId String?  @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
 
+  /// Set on a chat runtime key: it works only on the Coworker chat runtime
+  /// routes, for this Room, on `network`. Other keys never claim chat turns.
+  /// SQL-only CHECK `coworker_api_key_chat_runtime_check`.
+  chatRoomId    String?   @db.Uuid
+  chatRoom      ChatRoom? @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  network       String?
+  /// Last claim poll of a chat runtime key: the runtime is online.
+  runtimeSeenAt DateTime?
+
   @@index([coworkerId])
   @@index([sokoBotId])
   @@index([revokedAt, expiresAt])
+  @@index([chatRoomId])
   @@map("coworker_api_key")
 }
 
@@ -5533,6 +6375,8 @@ enum ProjectEventKind {
   RETRY_REQUESTED
   SERIES_RESOLVED
   CLOSE_FINALIZED
+  /// An admin moved a post's time (`cmo-review respace`); payload has the post and both times.
+  POST_RESCHEDULED
 }
 
 
@@ -5678,6 +6522,7 @@ model TaskEvent {
 
   status TaskStatus?
 
+  agentName         String?
   comment           String?
   cents             BigInt?
   authenticationUrl String?
@@ -5700,6 +6545,13 @@ model TaskEvent {
   /// express CHECKs.
   network String?
 
+  /// Sent by the Coworker that wrote the event: a repeat with the same key on
+  /// the same Task returns this event and charges nothing. The hash of the
+  /// request tells a repeat from another request under the same key. Both null
+  /// without a key, and on a refused charge, which leaves its key free.
+  idempotencyKey         String? @db.VarChar(200)
+  idempotencyRequestHash String? @db.VarChar(64)
+
 
 
   mentions     TaskEventMention[]
@@ -5707,6 +6559,7 @@ model TaskEvent {
 
   /// The target of `TaskEventCharge`'s key to the event and its tag.
   @@unique([id, network], map: "taskEvent_id_network_key")
+  @@unique([taskId, coworkerId, idempotencyKey], map: "taskEvent_taskId_coworkerId_idempotencyKey_key", where: { idempotencyKey: { not: null } })
   @@index([sokoBotId])
   @@index([taskId, createdAt])
   @@index([createdAt])
@@ -5754,6 +6607,8 @@ model ChatRoom {
   sharedSokoBot    SokoBot?                  @relation("SokoBotSharedRoom")
   messageSignals   ChatMessageSignal[]
   teamStandups     TeamStandup[]
+  cusoEmailThreads CusoEmailThread[]
+  chatRuntimeKeys  CoworkerApiKey[]
 
   // The Channel/Direct slug and directKey CHECKs live in SQL migrations only:
   // Prisma cannot express CHECK constraints.
@@ -5897,6 +6752,7 @@ model ChatRoomSokoBotMember {
 
 model ChatRoomMessage {
   id     String   @id @default(uuid(7)) @db.Uuid
+  /// Never changes: the SQL trigger `chat_room_message_keep_room` refuses it.
   roomId String   @db.Uuid
   room   ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
@@ -5932,6 +6788,7 @@ model ChatRoomMessage {
   saves                ChatRoomSavedMessage[]
   threadReadStates     ChatRoomThreadReadState[]
   attachedSkills       ChatRoomMessageSkill[]
+  cusoEmailThreadRoots CusoEmailThread[]         @relation("CusoEmailThreadRoot")
   signal               ChatMessageSignal?
 
   // DB uniqueness is the safety net for concurrent stream POSTs (Redis lock is
@@ -6075,6 +6932,10 @@ model ChatRoomMention {
   messageId String          @db.Uuid
   message   ChatRoomMessage @relation("ChatRoomMentionSource", fields: [messageId], references: [id], onDelete: Cascade)
 
+  /// Room of the answer, or of `message` until there is one. Set only by the
+  /// SQL trigger `chat_room_mention_set_room`; writers leave it out.
+  roomId String? @db.Uuid
+
   /// Exactly one of coworkerId / sokoBotId (DB check).
   coworkerId String?
   coworker   Coworker? @relation(fields: [coworkerId], references: [id], onDelete: Cascade)
@@ -6101,6 +6962,19 @@ model ChatRoomMention {
   /// Preprod generation the mention was posted under; null on every Mainnet row.
   preprodGeneration Int?
 
+  /// Pull Coworker turn state. Set when Core admits the mention: a runtime
+  /// may claim it until then, else it answers that the Coworker is offline.
+  runtimeQueuedUntil    DateTime?
+  /// Each claim raises the fence; every runtime write names the fence,
+  /// runner and key of a live lease.
+  runtimeFence          Int       @default(0)
+  runtimeKeyId          String?
+  runtimeRunnerId       String?
+  runtimeLeaseExpiresAt DateTime?
+  /// Set once, when Core grants the one `session/prompt`. A started turn is
+  /// never claimed or retried again.
+  runtimeStartedAt      DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -6110,6 +6984,7 @@ model ChatRoomMention {
   @@unique([messageId, sokoBotId])
   @@index([coworkerId, status])
   @@index([sokoBotId, status])
+  @@index([roomId, updatedAt], where: { status: "responded", responseMessageId: { not: null } })
   @@map("chat_room_mention")
 }
 
@@ -6481,19 +7356,21 @@ model DataTable {
 
 
 model TableColumn {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  tableId     String    @db.Uuid
-  table       DataTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
-  name        String
-  description String    @default("")
-  type        String
-  options     Json      @default("[]")
-  position    Int
-  version     Int       @default(1)
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tableId      String    @db.Uuid
+  table        DataTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  name         String
+  description  String    @default("")
+  type         String
+  options      Json      @default("[]")
+  position     Int
+  version      Int       @default(1)
   /// Display width in pixels, shared by everyone on the table; null uses the type's default.
-  width       Int?
+  width        Int?
   /// Wrap long values onto more lines; null uses the type's default.
-  wrap        Boolean?
+  wrap         Boolean?
+  /// Value a new row gets when its writer leaves this column out; null means none.
+  defaultValue Json?
 
   @@index([tableId, position])
   @@map("table_column")
@@ -7258,6 +8135,18 @@ model FileEvidenceScope {
   backfillCursor String?
   backfilledAt   DateTime?
 
+  /// Whoever is adopting or checking this Drive store holds it until
+  /// `catalogLeaseUntil`. Every adoption write checks the id in its own
+  /// transaction, so a holder that lost the lease writes nothing.
+  catalogLeaseId    String?   @db.Uuid
+  catalogLeaseUntil DateTime?
+  /// When the last check that found the rows equal to Blob started listing.
+  /// Recents reads the rows only while this is set (`drive-catalog-check`).
+  catalogVerifiedAt DateTime?
+  /// When the check should run next; null for a store never checked.
+  catalogDueAt      DateTime?
+  catalogScan       Json?
+
   chunks    FileChunk[]
   labels    FileLabel[]
   links     FileProjectLink[]
@@ -7265,6 +8154,7 @@ model FileEvidenceScope {
 
   @@unique([workspaceId, sourceKind, sourceScope, sourceId], map: "file_evidence_scope_source_key")
   @@index([workspaceId, scopeVersion])
+  @@index([sourceKind, catalogDueAt])
   @@map("file_evidence_scope")
 }
 
@@ -7323,6 +8213,7 @@ model FileResource {
 
   lifecycle    FileResourceLifecycle @default(PENDING)
   tombstonedAt DateTime?
+  catalogSeenScanId String? @db.Uuid
 
   lineageId String?      @db.Uuid
   lineage   FileLineage? @relation(fields: [lineageId], references: [id], onDelete: SetNull)
@@ -7844,6 +8735,36 @@ model DriveShare {
 }
 
 
+/// A folder of a Drive store: one that holds files, one that holds only
+/// folders, and an empty one made with "New folder". Every ancestor of a row
+/// is a row too; the store's root has none. Every Drive write that puts a file
+/// or folder at a path keeps these rows (`drive-folder.service.ts` in Core).
+/// A folder emptied by deleting or moving its files keeps its row.
+model DriveFolder {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  sourceScope FileSourceScope
+  /// The store's owner: the user for a personal Drive, the organization otherwise.
+  ownerId     String
+  /// Normalized folder path within the store, as `DataRoom.folderPath`; never "".
+  path        String
+
+  /// Who made it with "New folder", the last time it was made; null when a
+  /// file written into it made it.
+  createdByUserId String?
+
+  /// Pathnames are keyed by owner, not workspace, as a data room's are.
+  @@unique([sourceScope, ownerId, path])
+  @@index([workspaceId])
+  @@map("drive_folder")
+}
+
+
 /// A draft the bot wrote in the owner's mailbox. Sending one is allowed only
 /// in a later turn, from the owner's own chat, after the owner saw it.
 model SokoBotMailDraft {
@@ -8052,6 +8973,7 @@ model ProjectSeoObservation {
   needsAuditRecheck Boolean @default(false)
   rankPoints   ProjectSeoRankPoint[]
   actionStatuses ProjectSeoAuditActionStatus[]
+  derivations  ProjectSeoDerivation[]
 
   @@unique([projectId, sourceKey])
   @@unique([auditId, sourceKey])
@@ -8274,6 +9196,41 @@ model ProjectSeoImpactVerdict {
   @@unique([pageUrl, recheckAuditId])
   @@index([state])
   @@map("project_seo_impact_verdict")
+}
+
+
+/// What seo-bot derived from one stored Google sync (masumi-network/seo-bot#679): for the search_console feed, the
+/// opportunities and the clicks insight of one Search Console sync. Core queues a row after each sync while
+/// SEO_DERIVED_DISPATCH_ENABLED is on; the global SEO worker claims it and posts the result. Reads show `result` and
+/// never call seo-bot. A sync with no row is from before the bridge: reads compute it the old way.
+model ProjectSeoDerivation {
+  id            String                @id @default(uuid(7)) @db.Uuid
+  observationId String                @db.Uuid
+  observation   ProjectSeoObservation @relation(fields: [observationId], references: [id], onDelete: Cascade)
+  /// search_console | audit_discovery | site_evidence | index_inspection, or ga4_followup:<pageId> for one page of a
+  /// GA4 sync
+  feed          String
+  /// pending | derived | failed. A sync changed in place goes back to pending and keeps its last result meanwhile.
+  state         String                @default("pending")
+  /// Why the row failed, as a code: worker_failed | input_invalid.
+  reason        String?
+  /// Claims of the current input: after the last one ends without a result, the row fails.
+  attempts      Int                   @default(0)
+  /// The worker's current claim, and when it ends. A changed input clears claimedUntil, so its result gets 409.
+  claimId       String?               @unique @db.Uuid
+  claimedUntil  DateTime?
+  /// The "sokosumi.seo-derived-input/1" document the worker answers. Null when Core could not build a valid one.
+  input         Json?
+  /// The worker's "sokosumi.seo-derived/1" result, as posted.
+  result        Json?
+  resultAt      DateTime?
+  rulesVersion  Int?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@unique([observationId, feed])
+  @@index([state, feed])
+  @@map("project_seo_derivation")
 }
 
 
@@ -8538,9 +9495,17 @@ model Task {
   /// Target status after vendor workspace grant approval. Only set while status is GRANT_PENDING.
   grantResumeStatus GrantResumeStatus?
 
+  /// Optional per-Task credit budget in cents (null = no per-Task cap).
+  maxCents                  BigInt?
+  /// Opt-in: allow third-party Coworker charges within caps without per-charge approval on this Task.
+  autoApproveSpendWithinCap Boolean   @default(false)
+  /// Last time the Task Owner viewed this Task (used to suppress redundant 24h pre-expiry Masumi dispute reminders).
+  ownerLastViewedAt         DateTime?
+
   share PublicShare?
 
   events             TaskEvent[]
+  spendApprovals     TaskSpendApproval[]
   sokoBotWatches     SokoBotTaskWatch[]
 
   files              TaskFile[]
@@ -8926,8 +9891,21 @@ model User {
   // Notifications
   notificationsOptIn Boolean @default(true) // Whether the user wants to receive notifications
   pushOptIn          Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
+  /// CMO recovery emails: Cuso's reminders about an unfinished hiring step,
+  /// sent to the person who hired him. On by default; one click turns them off.
+  cmoRecoveryEmailsOptIn Boolean @default(true)
 
   pushDeviceConsents      PushDeviceConsent[]
+  cusoEmailThreads        CusoEmailThread[]
+  cusoEmailAskOptIns      CusoEmailAskOptIn[]
+  mailboxesCreated        Mailbox[]               @relation("MailboxCreatedBy")
+  mailboxMemberships      MailboxMember[]         @relation("MailboxMemberUser")
+  mailboxMembersAdded     MailboxMember[]         @relation("MailboxMemberAddedBy")
+  mailboxEmailsSent       MailboxEmail[]          @relation("MailboxEmailSentBy")
+  mailboxThreadReads      MailboxThreadReadState[] @relation("MailboxThreadReader")
+  mailboxThreadsAssigned  MailboxThread[]         @relation("MailboxThreadAssignee")
+  mailboxThreadNotes      MailboxThreadNote[]     @relation("MailboxThreadNoteAuthor")
+  mailboxDraftsSaved      MailboxSavedDraft[]     @relation("MailboxSavedDraftEditor")
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 
@@ -8952,6 +9930,7 @@ model User {
   // Vendor membership and coworker assignments
   vendorMembers           VendorMember[]
   coworkerAssignments     CoworkerAssignment[]
+  chatRuntimeCoworkers    Coworker[]           @relation("CoworkerChatRuntimeOwner")
   createdVendors          Vendor[]             @relation("VendorCreatedBy")
   vendorMemberInvitesSent VendorMemberInvite[] @relation("VendorMemberInviteInvitedBy")
   vendorMemberInvitesGot  VendorMemberInvite[] @relation("VendorMemberInviteAcceptedBy")
@@ -8989,6 +9968,10 @@ model User {
   vendorGrantsResolved  VendorGrant[] @relation("VendorGrantResolvedBy")
   vendorGrantsRequested VendorGrant[] @relation("VendorGrantRequestedBy")
 
+  coworkerGrantsResolved     CoworkerGrant[]     @relation("CoworkerGrantResolvedBy")
+  coworkerGrantsRequested    CoworkerGrant[]     @relation("CoworkerGrantRequestedBy")
+  taskSpendApprovalsApproved TaskSpendApproval[] @relation("TaskSpendApprovalApprovedBy")
+
   coworkerWorkspaceAccessResolved  CoworkerWorkspaceAccess[] @relation("CoworkerWorkspaceAccessResolvedBy")
   coworkerWorkspaceAccessRequested CoworkerWorkspaceAccess[] @relation("CoworkerWorkspaceAccessRequestedBy")
 
@@ -8997,6 +9980,8 @@ model User {
   dataRoomColleagues DataRoomColleague[]
   companyPeople      CompanyPerson[]
   calendarEvents     CalendarEvent[]
+  omiSnippets        OmiSnippet[]
+  omiDailySummaries  OmiDailySummary[]
 
   createdChatRooms                 ChatRoom[]                    @relation("ChatRoomCreator")
   chatRoomMemberships              ChatRoomUserMember[]

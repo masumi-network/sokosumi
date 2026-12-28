@@ -3,7 +3,7 @@
 import { usePresence } from "motion/react";
 import { type RefObject, useEffect, useEffectEvent } from "react";
 
-import { usePrefersReducedMotion } from "./use-media-query";
+import { usePrefersReducedMotion } from "../use-media-query";
 
 /** The enter pairing dialogs use (`duration-200 ease-out-strong`). */
 export const ROOM_PANEL_SLIDE_MS = 200;

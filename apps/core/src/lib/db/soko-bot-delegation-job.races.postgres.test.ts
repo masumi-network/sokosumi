@@ -10,8 +10,6 @@ import {
   it,
 } from "vitest";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
-import { historicalDelegationJob } from "@/test-fixtures/delegation-job-history";
-
 import {
   delegation,
   link,
@@ -19,7 +17,8 @@ import {
   networks,
   seed,
   shared,
-} from "../../../fixtures/delegation-job";
+} from "@/test-fixtures/delegation-job";
+import { historicalDelegationJob } from "@/test-fixtures/delegation-job-history";
 
 const orders = ["snapshot first", "writer in flight", "deleter first"] as const;
 const levels = ["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"] as const;

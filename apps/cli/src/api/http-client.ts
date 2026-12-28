@@ -10,13 +10,14 @@ import {
 import { networkErrorKind } from "../cli/errors.js";
 import { redactErrorMessage, redactSensitive } from "../error-redaction.js";
 
-export interface CoreHttpClientOptions {
+interface CoreHttpClientOptions {
   apiUrl: string;
   authManager: AuthManager;
   environment?: AuthEnvironment;
   clientId?: string;
   authBaseUrl?: string;
   clientSecret?: string;
+  agentName?: string;
   organizationSlug?: string;
   network?: RequestNetwork;
   fetchImpl?: typeof fetch;
@@ -32,8 +33,9 @@ export interface CoreHttpClient {
 
 interface HttpClientOptions {
   resolveUrl: (pathname: string) => string;
-  getToken: () => string | null | Promise<string | null>;
+  getToken: (signal?: AbortSignal) => string | null | Promise<string | null>;
   fetchImpl: typeof fetch;
+  agentName?: string;
   organizationSlug?: string;
   network?: RequestNetwork;
   rejectRedirects?: boolean;
@@ -118,11 +120,27 @@ async function readResponseBody(response: Response): Promise<unknown> {
   }
 }
 
+async function acquireToken(
+  getToken: HttpClientOptions["getToken"],
+  signal?: AbortSignal,
+): Promise<string | null> {
+  if (!signal) return getToken();
+  signal.throwIfAborted();
+  return new Promise<string | null>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    Promise.resolve(getToken(signal))
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 function createHttpClient({
   resolveUrl,
   getToken,
   fetchImpl,
   organizationSlug,
+  agentName,
   network,
   rejectRedirects = false,
   contextUserId,
@@ -134,7 +152,8 @@ function createHttpClient({
     signal?: AbortSignal,
   ): Promise<T> {
     const url = resolveUrl(pathname);
-    const token = await getToken();
+    // A token refresh is a request of its own, so the caller's deadline bounds it too.
+    const token = await acquireToken(getToken, signal);
     let response: Response;
     let parsedBody: unknown;
     try {
@@ -143,6 +162,14 @@ function createHttpClient({
         headers.set("X-Organization-Slug", organizationSlug);
       if (contextUserId) headers.set("X-Context-User-Id", contextUserId);
       if (network) headers.set("X-Sokosumi-Network", network);
+      if (method !== "GET" && agentName !== undefined) {
+        const encoded =
+          /[^ -~]/u.test(agentName) || agentName.startsWith("UTF-8''");
+        headers.set(
+          "X-Sokosumi-Agent-Name",
+          encoded ? "UTF-8''" + encodeURIComponent(agentName) : agentName,
+        );
+      }
       if (token) headers.set("Authorization", `Bearer ${token}`);
       if (body !== undefined) headers.set("Content-Type", "application/json");
       response = await fetchImpl(url, {
@@ -150,10 +177,10 @@ function createHttpClient({
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
-        ...(rejectRedirects ? { redirect: "error" as const } : {}),
-        // fetch keeps custom headers across origins, so a request that
-        // names a Network is never redirected.
-        ...(network ? { redirect: "manual" as const } : {}),
+        // fetch keeps custom headers across origins, so a request that names
+        // a Network or carries a Coworker key is never redirected. "manual"
+        // rather than "error": undici hides the redirect in `error.cause`.
+        ...(rejectRedirects || network ? { redirect: "manual" as const } : {}),
       });
       if (
         network &&
@@ -210,28 +237,31 @@ export function createCoreHttpClient({
   authBaseUrl,
   clientSecret,
   organizationSlug,
+  agentName,
   network,
   fetchImpl = fetch,
 }: CoreHttpClientOptions): CoreHttpClient {
   return createHttpClient({
+    agentName: agentName?.trim() || undefined,
     resolveUrl: (pathname) => joinUrl(apiUrl, pathname),
     organizationSlug:
       organizationSlug === undefined
         ? undefined
         : validateOrganizationSlug(organizationSlug),
     network,
-    getToken: () =>
+    getToken: (signal) =>
       authManager.getAuthTokenAsync({
         authBaseUrl,
         clientId,
         clientSecret,
         environment,
+        signal,
       }),
     fetchImpl,
   });
 }
 
-function coworkerRequestUrl(pathname: string): string {
+function coworkerRequestUrl(pathname: string, apiUrl: string): string {
   const errorMessage = "Coworker runtime requests require a /v1/ Core path";
   if (!pathname.startsWith("/v1/") || /[\s\\#]/u.test(pathname)) {
     throw new Error(errorMessage);
@@ -247,17 +277,25 @@ function coworkerRequestUrl(pathname: string): string {
       throw new Error(errorMessage);
     }
   }
-  return `${PREPROD_API_URL}${pathname}`;
+  return `${apiUrl}${pathname}`;
 }
 
+/**
+ * A client that sends a Coworker key. Task runtime commands keep the legacy
+ * Preprod host; a chat runtime passes its trusted origin and Network.
+ */
 export function createCoworkerHttpClient({
   apiKey,
   fetchImpl = fetch,
   contextUserId,
+  apiUrl = PREPROD_API_URL,
+  network,
 }: {
   apiKey: string;
   fetchImpl?: typeof fetch;
   contextUserId?: string;
+  apiUrl?: string;
+  network?: RequestNetwork;
 }): CoreHttpClient {
   if (
     typeof apiKey !== "string" ||
@@ -274,11 +312,13 @@ export function createCoworkerHttpClient({
     (!contextUserId.trim() || /[\p{Cc}\p{Cf}]/u.test(contextUserId))
   )
     throw new Error("Invalid Coworker personal context user ID");
+  const origin = apiUrl.trim().replace(/\/+$/g, "");
   return createHttpClient({
-    resolveUrl: coworkerRequestUrl,
+    resolveUrl: (pathname) => coworkerRequestUrl(pathname, origin),
     getToken: () => apiKey,
     fetchImpl,
     rejectRedirects: true,
     contextUserId,
+    network,
   });
 }

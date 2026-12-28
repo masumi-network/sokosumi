@@ -102,7 +102,7 @@ function TimeAgoRelative({
  * yields different text than the first client render and triggers a hydration
  * mismatch (Sentry SOKOSUMI-A). `use(browser())` opts the relative string out
  * of SSR; the nearest Suspense fallback is an absolute date in the request's
- * zone and hour cycle (see `TimeZoneSync`, `TimeFormatSync`) so the initial
+ * zone and hour cycle (see `BrowserTimeSync`) so the initial
  * HTML stays deterministic.
  */
 export function TimeAgo({

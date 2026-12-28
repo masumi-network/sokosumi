@@ -1,7 +1,11 @@
 import { createRoute } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 
-import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
+import {
+  coworkerInclude,
+  mapCoworker,
+  mapManagedCoworker,
+} from "@/helpers/coworker";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -11,6 +15,7 @@ import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { coworkerSchema } from "@/schemas/coworker.schema";
 
+import { buildRuntimeCoworkerVisibilityWhere } from "../self-service";
 import { getCoworkerByIdQuerySchema, paramsSchema } from "./schema";
 
 const route = createRoute({
@@ -75,7 +80,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { scope } = c.req.valid("query");
     const { authContext } = c.var;
 
-    let where: Prisma.CoworkerWhereInput = { id };
+    const visibility = buildRuntimeCoworkerVisibilityWhere(authContext);
+    let where: Prisma.CoworkerWhereInput = {
+      id,
+      ...(visibility ? { AND: [visibility] } : {}),
+    };
     if (scope === "owned") {
       const userAuthContext = requireUserAuthContext(authContext);
       where = {
@@ -94,6 +103,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw notFound("Coworker not found");
     }
 
-    return ok(c, mapCoworker(coworker));
+    return ok(
+      c,
+      scope === "owned" ? mapManagedCoworker(coworker) : mapCoworker(coworker),
+    );
   });
 }

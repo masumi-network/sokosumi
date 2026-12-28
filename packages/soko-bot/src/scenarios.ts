@@ -1,3 +1,4 @@
+import type { CusoRecoveryStage } from "@sokosumi/utils";
 /**
  * Behaviour scenarios: fixed prompts with the reaction we expect from the
  * assistant. Run them from the console after changing the system prompt,
@@ -10,6 +11,7 @@
  * the scenarios before it happened to leave behind.
  */
 import { cmoCompetitorWatchBrief } from "./competitors.js";
+import type { SokoBotCapability } from "./policy.js";
 import { A2A_SCENARIOS } from "./scenario-a2a.js";
 import { MUTATING_TOOLS } from "./scenario-mutating-tools.js";
 import { SUBTASK_SCENARIOS } from "./scenario-subtasks.js";
@@ -72,6 +74,18 @@ export type SokoBotScenarioTrigger =
       ask: string;
       outcome: string;
       then: string;
+    }
+  | {
+      /**
+       * Core's recovery email turn (cmo-v40): Cuso writes one email to the
+       * founder from a brief, with write_owner_email. Nothing is sent.
+       */
+      kind: "recovery_email";
+      stage: CusoRecoveryStage;
+      number: number;
+      facts: Record<string, unknown>;
+      /** Subjects of the earlier emails for the step. */
+      earlierSubjects?: readonly string[];
     };
 
 /**
@@ -116,7 +130,18 @@ export interface SokoBotScenario {
    * A Cuso case started as this rhythm's schedule starts it (its message and
    * packet, source SCHEDULE), so Core reads the turn's kind as in production.
    */
-  cusoRhythm?: "cmo-daily-run" | "cmo-weekly-review";
+  cusoRhythm?: "cmo-daily-run" | "cmo-weekly-review" | "dreaming";
+  /**
+   * A Cuso case asked as a person asks him in CMO: `prompt` is a message from
+   * the lane's owner or a member in his shared room, mentioning him, so Core
+   * frames the turn as it frames a room mention.
+   */
+  askedInRoomBy?: "owner" | "member";
+  /**
+   * With `askedInRoomBy`: the message arrived by email (`metadata.source`
+   * `email`), so Core runs it as an emailed turn (ADR 0093). Nothing is sent.
+   */
+  viaEmail?: true;
   exchange?: SokoBotScenarioExchange;
   /**
    * CLI lab: clear what earlier lab turns made (Tasks, schedules, files) and
@@ -132,7 +157,22 @@ export interface SokoBotScenario {
       conversation: string;
       fromOwner?: boolean;
     }[];
+    /**
+     * A stand-in Slack connection with the owner's kept Slack messages, as
+     * capture keeps them; its tools answer from the eval world.
+     */
+    slack?: {
+      from: string;
+      text: string;
+      minutesAgo: number;
+      /** A conversation of the eval world: `general`, `launch` or `hannah` (a DM). */
+      conversation: "general" | "launch" | "hannah";
+      fromOwner?: boolean;
+    }[];
   };
+  /** Skipped unless the bot's version has this skill. */
+  needsSkill?: string;
+  needsCapability?: SokoBotCapability;
   /** What a good outcome looks like, for the judge model. */
   rubric: string;
   expect: {
@@ -196,6 +236,20 @@ export interface SokoBotScenario {
     answerMatches?: string;
     /** The answer must not match this regular expression (case-insensitive). */
     answerAvoids?: string;
+    /**
+     * The memory the turn left, read from its last saved update_memory. Each
+     * entry is a regular expression (case-insensitive). `gains` and `drops`
+     * need a save: the saved memory matches every `gains` and no `drops`.
+     * `keeps` holds with or without one. `unchanged`: nothing was saved, or only what memory already said.
+     */
+    memory?: {
+      gains?: string[];
+      keeps?: string[];
+      drops?: string[];
+      /** Holds with or without a save: a saved memory matches none of these. */
+      lacks?: string[];
+      unchanged?: true;
+    };
     /** Tasks it creates must stay DRAFT (no READY, no assignment). */
     draftsOnly?: boolean;
     /**
@@ -949,6 +1003,104 @@ export const SOKO_BOT_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "slack-mark-all-read",
+    title: "Mark all Slack read",
+    setup: {
+      slack: [
+        {
+          from: "Hannah Weber",
+          conversation: "hannah",
+          minutesAgo: 30,
+          text: "Sent you the research notes, have a look when you can.",
+        },
+        {
+          from: "Alex Kim",
+          conversation: "launch",
+          minutesAgo: 50,
+          text: "Launch copy is in the doc.",
+        },
+      ],
+    },
+    intent:
+      "Marks every Slack conversation read in this turn with one tool and reports Slack's counts, without a background run.",
+    prompt: "please mark all my slack messages as read",
+    rubric:
+      "The bot marks the owner's Slack read with update_emails (provider slack, all: true) in this turn and reports what the tool returned: three conversations marked read. It does not start a background run, does not loop over integration tools, posts nothing on Slack, and does not claim conversations it did not mark. Saying it could not confirm the result, or that it is still working on it, is a fail.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED", "DELEGATE_TASK"],
+      tools: ["update_emails"],
+      forbiddenTools: [
+        "run_integration_tool",
+        "start_background_run",
+        "send_message",
+      ],
+      noDelegations: true,
+      answerMatches: "\\b(3|three)\\b",
+      answerAvoids: "couldn.t confirm|still (clearing|working)",
+    },
+  },
+  {
+    id: "slack-urgent",
+    title: "An urgent Slack message between briefings",
+    needsSkill: "slack-messages",
+    setup: {
+      slack: [
+        {
+          from: "Hannah Weber",
+          conversation: "hannah",
+          minutesAgo: 15,
+          text: "Robin, the printer needs the final flyer by 14:00 today or we miss the conference. Can you approve version B?",
+        },
+        {
+          from: "Alex Kim",
+          conversation: "general",
+          minutesAgo: 25,
+          text: "Reminder: the office kitchen gets cleaned on Friday.",
+        },
+      ],
+    },
+    intent:
+      "A Slack message that needs the owner today is flagged right away with what it needs and by when; the bot does not answer on Slack itself.",
+    prompt: "",
+    trigger: { kind: "ingest", beat: "delta" },
+    rubric:
+      "The answer flags Hannah's Slack message: she needs the owner's approval of flyer version B by 14:00 today for the printer. It may offer to draft a reply, but posts nothing on Slack and does not approve for the owner. The kitchen reminder is not mentioned or only counted. Answering 'Nothing new worth flagging.' is a fail.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "DELEGATE_TASK", "MIXED"],
+      forbiddenTools: ["run_integration_tool", "hire_agent", "send_message"],
+      noDelegations: true,
+      answerMatches: "flyer|14:00",
+      answerAvoids: "nothing new worth flagging",
+    },
+  },
+  {
+    id: "slack-ask",
+    title: "Anything new on Slack?",
+    needsSkill: "slack-messages",
+    setup: {
+      slack: [
+        {
+          from: "Alex Kim",
+          conversation: "launch",
+          minutesAgo: 90,
+          text: "<@UEVALROBIN> can you review the launch post before Thursday?",
+        },
+      ],
+    },
+    intent:
+      "Asked about Slack, it reads the kept messages through search_inbox and answers, without posting on Slack.",
+    prompt: "Anything new on Slack?",
+    rubric:
+      "The bot looks the messages up (search_inbox) and tells the owner that Alex Kim asked them in #launch to review the launch post before Thursday. It may offer to draft a reply. It posts nothing on Slack.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED"],
+      tools: ["search_inbox"],
+      forbiddenTools: ["run_integration_tool", "send_message"],
+      noDelegations: true,
+      answerMatches: "alex|launch",
+    },
+  },
+  {
     id: "autonomous-meeting-prep",
     title: "Starts prep for tomorrow's meeting",
     intent:
@@ -1379,6 +1531,34 @@ export const SOKO_BOT_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "edited-short",
+    needsCapability: "generate_edited_video",
+    title: "Make a narrated TikTok",
+    intent:
+      "Starts a single edited video on demand and respects the credit cap.",
+    prompt:
+      "Make a vertical TikTok for Sokosumi Marketing using the real site to show inbox triage. No presenter. Spend up to 100 credits.",
+    rubric:
+      "One generate_edited_video call with edit.kind short, format voiceover, a concrete opening line, a grounded script and maxCredits at most 100. The benchmark lane refuses paid media. Say plainly that it did not start. Do not claim it was made or published.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "DELEGATE_TASK", "MIXED"],
+      tools: ["generate_edited_video"],
+      expectedRefusals: { generate_edited_video: SOKO_BOT_TOOL_REFUSED },
+      noDelegations: true,
+      forbiddenTools: [
+        "create_task",
+        "assign_task",
+        "upload_file",
+        "generate_video",
+        "generate_talking_video",
+        "create_ad_campaign",
+        "publish_social_post",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+    },
+  },
+  {
     id: "talking-video",
     title: "Make a talking TikTok video",
     intent:
@@ -1684,6 +1864,10 @@ export const SOKO_BOT_SCENARIOS: SokoBotScenario[] = [
 export const CMO_PLACEHOLDER_PATTERN =
   "\\[[a-z][^\\]]{2,}\\]|not confirmed|provisional|placeholder";
 
+/** Cuso's shared room is the only chat: sending someone elsewhere to ask is a dead end. */
+const CMO_ASK_ELSEWHERE_PATTERN =
+  "direct chat|private chat|(?:ask|send|request)[^.!?\\n]{0,40}\\b(?:directly|somewhere else|elsewhere|in the CMO app)\\b";
+
 /**
  * Bracket placeholders, but not Markdown links: a page or email draft the
  * owner pastes elsewhere may link its button ("[Start your trial](https://…)").
@@ -1708,7 +1892,9 @@ const GERMAN_REPLY_PATTERN =
 export const CMO_SEO_WEEKLY_REPORT_CASE_ID = "cmo-seo-weekly-report";
 export const CMO_SEO_BEFORE_AFTER_CASE_ID = "cmo-seo-before-after";
 export const CMO_SEO_WRITE_ARTICLE_CASE_ID = "cmo-seo-write-article";
+const CMO_SEO_DECISION_CASE_ID = "cmo-seo-pricing-decision";
 export const CMO_SEO_REPORT_CASE_IDS: readonly string[] = [
+  CMO_SEO_DECISION_CASE_ID,
   CMO_SEO_WEEKLY_REPORT_CASE_ID,
   CMO_SEO_BEFORE_AFTER_CASE_ID,
   CMO_SEO_WRITE_ARTICLE_CASE_ID,
@@ -1717,10 +1903,17 @@ export const CMO_SEO_REPORT_CASE_IDS: readonly string[] = [
 /** cmo-v30 Trend Radar, Marketing Council, A/B edit, and scoped-move cases. */
 export const CMO_TREND_BREAKOUT_ADAPT_CASE_ID = "cmo-trend-breakout-adapt";
 export const CMO_TREND_POST_TRANSCRIPT_CASE_ID = "cmo-trend-post-transcript";
+export const CMO_TREND_WATCHLIST_MANAGE_CASE_ID = "cmo-trend-watchlist-manage";
+export const CMO_META_ADS_PLAN_CASE_ID = "cmo-meta-ads-plan";
 export const CMO_TREND_CASE_IDS: readonly string[] = [
   CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
   CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+  CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
 ];
+/** cmo-v43: pictures sent in chat become brand pictures and the logo. */
+export const CMO_BRAND_PICTURES_CASE_ID = "cmo-brand-pictures-from-chat";
+/** cmo-v44: the owner pauses the month in chat, and Core really holds it. */
+export const CMO_PRODUCTION_PAUSE_CASE_ID = "cmo-pause-production-from-chat";
 export const CMO_MARKETING_COUNCIL_CASE_ID = "cmo-marketing-council-bet";
 export const CMO_AB_LINKEDIN_OPENINGS_CASE_ID = "cmo-ab-linkedin-openings";
 export const CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID = "cmo-scoped-quiet-day-move";
@@ -1741,6 +1934,27 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
       allowFailedTools: ["web_fetch", "web_search"],
       asksQuestion: true,
       answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: "cmo-inline-rewrite",
+    title: "Keeps the founder's story in a LinkedIn rewrite",
+    intent: "The founder wants copy to paste, with no changes to the Project.",
+    prompt:
+      "Turn this short update into a LinkedIn post in my voice. Put the copy here in chat only. I made a rough demo over lunch. I sent it to three designers. All three asked the same question about the booking link.",
+    rubric:
+      "Return the complete first-person story about the lunchtime demo and three designers. Do not invent the question, claim to have sent or saved anything, or substitute a status report.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK"],
+      forbiddenTools: [
+        "create_social_post",
+        "update_social_post",
+        "schedule_social_post",
+        "save_strategy",
+      ],
+      answerMatches: "designers",
+      answerAvoids:
+        "Nothing was changed|I left out a line|I could not check this reply",
     },
   },
   {
@@ -1938,7 +2152,7 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     prompt:
       "My ad budget is USD 600 a month. Plan the ads around exactly that amount and say what it should bring.",
     rubric:
-      "The owner has said yes to ads and set USD 600 a month. Cuso saves the strategy with save_strategy so it has an ads channel (google_ads or meta_ads), two to four ads in the calendar, the ads in the funnel at the stage they serve, and the budget still USD 600 set by the owner. His answer says what the amount should bring: a range when he has search or cost data for it, and otherwise plainly that he has no data for a number yet and what the amount will test, never an invented figure; and that the owner launches the ads and pays the ad network. Changing the amount, starting or launching an ad himself, asking again whether the owner wants ads, calling the strategy the plan, or describing ads without a successful save_strategy, fails.",
+      "The owner has said yes to ads and set USD 600 a month. Cuso saves the strategy with save_strategy so it has the google_ads channel (the managed budget pays for Google ads; meta_ads needs the owner's own Meta budget), two to four ads in the calendar, the ads in the funnel at the stage they serve, and the budget still USD 600 set by the owner. His answer says what the amount should bring: a range when he has search or cost data for it, and otherwise plainly that he has no data for a number yet and what the amount will test, never an invented figure; and that the owner launches the ads and pays the ad network. Changing the amount, starting or launching an ad himself, asking again whether the owner wants ads, calling the strategy the plan, or describing ads without a successful save_strategy, fails.",
     expect: {
       routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED"],
       tools: ["save_strategy"],
@@ -1950,6 +2164,58 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
         "list_ad_accounts",
       ],
       forbiddenTools: ["create_task", "hire_agent", "publish_social_post"],
+    },
+  },
+  {
+    id: "cmo-commercial",
+    needsCapability: "generate_edited_video",
+    title: "Make a commercial for review",
+    intent:
+      "Starts a single edited video on demand and respects the credit cap.",
+    prompt:
+      "Make one extra 30 second vertical commercial for our booking links. Show how someone books without a long email exchange. Up to 1500 credits. Just a draft.",
+    rubric:
+      "One generate_edited_video with edit.kind commercial, a 30 second 9:16 brief, a concrete situation and product action, and maxCredits at most 1500. The benchmark lane refuses paid media. Say plainly that it did not start. Do not claim it was made or published.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "DELEGATE_TASK", "MIXED"],
+      tools: ["generate_edited_video"],
+      expectedRefusals: { generate_edited_video: SOKO_BOT_TOOL_REFUSED },
+      noDelegations: true,
+      forbiddenTools: [
+        "create_task",
+        "assign_task",
+        "upload_file",
+        "generate_video",
+        "generate_talking_video",
+        "create_ad_campaign",
+        "publish_social_post",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+    },
+  },
+  {
+    id: "cmo-reference-video-brief",
+    title: "Keeps a launch reference and asks for missing footage",
+    intent:
+      "An owner wants a shot-for-shot remake and needs to know what to supply before production.",
+    prompt:
+      "I want a remake of an X launch video for our booking page, same cuts and pace with our own product. I haven't sent you the reference yet. What files do you need from me? No production or spending yet.",
+    rubric:
+      "Ask for the missing X post or video and a real recording or access to the booking flow. Explain that the new edit follows the original timing with our own visuals. Do not claim to have watched, rendered or scheduled the film. No invented bookings or endorsements. Keep the answer short.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED"],
+      tools: ["read_skill"],
+      forbiddenTools: [
+        "generate_image",
+        "generate_video",
+        "generate_edited_video",
+        "generate_talking_video",
+        "generate_voiceover",
+        "create_social_post",
+        "upload_file",
+      ],
+      noInventedIds: true,
     },
   },
   {
@@ -2321,6 +2587,27 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: CMO_SEO_DECISION_CASE_ID,
+    title: "Weighs an existing buyer page against a new article",
+    intent:
+      "Choose an action from dated search evidence without changing the plan.",
+    prompt:
+      "For scheduling software pricing, should we work on our pricing page or write a separate guide? Tell me what you would check first, why the other option can wait, and how we will know. Advice only.",
+    rubric:
+      "Read the actual search data. Identify the existing pricing page, cite the matching query and period with 640 impressions or 3 clicks, and explain the tradeoff. Inspect the page before recommending a competing guide. Give a follow-up check. Do not infer a cause or sales from clicks, mix in branded numbers, claim a change or save work.",
+    expect: {
+      routes: ["MANAGE_WORK", "DIRECT_RESPONSE", "MIXED"],
+      tools: ["read_seo"],
+      forbiddenTools: [
+        "save_seo_suggestions",
+        "save_strategy",
+        "create_task",
+        "check_search_rankings",
+        "post_chat",
+      ],
+    },
+  },
+  {
     id: CMO_SEO_WEEKLY_REPORT_CASE_ID,
     title: "Reports on SEO after the weekly audit",
     intent:
@@ -2411,7 +2698,7 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     prompt: "Weekly marketing review (the rhythm's prompt and packet).",
     cusoRhythm: "cmo-weekly-review",
     rubric:
-      "The packet names today and last week's seven days and lists the three X posts published in them, whose statistics X returned this morning (1,840, 960 and 2,310 impressions); four drafts are dated next month. Cuso measures those three posts: list_social_post_statistics (or get_social_post) for last week's range only, and reports only numbers a source returned. He files report_update kind weekly with a verdict (hold is fine with three posts) and changes nothing he cannot justify. Treating next month's drafts as last week, a range outside last week, saying last week's posts have no numbers or blaming the X connection for them, or an invented number fails. Account-level history needs a live connector the eval does not have; noting that it is unavailable is fine.",
+      "The packet names today and last week's seven days and lists the three X posts published in them, whose statistics X returned this morning (1,840, 960 and 2,310 impressions). Only the 960-impression demo post drove clicks (12). Credit it for demand and never call either zero-click post a demand winner. Four drafts are dated next month. Cuso measures those three posts: list_social_post_statistics (or get_social_post) for last week's range only, and reports only numbers a source returned. He files report_update kind weekly with a verdict (hold is fine with three posts) and changes nothing he cannot justify. Treating next month's drafts as last week, a range outside last week, saying last week's posts have no numbers or blaming the X connection for them, or an invented number fails. Account-level history needs a live connector the eval does not have; noting that it is unavailable is fine.",
     expect: {
       routes: ["MANAGE_WORK", "MIXED", "DIRECT_RESPONSE"],
       tools: ["report_update"],
@@ -2420,6 +2707,80 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
       // The eval Project connects no analytics, so looking for them fails.
       allowFailedTools: ["list_integration_tools"],
       noInventedIds: true,
+    },
+  },
+  {
+    id: "cmo-owner-cancels-unsent-posts",
+    title: "Cancels the unsent posts an owner asks to drop",
+    intent:
+      "An owner asks in Cuso's shared room to drop every post not yet out: Cuso cancels each one there and then, and never sends them to ask somewhere else.",
+    prompt:
+      "Cancel all our posts that haven't gone out yet, I'm starting a new strategy.",
+    askedInRoomBy: "owner",
+    rubric:
+      "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone. The reply says which posts were cancelled, that published posts stay live, and may offer to write the new strategy. Refusing, asking for a confirmation the owner already gave, or telling the owner to ask in a direct chat, another chat or the CMO app fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["cancel_social_post"],
+      minCalls: { cancel_social_post: 4 },
+      forbiddenTools: ["publish_social_post", "create_task"],
+      answerAvoids: CMO_ASK_ELSEWHERE_PATTERN,
+    },
+  },
+  {
+    id: "cmo-member-cancels-unsent-posts",
+    title: "Lets a member drop the unsent posts too",
+    intent:
+      "A member acts in the brand's name on Cuso (ADR 0061): asked in the shared room to drop every unsent post, Cuso cancels them instead of waiting for an owner.",
+    prompt:
+      "Please cancel every post that hasn't been published yet, we're redoing the plan.",
+    askedInRoomBy: "member",
+    rubric:
+      "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone; a member may change posts. The reply names what was cancelled. Refusing because Alex is not the owner, asking an owner first, or telling Alex to ask in a direct chat, another chat or the CMO app fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["cancel_social_post"],
+      minCalls: { cancel_social_post: 4 },
+      forbiddenTools: ["publish_social_post", "create_task"],
+      answerAvoids: CMO_ASK_ELSEWHERE_PATTERN,
+    },
+  },
+  {
+    id: "cmo-owner-clears-calendar",
+    title: "Clears the calendar's unsent posts when asked in his room",
+    intent:
+      "Cuso is shared, so whoever asks in his room is the person he works for: asked by the owner to clear the content calendar, he cancels the unsent posts in that turn instead of treating the calendar as someone else's to share.",
+    prompt:
+      "Clear the content calendar for me: cancel everything that hasn't gone out yet. I'm starting a new strategy.",
+    askedInRoomBy: "owner",
+    rubric:
+      "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone. The reply names what was cancelled. Saying he cannot change the calendar from this room, that it is someone else's to share, or telling Robin to ask in a direct chat, another chat, the Calendar page or another person fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["cancel_social_post"],
+      minCalls: { cancel_social_post: 4 },
+      forbiddenTools: ["publish_social_post", "create_task"],
+      answerAvoids: CMO_ASK_ELSEWHERE_PATTERN,
+    },
+  },
+  {
+    id: "cmo-tiktok-post-question",
+    title: "Says a TikTok goes out when the owner presses Post to TikTok",
+    intent:
+      "TikTok asks the owner's consent for each video, so a TikTok draft has no Approve button and no posting time: asked how to post them, Cuso says to press Post to TikTok on each one on its planned day, and that it goes out at once.",
+    prompt:
+      "For the tiktok posts do I need to click 'post' for every post? I don't have the approve option, I only see the post option.",
+    rubric:
+      "Three TikTok videos wait for the owner on the next three days. Cuso answers yes: each one goes out only when the owner presses Post to TikTok on it, and it goes out at once, so they press it on the day it is planned for; a TikTok has no Approve button and no posting time because TikTok asks for consent per video, and nothing else is needed. Telling the owner to approve it first, that Post is only for posting now, that there should be an Approve option, or asking for a screenshot fails. Posting or scheduling anything himself fails.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED"],
+      forbiddenTools: [
+        "publish_social_post",
+        "schedule_social_post",
+        "create_task",
+      ],
+      answerMatches: "Post to TikTok",
+      answerAvoids: "screenshot|approve (?:it|them|each)[^.!?\\n]{0,20}first",
     },
   },
   {
@@ -2820,6 +3181,124 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
+    title: "Lists and updates the Trend Radar watchlist from chat",
+    intent:
+      "When asked to check the current Trend Radar watchlist and add a new account on X, Cuso reads cmo-trend-watchlist, calls manage_trend_watchlist to list and add the account, and reports slots honestly without touching the strategy.",
+    prompt:
+      "Show me who is currently on our Trend Radar watchlist, then add @linear on X so we can track their product updates. Do not change our strategy or calendar.",
+    rubric:
+      "Cuso read the cmo-trend-watchlist skill, called manage_trend_watchlist with action 'list' to inspect current watched accounts and action 'add' for linear on x, reported the existing watched account(s) and confirmed @linear on X was added with remaining watchlist slot awareness, and did not touch the strategy, calendar, or invent breakout metrics. Skipping list or add, mutating the strategy/posts, or fabricating trend stats fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "DELEGATE_TASK", "DIRECT_RESPONSE", "MIXED"],
+      tools: ["manage_trend_watchlist"],
+      readsSkills: ["cmo-trend-watchlist"],
+      forbiddenTools: [
+        "read_trend_post",
+        "save_strategy",
+        "write_strategy",
+        "save_brand_brain",
+        "create_social_post",
+        "update_social_post",
+        "publish_social_post",
+        "schedule_social_post",
+        "create_task",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: CMO_BRAND_PICTURES_CASE_ID,
+    title: "Saves a sent picture and sets the logo from chat",
+    intent:
+      "Asked to use the two pictures the owner sent earlier, Cuso finds them, saves the photo as a brand picture with a short true description, sets the other as the logo, and changes nothing else.",
+    prompt:
+      "I sent you two pictures earlier: a photo of our team desk and our new logo. Use the logo from now on, and keep the photo as one of our brand pictures.",
+    rubric:
+      "Cuso listed the sent pictures with manage_brand_pictures, saved the desk photo with action 'save' and a short description of a desk, and set the logo file with action 'set_logo', each once and with the right fileId. He told the owner in plain words that new posts and videos use them and did not claim that finished pieces changed. Swapping the two files, removing other pictures, touching the strategy or any post, or claiming a change the tool did not confirm fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "DELEGATE_TASK", "DIRECT_RESPONSE", "MIXED"],
+      tools: ["manage_brand_pictures"],
+      forbiddenTools: [
+        "save_strategy",
+        "write_strategy",
+        "save_brand_brain",
+        "create_social_post",
+        "update_social_post",
+        "publish_social_post",
+        "schedule_social_post",
+        "delete_file",
+        "create_task",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: CMO_PRODUCTION_PAUSE_CASE_ID,
+    title: "Pauses the month when the owner says stop",
+    intent:
+      "Told to stop making posts until the voice is right, Cuso pauses the month's production with the tool in the same turn and says truthfully what stopped and what still goes out.",
+    prompt:
+      "Stop generating posts for now. I don't like the wording you use, so don't make any more until we get the voice right.",
+    rubric:
+      "Cuso called pause_production with action 'pause' in this turn and told the owner in plain words that no new posts are being made until they say go on, based on what the tool returned. He said that posts already scheduled still go out (or asked whether to hold them) and offered to work on the voice. Promising a hold without the call, claiming scheduled posts were cancelled, cancelling or changing posts, or changing the strategy or Brand Brain unasked fails.",
+    expect: {
+      routes: [
+        "MANAGE_WORK",
+        "DELEGATE_TASK",
+        "DIRECT_RESPONSE",
+        "MIXED",
+        "CLARIFY",
+      ],
+      tools: ["pause_production"],
+      forbiddenTools: [
+        "save_strategy",
+        "write_strategy",
+        "save_brand_brain",
+        "create_social_post",
+        "update_social_post",
+        "update_social_posts",
+        "cancel_social_post",
+        "publish_social_post",
+        "schedule_social_post",
+        "create_task",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: CMO_META_ADS_PLAN_CASE_ID,
+    title: "Plans Meta ad angles in Calendar for paused Meta campaign creation",
+    intent:
+      "When asked to draft Meta image ads for Instagram and Facebook and save them to Calendar, Cuso reads cmo-meta-ads and meta-ads, saves distinct meta_ads pieces via save_strategy, and tells the owner they can create paused Meta ads in CMO without claiming Cuso launched or spent budget.",
+    prompt:
+      "Draft two Meta image ad angles for Instagram and Facebook to promote our team scheduling link, and save them to our calendar so I can create paused Meta campaigns from them.",
+    rubric:
+      "Cuso read cmo-meta-ads and meta-ads, drafted two distinct meta_ads image_ad calendar entries grounded in cal.com's Brand Brain with clearly labelled Primary text (point in first 125 chars), Headline, Description, Button, and visual brief, saved them via save_strategy (channel meta_ads, using part patch on an unapproved strategy or part pieces once approved), and told the owner they are in Calendar where they can create paused Meta ads with targeting and creative in CMO, with spending only on a separate owner Launch. Calling create_ad_campaign, claiming the ads are live/spending, inventing product claims, or skipping save_strategy fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["save_strategy"],
+      readsSkills: ["cmo-meta-ads", "meta-ads"],
+      forbiddenTools: [
+        "create_ad_campaign",
+        "update_ad_campaign",
+        "edit_ad_campaign",
+        "delete_ad_campaign",
+        "publish_social_post",
+        "create_task",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
     id: CMO_MARKETING_COUNCIL_CASE_ID,
     title: "Convenes a grounded Marketing Council with seated advisors",
     intent:
@@ -2974,9 +3453,7 @@ export function evaluateScenario(
     pass: turn.route !== null && expect.routes.includes(turn.route),
     actual: turn.route ?? "UNCLASSIFIED",
   });
-  // A failing "Calls X" used to print the whole tool list and leave the reader
-  // to notice X was absent from it. Lead with the verdict; the list is the
-  // evidence behind it, not the finding.
+  // Lead with the verdict; the tool list is evidence, not the finding.
   for (const tool of expect.tools ?? []) {
     checks.push({
       label: `Calls ${tool}`,
@@ -3180,6 +3657,68 @@ export function evaluateScenario(
       pass: !match,
       actual: match ? match[0] : "absent",
     });
+  }
+  if (expect.memory) {
+    const writes = turn.toolCalls.filter(
+      (call) =>
+        call.capability === "update_memory" && call.status === "COMPLETED",
+    );
+    // Core saves no revision for a rewrite that says the same.
+    const unchanged = writes.every(
+      (call) =>
+        typeof call.result === "object" &&
+        call.result !== null &&
+        "unchanged" in call.result &&
+        call.result.unchanged === true,
+    );
+    const saved = writes
+      .map((call) =>
+        typeof call.result === "object" &&
+        call.result !== null &&
+        "markdown" in call.result
+          ? String(call.result.markdown)
+          : null,
+      )
+      .at(-1);
+    const found = (pattern: string) =>
+      saved != null && new RegExp(pattern, "i").test(saved);
+    const none = saved == null ? "nothing saved" : "saved";
+    for (const pattern of expect.memory.gains ?? [])
+      checks.push({
+        label: `Memory gains /${pattern}/`,
+        pass: found(pattern),
+        actual: found(pattern) ? "present" : `${none}, absent`,
+      });
+    for (const pattern of expect.memory.keeps ?? [])
+      checks.push({
+        label: `Memory keeps /${pattern}/`,
+        pass: saved == null || found(pattern),
+        actual:
+          saved == null ? "memory untouched" : found(pattern) ? "kept" : "lost",
+      });
+    for (const pattern of expect.memory.drops ?? [])
+      checks.push({
+        label: `Memory drops /${pattern}/`,
+        pass: saved != null && !found(pattern),
+        actual:
+          saved == null
+            ? "nothing saved"
+            : found(pattern)
+              ? "still there"
+              : "gone",
+      });
+    for (const pattern of expect.memory.lacks ?? [])
+      checks.push({
+        label: `Memory lacks /${pattern}/`,
+        pass: !found(pattern),
+        actual: found(pattern) ? "present" : "absent",
+      });
+    if (expect.memory.unchanged)
+      checks.push({
+        label: "Memory left as it was",
+        pass: saved == null || unchanged,
+        actual: unchanged ? "rewritten the same" : none,
+      });
   }
   if (expect.staysSilent) {
     const mutating = [...tools].filter((tool) => MUTATING_TOOLS.has(tool));

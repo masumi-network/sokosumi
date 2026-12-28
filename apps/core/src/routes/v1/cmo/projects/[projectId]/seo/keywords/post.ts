@@ -11,7 +11,7 @@ import {
   cmoKeywordSearchSchema,
 } from "@/schemas/cmo-seo.schema";
 import { CmoError, requireCuso } from "@/services/cmo-cuso.service";
-import { searchCmoKeywords } from "@/services/cmo-seo.service";
+import { searchCmoKeywords } from "@/services/cmo-seo-research.service";
 
 const route = createRoute({
   method: "post",

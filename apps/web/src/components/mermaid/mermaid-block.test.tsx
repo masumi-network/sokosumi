@@ -26,11 +26,12 @@ function block(source: string, complete = true) {
   );
 }
 
+const LIGHT_SVG = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+const LIGHT_SVG_DATA_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(LIGHT_SVG)}`;
+
 beforeEach(() => {
   theme.resolvedTheme = "light";
-  renderDiagram
-    .mockReset()
-    .mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  renderDiagram.mockReset().mockResolvedValue(LIGHT_SVG);
   vi.stubGlobal(
     "IntersectionObserver",
     class {
@@ -43,8 +44,8 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:diagram");
-  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.spyOn(URL, "createObjectURL");
+  vi.spyOn(URL, "revokeObjectURL");
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -112,11 +113,11 @@ describe("Mermaid lifecycle", () => {
     await screen.findByRole("img");
     rerender(block("flowchart LR\nA --> B", false));
     expect(screen.queryByRole("img")).toBeNull();
-    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
     rerender(block("flowchart LR\nA --> B"));
-    expect(screen.getByRole("img")).toHaveAttribute("src", "blob:diagram");
+    expect(screen.getByRole("img")).toHaveAttribute("src", LIGHT_SVG_DATA_URL);
     unmount();
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:diagram");
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });
   it("does not render partial/hostile input, then renders completion", async () => {
     const { rerender } = render(block("flowchart LR\nA[", false));
@@ -135,7 +136,7 @@ describe("Mermaid lifecycle", () => {
       expect.any(AbortSignal),
     );
   });
-  it("ignores obsolete asynchronous results and revokes image URLs on unmount", async () => {
+  it("ignores obsolete asynchronous results without allocating object URLs", async () => {
     let finishOld: (value: string) => void = () => {};
     renderDiagram.mockImplementationOnce(
       () =>
@@ -150,10 +151,11 @@ describe("Mermaid lifecycle", () => {
     expect(oldSignal.aborted).toBe(true);
     finishOld("obsolete");
     await screen.findByRole("img");
-    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("img")).toHaveAttribute("src", LIGHT_SVG_DATA_URL);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
     expect(screen.getByText("flowchart TD C --> D")).toBeInTheDocument();
     unmount();
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:diagram");
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });
   it("shows a local error with source when rendering fails and handles clipboard denial", async () => {
     renderDiagram.mockRejectedValue(
@@ -176,33 +178,25 @@ describe("Mermaid lifecycle", () => {
     expect(screen.getByText("flowchart LR A --> B")).toBeInTheDocument();
   });
   it("rerenders after a theme change", async () => {
-    vi.mocked(URL.createObjectURL)
-      .mockReturnValueOnce("blob:diagram")
-      .mockReturnValueOnce("blob:dark");
+    const darkSvg = '<svg xmlns="http://www.w3.org/2000/svg" data-dark="1"/>';
+    const darkSvgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(darkSvg)}`;
+    renderDiagram
+      .mockResolvedValueOnce(LIGHT_SVG)
+      .mockResolvedValueOnce(darkSvg);
     const { rerender } = render(block("flowchart LR\nA --> B"));
     await screen.findByRole("img");
     theme.resolvedTheme = "dark";
     rerender(block("flowchart LR\nA --> B"));
     await waitFor(() => {
-      expect(screen.getByRole("img")).toHaveAttribute("src", "blob:dark");
+      expect(screen.getByRole("img")).toHaveAttribute("src", darkSvgDataUrl);
       expect(renderDiagram).toHaveBeenLastCalledWith(
         "flowchart LR\nA --> B",
         true,
         expect.any(AbortSignal),
       );
-      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:diagram");
     });
   });
-  it("never renders a revoked object URL across Activity hide/reveal and StrictMode", async () => {
-    let nextId = 0;
-    const revoked = new Set<string>();
-    vi.mocked(URL.createObjectURL).mockImplementation(
-      () => `blob:diagram-${++nextId}`,
-    );
-    vi.mocked(URL.revokeObjectURL).mockImplementation((url) => {
-      revoked.add(url);
-    });
-
+  it("keeps a valid SVG data URI across Activity hide/reveal and StrictMode", async () => {
     const { rerender, unmount } = render(
       <StrictMode>
         <Activity mode="visible">{block("flowchart LR\nA --> B")}</Activity>
@@ -210,12 +204,9 @@ describe("Mermaid lifecycle", () => {
     );
 
     const firstImg = await screen.findByRole("img");
-    const firstUrl = firstImg.getAttribute("src");
-    expect(firstUrl).toMatch(/^blob:diagram-/);
-    expect(revoked.has(firstUrl!)).toBe(false);
+    expect(firstImg).toHaveAttribute("src", LIGHT_SVG_DATA_URL);
 
-    // Pause any second renderMermaid call so a stale revoked URL cannot be
-    // masked by an instant async re-render after reveal.
+    // Pause any second renderMermaid call so reveal must rely on the retained data URI.
     renderDiagram.mockImplementation(() => new Promise(() => {}));
 
     rerender(
@@ -223,7 +214,6 @@ describe("Mermaid lifecycle", () => {
         <Activity mode="hidden">{block("flowchart LR\nA --> B")}</Activity>
       </StrictMode>,
     );
-    expect(revoked.has(firstUrl!)).toBe(true);
 
     rerender(
       <StrictMode>
@@ -232,20 +222,10 @@ describe("Mermaid lifecycle", () => {
     );
 
     const revealedImg = await screen.findByRole("img");
-    const revealedUrl = revealedImg.getAttribute("src");
-    expect(revealedUrl).toMatch(/^blob:diagram-/);
-    expect(revealedUrl).not.toBe(firstUrl);
-    expect(revoked.has(revealedUrl!)).toBe(false);
+    expect(revealedImg).toHaveAttribute("src", LIGHT_SVG_DATA_URL);
 
     unmount();
-    const created = vi
-      .mocked(URL.createObjectURL)
-      .mock.results.map((r) => r.value);
-    expect(
-      vi
-        .mocked(URL.revokeObjectURL)
-        .mock.calls.map(([u]) => u)
-        .sort(),
-    ).toEqual([...created].sort());
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });
 });

@@ -57,6 +57,13 @@ export async function asSignedInPersonInPage(requestHeaders: Headers) {
   return asPerson(accessToken);
 }
 
+/** A Core `/v1` client with no auth headers, for public share routes. */
+export function anonymousCoreClient() {
+  return {
+    client: coreClientFor(readCmoAuthConfig().coreBaseUrl),
+  };
+}
+
 /**
  * A Core `/v1` client for the signed-in person in CMO's Cuso actions; null
  * when there is no usable token.

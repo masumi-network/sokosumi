@@ -1,16 +1,21 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { SEO_GOOGLE_SOURCES, SeoGoogleAccounts } from "./seo-google-accounts";
 import type { SeoStatisticsProvider } from "./seo-statistics-model";
-import { SeoStatisticsSource } from "./seo-statistics-source";
+import {
+  SeoStatisticsSource,
+  seoSourceWithoutProperty,
+} from "./seo-statistics-source";
 import { useSeoStatistics } from "./use-seo-statistics";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -24,6 +29,8 @@ export function SeoStatisticsDialog({
   source,
   chooseSearchProperty = false,
   selectionContext,
+  backLabel,
+  onAnalyticsProperty,
   onClose = () => model.setDialog(null),
 }: {
   model: SeoWorkspaceModel;
@@ -31,11 +38,23 @@ export function SeoStatisticsDialog({
   onClose?: () => void;
   chooseSearchProperty?: boolean;
   selectionContext?: string;
+  /** Names the step below this one, where the dialog is a step of another form. */
+  backLabel?: string;
+  /** Hears the Google Analytics property the reader picks here, for a form that keeps its own choice. */
+  onAnalyticsProperty?: (propertyId: string) => void;
 }) {
   const t = useTranslations("App.Seo");
+  const analytics = useSeoStatistics(model, "ga4");
   const forms = {
     search_console: useSeoStatistics(model, "search_console", selectionContext),
-    ga4: useSeoStatistics(model, "ga4"),
+    ga4: {
+      ...analytics,
+      setPropertyId: (id: string) => {
+        // Radix reports "" when the value it holds leaves its list.
+        if (id) onAnalyticsProperty?.(id);
+        return analytics.setPropertyId(id);
+      },
+    },
   };
   return (
     <Dialog
@@ -49,7 +68,7 @@ export function SeoStatisticsDialog({
         // opened for one source focuses its section, so the next Tab reaches that source's control;
         // else the dialog itself. A control may still be loading here, so none is chosen.
         // The dialog takes the focus as a place to start from, not as a control: no ring round all of it.
-        className="outline-none"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain outline-none"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           const content = event.currentTarget as HTMLElement | null;
@@ -58,12 +77,16 @@ export function SeoStatisticsDialog({
           )?.focus();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle>{t("statistics.title")}</DialogTitle>
           <DialogDescription>{t("statistics.description")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <SeoGoogleAccounts />
+          <SeoGoogleAccounts
+            withoutData={SEO_GOOGLE_SOURCES.filter((provider) =>
+              seoSourceWithoutProperty(forms[provider]),
+            )}
+          />
           {SEO_GOOGLE_SOURCES.map((provider) => (
             <SeoStatisticsSource
               key={provider}
@@ -81,6 +104,18 @@ export function SeoStatisticsDialog({
             <p>{t("statistics.shared")}</p>
           ) : null}
         </div>
+        {backLabel ? (
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={model.pending}
+              onClick={onClose}
+            >
+              {backLabel}
+            </Button>
+          </DialogFooter>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

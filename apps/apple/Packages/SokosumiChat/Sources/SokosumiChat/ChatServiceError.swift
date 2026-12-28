@@ -1,6 +1,6 @@
 import CoreAPI
 
-/// Failures for the SOK-973 workspace + rooms flow.
+/// Failures for the workspace + rooms flow.
 public enum ChatServiceError: Error, Equatable, Sendable {
   /// No workspace to open: chat stays blocked and the caller must not have
   /// loaded rooms for this attempt.

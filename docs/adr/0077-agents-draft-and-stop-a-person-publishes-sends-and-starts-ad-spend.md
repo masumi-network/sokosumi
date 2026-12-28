@@ -54,6 +54,7 @@ Reads on these routes open to agents in SOKD-378. Image-studio writes that neith
 - **An agent's ad update makes one change.** A PATCH carries a status or a budget, never both, as for Soko Bots ([ADR 0073](0073-soko-bots-run-ads-through-the-projects-ad-account.md)). So "pause, then lower the budget" is two calls, and the budget check always sees the campaign's current status.
 - **A person-only route says so.** It answers 403 with its own message and error kind ("A person approves this in Sokosumi") and the item's Web link, instead of "Interactive session required to manage credentials", so the agent can tell its user where to go. Its manifest row is `"mcp": false` with the reason citing this ADR.
 - **The approve, reject and send routes stay session-only.** Whether a first-party app (CMO, the Apple app, [ADR 0046](0046-first-party-clients-skip-consent.md)) may approve is decided per route when that app ships an approval screen.
+  - **CMO Newsletter (`POST /v1/cmo/projects/{projectId}/newsletter/issues/{issueId}/send`):** CMO ships its own first-party Newsletter screen and calls Core with the person's Sign in with Sokosumi first-party OAuth token (`cmoClientCheck`). That route permits a workspace owner or admin (`mayApproveMarketingStrategy`) on a non-test-copy Project to approve and send or schedule an issue directly without creating a Sokosumi approval Task; Sokosumi's `/v1/projects/{id}/newsletter/issues/{issueId}/{approve,schedule,send-now}` routes remain browser-session-only and off MCP/CLI.
 
 ## Considered options
 

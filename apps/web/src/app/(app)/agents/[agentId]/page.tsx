@@ -3,10 +3,12 @@ import { connection } from "next/server";
 
 import { AgentDetail } from "@/components/agents/agent-detail/agent-detail";
 import { AgentDetailViewTracker } from "@/components/agents/agent-detail/agent-detail-view-tracker";
+import { NetworkNotFoundOffer } from "@/components/network/network-not-found-offer.client";
 import { mapCoreAgentReviews } from "@/lib/agents/core-dto-mappers";
 import { getCoreAgentById } from "@/lib/agents/core-loaders";
 import { getSession } from "@/lib/auth/auth.server";
 import { coreClient } from "@/lib/clients/core.client";
+import { getNotFoundOfferNetwork } from "@/lib/network/request-network.server";
 import { agentService } from "@/lib/services/agent.service";
 import { getAgentRatingStats } from "@/lib/types/core-dto";
 
@@ -26,7 +28,9 @@ export default async function AgentDetailPage({
     getSession(),
   ]);
   if (!agent) {
-    return notFound();
+    const offer = await getNotFoundOfferNetwork(session);
+    if (!offer) return notFound();
+    return <NetworkNotFoundOffer kind="agent" network={offer} heading="h1" />;
   }
 
   const userId = session?.user.id ?? null;

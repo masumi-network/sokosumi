@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { isRetiredSokoBotSystemSchedule } from "@sokosumi/soko-bot";
 import type { Context, Next } from "hono";
 import { getEnv } from "@/config/env";
 import {
@@ -90,8 +91,23 @@ export async function sokoBotRouteGate(
 
 export function mapBot(bot: Awaited<ReturnType<typeof getSokoBotState>>) {
   if (!bot) return null;
+  const {
+    meetingPrepInBrief,
+    meetingGuestResearch,
+    meetingResearchCredits,
+    ...rest
+  } = bot;
   return {
-    ...bot,
+    ...rest,
+    // The retired meeting-prep rhythm: its rows stay for history, disabled.
+    schedules: bot.schedules.filter(
+      (schedule) => !isRetiredSokoBotSystemSchedule(schedule.systemKey),
+    ),
+    meetingPrep: {
+      inBrief: meetingPrepInBrief,
+      guestResearch: meetingGuestResearch,
+      researchCredits: meetingResearchCredits,
+    },
     joinsTeamStandup: bot.leftTeamStandupAt === null,
     leftTeamStandupAt: undefined,
     memory: bot.memoryRevisions[0] ?? null,

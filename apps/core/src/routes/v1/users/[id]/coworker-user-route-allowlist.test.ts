@@ -134,12 +134,14 @@ const BARE_COWORKER: AuthenticationContext = {
   actor: "coworker",
   coworkerId: "cow_123",
   vendorId: TEST_VENDOR_ID,
+  trustTier: "FIRST_PARTY",
 };
 
 const CONTEXT_COWORKER: AuthenticationContext = {
   actor: "coworker",
   coworkerId: "cow_123",
   vendorId: TEST_VENDOR_ID,
+  trustTier: "FIRST_PARTY",
   context: { userId: "user_123", organizationId: null },
 };
 

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { z } from "zod";
+import type { ViewContext } from "../../shell/BrandedShell.tsx";
 import { Markdown } from "../../shell/Markdown.tsx";
 import {
   groupsOf,
@@ -7,7 +8,6 @@ import {
   InputSchema,
   SchemaForm,
 } from "../../shell/SchemaForm.tsx";
-import type { ViewContext } from "../../shell/Shell.tsx";
 import { t } from "../../shell/text.ts";
 
 /** `jobs_input_request`'s result: the agent's schema arrives as JSON text. */
@@ -37,7 +37,7 @@ type Step =
  * object, or a bare list of groups or of fields. A schema without fields
  * has nothing to answer here.
  */
-export function parseInputSchema(text: string): InputSchema | undefined {
+function parseInputSchema(text: string): InputSchema | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -92,20 +92,22 @@ export function InputRequest({
   const sending = useRef(false);
   const headingId = useId();
 
-  const warn = (what: string) => (error: unknown) =>
+  const warn = (what: string) => (error: unknown) => {
+    // Host logging is best effort, including when the host has disconnected.
     app
       .sendLog({ level: "warning", data: `${what} failed: ${String(error)}` })
       .catch(() => {});
+  };
 
   const paused = step.kind === "sending";
   useEffect(() => {
     onPause(paused);
     return () => onPause(false);
-  }, [paused]);
+  }, [paused, onPause]);
 
-  useEffect(() => {
+  // Loads the question once, for the Job and arguments the view mounted with.
+  const loadQuestion = useEffectEvent((isStopped: () => boolean) => {
     if (!canCall) return;
-    let stopped = false;
     app
       .callServerTool({
         name: "jobs_input_request",
@@ -117,7 +119,7 @@ export function InputRequest({
             ? undefined
             : Request.safeParse(result.structuredContent).data?.data;
           const schema = request && parseInputSchema(request.inputSchema);
-          if (stopped) return;
+          if (isStopped()) return;
           setStep(
             request && schema
               ? {
@@ -133,9 +135,13 @@ export function InputRequest({
         },
         (error: unknown) => {
           warn("jobs_input_request")(error);
-          if (!stopped) setStep({ kind: "elsewhere" });
+          if (!isStopped()) setStep({ kind: "elsewhere" });
         },
       );
+  });
+  useEffect(() => {
+    let stopped = false;
+    loadQuestion(() => stopped);
     return () => {
       stopped = true;
     };

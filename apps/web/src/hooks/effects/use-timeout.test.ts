@@ -1,4 +1,5 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
+import { Activity, createElement, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useTimeout } from "./use-timeout";
@@ -113,5 +114,37 @@ describe("useTimeout", () => {
       vi.advanceTimersByTime(100);
     });
     expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  it("recomputes the remaining delay on Activity reveal and can run immediately", () => {
+    const callback = vi.fn();
+    const deadline = Date.now() + 1_000;
+    function Probe() {
+      useTimeout(callback, delay);
+      return null;
+    }
+    function delay(): number | "immediate" {
+      const remaining = deadline - Date.now();
+      return remaining <= 0 ? "immediate" : remaining;
+    }
+    const tree = (mode: "visible" | "hidden") =>
+      createElement(
+        StrictMode,
+        {},
+        createElement(Activity, { mode, children: createElement(Probe) }),
+      );
+    const { rerender } = render(tree("visible"));
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    rerender(tree("hidden"));
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(callback).not.toHaveBeenCalled();
+
+    rerender(tree("visible"));
+    // Strict Mode replays effect setup when Activity reveals its children.
+    expect(callback).toHaveBeenCalledTimes(2);
   });
 });

@@ -57,7 +57,7 @@ export const socialPostStatusSchema = z
 
 /** Text may be empty when media is attached; the service enforces the combination. */
 // X weights can be shorter than the raw string; the service enforces each account's limit.
-const socialPostTextSchema = z
+export const socialPostTextSchema = z
   .string()
   .trim()
   .refine(
@@ -68,7 +68,7 @@ const socialPostTextSchema = z
   )
   .openapi({ example: "Shipping the new Calendar today." });
 
-const socialPostFirstCommentSchema = z
+export const socialPostFirstCommentSchema = z
   .string()
   .trim()
   .refine(

@@ -1,10 +1,11 @@
 "use client";
 
 import type { ProjectSeoRunDiff } from "@sokosumi/core-client";
+import { GitCompareArrows } from "lucide-react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
-import { cn } from "@/lib/utils";
 import {
   SeoRunDiff,
+  SeoRunDiffCounts,
   SeoRunDiffIssue,
   SeoRunDiffLabelledList,
   SeoRunLinkRows,
@@ -31,11 +32,22 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
   const title = useSeoRunDiffTitle(diff, "runDiff.cardTitle");
   const view = seoRunDiffView(diff);
   const fold = (label: string, pageLinks: boolean) => (
-    <details data-testid="seo-agent-run-diff">
-      <SeoFoldSummary className="text-muted-foreground text-sm">
-        <span lang="en">{label}</span>
+    <details
+      data-testid="seo-agent-run-diff"
+      className="bg-senary border-border rounded-lg border px-3.5 py-2.5"
+    >
+      <SeoFoldSummary className="text-foreground flex w-full items-center justify-between gap-2 text-xs font-medium">
+        <span className="flex min-w-0 items-center gap-2">
+          <GitCompareArrows
+            aria-hidden
+            className="text-muted-foreground size-3.5 shrink-0"
+          />
+          <span lang="en" className="wrap-anywhere">
+            {label}
+          </span>
+        </span>
       </SeoFoldSummary>
-      <div className="pt-2">
+      <div className="border-border mt-2.5 border-t pt-2.5">
         {/* The open card shows the link counts itself: its fold leaves them out. */}
         <SeoRunDiff diff={diff} pageLinks={pageLinks} />
       </div>
@@ -45,8 +57,15 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
   const previous = diff.previousPlan ? (
     <SeoRunDiffPreviousPlan plan={diff.previousPlan} />
   ) : null;
-  // Not comparable, or a check with no issue total, such as a ranking check: three counts would claim a scope it lacks.
-  if (view.kind === "notComparable" || !view.issues)
+  // Not comparable: the check line says why, and a fold would only repeat it. The earlier plan's first move stays.
+  if (view.kind === "notComparable")
+    return previous ? (
+      <div lang="en" className={CARD_CLASS}>
+        {previous}
+      </div>
+    ) : null;
+  // A check with no issue total, such as a ranking check: three counts would claim a scope it lacks.
+  if (!view.issues)
     return previous ? (
       <div lang="en" className={CARD_CLASS}>
         {previous}
@@ -71,26 +90,7 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
               })}
         </p>
       </div>
-      <dl className="grid grid-cols-3 gap-2">
-        {view.lists.map((list) => (
-          <div key={list.id} className="bg-muted rounded-md px-3 py-2">
-            <dt className="text-muted-foreground text-xs">
-              {t(`runDiff.count.${list.id}`)}
-            </dt>
-            <dd
-              className={cn(
-                "text-lg font-semibold tabular-nums",
-                list.total > 0 &&
-                  list.id === "new" &&
-                  "text-status-destructive",
-                list.total > 0 && list.id === "fixed" && "text-status-success",
-              )}
-            >
-              {list.total}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <SeoRunDiffCounts lists={view.lists} />
       {view.rulebookChange || view.notCheckedAgain || view.notCheckedBefore ? (
         <div className="text-muted-foreground space-y-1 text-xs">
           {/* The counts cover only the rules both checks ran: say so beside them, not only in the fold. */}

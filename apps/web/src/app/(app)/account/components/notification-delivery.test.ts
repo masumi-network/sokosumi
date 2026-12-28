@@ -585,7 +585,7 @@ describe("NOTIFICATION_GROUPS", () => {
    * Every other row says where its email really comes from, or it is a
    * coming-soon cell again: a promise the row behind it does not keep.
    */
-  it("marks every row it does not mail as arriving from elsewhere", () => {
+  it("marks every row it does not mail as arriving from elsewhere or never", () => {
     const mailed = new Set<string>(NOTIFICATION_EMAIL_CATEGORIES);
 
     expect(
@@ -594,6 +594,6 @@ describe("NOTIFICATION_GROUPS", () => {
           .filter((kind) => !mailed.has(kind.category))
           .map((kind) => `${kind.category} ${kind.email}`),
       ),
-    ).toEqual(["BILLING_UPDATE EXTERNAL"]);
+    ).toEqual(["BILLING_UPDATE EXTERNAL", "MAILBOX_NEW_MAIL NONE"]);
   });
 });

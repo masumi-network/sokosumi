@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/components/sidebar/components/global-rail.client", () => ({
   GlobalRail: () => null,
+  SidebarSheetClose: () => <span data-testid="sheet-close" />,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -34,7 +35,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => false,
 }));
 
@@ -120,6 +121,12 @@ describe("AppSidebarFallback", () => {
     expect(
       row?.querySelector('[data-testid="workspace-switcher-chrome-skeleton"]'),
     ).toBeTruthy();
+  });
+
+  it("keeps the drawer's close control while loading", () => {
+    const { container } = renderFallback();
+    const row = container.querySelector('[data-slot="sidebar-workspace-row"]');
+    expect(row).toContainElement(screen.getByTestId("sheet-close"));
   });
 
   it("leaves the session-backed surfaces as placeholders", () => {
@@ -237,7 +244,7 @@ describe("AppSidebarFallback", () => {
 
     expect(
       container.querySelector(
-        '[data-slot="sidebar-content"] [data-slot="sidebar-separator"]',
+        '[data-slot="sidebar-content"] > div > [data-slot="sidebar-separator"]',
       ),
     ).toBeNull();
     expect(scoped?.parentElement?.nextElementSibling).toBe(

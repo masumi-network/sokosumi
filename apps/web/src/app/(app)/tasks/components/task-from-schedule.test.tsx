@@ -7,6 +7,10 @@ const { getScheduleMock } = vi.hoisted(() => ({
   getScheduleMock: vi.fn(),
 }));
 
+vi.mock("next/server", () => ({
+  connection: async () => undefined,
+}));
+
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string, values?: { datetime: string }) =>
     values ? `${key}: ${values.datetime}` : key,

@@ -143,4 +143,24 @@ describe("uncertain crawl of the next pages", () => {
     expect(mutate).toHaveBeenCalledTimes(2);
     expect(mutate.mock.calls[1][0]).toEqual(mutate.mock.calls[0][0]);
   });
+
+  it("keeps the confirmation dialog open with loading state while continue_crawl is in flight", async () => {
+    let finish!: (value: { ok: true; value: null }) => void;
+    mutate.mockImplementationOnce(
+      () =>
+        new Promise<{ ok: true; value: null }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: next.button }));
+    await user.click(screen.getByRole("button", { name: next.confirm }));
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    expect(screen.getByRole("button", { name: next.cancel })).toBeDisabled();
+    await act(async () => {
+      finish({ ok: true, value: null });
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
 });

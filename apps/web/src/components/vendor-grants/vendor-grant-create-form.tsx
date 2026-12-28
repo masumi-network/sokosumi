@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,7 @@ export function VendorGrantCreateForm({
   // Nothing is preselected: granting access to a vendor needs an explicit pick.
   const [vendorId, setVendorId] = useState("");
   const [loading, setLoading] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   const resolvedVendorId = disabledSet.has(vendorId) ? "" : vendorId;
 
@@ -54,10 +55,11 @@ export function VendorGrantCreateForm({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!resolvedVendorId) {
+    if (loading || isSubmittingRef.current || !resolvedVendorId) {
       return;
     }
 
+    isSubmittingRef.current = true;
     setLoading(true);
     try {
       const result = await onCreate({ vendorId: resolvedVendorId });
@@ -67,11 +69,13 @@ export function VendorGrantCreateForm({
         return;
       }
 
+      setVendorId("");
       toast.success(t("success"));
       router.refresh();
     } catch {
       toast.error(t("error"));
     } finally {
+      isSubmittingRef.current = false;
       setLoading(false);
     }
   }
@@ -86,7 +90,11 @@ export function VendorGrantCreateForm({
           <span className="text-muted-foreground font-medium">
             {t("vendorLabel")}
           </span>
-          <Select value={resolvedVendorId} onValueChange={setVendorId}>
+          <Select
+            value={resolvedVendorId}
+            onValueChange={setVendorId}
+            disabled={loading}
+          >
             <SelectTrigger className="w-full min-w-0 px-3 [&_svg]:ml-1">
               <SelectValue placeholder={t("vendorPlaceholder")} />
             </SelectTrigger>

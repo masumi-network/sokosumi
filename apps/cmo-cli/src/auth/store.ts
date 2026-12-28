@@ -2,7 +2,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const DEFAULT_CMO_MCP_URL = "https://api.sokosumi.com/mcp/cmo";
+const DEFAULT_CMO_MCP_URL = "https://api.sokosumi.com/mcp/cmo";
 
 export interface CmoAuthRecord {
   accessToken: string;
@@ -26,9 +26,7 @@ export interface CmoConfigStoreOptions {
   env?: NodeJS.ProcessEnv;
 }
 
-export function defaultCmoConfigPath(
-  env: NodeJS.ProcessEnv = process.env,
-): string {
+function defaultCmoConfigPath(env: NodeJS.ProcessEnv = process.env): string {
   const override = env.CMO_CONFIG_PATH?.trim();
   if (override) return override;
   const home = env.HOME?.trim() || homedir();

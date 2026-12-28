@@ -167,6 +167,10 @@ test("ordinary developer gets organizer instructions when Core denies Coworker c
 test("API key failure keeps the created Coworker ID for recovery", async () => {
   const client: CoreHttpClient = {
     get: async <T>(path: string) => {
+      if (path === "/v1/users/me")
+        return {
+          data: { id: "admin-1", email: "admin@example.com", role: "admin" },
+        } as T;
       if (path.endsWith("/organizations"))
         return { data: [{ id: "org-1", role: "owner" }] } as T;
       if (path.endsWith("/vendors/me"))
@@ -219,74 +223,6 @@ test("API key failure keeps the created Coworker ID for recovery", async () => {
       return true;
     },
   );
-});
-
-test("coworkers register rejects Mainnet before any Core request", async () => {
-  let requestCount = 0;
-  const client: CoreHttpClient = {
-    get: async <T>() => {
-      requestCount += 1;
-      return { data: [] } as T;
-    },
-    post: async <T>() => {
-      requestCount += 1;
-      return { data: {} } as T;
-    },
-    put: async () => {
-      throw new Error("Unexpected PUT");
-    },
-    delete: async () => {
-      throw new Error("Unexpected DELETE");
-    },
-    patch: async <T>() => ({ data: {} }) as T,
-  };
-
-  await assert.rejects(
-    () =>
-      runCoworkersCommand({
-        client,
-        stdout: { write() {} },
-        subcommand: "register",
-        target: "mainnet",
-        options: { name: "Ops Agent", "vendor-id": "vendor-1" },
-      }),
-    /Preprod only/,
-  );
-  assert.equal(requestCount, 0);
-});
-
-test("coworkers connect rejects Mainnet before any Core request", async () => {
-  let requestCount = 0;
-  const client: CoreHttpClient = {
-    get: async <T>() => {
-      requestCount += 1;
-      return { data: [] } as T;
-    },
-    post: async <T>() => {
-      requestCount += 1;
-      return { data: {} } as T;
-    },
-    put: async () => {
-      throw new Error("Unexpected PUT");
-    },
-    delete: async () => {
-      throw new Error("Unexpected DELETE");
-    },
-    patch: async <T>() => ({ data: {} }) as T,
-  };
-
-  await assert.rejects(
-    runCoworkersCommand({
-      client,
-      stdout: { write() {} },
-      subcommand: "connect",
-      positionalId: "cw-1",
-      target: "mainnet",
-      options: { "vendor-id": "vendor-1", "workspace-id": "org-1" },
-    }),
-    /Preprod only/,
-  );
-  assert.equal(requestCount, 0);
 });
 
 test("coworkers register requires a selected member Workspace", async () => {
@@ -399,7 +335,7 @@ test("coworkers connect grants access to an existing Coworker", async () => {
   const client: CoreHttpClient = {
     get: async <T>(path: string) => {
       reads.push(path);
-      if (path === "/v1/coworkers/cw-1") {
+      if (path === "/v1/coworkers/cw-1?scope=owned") {
         return { data: { id: "cw-1", vendor: { id: "vendor-1" } } } as T;
       }
       if (path.includes("/organizations")) {
@@ -454,7 +390,7 @@ test("coworkers connect grants access to an existing Coworker", async () => {
   assert.deepEqual(reads, [
     "/v1/users/me/organizations",
     "/v1/vendors/me",
-    "/v1/coworkers/cw-1",
+    "/v1/coworkers/cw-1?scope=owned",
   ]);
   output.length = 0;
   calls.length = 0;
@@ -479,7 +415,7 @@ test("coworkers connect grants access to an existing Coworker", async () => {
   assert.deepEqual(reads, [
     "/v1/users/me/organizations",
     "/v1/vendors/me",
-    "/v1/coworkers/cw-1",
+    "/v1/coworkers/cw-1?scope=owned",
   ]);
 });
 
@@ -592,7 +528,7 @@ for (const [label, vendor, message] of [
               { id: "vendor-2", role: "admin" },
             ],
           } as T;
-        assert.equal(path, "/v1/coworkers/cw-1");
+        assert.equal(path, "/v1/coworkers/cw-1?scope=owned");
         return { data: { id: "cw-1", vendor } } as T;
       },
       post: async <T>() => {
@@ -1019,10 +955,14 @@ test("coworkers api-key text output masks the token", async () => {
   assert.match(text, /soko_sec\.\.alue/);
 });
 
-test("coworkers register --create-api-key mints and returns the key", async () => {
+test("coworkers register --create-api-key mints and returns the key for a platform admin", async () => {
   const calls: { path: string; body: unknown }[] = [];
   const client: CoreHttpClient = {
     get: async <T>(path: string) => {
+      if (path === "/v1/users/me")
+        return {
+          data: { id: "admin-1", email: "admin@example.com", role: "admin" },
+        } as T;
       if (path.includes("/vendors/me")) {
         return { data: [{ id: "vendor-1", name: "Acme", role: "admin" }] } as T;
       }
@@ -1086,4 +1026,144 @@ test("coworkers register --create-api-key mints and returns the key", async () =
   const parsed = JSON.parse(output.join(""));
   assert.equal(parsed.coworker.id, "cw-1");
   assert.equal(parsed.apiKey.token, "soko_secret_value");
+});
+
+function recordingClient(
+  reply: Record<string, unknown> = {},
+  identity = { id: "user-me", email: "me@example.com", role: "user" },
+) {
+  const writes: { method: string; path: string; body: unknown }[] = [];
+  const client: CoreHttpClient = {
+    get: async <T>(path: string) => {
+      writes.push({ method: "GET", path, body: undefined });
+      return { data: identity } as T;
+    },
+    post: async <T>(path: string, body: unknown) => {
+      writes.push({ method: "POST", path, body });
+      return { data: { id: "key-1", token: "coworker_x", ...reply } } as T;
+    },
+    put: async () => {
+      throw new Error("Unexpected PUT");
+    },
+    delete: async () => {
+      throw new Error("Unexpected DELETE");
+    },
+    patch: async <T>(path: string, body: unknown) => {
+      writes.push({ method: "PATCH", path, body });
+      return { data: { id: "cw-1", ...reply } } as T;
+    },
+  };
+  return { client, writes };
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+function daysAhead(iso: unknown): number {
+  return Math.round((Date.parse(String(iso)) - Date.now()) / DAY);
+}
+
+test("coworkers api-key --chat-room-id makes a 30-day chat runtime key unless --key-days says longer", async () => {
+  for (const [days, expected] of [
+    [undefined, 30],
+    ["90", 90],
+    ["365", 365],
+  ] as const) {
+    const { client, writes } = recordingClient();
+    await runCoworkersCommand({
+      client,
+      stdout: { write() {} },
+      json: true,
+      subcommand: "api-key",
+      positionalId: "cw-1",
+      options: {
+        "chat-room-id": "room-1",
+        ...(days && { "key-days": days }),
+      },
+    });
+    assert.equal(writes[0]?.path, "/v1/coworkers/cw-1/api-keys");
+    const body = writes[0]?.body as Record<string, unknown>;
+    assert.equal(body.chatRoomId, "room-1");
+    assert.equal(daysAhead(body.expiresAt), expected);
+  }
+});
+
+test("coworkers api-key refuses a chat key past 365 days and two expiry flags, before Core", async () => {
+  for (const [options, message] of [
+    [{ "chat-room-id": "room-1", "key-days": "366" }, /at most 365 days/],
+    [
+      {
+        "key-days": "10",
+        "api-key-expires-at": "2027-01-01T00:00:00.000Z",
+      },
+      /not both/,
+    ],
+    [{ "chat-room-id": "" }, /--chat-room-id needs/],
+  ] as const) {
+    const { client, writes } = recordingClient();
+    await assert.rejects(
+      runCoworkersCommand({
+        client,
+        stdout: { write() {} },
+        subcommand: "api-key",
+        positionalId: "cw-1",
+        options,
+      }),
+      message,
+    );
+    assert.deepEqual(writes, []);
+  }
+});
+
+test("coworkers api-key keeps Task keys without expiry unless asked", async () => {
+  const { client, writes } = recordingClient();
+  await runCoworkersCommand({
+    client,
+    stdout: { write() {} },
+    json: true,
+    subcommand: "api-key",
+    positionalId: "cw-1",
+    options: {},
+  });
+  const body = writes[0]?.body as Record<string, unknown>;
+  assert.equal(body.expiresAt, undefined);
+  assert.equal("chatRoomId" in body, false);
+});
+
+test("coworkers update --chat-runtime-owner resolves me, passes an ID and clears with none", async () => {
+  for (const [value, expected, reads] of [
+    ["me", "user-me", 1],
+    ["user-2", "user-2", 0],
+    ["none", null, 0],
+  ] as const) {
+    const { client, writes } = recordingClient();
+    await runCoworkersCommand({
+      client,
+      stdout: { write() {} },
+      json: true,
+      subcommand: "update",
+      positionalId: "cw-1",
+      options: { "chat-runtime-owner": value },
+    });
+    assert.equal(writes.filter((w) => w.method === "GET").length, reads);
+    const patch = writes.find((w) => w.method === "PATCH");
+    assert.equal(patch?.path, "/v1/coworkers/cw-1");
+    assert.deepEqual(patch?.body, { chatRuntimeOwnerUserId: expected });
+  }
+});
+
+test("coworkers provision refuses --chat-runtime-owner none", async () => {
+  const { client, writes } = recordingClient();
+  await assert.rejects(
+    runCoworkersCommand({
+      client,
+      stdout: { write() {} },
+      subcommand: "provision",
+      options: {
+        "vendor-id": "vendor-1",
+        name: "Agent",
+        "chat-runtime-owner": "none",
+      },
+    }),
+    /only applies to an update/,
+  );
+  assert.deepEqual(writes, []);
 });

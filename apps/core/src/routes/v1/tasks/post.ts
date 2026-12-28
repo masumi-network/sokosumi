@@ -2,9 +2,13 @@ import { createRoute, z } from "@hono/zod-openapi";
 import * as Sentry from "@sentry/node";
 import { TaskStatus, TaskVisibility } from "@sokosumi/database";
 import { calendarDateSchema } from "@sokosumi/utils";
-
 import { LIMITS } from "@/config/constants";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
+import {
+  boundTaskCapForActor,
+  isWorkspaceAdminForWorkspace,
+  optionalCreditsToCents,
+} from "@/helpers/coworker-grants";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { badRequest, errorResponseSchema, forbidden } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
@@ -72,6 +76,7 @@ import {
   taskSchema,
   taskWorkspaceTagIdsSchema,
 } from "@/schemas/task.schema";
+import { taskAgentHeaders } from "@/schemas/task-agent-name";
 import {
   createTaskForActor,
   type TaskDomainActor,
@@ -139,6 +144,16 @@ export const createTaskRequestSchema = z
         "The day the Task should be done by (YYYY-MM-DD). Omitted or null leaves it without one.",
       example: "2026-11-20",
     }),
+    maxCredits: z.number().finite().min(0).nullable().optional().openapi({
+      description:
+        "Optional per-Task credit cap. Null or omitted leaves the Task without a per-Task cap.",
+      example: 10,
+    }),
+    autoApproveSpendWithinCap: z.boolean().optional().openapi({
+      description:
+        "Opt-in: allow assigned third-party Coworker charges within active caps on this Task without per-charge approval.",
+      example: false,
+    }),
     channel: taskEventChannelField.optional(),
     origin: taskEventDeprecatedOriginField.optional(),
     context: createTaskContextSchema.optional().openapi({
@@ -180,6 +195,7 @@ const route = withCoworkerContextHeaderParameters(
       "Create a task. By default Core prepends available DESIGN.md, project briefing, and project memory links. Use context flags only to opt out or select a workspace/custom brand.",
     tags: ["Tasks"],
     request: {
+      headers: taskAgentHeaders,
       body: {
         content: {
           "application/json": {
@@ -326,9 +342,43 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           });
 
     const task = await prisma.$transaction(async (tx) => {
+      const domainActor = resolveTaskDomainActor(
+        authContext,
+        userContext.userId,
+      );
+      const requestedMaxCents = optionalCreditsToCents(body.maxCredits) ?? null;
+      const requestedAutoApprove = body.autoApproveSpendWithinCap ?? false;
+      if (requestedAutoApprove && !body.assigneeId) {
+        throw badRequest(
+          "autoApproveSpendWithinCap requires an assigned Coworker",
+        );
+      }
+      const boundedMaxCents =
+        domainActor.kind === "user" &&
+        body.assigneeId &&
+        (requestedMaxCents !== null || requestedAutoApprove)
+          ? await boundTaskCapForActor(
+              {
+                coworkerId: body.assigneeId,
+                billingWorkspaceId: workspaceContext.workspaceId,
+                isWorkspaceAdmin: await isWorkspaceAdminForWorkspace(
+                  {
+                    workspaceId: workspaceContext.workspaceId,
+                    userId: userContext.userId,
+                  },
+                  tx,
+                ),
+                maxCents: requestedMaxCents,
+                autoApproveSpendWithinCap: requestedAutoApprove,
+              },
+              tx,
+            )
+          : requestedMaxCents;
+
       const createdTask = await createTaskForActor(
         {
-          actor: resolveTaskDomainActor(authContext, userContext.userId),
+          agentName: c.req.valid("header")["x-sokosumi-agent-name"],
+          actor: domainActor,
           ownerId: userContext.userId,
           organizationId: userContext.organizationId,
           workspaceId: workspaceContext.workspaceId,
@@ -358,6 +408,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           status: runAt ? TaskStatus.QUEUED : body.status,
           runAt,
           dueOn: body.dueOn ? new Date(`${body.dueOn}T00:00:00.000Z`) : null,
+          maxCents: boundedMaxCents,
+          autoApproveSpendWithinCap: requestedAutoApprove,
+          network: (() => {
+            try {
+              return c.var.networkScope?.network;
+            } catch {
+              return "preprod" as const;
+            }
+          })(),
           channel: body.channel,
           visibility: body.visibility,
           priority: body.priority,

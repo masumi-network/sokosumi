@@ -10,12 +10,22 @@ import {
  * Kept free of `@/lib/auth` so the provider config can import it.
  */
 
-export const CMO_MCP_HOST = "mcp.cmo.xyz";
+const CMO_MCP_HOST = "mcp.cmo.xyz";
 export const CMO_MCP_PUBLIC_ORIGIN = `https://${CMO_MCP_HOST}`;
 export const CMO_MCP_RESOURCE_NAME = "CMO.xyz (Cuso) MCP";
 
 /** 15 minutes. A JWT cannot be revoked, so it is short-lived (ADR 0076). */
 const CMO_MCP_ACCESS_TOKEN_TTL_SECONDS = 900;
+
+/**
+ * Ensures zero non-CMO branding or internal URLs leak through error text.
+ */
+export function sanitizeCmoErrorMessage(message: string): string {
+  return message
+    .replace(/https?:\/\/[^\s]*sokosumi\.com[^\s]*/gi, "CMO.xyz")
+    .replace(/sokosumi/gi, "CMO.xyz")
+    .replace(/soko\s*bot/gi, "Cuso");
+}
 
 /**
  * True when an incoming request targets the dedicated `mcp.cmo.xyz` host

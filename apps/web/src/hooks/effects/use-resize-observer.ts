@@ -2,11 +2,15 @@
 
 import { useEffect, useEffectEvent, useLayoutEffect } from "react";
 
-export type ResizeObserverTarget =
+type ResizeObserverElementTarget =
   | Element
   | readonly (Element | null | undefined)[]
   | null
   | undefined;
+
+export type ResizeObserverTarget =
+  | ResizeObserverElementTarget
+  | (() => ResizeObserverElementTarget);
 
 export interface UseResizeObserverOptions {
   /** Calls `onResize([])` synchronously when observation starts or `resetKey` changes. */
@@ -20,15 +24,16 @@ export interface UseResizeObserverOptions {
 }
 
 function resolveTargets(target: ResizeObserverTarget): Element[] {
-  if (!target) return [];
-  if (Array.isArray(target)) {
+  const value = typeof target === "function" ? target() : target;
+  if (!value) return [];
+  if (Array.isArray(value)) {
     const resolved: Element[] = [];
-    for (const element of target) {
+    for (const element of value) {
       if (element) resolved.push(element);
     }
     return resolved;
   }
-  return [target as Element];
+  return [value as Element];
 }
 
 function attachResizeObserver(
@@ -82,9 +87,10 @@ function attachResizeObserver(
 }
 
 /**
- * Observes one or more live elements with `ResizeObserver` and disconnects on
- * unmount or target change. Array targets should keep a stable reference
- * (state or `useMemo`) to avoid re-subscribing on unrelated renders.
+ * Observes one or more live elements (or a stable getter resolved at effect
+ * time) with `ResizeObserver` and disconnects on unmount or target change.
+ * Array targets and getters should keep a stable reference (module-level,
+ * state, or `useMemo`) to avoid re-subscribing on unrelated renders.
  */
 export function useResizeObserver(
   target: ResizeObserverTarget,

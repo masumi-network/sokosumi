@@ -1129,3 +1129,169 @@ describe("previous plan outcome", () => {
     }
   });
 });
+
+describe("recommendation changes", () => {
+  type Failed = ReturnType<typeof failed>;
+  /** An action that cites these failed rules. Its id and title change with every check, as real ones do. */
+  const act = (cites: Failed[], pageUrl = PAGE) => ({
+    id: `a${Math.random()}`,
+    pageUrl,
+    title: `Fix ${Math.random()}`,
+    why: "Why.",
+    findingIds: cites.map((row) => row.finding.id),
+    effort: "low" as const,
+    expectedEffect: "Better.",
+    edit: null,
+  });
+  const actionsOf = (later: PublicSeoPayload, earlier: PublicSeoPayload) =>
+    diffOf([source(8, later), source(1, earlier)])?.actions;
+
+  it("counts an earlier action as solved where the later check found every issue it cites fixed", () => {
+    const x = failed({ rowId: "X" });
+    expect(
+      actionsOf(
+        result([check("pass", { rowId: "X" })]),
+        result([x], { actions: [act([x])] }),
+      ),
+    ).toEqual({ newCount: 0, solvedCount: 1 });
+  });
+
+  it("does not count an action as solved while one issue it cites is still open", () => {
+    const x = failed({ rowId: "X" }),
+      y = failed({ rowId: "Y" });
+    expect(
+      actionsOf(
+        result([check("pass", { rowId: "X" }), failed({ rowId: "Y" })]),
+        result([x, y], { actions: [act([x, y])] }),
+      ),
+    ).toEqual({ newCount: 0, solvedCount: 0 });
+  });
+
+  it("counts a later action as new where every issue it cites is new", () => {
+    const y = failed({ rowId: "Y" });
+    expect(
+      actionsOf(
+        result([y], { actions: [act([y])] }),
+        result([check("pass", { rowId: "Y" })]),
+      ),
+    ).toEqual({ newCount: 1, solvedCount: 0 });
+  });
+
+  it("matches actions by the issues they cite, not by id or title, also when regrouped", () => {
+    const [x1, y1, x2, y2] = ["X", "Y", "X", "Y"].map((rowId) =>
+      failed({ rowId }),
+    );
+    expect(
+      actionsOf(
+        result([x2, y2], { actions: [act([x2]), act([y2])] }),
+        result([x1, y1], { actions: [act([x1, y1])] }),
+      ),
+    ).toEqual({ newCount: 0, solvedCount: 0 });
+  });
+
+  it("does not count a later action as new while one issue it cites was already open", () => {
+    const x1 = failed({ rowId: "X" }),
+      x2 = failed({ rowId: "X" }),
+      w = failed({ rowId: "W" });
+    expect(
+      actionsOf(
+        result([x2, w], { actions: [act([x2, w])] }),
+        result([x1, check("pass", { rowId: "W" })], { actions: [act([x1])] }),
+      ),
+    ).toEqual({ newCount: 0, solvedCount: 0 });
+  });
+
+  it("does not count an action as solved when the later check did not read its rule again", () => {
+    const x = failed({ rowId: "X" });
+    const diff = diffOf([
+      source(
+        8,
+        result([
+          check("blocked", { rowId: "X" }),
+          check("pass", { rowId: "Z" }),
+        ]),
+      ),
+      source(1, result([x], { actions: [act([x])] })),
+    ]);
+    expect(diff).toMatchObject({
+      notCheckedAgain: 1,
+      actions: { newCount: 0, solvedCount: 0 },
+    });
+  });
+
+  it("counts no action that cites no issue, and none outside the selected pages", () => {
+    const x = failed({ rowId: "X" }),
+      note = failed({ rowId: "N" }, "note"),
+      other = failed({ rowId: "Q", pageUrl: OTHER });
+    expect(
+      actionsOf(
+        result([check("pass", { rowId: "X" }), other], {
+          actions: [act([other], OTHER)],
+        }),
+        result([x, note], { actions: [act([note]), act([])] }),
+      ),
+    ).toEqual({ newCount: 0, solvedCount: 0 });
+  });
+
+  it("does not count an action as solved across a rulebook change that dropped one rule it cites", () => {
+    const x = failed({ rowId: "X" }),
+      w = failed({ rowId: "W" });
+    expect(
+      actionsOf(
+        result([check("pass", { rowId: "X" })], { rulebookVersion: "r2" }),
+        result([x, w], { actions: [act([x, w])] }),
+      ),
+    ).toEqual({ newCount: 0, solvedCount: 0 });
+  });
+
+  it("counts no action as new for an issue that was already open when the earlier check stored no action", () => {
+    const [x1, y1, x2, y2] = ["X", "Y", "X", "Y"].map((rowId) =>
+      failed({ rowId }),
+    );
+    expect(
+      actionsOf(
+        result([x2, y2], { actions: [act([x2]), act([y2])] }),
+        result([x1, y1]),
+      ),
+    ).toEqual({ newCount: 0, solvedCount: 0 });
+  });
+
+  it("counts no action as new for an issue the earlier check did not read", () => {
+    const w = failed({ rowId: "W" });
+    expect(
+      actionsOf(
+        result([w], { actions: [act([w])] }),
+        result([check("pass", { rowId: "Z" })]),
+      ),
+    ).toEqual({ newCount: 0, solvedCount: 0 });
+  });
+
+  it("gives no action counts where the checks cannot be compared", () => {
+    const y = failed({ rowId: "Y" });
+    const market = actionsOf(
+      result([y], {
+        countryCode: "DE",
+        languageCode: "de",
+        actions: [act([y])],
+      }),
+      result([check("pass", { rowId: "Y" })]),
+    );
+    expect(market).toBeUndefined();
+    const pages = diffOf(
+      [
+        source(8, result([y], { actions: [act([y])] })),
+        source(
+          1,
+          result([
+            check("pass", { rowId: "Y" }),
+            check("pass", { rowId: "Z", pageUrl: OTHER }),
+          ]),
+          { pageIds: ["page-1", "page-2"] },
+        ),
+      ],
+      ["page-1", "page-2"],
+    );
+    expect(pages).toMatchObject({ comparable: false, reason: "pages" });
+    expect(pages?.actions).toBeUndefined();
+  });
+});

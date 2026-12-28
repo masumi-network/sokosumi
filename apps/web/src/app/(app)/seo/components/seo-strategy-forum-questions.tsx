@@ -3,7 +3,8 @@ import { isValidHttpUrl } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
-import { SeoPageLink, SeoShowMore, seoFoldCount } from "./seo-shared";
+import { seoFoldCount } from "./seo-list-model";
+import { SeoPageLink, SeoShowMore } from "./seo-shared";
 
 const INITIAL_QUESTION_GROUPS = 3;
 

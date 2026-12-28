@@ -82,6 +82,57 @@ beforeEach(() => {
 });
 
 describe("getCmoCatalog", () => {
+  it("offers only unambiguous full-price monthly ad budgets, separate from ordinary packs", async () => {
+    const bundle = (
+      id: string,
+      amount = 20000,
+      unit = 1,
+      credits = 10000,
+      rate = 1,
+    ) =>
+      product(id, amount, {
+        interval: "month",
+        metadata: {
+          kind: "ad-plan",
+          refillUnitCents: String(rate),
+          tier: "small",
+          credits,
+          basePriceCents: String(amount),
+        },
+        prices: [
+          {
+            amount_type: "unit_based",
+            tax_behavior: "exclusive",
+            price_currency: "usd",
+            minimum_units: 1,
+            tiers: {
+              type: "graduated",
+              tiers: [
+                { bound: 1, unit_amount: amount },
+                { bound: 1 + 250000 / rate, unit_amount: unit },
+              ],
+            },
+            is_archived: false,
+          },
+        ],
+      });
+    m.listPolarProducts.mockResolvedValue([
+      ...PRODUCTS,
+      bundle("exact"),
+      bundle("dollar", 20000, 100, 10000, 100),
+      bundle("wrong", 20100),
+      bundle("wrong-rate", 20000, 99),
+      bundle("moreCredits", 20000, 1, 12000),
+      product("extra", 100, { metadata: { kind: "ad-credits" } }),
+    ]);
+    const catalog = await getCatalog();
+    expect(catalog.plans).toHaveLength(6);
+    expect(catalog.topUps).toHaveLength(3);
+    expect(catalog.adPlans).toEqual([
+      expect.objectContaining({ productId: "dollar", refillUnitCents: 100 }),
+      expect.objectContaining({ productId: "exact", priceAmount: 20000 }),
+    ]);
+  });
   it("lists six plans and three packs from product metadata", async () => {
     const catalog = await getCatalog();
 

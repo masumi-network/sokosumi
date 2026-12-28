@@ -21,12 +21,19 @@ export function SelectionToolbar(props: {
     [Heading2, "heading", props.onHeading],
     [Quote, "quote", props.onQuote],
   ] as const;
+  const estimatedWidth = 264;
+  const maxLeft =
+    typeof window === "undefined"
+      ? props.x
+      : Math.max(8, window.innerWidth - estimatedWidth - 8);
+  const left = Math.max(8, Math.min(props.x, maxLeft));
+
   return (
     <div
       role="toolbar"
       aria-label={props.labels.toolbar}
-      className="fixed z-50 flex gap-0.5 rounded-lg border bg-popover p-1 shadow-lg"
-      style={{ left: props.x, top: Math.max(8, props.y - 44) }}
+      className="fixed z-50 flex max-w-[calc(100vw-16px)] gap-0.5 rounded-lg border bg-popover p-1 shadow-lg"
+      style={{ left, top: Math.max(8, props.y - 48) }}
       onMouseDown={(e) => e.preventDefault()}
     >
       {buttons.map(([Icon, key, run]) => (
@@ -35,7 +42,7 @@ export function SelectionToolbar(props: {
           type="button"
           aria-label={props.labels[`tool_${key}`]}
           title={props.labels[`tool_${key}`]}
-          className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="grid size-10 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground md:size-8"
           onClick={run}
         >
           <Icon className="size-4" />

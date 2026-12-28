@@ -4,7 +4,7 @@ import {
   type ListToolsResult,
   type OAuthClientProvider,
 } from "@ai-sdk/mcp";
-import { ssrfSafeFetch } from "@sokosumi/net";
+import { isSsrfRequestUnsent, ssrfSafeFetch } from "@sokosumi/net";
 
 /** Where Core calls an MCP server, and the headers that carry its credential. */
 export interface McpServerTarget {
@@ -28,9 +28,9 @@ export interface McpToolResult {
   text: string;
 }
 
-export const MCP_TOOLS_PER_SERVER = 200;
+const MCP_TOOLS_PER_SERVER = 200;
 export const MCP_TOOL_DESCRIPTION_MAX_CHARS = 1_000;
-export const MCP_TOOL_SCHEMA_MAX_CHARS = 8_000;
+const MCP_TOOL_SCHEMA_MAX_CHARS = 8_000;
 export const MCP_RESULT_MAX_CHARS = 30_000;
 /** A call the model is waiting on, as for Composio. */
 export const MCP_TIMEOUT_MS = 45_000;
@@ -78,24 +78,63 @@ export function guardedFetch(
   };
 }
 
+/**
+ * `tools/call` went out and failed, so the tool may have run. Nothing a
+ * server answers after the send counts as proof it did not; the owner
+ * settles the outcome instead.
+ */
+export class McpCallOutcomeUnknownError extends Error {}
+
+/**
+ * Watches the `tools/call` request; sign-in, metadata and handshake requests
+ * share this fetch and run no tool. The call goes out at most once, and only
+ * a connection that never came up sent nothing. A 401 stops here, because
+ * the client would sign in again and send the call a second time.
+ */
+function trackToolCall(fetch: Fetch, call: { sent: boolean }): Fetch {
+  return async (input, init) => {
+    const body = typeof init?.body === "string" ? init.body : undefined;
+    if (!body?.includes('"method":"tools/call"')) return fetch(input, init);
+    if (call.sent) throw new Error("The tool call was already sent once");
+    call.sent = true;
+    const response = await fetch(input, init).catch((error: unknown) => {
+      if (isSsrfRequestUnsent(error)) call.sent = false;
+      throw error;
+    });
+    if (response.status === 401)
+      throw new Error("The server answered the tool call with 401");
+    return response;
+  };
+}
+
 async function withMcpClient<T>(
   target: McpServerTarget,
   run: (client: Awaited<ReturnType<typeof createMCPClient>>) => Promise<T>,
   fetch?: Fetch,
 ): Promise<T> {
   const signal = AbortSignal.timeout(MCP_TIMEOUT_MS);
+  const call = { sent: false };
   const client = await createMCPClient({
     name: "sokosumi",
+    // A retried write can run twice.
+    maxRetries: 0,
     transport: {
       type: "http",
       url: target.url,
       headers: target.headers,
       authProvider: target.authProvider,
-      fetch: fetch ?? guardedFetch(target, signal),
+      fetch: trackToolCall(fetch ?? guardedFetch(target, signal), call),
     },
   });
   try {
     return await run(client);
+  } catch (error) {
+    if (call.sent)
+      throw new McpCallOutcomeUnknownError(
+        error instanceof Error ? error.message : String(error),
+        { cause: error },
+      );
+    throw error;
   } finally {
     await client.close().catch(() => undefined);
   }

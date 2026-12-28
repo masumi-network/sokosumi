@@ -1,11 +1,12 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Check, Search, Table2 } from "lucide-react";
+import { Check, Table2 } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { type RefObject, useState } from "react";
 import { useDebounce } from "use-debounce";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -70,6 +71,9 @@ export function TableAttachDialog({
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     enabled: workspaceId !== null,
   });
+  const searching =
+    debouncedSearch !== search.trim() ||
+    (tables.isPending && debouncedSearch !== "");
   const items = tables.data?.pages.flatMap((page) => page.items) ?? [];
   // Only a Table the reader can see now may be copied.
   const selected = items.find((table) => table.id === selectedId);
@@ -115,8 +119,8 @@ export function TableAttachDialog({
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <div className="relative">
-          <Search
-            aria-hidden
+          <SearchFieldIcon
+            loading={searching}
             className="text-muted-foreground absolute left-2.5 top-1/2 size-4 -translate-y-1/2"
           />
           <Input
@@ -126,6 +130,7 @@ export function TableAttachDialog({
             autoComplete="off"
             maxLength={SEARCH_MAX_LENGTH}
             value={search}
+            aria-busy={searching}
             onChange={(event) => setSearch(event.target.value)}
             className="pl-8 [&::-webkit-search-cancel-button]:hidden"
           />

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 
 const readers = vi.hoisted(() => ({
   env: { EXA_API_KEY: "test-key" as string | undefined },
   readCompetitorPage: vi.fn(),
+  discoverCompetitorFromHomepage: vi.fn(async () => ({})),
   searchExa: vi.fn(),
   ask: vi.fn(),
   startCmoTurn: vi.fn(),
@@ -21,6 +23,7 @@ vi.mock("@/config/env", async (original) => {
 vi.mock("@/lib/competitors/page-read", async (original) => ({
   ...(await original<typeof import("@/lib/competitors/page-read")>()),
   readCompetitorPage: readers.readCompetitorPage,
+  discoverCompetitorFromHomepage: readers.discoverCompetitorFromHomepage,
 }));
 vi.mock("@/lib/soko-bot/exa", () => ({ searchExa: readers.searchExa }));
 vi.mock("@/lib/competitors/model", () => ({
@@ -37,8 +40,10 @@ vi.mock("@/services/cmo-cuso.service", async (original) => ({
 import { COMPETITOR_CHECK_CREDITS } from "@/lib/competitors/price";
 import prisma from "@/lib/db/prisma";
 import {
+  FIRST_WATCH_DELAY_MS,
   keepCusoFirstCompetitorCheck,
   runCusoCompetitorCheck,
+  startCusoWatchRun,
   syncTrackedCompetitorsFromBrandBrain,
   watchedMapPlayers,
 } from "@/services/cmo-competitors.service";
@@ -57,6 +62,8 @@ import {
   type Seeded,
   seedCuso,
 } from "@/test-fixtures/cmo-competitors-db";
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -80,7 +87,7 @@ async function names(projectId: string): Promise<string[]> {
 }
 
 async function spentCredits(cuso: Seeded): Promise<bigint> {
-  const usage = await prisma.sokoBotUsage.aggregate({
+  const usage = await mainnetDb.sokoBotUsage.aggregate({
     where: { sokoBotId: cuso.sokoBotId },
     _sum: { cents: true },
   });
@@ -311,6 +318,39 @@ describe.skipIf(!enabled)("tracked competitors (PostgreSQL)", () => {
       { name: "Picked", source: "MEMBER", open: true },
       { name: "Typed", source: "MEMBER", open: false },
     ]);
+  });
+
+  it("auto-discovers pricing page and social handles from the homepage when adding a competitor, without overwriting member input", async () => {
+    const cuso = await seedCuso();
+    readers.discoverCompetitorFromHomepage.mockResolvedValueOnce({
+      pricingUrl: "https://rival.example/pricing",
+      instagramHandle: "rival_ig",
+      facebookHandle: "rival_fb",
+      tiktokHandle: "rival_tt",
+      xHandle: "rival_x",
+      linkedinHandle: "company/rival",
+      youtubeHandle: "rival_yt",
+    });
+
+    await addTrackedCompetitor(cuso.projectId, {
+      name: "Rival",
+      websiteUrl: "rival.example",
+      instagramHandle: "@custom_ig",
+    });
+
+    const row = await prisma.trackedCompetitor.findFirst({
+      where: { projectId: cuso.projectId, name: "Rival" },
+    });
+    expect(row).toMatchObject({
+      websiteUrl: "https://rival.example/",
+      pricingUrl: "https://rival.example/pricing",
+      instagramHandle: "custom_ig",
+      facebookHandle: "rival_fb",
+      tiktokHandle: "rival_tt",
+      xHandle: "rival_x",
+      linkedinHandle: "company/rival",
+      youtubeHandle: "rival_yt",
+    });
   });
 
   it("refuses a rename onto a tracked name and frees a removed one", async () => {
@@ -588,7 +628,7 @@ describe.skipIf(!enabled)("weekly competitor check (PostgreSQL)", () => {
     expect(await spentCredits(cuso)).toBe(BigInt(COMPETITOR_CHECK_CREDITS * 4));
   });
 
-  it("checks a newly paid Cuso at once, charges once and starts his watch run", async () => {
+  it("checks a newly paid Cuso at once, charges once and starts his watch run hours later", async () => {
     const cuso = await cusoTracking("Calendly", "Zcal");
     const paid = new Date("2026-11-18T20:59:00Z");
     await keepCusoFirstCompetitorCheck(cuso, paid);
@@ -596,40 +636,49 @@ describe.skipIf(!enabled)("weekly competitor check (PostgreSQL)", () => {
       where: { projectId: cuso.projectId },
     });
     expect(check.finishedAt).not.toBeNull();
-    expect(readers.startCmoTurn).toHaveBeenCalledWith(
-      cuso,
-      cuso.userId,
-      expect.objectContaining({ clientTurnId: `cmo:competitors:${check.id}` }),
-    );
+    // No competitor message on the founder's first screen.
+    expect(readers.startCmoTurn).not.toHaveBeenCalled();
 
     // The next sync, ten minutes on: the same check, nothing charged again.
     await keepCusoFirstCompetitorCheck(
       cuso,
       new Date(paid.getTime() + 600_000),
     );
+    // The hourly competitor sync, an hour on, waits too.
+    await startCusoWatchRun(cuso, new Date(paid.getTime() + 3_600_000));
+    expect(readers.startCmoTurn).not.toHaveBeenCalled();
     expect(
       await prisma.competitorCheck.count({
         where: { projectId: cuso.projectId },
       }),
     ).toBe(1);
     expect(await spentCredits(cuso)).toBe(BigInt(COMPETITOR_CHECK_CREDITS * 2));
+
+    await keepCusoFirstCompetitorCheck(
+      cuso,
+      new Date(paid.getTime() + FIRST_WATCH_DELAY_MS + 600_000),
+    );
+    expect(readers.startCmoTurn).toHaveBeenCalledWith(
+      cuso,
+      cuso.userId,
+      expect.objectContaining({ clientTurnId: `cmo:competitors:${check.id}` }),
+    );
   });
 
-  it("stops retrying the first watch run after an hour", async () => {
+  it("stops retrying the first watch run an hour after its delay", async () => {
     const cuso = await cusoTracking("Calendly");
     const paid = new Date("2026-11-18T20:59:00Z");
     await keepCusoFirstCompetitorCheck(cuso, paid);
+    const due = paid.getTime() + FIRST_WATCH_DELAY_MS;
+    await keepCusoFirstCompetitorCheck(cuso, new Date(due - 600_000));
+    expect(readers.startCmoTurn).not.toHaveBeenCalled();
+    // The mocked turn never starts, so each sync in the window tries again.
+    await keepCusoFirstCompetitorCheck(cuso, new Date(due + 600_000));
+    await keepCusoFirstCompetitorCheck(cuso, new Date(due + 3_000_000));
+    expect(readers.startCmoTurn).toHaveBeenCalledTimes(2);
     readers.startCmoTurn.mockClear();
-    await keepCusoFirstCompetitorCheck(
-      cuso,
-      new Date(paid.getTime() + 3_000_000),
-    );
-    expect(readers.startCmoTurn).toHaveBeenCalledTimes(1);
-    await keepCusoFirstCompetitorCheck(
-      cuso,
-      new Date(paid.getTime() + 4_200_000),
-    );
-    expect(readers.startCmoTurn).toHaveBeenCalledTimes(1);
+    await keepCusoFirstCompetitorCheck(cuso, new Date(due + 4_200_000));
+    expect(readers.startCmoTurn).not.toHaveBeenCalled();
   });
 
   it("does not check a Cuso nobody pays for", async () => {
@@ -923,6 +972,25 @@ describe.skipIf(!enabled)("weekly competitor check (PostgreSQL)", () => {
         where: { projectId: cuso.projectId },
       }),
     ).toBe(0);
+  });
+
+  it("does nothing over his daily credit limit, and runs once it fits", async () => {
+    const cuso = await seedCuso(100n);
+    await addTrackedCompetitor(cuso.projectId, { name: "Calendly" });
+    const limit = (dailyCreditCap: number) =>
+      prisma.sokoBot.update({
+        where: { id: cuso.sokoBotId },
+        data: { dailyCreditCap },
+      });
+    await limit(COMPETITOR_CHECK_CREDITS - 1);
+    expect(await runCusoCompetitorCheck(cuso)).toBe("unfunded");
+    expect(
+      await prisma.competitorCheck.count({
+        where: { projectId: cuso.projectId },
+      }),
+    ).toBe(0);
+    await limit(COMPETITOR_CHECK_CREDITS);
+    expect(await runCusoCompetitorCheck(cuso)).toBe("checked");
   });
 
   it("skips a Project with nothing to track", async () => {

@@ -13,9 +13,7 @@ import {
 } from "@/lib/soko-bot/action-response";
 import {
   buildCustomSchedulePrompt,
-  CUSTOM_SCHEDULE_RULES_MARKER,
   type LastDeliveredScheduleMessage,
-  MAX_LAST_DELIVERED_CHARS,
   stripCustomSchedulePromptFraming,
 } from "@/lib/soko-bot/custom-schedule-prompt";
 import { askSmallModel } from "@/lib/soko-bot/small-model";
@@ -24,13 +22,7 @@ import {
   isExternalEffectToolCall,
 } from "@/lib/soko-bot/tool-effects";
 
-export {
-  buildCustomSchedulePrompt,
-  CUSTOM_SCHEDULE_RULES_MARKER,
-  type LastDeliveredScheduleMessage,
-  MAX_LAST_DELIVERED_CHARS,
-  stripCustomSchedulePromptFraming,
-};
+export { buildCustomSchedulePrompt, stripCustomSchedulePromptFraming };
 
 export interface CustomScheduleNoveltyDecision {
   shouldPost: boolean;

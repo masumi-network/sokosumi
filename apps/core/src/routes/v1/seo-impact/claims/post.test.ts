@@ -79,6 +79,7 @@ describe("SEO impact claim routes", () => {
       "a user",
       { actor: "user", userId: "u1", organizationId: null, role: "user" },
     ],
+    ["a worker with no vendor identity", worker({ vendorId: "" })],
     ["another coworker", worker({ coworkerId: "someone-else" })],
     [
       "the worker acting for a user",
@@ -118,9 +119,10 @@ describe("SEO impact claim routes", () => {
     // The claimId is a lease: no cache may hand it to another caller.
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toMatchObject({ data: claimed });
-    expect(claimSeoImpact).toHaveBeenCalledOnce();
+    expect(claimSeoImpact).toHaveBeenCalledWith(TEST_VENDOR_ID);
     expect((await verdict(worker())).status).toBe(200);
     expect(recordSeoImpactVerdict).toHaveBeenCalledWith(
+      TEST_VENDOR_ID,
       CLAIM_ID,
       fixture.result,
     );

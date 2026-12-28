@@ -19,6 +19,7 @@ const {
   toast,
   update,
   quietCount,
+  fetch,
   getContact,
   saveContact,
   savedWrite,
@@ -38,6 +39,7 @@ const {
   ),
   savedWrite: vi.fn(),
   quietCount: { current: 0 },
+  fetch: { isFetching: false, isFetchedAfterMount: true },
   getContact: vi.fn(),
   saveContact: vi.fn(),
   setStage: vi.fn(),
@@ -180,6 +182,7 @@ vi.mock("./use-contacts-data", () => ({
     isPending: false,
     isPlaceholderData: false,
     error: null,
+    ...fetch,
     hasNextPage: false,
     isFetchingNextPage: false,
     fetchNextPage: vi.fn(),
@@ -204,6 +207,8 @@ beforeEach(() => {
   getContact.mockReset();
   saveContact.mockReset();
   quietCount.current = 0;
+  fetch.isFetching = false;
+  fetch.isFetchedAfterMount = true;
 });
 
 function renderSmartList(searchParams = "?list=list-leads") {
@@ -283,6 +288,41 @@ describe("search with a bulk selection", () => {
       );
     },
   );
+});
+
+describe("cached empty list", () => {
+  it("shows loading, not a second add button, while it is first refetched", () => {
+    rows.current = [];
+    fetch.isFetching = true;
+    fetch.isFetchedAfterMount = false;
+    renderSmartList("");
+
+    expect(screen.getByRole("status")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "toolbar.add" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "addByHand" })).toBeNull();
+  });
+
+  it.each([
+    { case: "no fetch is running", isFetching: false, after: false },
+    { case: "a later refetch runs", isFetching: true, after: true },
+  ])("leaves adding to the empty state when $case", (state) => {
+    rows.current = [];
+    fetch.isFetching = state.isFetching;
+    fetch.isFetchedAfterMount = state.after;
+    renderSmartList("");
+
+    expect(screen.getByRole("button", { name: "addByHand" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "toolbar.add" })).toBeNull();
+  });
+
+  it("keeps cached people on screen while they are first refetched", () => {
+    fetch.isFetching = true;
+    fetch.isFetchedAfterMount = false;
+    renderSmartList("");
+
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "select all" })).toBeTruthy();
+  });
 });
 
 describe("ContactsWorkspace bulk relationship", () => {

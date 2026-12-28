@@ -4,7 +4,7 @@ import {
   getSokoBotVersion,
   type ReplayScenario,
 } from "@sokosumi/soko-bot";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import {
   PLAN_JEV_PAUSE_MS,
@@ -296,6 +296,12 @@ describe("requireRealJevPlanEvaluator", () => {
   const prevPlan = process.env.SOKO_BOT_LOCAL_CHATGPT_PLAN;
   const prevRealJev = process.env.SOKO_BOT_PLAN_REAL_JEV;
   const prevWorldCheck = process.env.OWNERBENCH_WORLD_CHECK;
+  // Plan mode wraps the global fetch in the Gateway guard. The unit worker
+  // runs other files after this one, so put back the fetch it replaced.
+  const prevFetch = globalThis.fetch;
+  afterAll(() => {
+    globalThis.fetch = prevFetch;
+  });
 
   afterEach(() => {
     delete process.env.OWNERBENCH_WORLD_CHECK;

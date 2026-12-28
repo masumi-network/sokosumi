@@ -9,14 +9,16 @@ import {
 import type * as Ably from "ably";
 import { useAbly } from "ably/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { z } from "zod";
+import { recordAblyConnectionState } from "@/lib/ably/ably-connection-health-store";
 import { authorizeAbly } from "@/lib/ably/authorize.client";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
 import {
   isExpectedAblyChannelLifecycleError,
   safeDetachChannel,
 } from "@/lib/ably/safe-detach-channel";
+import { OPEN_SURFACE_SELECTOR } from "@/lib/utils/is-editable-keyboard-target";
 
 const calendarInvalidationEventSchema = z.object({
   id: z.string().min(1),
@@ -34,6 +36,32 @@ const calendarAccessRevokedEventSchema = z.object({
 
 const CALENDAR_REFRESH_COALESCE_MS = 50;
 const CALENDAR_AUTH_RETRY_MS = 5_000;
+const RETURN_REFRESH_THROTTLE_MS = 30_000;
+
+const FIELD_SELECTOR =
+  'input:not([type="hidden"]), textarea, [contenteditable=""], [contenteditable="true"]';
+
+/** Closed, or kept in the DOM unseen, as a left route's portals are (Activity). */
+function isShown(surface: Element): boolean {
+  for (let el: Element | null = surface; el; el = el.parentElement) {
+    if (
+      el.hasAttribute("hidden") ||
+      el.getAttribute("data-state") === "closed" ||
+      getComputedStyle(el).display === "none"
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** An open dialog or popover with a field: a refresh could disturb what is typed. */
+function hasOpenInput(): boolean {
+  return Array.from(document.querySelectorAll(OPEN_SURFACE_SELECTOR)).some(
+    (surface) =>
+      surface.querySelector(FIELD_SELECTOR) !== null && isShown(surface),
+  );
+}
 
 function hasSubscribeCapability(
   capability: unknown,
@@ -66,35 +94,73 @@ function hasSubscribeCapability(
 export interface UseCalendarRealtimeOptions {
   currentUserId: string;
   workspaceId: string;
-  onAccessRevoked: () => void;
-  onResync: () => void;
+  /** Local cleanup on access loss; the hook itself redirects and refreshes. */
+  onAccessRevoked?: () => void;
   onInvalidated: () => void;
 }
 
+// Synchronizes the active workspace calendar with Ably realtime invalidation and access-revocation channels.
 export function useCalendarRealtime({
   currentUserId,
   workspaceId,
   onAccessRevoked,
-  onResync,
   onInvalidated,
 }: UseCalendarRealtimeOptions): void {
   const ably = useAbly();
   const router = useRouter();
-  const onAccessRevokedRef = useRef(onAccessRevoked);
-  onAccessRevokedRef.current = onAccessRevoked;
-  const onInvalidatedRef = useRef(onInvalidated);
-  onInvalidatedRef.current = onInvalidated;
-  const onResyncRef = useRef(onResync);
-  onResyncRef.current = onResync;
+  const notifyAccessRevoked = useEffectEvent(() => {
+    onAccessRevoked?.();
+  });
+  const notifyInvalidated = useEffectEvent(() => {
+    onInvalidated();
+  });
+  const lifecycleRef = useRef<{
+    scope: {
+      ably: Ably.Realtime;
+      currentUserId: string;
+      workspaceId: string;
+    } | null;
+    replayPending: boolean;
+    needsResync: boolean;
+    returnedAt: number;
+  }>({
+    returnedAt: Number.NEGATIVE_INFINITY,
+    scope: null,
+    replayPending: false,
+    needsResync: false,
+  });
 
   useEffect(() => {
+    const lifecycle = lifecycleRef.current;
+    const sameScope =
+      lifecycle.scope !== null &&
+      lifecycle.scope.ably === ably &&
+      lifecycle.scope.currentUserId === currentUserId &&
+      lifecycle.scope.workspaceId === workspaceId;
+    // StrictMode's mount replay runs cleanup and setup back-to-back in the
+    // same synchronous turn with the same scope. Any Activity hide (even
+    // before initial attach resolves) outlives that microtask, so reveal
+    // refreshes once.
+    const isStrictReplay = lifecycle.replayPending && sameScope;
+    lifecycle.replayPending = false;
+    if (lifecycle.scope !== null && !isStrictReplay) {
+      lifecycle.needsResync = true;
+    }
+    lifecycle.scope = { ably, currentUserId, workspaceId };
+
     let cancelled = false;
+    let settled = false;
     let revoked = false;
     let calendarSubscribed = false;
     let controlSubscribed = false;
     let syncGeneration = 0;
     let refreshTimeout: ReturnType<typeof setTimeout> | undefined;
     let retryTimeout: ReturnType<typeof setTimeout> | undefined;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        settled = true;
+      }
+    });
     const calendarChannelName = makeWorkspaceCalendarChannelName(
       workspaceId,
       currentUserId,
@@ -126,7 +192,7 @@ export function useCalendarRealtime({
       }
 
       // Reject pending pages immediately without discarding an open editor.
-      onInvalidatedRef.current();
+      notifyInvalidated();
       if (!refreshTimeout) {
         refreshTimeout = setTimeout(() => {
           refreshTimeout = undefined;
@@ -156,7 +222,7 @@ export function useCalendarRealtime({
       clearTimeout(refreshTimeout);
       refreshTimeout = undefined;
       detachCalendar();
-      onAccessRevokedRef.current();
+      notifyAccessRevoked();
       router.replace("/");
       router.refresh();
     }
@@ -257,8 +323,8 @@ export function useCalendarRealtime({
       if (cancelled || revoked || generation !== syncGeneration) {
         return;
       }
-      if (resync) {
-        onResyncRef.current();
+      if (resync || lifecycle.needsResync) {
+        lifecycle.needsResync = false;
         router.refresh();
       }
     }
@@ -287,40 +353,81 @@ export function useCalendarRealtime({
       void syncAccess(true);
     }
 
-    // The server snapshot can become stale between render and subscription.
-    // Refresh once after the initial capability check closes that mount gap.
-    void syncAccess(true);
+    // No refresh on a fresh mount: it re-read the whole page a second or two
+    // after it loaded. Accepted gap: a change committed between the server
+    // render and the subscription shows on the next focus, visibility,
+    // reconnect or invalidation (docs/agents/web-ui.md, Realtime refreshes).
+    void syncAccess(lifecycle.needsResync);
 
     const handleRecovery = () => {
       void syncAccess(true);
     };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
+    // Keep recovery history per Ably client so a drop that began before this
+    // hook subscribed still refreshes once on recovery; classify each change
+    // once (ignoring same-state updates such as token reauthorization).
+    let lastRecoveryEpoch = recordAblyConnectionState(
+      ably,
+      ably.connection.state,
+    );
+    const handleConnectionState = (change: Ably.ConnectionStateChange) => {
+      const recoveryEpoch = recordAblyConnectionState(
+        ably,
+        ably.connection.state,
+        change,
+      );
+      if (recoveryEpoch > lastRecoveryEpoch) {
+        lastRecoveryEpoch = recoveryEpoch;
         handleRecovery();
       }
     };
+    // One return fires both `focus` and `visibilitychange`; the throttle
+    // makes them one refresh.
+    const handleReturn = () => {
+      if (
+        document.visibilityState !== "visible" ||
+        Date.now() - lifecycle.returnedAt < RETURN_REFRESH_THROTTLE_MS ||
+        hasOpenInput()
+      ) {
+        return;
+      }
+      lifecycle.returnedAt = Date.now();
+      handleRecovery();
+    };
 
-    window.addEventListener("focus", handleRecovery);
+    window.addEventListener("focus", handleReturn);
     window.addEventListener("online", handleRecovery);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    ably.connection.on("connected", handleRecovery);
+    document.addEventListener("visibilitychange", handleReturn);
+    ably.connection.on(handleConnectionState);
 
     return () => {
+      if (settled) {
+        lifecycle.needsResync = true;
+      } else {
+        lifecycle.replayPending = true;
+        queueMicrotask(() => {
+          if (lifecycle.replayPending) {
+            lifecycle.replayPending = false;
+            lifecycle.needsResync = true;
+          }
+        });
+      }
       cancelled = true;
       revoked = true;
       syncGeneration += 1;
       clearTimeout(refreshTimeout);
       clearTimeout(retryTimeout);
-      window.removeEventListener("focus", handleRecovery);
+      window.removeEventListener("focus", handleReturn);
       window.removeEventListener("online", handleRecovery);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      ably.connection.off("connected", handleRecovery);
+      document.removeEventListener("visibilitychange", handleReturn);
+      ably.connection.off(handleConnectionState);
       detachCalendar();
-      controlChannel.unsubscribe(
-        CALENDAR_ACCESS_REVOKED_EVENT_NAME,
-        handleAccessRevoked,
-      );
-      safeDetachChannel(controlChannel);
+      if (controlSubscribed) {
+        controlChannel.unsubscribe(
+          CALENDAR_ACCESS_REVOKED_EVENT_NAME,
+          handleAccessRevoked,
+        );
+        safeDetachChannel(controlChannel);
+      }
     };
   }, [ably, currentUserId, router, workspaceId]);
 }

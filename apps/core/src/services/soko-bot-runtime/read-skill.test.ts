@@ -636,6 +636,42 @@ describe("skillOccasions", () => {
     ).toEqual(["quiet", "onboarding"]);
   });
 
+  it("adds email for a turn whose message came by email", () => {
+    expect(
+      skillOccasions(
+        { clientTurnId: "chat:m1", source: "CHAT", route: "MANAGE_WORK" },
+        { ...packet("chat"), trigger: { channel: "email" } },
+      ),
+    ).toEqual(["chat", "email"]);
+    expect(
+      skillOccasions(
+        { clientTurnId: "chat:m1", source: "CHAT", route: "MANAGE_WORK" },
+        { workspace: {}, trigger: { channel: "email" } },
+      ),
+    ).toEqual(["MANAGE_WORK", "email"]);
+    expect(
+      skillOccasions(
+        { clientTurnId: "chat:m1", source: "CHAT", route: null },
+        packet("chat"),
+      ),
+    ).toEqual(["chat"]);
+  });
+
+  it("adds recovery for Core's recovery email turn: an EVENT turn on the email channel", () => {
+    expect(
+      skillOccasions(
+        { clientTurnId: "cmo:recovery:t-1", source: "EVENT", route: null },
+        { ...packet("event"), trigger: { channel: "email" } },
+      ),
+    ).toEqual(["event", "email", "recovery"]);
+    expect(
+      skillOccasions(
+        { clientTurnId: "cmo:recovery:t-1", source: "EVENT", route: null },
+        packet("event"),
+      ),
+    ).toEqual(["event"]);
+  });
+
   it("takes a Soko Bot turn's route and source", () => {
     expect(
       skillOccasions(

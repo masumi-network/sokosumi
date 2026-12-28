@@ -30,20 +30,14 @@ export function useNewTaskOpener(
 }
 
 /** Opens the New Task wizard, like the sidebar header's New task button. */
-export function NewTaskButton({ className }: { className?: string }) {
+export function NewTaskButton() {
   const t = useTranslations("App.Sidebar.Content.MenuItems");
   const openNewTask = useNewTaskOpener();
 
   if (!openNewTask) return null;
 
   return (
-    <Button
-      type="button"
-      variant="primary"
-      size="sm"
-      className={className}
-      onClick={openNewTask}
-    >
+    <Button type="button" variant="primary" size="sm" onClick={openNewTask}>
       <Plus aria-hidden />
       {t("newTask")}
     </Button>

@@ -47,6 +47,62 @@ interface RecordedStatement {
   values: unknown[];
 }
 
+// These fixture clients are generated in a temporary directory during the test.
+interface FixturePrismaModule<Client> {
+  PrismaClient: new (options: { adapter: PrismaPg }) => Client;
+}
+
+interface FixtureSharedClient {
+  workspace: {
+    create(args: {
+      data: { id: string; name: string; role: "OWNER" };
+    }): Promise<unknown>;
+    findUnique(args: {
+      where: { id: string };
+      include: { tasks: true };
+    }): Promise<unknown>;
+  };
+  taskEvent: {
+    create(args: {
+      data: { id: string; workspaceId: string; network: string };
+    }): Promise<unknown>;
+  };
+  workspaceSummary: {
+    findMany(args: { where: { id: string } }): Promise<unknown>;
+  };
+  $queryRawUnsafe(sql: string, ...values: unknown[]): Promise<unknown>;
+  $disconnect(): Promise<void>;
+}
+
+interface FixtureNetworkClient {
+  job: {
+    create(args: {
+      data: {
+        id: string;
+        workspaceId: string;
+        kind: "PAID" | "FREE";
+        transactionId?: string;
+      };
+    }): Promise<unknown>;
+    findMany(args: { where: { workspaceId: string } }): Promise<unknown>;
+  };
+  transaction: {
+    create(args: {
+      data: { id: string; amountCents: bigint };
+    }): Promise<unknown>;
+    count(args: { where: { id: string } }): Promise<number>;
+  };
+  taskEventCharge: {
+    create(args: {
+      data: { taskEventId: string; network: string; transactionId: string };
+    }): Promise<unknown>;
+  };
+  $transaction<T>(
+    work: (tx: Pick<FixtureNetworkClient, "transaction">) => Promise<T>,
+  ): Promise<T>;
+  $disconnect(): Promise<void>;
+}
+
 interface RecordedErrorIdentity {
   name: string;
   code: string | null;
@@ -1235,10 +1291,10 @@ describe.skipIf(!baseDatabaseUrl)(
         const { pool, statements } = createRecordingPool(dbUrl);
         const SharedMod = (await import(
           pathToFileURL(path.join(sharedClientDir, "client.ts")).href
-        )) as { PrismaClient: new (opts: { adapter: PrismaPg }) => any };
+        )) as FixturePrismaModule<FixtureSharedClient>;
         const NetworkMod = (await import(
           pathToFileURL(path.join(networkClientDir, "client.ts")).href
-        )) as { PrismaClient: new (opts: { adapter: PrismaPg }) => any };
+        )) as FixturePrismaModule<FixtureNetworkClient>;
 
         const sharedDb = new SharedMod.PrismaClient({
           adapter: new PrismaPg(pool, { schema: "public" }),
@@ -1305,7 +1361,7 @@ describe.skipIf(!baseDatabaseUrl)(
           // Transaction rollback leaves zero persisted rows.
           const rollbackMarker = new Error("intentional rollback");
           await networkDb
-            .$transaction(async (tx: any) => {
+            .$transaction(async (tx) => {
               await tx.transaction.create({
                 data: { id: fixedIds.rollbackTxId, amountCents: 777n },
               });
@@ -1386,10 +1442,10 @@ describe.skipIf(!baseDatabaseUrl)(
       );
       const C2Shared = (await import(
         pathToFileURL(path.join(c2SharedGen, "client.ts")).href
-      )) as { PrismaClient: new (opts: { adapter: PrismaPg }) => any };
+      )) as FixturePrismaModule<FixtureSharedClient>;
       const C2Network = (await import(
         pathToFileURL(path.join(c2NetworkGen, "client.ts")).href
-      )) as { PrismaClient: new (opts: { adapter: PrismaPg }) => any };
+      )) as FixturePrismaModule<FixtureNetworkClient>;
 
       const sharedDb = new C2Shared.PrismaClient({
         adapter: new PrismaPg(splitPool, { schema: "shared" }),

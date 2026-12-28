@@ -13,7 +13,7 @@ const { touch, correctMock } = vi.hoisted(() => ({
   correctMock: vi.fn(),
 }));
 
-vi.mock("@/hooks/effects/use-media-query", () => ({
+vi.mock("@/hooks/use-media-query", () => ({
   useMediaQuery: () => touch.current,
 }));
 vi.mock("@/app/chat/signal-actions", () => ({

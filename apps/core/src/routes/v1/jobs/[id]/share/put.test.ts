@@ -10,6 +10,7 @@ const {
   taskFindUniqueMock,
   publicShareUpsertMock,
   requireJobShareCollaborationMock,
+  networkUsesSharedSchemaMock,
 } = vi.hoisted(() => ({
   authContextState: {
     current: {
@@ -27,7 +28,17 @@ const {
   taskFindUniqueMock: vi.fn(),
   publicShareUpsertMock: vi.fn(),
   requireJobShareCollaborationMock: vi.fn(),
+  networkUsesSharedSchemaMock: vi.fn(() => true),
 }));
+
+vi.mock("@/lib/db/network-scope", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/db/network-scope")>();
+  return {
+    ...actual,
+    networkUsesSharedSchema: networkUsesSharedSchemaMock,
+  };
+});
 
 vi.mock("@/helpers/access-control.job-share.js", () => ({
   requireJobShareCollaboration: requireJobShareCollaborationMock,
@@ -118,6 +129,7 @@ function createApp() {
 describe("PUT /jobs/{id}/share", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    networkUsesSharedSchemaMock.mockReturnValue(true);
     authContextState.current = {
       actor: "user",
       userId: "user_123",
@@ -306,5 +318,33 @@ describe("PUT /jobs/{id}/share", () => {
 
     expect(response.status).toBe(404);
     expect(publicShareUpsertMock).not.toHaveBeenCalled();
+  });
+
+  it("writes scalar jobId without cross-schema includes on the split layout", async () => {
+    networkUsesSharedSchemaMock.mockReturnValueOnce(false);
+    const app = createApp();
+
+    const response = await app.request("http://localhost/job_123/share", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        allowSearchIndexing: true,
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(publicShareUpsertMock).toHaveBeenCalledWith({
+      where: { jobId: "job_123" },
+      create: {
+        jobId: "job_123",
+        allowSearchIndexing: true,
+        token: expect.any(String),
+      },
+      update: {
+        allowSearchIndexing: true,
+      },
+    });
   });
 });

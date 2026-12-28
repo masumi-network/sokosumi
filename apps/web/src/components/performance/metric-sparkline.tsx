@@ -3,7 +3,11 @@ const SPARKLINE_HEIGHT = 24;
 const SPARKLINE_DAILY_LIMIT = 16;
 const SPARKLINE_BUCKET_DAYS = 7;
 
-function sparklineSpan(values: (number | null)[]): (number | null)[] {
+/**
+ * Drop leading and trailing gaps so a partial series fills the sparkline.
+ * Gaps in the middle stay, so a missing week still reads as a break.
+ */
+export function sparklineSpan(values: (number | null)[]): (number | null)[] {
   let start = 0;
   let end = values.length;
   while (start < end && values[start] == null) start += 1;
@@ -11,7 +15,8 @@ function sparklineSpan(values: (number | null)[]): (number | null)[] {
   return values.slice(start, end);
 }
 
-function sparklineSeries(values: (number | null)[]): (number | null)[] {
+/** Daily points when the range is short; weekly sums when it is long. */
+export function sparklineSeries(values: (number | null)[]): (number | null)[] {
   if (values.length <= SPARKLINE_DAILY_LIMIT) return values;
   const buckets: (number | null)[] = [];
   for (let index = 0; index < values.length; index += SPARKLINE_BUCKET_DAYS) {
@@ -49,11 +54,12 @@ export function MetricSparkline({
     return { x, y };
   });
   const runs = pointRuns(points);
+  const isSinglePointSeries = series.length === 1 && runs.length === 1;
   return (
     <svg
       viewBox={`0 0 ${SPARKLINE_WIDTH} ${SPARKLINE_HEIGHT}`}
       preserveAspectRatio="none"
-      className="mt-1 h-4 w-full sm:h-6"
+      className="mt-1 h-4 w-full overflow-visible sm:h-6"
       role="img"
       aria-label={label}
     >
@@ -66,23 +72,31 @@ export function MetricSparkline({
         strokeWidth="1"
         vectorEffect="non-scaling-stroke"
       />
-      {runs.map((run) => (
-        <path
-          key={`area-${run[0]?.x}`}
-          d={areaPath(run)}
-          className="fill-muted dark:fill-quinary"
-        />
-      ))}
-      {runs.map((run) => (
-        <path
-          key={`line-${run[0]?.x}`}
-          d={linePath(run)}
-          fill="none"
-          className="stroke-foreground"
-          strokeWidth="2"
-          vectorEffect="non-scaling-stroke"
-        />
-      ))}
+      {runs.map((run) => {
+        const d = areaPath(run, isSinglePointSeries);
+        if (!d) return null;
+        return (
+          <path
+            key={`area-${run[0]?.x}`}
+            d={d}
+            className="fill-muted dark:fill-quinary"
+          />
+        );
+      })}
+      {runs.map((run) => {
+        const isIsolatedPoint = run.length === 1 && !isSinglePointSeries;
+        return (
+          <path
+            key={`line-${run[0]?.x}`}
+            d={linePath(run, isSinglePointSeries)}
+            fill="none"
+            className="stroke-foreground"
+            strokeWidth={isIsolatedPoint ? "4" : "2"}
+            strokeLinecap={isIsolatedPoint ? "round" : undefined}
+            vectorEffect="non-scaling-stroke"
+          />
+        );
+      })}
     </svg>
   );
 }
@@ -104,10 +118,18 @@ function pointRuns(
   return runs;
 }
 
-function linePath(points: { x: number; y: number }[]): string {
+function linePath(
+  points: { x: number; y: number }[],
+  fullWidthSinglePoint = false,
+): string {
   const fmt = (value: number) => value.toFixed(1);
   if (points.length === 1) {
-    return `M0 ${fmt(points[0]?.y ?? 0)} H${SPARKLINE_WIDTH}`;
+    const point = points[0];
+    if (!point) return "";
+    if (fullWidthSinglePoint) {
+      return `M0 ${fmt(point.y)} H${SPARKLINE_WIDTH}`;
+    }
+    return `M${fmt(point.x)} ${fmt(point.y)} h0.01`;
   }
   let path = `M${fmt(points[0]?.x ?? 0)} ${fmt(points[0]?.y ?? 0)}`;
   for (let index = 0; index < points.length - 1; index += 1) {
@@ -125,13 +147,17 @@ function linePath(points: { x: number; y: number }[]): string {
   return path;
 }
 
-function areaPath(points: { x: number; y: number }[]): string {
+function areaPath(
+  points: { x: number; y: number }[],
+  fullWidthSinglePoint = false,
+): string {
   if (points.length === 1) {
+    if (!fullWidthSinglePoint) return "";
     const y = (points[0]?.y ?? 0).toFixed(1);
     return `M0 ${y} H${SPARKLINE_WIDTH} V${SPARKLINE_HEIGHT} H0 Z`;
   }
   const last = points.at(-1);
   const first = points[0];
   if (!last || !first) return "";
-  return `${linePath(points)} L${last.x.toFixed(1)} ${SPARKLINE_HEIGHT} L${first.x.toFixed(1)} ${SPARKLINE_HEIGHT} Z`;
+  return `${linePath(points, fullWidthSinglePoint)} L${last.x.toFixed(1)} ${SPARKLINE_HEIGHT} L${first.x.toFixed(1)} ${SPARKLINE_HEIGHT} Z`;
 }

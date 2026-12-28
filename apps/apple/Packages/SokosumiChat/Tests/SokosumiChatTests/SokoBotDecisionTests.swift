@@ -3,7 +3,7 @@ import Foundation
 @testable import SokosumiChat
 import Testing
 
-/// Fixed ids and times for the decision card (row 38h2).
+/// Fixed ids and times for the decision card.
 enum DecisionFixture {
   static let preview = "7d1f0c2a-0000-4000-8000-000000000008"
   static let decision = "3c4d5e6f-0000-4000-8000-0000000000d1"

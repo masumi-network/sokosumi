@@ -1,3 +1,4 @@
+import { seoFullAuditPrice } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 import {
   focusedRankingsReport,
@@ -75,6 +76,151 @@ describe("public SEO report trust boundary", () => {
     expect(stored.strategyDecisions).toEqual(decisions);
     expect(stored.decisionSources ?? []).toEqual([]);
     expect(stored).toStrictEqual(JSON.parse(JSON.stringify(stored)));
+  });
+  it("keeps the SEO worker's priority, lever and ease on strategy actions and their targets, and drops unknown ones", () => {
+    const raw = siteStrategyReport();
+    const [first, ...rest] = raw.strategy.actions;
+    const rated = (rating: Record<string, unknown>) =>
+      parsePublicSeoArtifact({
+        ...raw,
+        strategy: {
+          ...raw.strategy,
+          actions: [
+            {
+              ...first,
+              priority: "suggestions",
+              lever: "authority",
+              ...rating,
+              targets: first!.targets.map((target) => ({
+                ...target,
+                ...rating,
+              })),
+            },
+            ...rest,
+          ],
+        },
+      }).strategy?.actions[0];
+    const ease = {
+      ease: "hard",
+      easeReason: "author",
+      reads: { seen: 2, total: 9 },
+    };
+    const kept = rated(ease);
+    expect(kept).toMatchObject({
+      priority: "suggestions",
+      lever: "authority",
+      ...ease,
+    });
+    expect(kept?.targets[0]).toMatchObject(ease);
+    // A value Core does not know is dropped, not the action.
+    const dropped = rated({
+      lever: "luck",
+      ease: "trivial",
+      easeReason: "luck",
+    });
+    expect(dropped?.title).toBe(first!.title);
+    expect(dropped).not.toHaveProperty("lever");
+    expect(dropped).not.toHaveProperty("ease");
+    expect(dropped?.targets[0]).not.toHaveProperty("easeReason");
+  });
+  it("keeps the brand terms the audit found, each as a saved term would be", () => {
+    const raw = siteStrategyReport();
+    const strategy = (brandTerms: unknown) =>
+      parsePublicSeoArtifact({
+        ...raw,
+        strategy: { ...raw.strategy, brandTerms },
+      }).strategy;
+    const kept = strategy([
+      " Acme ",
+      "ACME",
+      "++",
+      42,
+      "x".repeat(101),
+      "Acme Shop",
+    ]);
+    expect(kept?.brandTerms).toEqual(["Acme", "Acme Shop"]);
+    // The stored payload is read back with the same schema.
+    expect(
+      publicSeoPayloadSchema.parse(
+        JSON.parse(
+          JSON.stringify(
+            parsePublicSeoArtifact({
+              ...raw,
+              strategy: { ...raw.strategy, brandTerms: ["Acme"] },
+            }),
+          ),
+        ),
+      ).strategy?.brandTerms,
+    ).toEqual(["Acme"]);
+    // A list Core cannot read loses the terms, never the strategy.
+    for (const bad of [[], ["++"], "Acme", { name: "Acme" }]) {
+      const parsed = strategy(bad);
+      expect(parsed?.verdict).toBe(raw.strategy.verdict);
+      expect(parsed).not.toHaveProperty("brandTerms");
+    }
+    expect(
+      strategy(Array.from({ length: 12 }, (_, i) => `Brand ${i}`))?.brandTerms,
+    ).toHaveLength(10);
+  });
+  it("keeps other audited pages’ ranks separate and excludes disputed buyer opportunities", () => {
+    const raw = siteStrategyReport();
+    const hit = { page: 2, keyword: "example", device: "mobile", rank: 10 };
+    const second = {
+      ...legacyReport(),
+      request: { url: SEO_TEST_SECOND_PAGE },
+      snapshotId: "second",
+    };
+    const report = parsePublicSeoArtifact({
+      ...raw,
+      pages: [...raw.pages, second],
+      strategy: {
+        ...raw.strategy,
+        purpose: "sales",
+        purposeOpportunity: {
+          page: 1,
+          keyword: "example",
+          demand: 47,
+          reach: "in reach",
+        },
+        groups: [
+          {
+            ...raw.strategy.groups[0],
+            disputedIntent: true,
+            otherRankings: [
+              hit,
+              hit,
+              { ...hit, device: "desktop", rank: 9 },
+              { ...hit, page: 1 },
+              { ...hit, page: 999 },
+              { ...hit, keyword: "other" },
+              { ...hit, rank: -1 },
+            ],
+          },
+        ],
+      },
+    });
+    const strategy = publicSeoPayloadSchema.parse(
+      JSON.parse(JSON.stringify(report)),
+    ).strategy;
+    expect(strategy?.groups[0]).toMatchObject({
+      position: null,
+      disputedIntent: true,
+      otherRankings: [
+        {
+          pageUrl: SEO_TEST_SECOND_PAGE,
+          keyword: "example",
+          device: "mobile",
+          rank: 10,
+        },
+        {
+          pageUrl: SEO_TEST_SECOND_PAGE,
+          keyword: "example",
+          device: "desktop",
+          rank: 9,
+        },
+      ],
+    });
+    expect(strategy?.purposeOpportunity).toBeUndefined();
   });
   it("keeps observed forum questions on an audited group and discards unsafe source links", () => {
     const raw = siteStrategyReport();
@@ -204,6 +350,61 @@ describe("public SEO report trust boundary", () => {
     });
     expect(imported.notes.join(" ")).toContain("Site-wide finding site/IL-13");
   });
+
+  it.each(["EX-15", "K-13"])(
+    "keeps each %s device with its observed page",
+    (row) => {
+      const page = legacyReport();
+      const read = (
+        pageDevices?: unknown,
+        pages = [1, 2],
+        devices = ["mobile", "desktop"],
+      ) =>
+        parsePublicSeoArtifact({
+          ...siteStrategyReport(),
+          snapshotId: "site-snapshot",
+          pages: [page, { ...page, request: { url: SEO_TEST_SECOND_PAGE } }],
+          siteFindings: [
+            {
+              id: `site/${row}`,
+              row,
+              name: "Site sample",
+              level: "minor",
+              devices,
+              pages,
+              evidence: [],
+              findings: [],
+              pageDevices,
+            },
+          ],
+        })
+          .findings.filter((f) => f.rowId === row)
+          .map((f) => [f.pageUrl, f.device]);
+
+      expect(read([], [], ["mobile"])).toEqual([[SEO_TEST_PAGE, null]]);
+      expect(read(undefined, [1], ["mobile"])).toEqual([
+        [SEO_TEST_PAGE, "mobile"],
+      ]);
+      const first = { n: 1, devices: ["mobile"] };
+      const second = { n: 2, devices: ["desktop"] };
+      expect(read([second, first])).toEqual([
+        [SEO_TEST_PAGE, "mobile"],
+        [SEO_TEST_SECOND_PAGE, "desktop"],
+      ]);
+      for (const ambiguous of [
+        undefined,
+        [first],
+        [first, first],
+        [first, { ...second, n: 3 }],
+        [first, { ...second, devices: ["other"] }],
+      ]) {
+        expect(read(ambiguous)).toEqual([
+          [SEO_TEST_PAGE, null],
+          [SEO_TEST_SECOND_PAGE, null],
+        ]);
+      }
+    },
+  );
 
   it("retains distinct site findings on each named page and device without duplicating merged page findings", () => {
     const page = legacyReport();
@@ -400,6 +601,54 @@ describe("public SEO report trust boundary", () => {
     expect(
       report.keywords.find((row) => row.source === "focus"),
     ).not.toHaveProperty("editorial");
+  });
+
+  it("keeps the SEO bot's idea decision and content plan through import and the stored re-parse, and drops one it cannot read", () => {
+    const fixture = legacyReport();
+    const idea = fixture.keywordOpportunities.list[0];
+    const recommendation = { recommended: false, reason: "rankUnknown" };
+    const contentPlan = { gap: true, related: ["supporting idea"] };
+    const report = parsePublicSeoArtifact({
+      ...fixture,
+      keywordOpportunities: {
+        list: [
+          { ...idea, recommendation, contentPlan },
+          {
+            ...idea,
+            keyword: "future reason",
+            recommendation: { recommended: false, reason: "someday" },
+            contentPlan: { gap: false, related: ["a", "b", "c"] },
+          },
+        ],
+      },
+      rankingData: {
+        ...fixture.rankingData,
+        gaps: [{ keyword: "gap term", bestVolume: 480, recommendation }],
+      },
+    });
+    const row = (keyword: string, source: string) =>
+      report.keywords.find(
+        (item) => item.keyword === keyword && item.source === source,
+      );
+    expect(row(idea.keyword, "opportunity")).toMatchObject({
+      recommendation,
+      contentPlan,
+    });
+    expect(row("gap term", "gap")).toMatchObject({ recommendation });
+    expect(row("gap term", "gap")).not.toHaveProperty("contentPlan");
+    expect(row("future reason", "opportunity")).not.toHaveProperty(
+      "recommendation",
+    );
+    expect(row("future reason", "opportunity")).not.toHaveProperty(
+      "contentPlan",
+    );
+    expect(publicSeoPayloadSchema.parse(report)).toStrictEqual(report);
+    const before = parsePublicSeoArtifact(fixture);
+    expect(
+      before.keywords.some(
+        (item) => "recommendation" in item || "contentPlan" in item,
+      ),
+    ).toBe(false);
   });
 
   it("keeps a keyword's conversion estimate and feature, and imports the report without a value it cannot read", () => {
@@ -799,6 +1048,163 @@ describe("public SEO report trust boundary", () => {
     expect(() => check(one, 1, ["http://shop.example.test/added"])).toThrow(
       "frozen page scope",
     );
+  });
+
+  it.each([12, 16, 20])(
+    "preserves evidence for page %i only with a matching frozen market budget",
+    (count) => {
+      const urls = Array.from(
+        { length: count },
+        (_, i) => SEO_TEST_PAGE + "/" + i,
+      );
+      const selection = urls.map((url, i) => ({ n: i + 1, url }));
+      const site = {
+        kind: "site",
+        snapshotId: "site-snapshot",
+        rulebookVersion: "test",
+        selection: { pages: selection, skipped: [] },
+        pages: urls.map((url) => ({
+          ...legacyReport(),
+          couldNotSee: Array.from({ length: 30 }, (_, i) => ({
+            item: "check " + i,
+            reason: "No field data",
+          })),
+          snapshotId: "b".repeat(64),
+          request: { url },
+        })),
+        siteFindings: [
+          {
+            id: "cross-page",
+            row: "title",
+            name: "Duplicate titles",
+            level: "major",
+            devices: ["desktop"],
+            evidence: ["Titles match"],
+            pages: selection.map((p) => p.n),
+            findings: [],
+          },
+        ],
+        actions: [{ n: 1, page: count, pageAction: 1 }],
+      };
+      const payload = parsePublicSeoArtifact(site);
+      expect(payload.pageUrls).toEqual(urls);
+      expect(payload.marketPageUrls).toEqual(urls);
+      expect(payload.notes.length).toBeGreaterThanOrEqual(30 * count);
+      expect(payload.reviewSources).toHaveLength(count);
+      expect(payload.researchCoverage).toHaveLength(count + 1);
+      expect(payload.actions.at(-1)?.siteRank).toBe(1);
+      expect(payload.findings.at(-1)?.pageUrl).toBe(urls.at(-1));
+      expect(
+        publicSeoPayloadSchema.parse(JSON.parse(JSON.stringify(payload))),
+      ).toEqual(payload);
+      const markets = [
+        { countryCode: "FR", languageCode: "fr" },
+        { countryCode: "AT", languageCode: "de" },
+      ].slice(0, (count - 12) / 4);
+      const price = markets.length
+        ? {
+            ...seoFullAuditPrice(),
+            version: 2,
+            marketMinimumCredits: 500,
+            markets,
+          }
+        : seoFullAuditPrice();
+      const check = (overrides: Record<string, unknown>, raw: unknown = site) =>
+        assertSeoArtifactMatchesRequest(raw, payload, {
+          id: SEO_TEST_REQUEST_ID,
+          kind: "audit_full",
+          request: {
+            pageUrls: [urls[0]],
+            countryCode: "US",
+            languageCode: "en",
+            autoPages: count - 1,
+            price,
+            ...overrides,
+          },
+        });
+      expect(() => check({})).not.toThrow();
+      expect(() => check({ autoPages: count - 2 })).toThrow(
+        "frozen page scope",
+      );
+      expect(() => check({ price: { kind: "fixed", credits: 750 } })).toThrow(
+        "frozen page scope",
+      );
+      expect(() => check({ price: seoFullAuditPrice(750) })).toThrow(
+        "frozen page scope",
+      );
+      if (markets.length) {
+        const fewer =
+          markets.length === 1
+            ? seoFullAuditPrice()
+            : { ...price, markets: markets.slice(0, 1) };
+        expect(() => check({ price: fewer })).toThrow("frozen page scope");
+        const repeated = {
+          ...price,
+          markets: [
+            { countryCode: "US", languageCode: "es" },
+            ...markets.slice(1),
+          ],
+        };
+        expect(() => check({ price: repeated })).toThrow("frozen page scope");
+      }
+      expect(() => check({ pageUrls: urls.slice(0, 11) })).toThrow(
+        "frozen SEO request",
+      );
+      expect(() =>
+        check(
+          { autoPages: count },
+          {
+            ...site,
+            selection: {
+              ...site.selection,
+              skipped: [{ url: SEO_TEST_SECOND_PAGE, reason: "timeout" }],
+            },
+          },
+        ),
+      ).toThrow("frozen page scope");
+    },
+  );
+
+  it("counts failed pages across the larger sample and never accepts a twenty-first page", () => {
+    const skipped = Array.from({ length: 19 }, (_, i) => ({
+      url: SEO_TEST_PAGE + "/" + i,
+      reason: "timeout",
+    }));
+    const site = {
+      kind: "site",
+      rulebookVersion: "test",
+      pages: [legacyReport()],
+      selection: { skipped },
+    };
+    const payload = parsePublicSeoArtifact(site);
+    expect(payload.notes.some((note) => note.includes(skipped[18]!.url))).toBe(
+      true,
+    );
+    expect(() =>
+      assertSeoArtifactMatchesRequest(site, payload, {
+        id: SEO_TEST_REQUEST_ID,
+        kind: "audit_full",
+        request: {
+          pageUrls: [SEO_TEST_PAGE],
+          countryCode: "US",
+          languageCode: "en",
+          autoPages: 11,
+          price: seoFullAuditPrice(),
+        },
+      }),
+    ).toThrow("frozen page scope");
+    expect(() =>
+      parsePublicSeoArtifact({
+        ...site,
+        pages: Array.from({ length: 21 }, legacyReport),
+      }),
+    ).toThrow("site report");
+    expect(() =>
+      parsePublicSeoArtifact({
+        ...site,
+        selection: { skipped: [...skipped, ...skipped] },
+      }),
+    ).toThrow("skipped page list");
   });
 
   it("keeps a site audit's strategy results: page per keyword group, and only web links as targets", () => {

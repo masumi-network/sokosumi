@@ -2,7 +2,7 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ChevronRight, CircleAlert, CircleCheck } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,18 +22,19 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { SeoRecheck } from "./seo-recheck";
+import { SeoRunBatchSummary } from "./seo-run-batch";
 import { SeoRunDiff } from "./seo-run-diff";
 import { seoRunDiffOf, seoStopCheckId } from "./seo-run-diff-model";
+import type { SeoRunBatch } from "./seo-runs-model";
 import { SeoTimeline } from "./seo-timeline";
 import {
   type SeoStopNode,
   seoNodeResult,
+  seoObservationActionCount,
   seoStopDigest,
 } from "./seo-timeline-model";
+import type { SeoReportFileProps } from "./use-seo-report-files";
 
 /** Long enough that a pointer passing over the line opens no card. */
 const HOVER_OPEN_MS = 300;
@@ -48,6 +49,8 @@ export function SeoRunDayHover({
   previewLabel,
   nodes,
   issues,
+  actions = null,
+  pageCheckOnly = false,
   pinned,
   allowHover,
   onPinnedChange,
@@ -55,6 +58,7 @@ export function SeoRunDayHover({
   selectLabel,
   onDetails,
   hasComparison = false,
+  directSelect = false,
   children,
 }: {
   workspace: ProjectSeoWorkspace;
@@ -63,6 +67,10 @@ export function SeoRunDayHover({
   previewLabel: string;
   nodes: SeoStopNode[];
   issues?: number | null;
+  /** Open actions for this stop's audit when loaded, used when timeline nodes are filtered out. */
+  actions?: number | null;
+  /** True when the stop only ran a free/standalone page check (no full or lite audit). */
+  pageCheckOnly?: boolean;
   /** A pinned preview stays open while the reader chooses a date or opens its details. */
   pinned: boolean;
   allowHover: boolean;
@@ -72,63 +80,98 @@ export function SeoRunDayHover({
   onDetails: () => void;
   /** The stop compares a check, so its details have something to show also without events. */
   hasComparison?: boolean;
+  /** When true, clicking the trigger selects directly without opening an intermediate popover; desktop hover still previews. */
+  directSelect?: boolean;
   /** The stop button anchors both the hover preview and the interactive popover. */
   children: ReactNode;
 }) {
   const t = useTranslations("App.Seo");
-  const report = useSeoResultTranslations("App.Seo");
-  const reportFormat = useSeoResultFormatter();
+  const reportFormat = useFormatter();
   // Always controlled: a card that switched to controlled while empty would come back open with no pointer on it.
   const [open, setOpen] = useState(false);
   const openingDetails = useRef(false);
   const digest = seoStopDigest(nodes);
   const newest = digest.newestCheck;
   const result = newest ? seoNodeResult(workspace, newest) : null;
+  const actionsCount =
+    actions ?? seoObservationActionCount(workspace, newest?.observation);
   const coverage = newest?.observation?.coverage;
   const hasDetails = nodes.length > 0 || hasComparison;
+  const headlineText = (() => {
+    if (digest.pageCheckOnly && result !== null) {
+      return result === 0
+        ? t("runs.pageCheckClean")
+        : t("runs.pageCheckIssues", { count: result });
+    }
+    if (actionsCount !== null) {
+      return t("runs.recommendations", { count: actionsCount });
+    }
+    if (result !== null) {
+      return t("timeline.result", { count: result });
+    }
+    return null;
+  })();
+  const fallbackHeadline = (() => {
+    if (nodes.length) return null;
+    if (pageCheckOnly && issues != null) {
+      return issues === 0
+        ? t("runs.pageCheckClean")
+        : t("runs.pageCheckIssues", { count: issues });
+    }
+    if (actions != null) {
+      return t("runs.recommendations", { count: actions });
+    }
+    if (issues != null) {
+      return t("timeline.result", { count: issues });
+    }
+    return null;
+  })();
+  const hasIssues = Boolean(
+    (actionsCount !== null && actionsCount > 0) ||
+      (result !== null && result > 0),
+  );
   const counts = [
-    digest.checks ? report("runs.checks", { count: digest.checks }) : null,
+    digest.checks ? t("runs.checks", { count: digest.checks }) : null,
     digest.failedChecks
-      ? report("runs.failedChecks", { count: digest.failedChecks })
+      ? t("runs.failedChecks", { count: digest.failedChecks })
       : null,
     digest.pageChanges
-      ? report("runs.pageChanges", { count: digest.pageChanges })
+      ? t("runs.pageChanges", { count: digest.pageChanges })
       : null,
     digest.scopeChanges
-      ? report("runs.scopeChanges", { count: digest.scopeChanges })
+      ? t("runs.scopeChanges", { count: digest.scopeChanges })
       : null,
-    digest.tasks ? report("runs.tasks", { count: digest.tasks }) : null,
+    digest.tasks ? t("runs.tasks", { count: digest.tasks }) : null,
     digest.failedSyncs
-      ? report("runs.failedSyncs", { count: digest.failedSyncs })
+      ? t("runs.failedSyncs", { count: digest.failedSyncs })
       : null,
   ].filter((count): count is string => count !== null);
   const preview = (
     <>
       <div className="space-y-3 p-4">
-        <p lang="en" className="text-muted-foreground text-xs">
-          {day}
-        </p>
-        {result !== null && coverage ? (
+        <p className="text-muted-foreground text-xs">{day}</p>
+        {headlineText !== null && coverage ? (
           // The result is the headline of the card; the tests behind it sit under it.
-          <div lang="en" className="flex gap-3">
+          <div className="flex gap-3">
             <span className="text-muted-foreground -mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border">
-              {result ? (
+              {hasIssues ? (
                 <CircleAlert className="size-3.5" />
               ) : (
                 <CircleCheck className="size-3.5" />
               )}
             </span>
             <div className="min-w-0 space-y-0.5">
-              <p className="font-medium">
-                {report("timeline.result", { count: result })}
-              </p>
+              <p className="font-medium">{headlineText}</p>
               <p className="text-muted-foreground text-xs">
                 {[
-                  report("timeline.checkSummary", {
+                  actionsCount !== null && result !== null && result > 0
+                    ? t("runs.ruleIssues", { count: result })
+                    : null,
+                  t("timeline.checkSummary", {
                     checked: coverage.checked,
                   }),
                   coverage.skipped
-                    ? report("timeline.rulesSkipped", {
+                    ? t("timeline.rulesSkipped", {
                         count: coverage.skipped,
                       })
                     : null,
@@ -139,11 +182,7 @@ export function SeoRunDayHover({
             </div>
           </div>
         ) : null}
-        {!nodes.length && issues != null && (
-          <p lang="en" className="font-medium">
-            {report("timeline.result", { count: issues })}
-          </p>
-        )}
+        {fallbackHeadline && <p className="font-medium">{fallbackHeadline}</p>}
         {!nodes.length && (
           <p className="text-muted-foreground text-sm">{t("runs.noEvents")}</p>
         )}
@@ -152,7 +191,7 @@ export function SeoRunDayHover({
         <div className="flex flex-wrap items-center gap-2 border-t p-2">
           {/* A stop of check requests alone has nothing to count: its details say what became of them. */}
           {counts.length ? (
-            <p lang="en" className="text-muted-foreground min-w-0 text-xs">
+            <p className="text-muted-foreground min-w-0 text-xs">
               {reportFormat.list(counts, { type: "unit" })}
             </p>
           ) : null}
@@ -189,6 +228,24 @@ export function SeoRunDayHover({
       )}
     </>
   );
+  if (directSelect) {
+    return (
+      <HoverCard
+        openDelay={HOVER_OPEN_MS}
+        open={open && allowHover}
+        onOpenChange={(next) => setOpen(next && allowHover)}
+      >
+        <HoverCardTrigger asChild onFocus={(event) => event.preventDefault()}>
+          {children}
+        </HoverCardTrigger>
+        {allowHover && (
+          <HoverCardContent className="w-72 max-w-[calc(100vw-2rem)] p-0 text-sm">
+            {preview}
+          </HoverCardContent>
+        )}
+      </HoverCard>
+    );
+  }
   return (
     <Popover
       open={pinned}
@@ -232,6 +289,8 @@ export function SeoRunDayDialog({
   title,
   description,
   nodes,
+  batches,
+  model,
   checkId,
   onClose,
   onCloseAutoFocus,
@@ -243,30 +302,44 @@ export function SeoRunDayDialog({
   /** What the stop holds: since when, or up to when. */
   description: string;
   nodes: SeoStopNode[];
+  /** Batches belonging to this stop, rendered on demand inside the dialog (with collapsible page URLs). */
+  batches?: readonly SeoRunBatch[];
+  model?: SeoReportFileProps["model"];
   /** The check the stop counts its issues from. A stop without one compares its newest check. */
   checkId?: string | null;
   onClose: () => void;
   /** Where focus goes when the dialog closes: it has no trigger of its own to go back to. */
   onCloseAutoFocus?: (event: Event) => void;
 }) {
-  const diff = seoRunDiffOf(
-    workspace,
+  const observationId =
     checkId ??
-      seoStopCheckId(nodes) ??
-      seoStopDigest(nodes).newestCheck?.observation?.id,
-  );
+    seoStopCheckId(nodes) ??
+    seoStopDigest(nodes).newestCheck?.observation?.id;
+  const diff = seoRunDiffOf(workspace, observationId);
   return (
     <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="max-h-[85dvh] overflow-y-auto"
+        className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
         onCloseAutoFocus={onCloseAutoFocus}
       >
-        <DialogHeader>
+        <DialogHeader className="text-start [&_[data-slot=dialog-title]]:pe-5">
           <DialogTitle lang="en">{title}</DialogTitle>
           <DialogDescription lang="en">{description}</DialogDescription>
         </DialogHeader>
-        {diff ? <SeoRunDiff diff={diff} titled /> : null}
-        <SeoTimeline workspace={workspace} nodes={nodes} />
+        {batches?.length && model ? (
+          <div className="space-y-3">
+            {batches.map((batch) => (
+              <SeoRunBatchSummary key={batch.id} batch={batch} model={model} />
+            ))}
+          </div>
+        ) : null}
+        {/* The description names the earlier check: the comparison needs no heading of its own. */}
+        <SeoRecheck workspace={workspace} observationId={observationId} />
+        {diff ? <SeoRunDiff diff={diff} counts /> : null}
+        {/* The events of the stop under a rule, apart from the comparison. */}
+        <div className={diff ? "border-border border-t pt-4" : undefined}>
+          <SeoTimeline workspace={workspace} nodes={nodes} />
+        </div>
       </DialogContent>
     </Dialog>
   );

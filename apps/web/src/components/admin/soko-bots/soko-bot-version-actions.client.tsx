@@ -4,7 +4,7 @@ import type { SokoBotVersionDetail } from "@sokosumi/core-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -33,38 +33,54 @@ export function SokoBotVersionActions({ version }: SokoBotVersionActionsProps) {
   const router = useRouter();
   const [isPromoting, setIsPromoting] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
+  const [promoteOpen, setPromoteOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const busyRef = useRef(false);
+  const isBusy = isPromoting || isArchiving;
 
   async function handlePromote() {
+    if (busyRef.current || isBusy) return;
+    busyRef.current = true;
     setIsPromoting(true);
     try {
       const result = await promoteAdminSokoBotVersionAction({
         slug: version.id,
       });
       if (!result.ok) {
-        toast.error(t("Actions.promoteError"));
+        toast.error(result.error.message ?? t("Actions.promoteError"));
         return;
       }
+      setPromoteOpen(false);
       toast.success(t("Actions.promoted"));
       router.refresh();
+    } catch {
+      toast.error(t("Actions.promoteError"));
     } finally {
+      busyRef.current = false;
       setIsPromoting(false);
     }
   }
 
   async function handleArchive() {
+    if (busyRef.current || isBusy) return;
+    busyRef.current = true;
     setIsArchiving(true);
     try {
       const result = await archiveAdminSokoBotVersionAction({
         slug: version.id,
       });
       if (!result.ok) {
-        toast.error(t("Actions.archiveError"));
+        toast.error(result.error.message ?? t("Actions.archiveError"));
         return;
       }
+      setArchiveOpen(false);
       toast.success(t("Actions.archived"));
       router.push(ADMIN_SOKO_BOT_VERSIONS_ROUTE);
       router.refresh();
+    } catch {
+      toast.error(t("Actions.archiveError"));
     } finally {
+      busyRef.current = false;
       setIsArchiving(false);
     }
   }
@@ -95,9 +111,15 @@ export function SokoBotVersionActions({ version }: SokoBotVersionActionsProps) {
         </Button>
       ) : null}
       {!version.isDefault ? (
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button size="sm" variant="primary" disabled={isPromoting}>
+        <AlertDialog
+          open={promoteOpen}
+          onOpenChange={(nextOpen) => {
+            if (busyRef.current || isBusy) return;
+            setPromoteOpen(nextOpen);
+          }}
+        >
+          <AlertDialogTrigger asChild disabled={isBusy}>
+            <Button size="sm" variant="primary" disabled={isBusy}>
               {t("Actions.promote")}
             </Button>
           </AlertDialogTrigger>
@@ -109,12 +131,13 @@ export function SokoBotVersionActions({ version }: SokoBotVersionActionsProps) {
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={isPromoting}>
+              <AlertDialogCancel disabled={isBusy}>
                 {t("Actions.cancel")}
               </AlertDialogCancel>
               <AlertDialogAction
                 loading={isPromoting}
-                onClick={() => {
+                onClick={(event) => {
+                  event.preventDefault();
                   void handlePromote();
                 }}
               >
@@ -126,12 +149,18 @@ export function SokoBotVersionActions({ version }: SokoBotVersionActionsProps) {
       ) : null}
       {version.authored ? (
         <div className="flex items-center gap-2">
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
+          <AlertDialog
+            open={archiveOpen}
+            onOpenChange={(nextOpen) => {
+              if (busyRef.current || isBusy) return;
+              setArchiveOpen(nextOpen);
+            }}
+          >
+            <AlertDialogTrigger asChild disabled={version.isDefault || isBusy}>
               <Button
                 size="sm"
                 variant="destructive"
-                disabled={version.isDefault || isArchiving}
+                disabled={version.isDefault || isBusy}
               >
                 {t("Actions.archive")}
               </Button>
@@ -144,13 +173,14 @@ export function SokoBotVersionActions({ version }: SokoBotVersionActionsProps) {
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel disabled={isArchiving}>
+                <AlertDialogCancel disabled={isBusy}>
                   {t("Actions.cancel")}
                 </AlertDialogCancel>
                 <AlertDialogAction
                   loading={isArchiving}
                   className="bg-semantic-destructive-solid text-semantic-destructive-foreground hover:bg-destructive-hover"
-                  onClick={() => {
+                  onClick={(event) => {
+                    event.preventDefault();
                     void handleArchive();
                   }}
                 >

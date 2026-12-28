@@ -40,11 +40,29 @@ export const prepareStudioWebsiteDraft = withSession<
 >(({ projectId }) => imageStudioService.prepareWebsiteDraft(projectId));
 
 export const uploadStudioProjectLogo = withSession<
-  ProjectInput & { file: File },
-  { logo: string }
->(({ projectId, file }) =>
-  imageStudioService.uploadProjectLogo(projectId, file),
-);
+  ProjectInput & ({ file: File } | { resourceId: string }),
+  { logo: string } | { error: "logoFileInvalid" | "fileUnavailable" }
+>(async (input) => {
+  try {
+    return await imageStudioService.uploadProjectLogo(
+      input.projectId,
+      "file" in input ? { file: input.file } : { resourceId: input.resourceId },
+    );
+  } catch (error) {
+    if (
+      error instanceof CoreApiRequestError &&
+      (error.status === 413 || error.status === 422)
+    )
+      return { error: "logoFileInvalid" };
+    if (
+      error instanceof CoreApiRequestError &&
+      error.status === 404 &&
+      "resourceId" in input
+    )
+      return { error: "fileUnavailable" };
+    throw error;
+  }
+});
 
 export const findStudioWebsiteLogo = withSession<
   ProjectInput,
@@ -99,10 +117,18 @@ export const saveStudioBrandCopy = withSession<
 
 export const updateStudioBrandAssets = withSession<
   ProjectInput & { change: UpdateStudioBrandAssets },
-  StudioProductPhoto[]
->(({ projectId, change }) =>
-  imageStudioService.updateBrandAssets(projectId, change),
-);
+  StudioProductPhoto[] | { error: "assetRejected" | "fileUnavailable" }
+>(async ({ projectId, change }) => {
+  try {
+    return await imageStudioService.updateBrandAssets(projectId, change);
+  } catch (error) {
+    if ("add" in change && error instanceof CoreApiRequestError) {
+      if (error.status === 422) return { error: "assetRejected" };
+      if (error.status === 404) return { error: "fileUnavailable" };
+    }
+    throw error;
+  }
+});
 
 export const saveStudioBrandLook = withSession<
   ProjectInput & SaveStudioBrandLook,

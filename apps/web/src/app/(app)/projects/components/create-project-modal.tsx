@@ -50,7 +50,7 @@ export function CreateProjectModalProvider({
       setFormInstanceKey((key) => key + 1);
       setOpen(true);
     });
-  }, [startOpenTransition]);
+  }, []);
 
   const handleClose = useCallback(() => {
     setOpen(false);

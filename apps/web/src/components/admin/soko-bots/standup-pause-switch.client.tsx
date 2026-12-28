@@ -1,8 +1,9 @@
 "use client";
 
 import type { SokoBotAvailability } from "@sokosumi/core-client";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { setSokoBotAvailabilityAction } from "@/lib/actions/admin-soko-bots/action";
@@ -10,24 +11,47 @@ import { setSokoBotAvailabilityAction } from "@/lib/actions/admin-soko-bots/acti
 /** Pauses every organization's daily agent stand-up at once, or resumes them. */
 export function StandupPauseSwitch({
   initial,
+  disabled = false,
 }: {
   initial: SokoBotAvailability;
+  disabled?: boolean;
 }) {
   const t = useTranslations("App.Admin.SokoBots.StandupSwitch");
+  const router = useRouter();
   const [availability, setAvailability] = useState(initial);
+  const [prevInitial, setPrevInitial] = useState(initial);
   const [pending, startTransition] = useTransition();
+  const busyRef = useRef(false);
+
+  if (
+    prevInitial.disabled !== initial.disabled ||
+    prevInitial.disabledReason !== initial.disabledReason ||
+    prevInitial.standupPaused !== initial.standupPaused
+  ) {
+    setPrevInitial(initial);
+    setAvailability(initial);
+  }
 
   function toggle(standupPaused: boolean) {
+    if (disabled || busyRef.current || pending) return;
+    busyRef.current = true;
     startTransition(async () => {
-      const result = await setSokoBotAvailabilityAction({
-        input: { disabled: availability.disabled, standupPaused },
-      });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("error"));
-        return;
+      try {
+        const result = await setSokoBotAvailabilityAction({
+          input: { standupPaused },
+        });
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("error"));
+          return;
+        }
+        setAvailability(result.value);
+        toast.success(standupPaused ? t("paused") : t("resumed"));
+        router.refresh();
+      } catch {
+        toast.error(t("error"));
+      } finally {
+        busyRef.current = false;
       }
-      setAvailability(result.value);
-      toast.success(standupPaused ? t("paused") : t("resumed"));
     });
   }
 
@@ -47,7 +71,8 @@ export function StandupPauseSwitch({
       <Button
         variant="link"
         size="sm"
-        disabled={pending}
+        disabled={disabled}
+        loading={pending}
         className="text-muted-foreground hover:text-foreground h-auto p-0 text-xs"
         onClick={() => toggle(!availability.standupPaused)}
       >

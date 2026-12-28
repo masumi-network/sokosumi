@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { Activity, StrictMode, useLayoutEffect } from "react";
+import { Activity, StrictMode, useEffectEvent, useLayoutEffect } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vitest";
@@ -51,38 +51,54 @@ describe("useRoomsClientHeaderParticipantsShown", () => {
   it("stays true across StrictMode mount and Activity hide/reveal", () => {
     const firstCommitted: boolean[] = [];
 
-    function Probe() {
+    function Probe({ tick }: { tick: number }) {
       const shown = useRoomsClientHeaderParticipantsShown();
+      const recordCommit = useEffectEvent(() => firstCommitted.push(shown));
       useLayoutEffect(() => {
-        firstCommitted.push(shown);
+        recordCommit();
       }, []);
-      return <span data-testid="shown">{String(shown)}</span>;
+      return (
+        <span data-testid="shown" data-tick={tick}>
+          {String(shown)}
+        </span>
+      );
     }
 
     const { rerender } = render(
       <StrictMode>
         <Activity mode="visible">
-          <Probe />
+          <Probe tick={1} />
         </Activity>
       </StrictMode>,
     );
     expect(firstCommitted[0]).toBe(false);
     expect(screen.getByTestId("shown")).toHaveTextContent("true");
 
+    const initialCommitCount = firstCommitted.length;
+    rerender(
+      <StrictMode>
+        <Activity mode="visible">
+          <Probe tick={2} />
+        </Activity>
+      </StrictMode>,
+    );
+    expect(firstCommitted).toHaveLength(initialCommitCount);
+
     rerender(
       <StrictMode>
         <Activity mode="hidden">
-          <Probe />
+          <Probe tick={2} />
         </Activity>
       </StrictMode>,
     );
     rerender(
       <StrictMode>
         <Activity mode="visible">
-          <Probe />
+          <Probe tick={2} />
         </Activity>
       </StrictMode>,
     );
     expect(screen.getByTestId("shown")).toHaveTextContent("true");
+    expect(firstCommitted.slice(initialCommitCount)).toEqual([true, true]);
   });
 });

@@ -25,7 +25,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { Pool, PoolClient } from "pg";
 import { expect } from "vitest";
-import { rememberMissingTable } from "./network-statement-invariants";
 import {
   comparingRecordedSql,
   expectRecordedParity,
@@ -182,10 +181,7 @@ export function observePool(pool: Pool): void {
           entry.answered ??= ++sent.ticks;
           pending?.delete(index);
         };
-        return observeQueryAnswer(query, args, (error) => {
-          rememberMissingTable(entry, error);
-          answered();
-        });
+        return observeQueryAnswer(query, args, answered);
       }
       return query(...args);
     };
@@ -522,11 +518,17 @@ interface Observed {
 export function baseFile(
   path: string,
   recording: boolean,
-  { debitMoved = true }: { debitMoved?: boolean } = {},
+  {
+    debitMoved = true,
+    reviver,
+  }: { debitMoved?: boolean; reviver?: Parameters<typeof JSON.parse>[1] } = {},
 ) {
   const recorded = (): Record<string, unknown> =>
     existsSync(path)
-      ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>)
+      ? (JSON.parse(
+          readFileSync(path, "utf8"),
+          recording ? undefined : reviver,
+        ) as Record<string, unknown>)
       : {};
   return {
     /**

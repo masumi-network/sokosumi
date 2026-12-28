@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import { afterAll, expect, it, vi } from "vitest";
+import { recordedCursorReviver } from "@/test/network-cursors";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { observing, statements } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
@@ -705,7 +706,10 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         expect(onSplitLayout).toBe(false);
         writeRecordedBaseline(path, result);
       } else {
-        const base = JSON.parse(readFileSync(path, "utf8")) as typeof result;
+        const base = JSON.parse(
+          readFileSync(path, "utf8"),
+          recordedCursorReviver,
+        ) as typeof result;
         if (onSplitLayout) {
           expectRecordedParity(resolved(result), withoutHire(resolved(base)), {
             business: (value) =>

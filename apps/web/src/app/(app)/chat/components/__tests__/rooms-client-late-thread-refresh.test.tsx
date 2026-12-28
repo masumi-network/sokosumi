@@ -174,6 +174,7 @@ function latestOnStreamSettled(): UseCoworkerDirectRoomStreamParams["onStreamSet
   if (!lastCall) {
     throw new Error("useCoworkerDirectRoomStream was not called");
   }
+  expect(lastCall.enabled).toBe(true);
   return lastCall.onStreamSettled;
 }
 

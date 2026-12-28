@@ -62,7 +62,7 @@ export function useRoomPdfRenderer({
     return () => {
       cancelled = true;
     };
-  }, [url, t]);
+  }, [container, url, t]);
 
   return state;
 }

@@ -67,6 +67,24 @@ it("tells the owner once what Cuso's newer version changed", () => {
   expect(markUpgradeSeen).toHaveBeenCalledWith("cmo-v15");
 });
 
+it("shows a note from the team under its own title", () => {
+  const markUpgradeSeen = render({
+    ...cmoOverview(),
+    upgrade: {
+      versionId: "note:1",
+      title: "We updated your plan",
+      lines: ["Your rebrand is in it now."],
+    },
+  });
+  expect(dialog()?.textContent).toContain("We updated your plan");
+  expect(dialog()?.textContent).not.toContain("just got better");
+  const gotIt = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Got it",
+  );
+  act(() => gotIt?.click());
+  expect(markUpgradeSeen).toHaveBeenCalledWith("note:1");
+});
+
 it("closes on Escape too", () => {
   const markUpgradeSeen = render(upgraded());
   act(() => {

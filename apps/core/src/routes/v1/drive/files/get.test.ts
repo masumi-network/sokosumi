@@ -13,8 +13,16 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   return { ...actual, authMiddleware: stubAuthMiddleware };
 });
 
-const { listMock } = vi.hoisted(() => ({
+const { listMock, catalogMock } = vi.hoisted(() => ({
   listMock: vi.fn(),
+  catalogMock: vi.fn(),
+}));
+
+vi.mock("@/helpers/drive-recents-labels", () => ({
+  findDriveUploadMetadata: catalogMock,
+}));
+vi.mock("@/helpers/drive-tasks-workspace", () => ({
+  resolveDriveTasksWorkspace: async () => ({ workspaceId: "workspace-1" }),
 }));
 
 vi.mock("@vercel/blob", () => ({
@@ -95,6 +103,36 @@ function blobPage(items: {
 describe("GET /v1/drive/files sort", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("adds catalog IDs only to matching files in the authorized store", async () => {
+    const pathname = "drive/users/user_123/mascot.png";
+    listMock.mockResolvedValueOnce(
+      blobPage({
+        blobs: [
+          { pathname, uploadedAt: "2026-12-01" },
+          {
+            pathname: "drive/users/user_123/unindexed.png",
+            uploadedAt: "2026-12-01",
+          },
+        ],
+      }),
+    );
+    catalogMock.mockResolvedValueOnce(
+      new Map([[pathname, { resourceId: "mascot-id" }]]),
+    );
+    const response = await createFilesApp().request(
+      "/?scope=me&includeCatalogMetadata=true",
+    );
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data[0].resourceId).toBe("mascot-id");
+    expect(data[1].resourceId).toBeUndefined();
+    expect(catalogMock).toHaveBeenCalledWith({
+      workspaceId: "workspace-1",
+      scope: "user",
+      pathnames: [pathname, "drive/users/user_123/unindexed.png"],
+    });
   });
 
   it("omits sort and keeps folders-then-files name ascending on a Blob page", async () => {

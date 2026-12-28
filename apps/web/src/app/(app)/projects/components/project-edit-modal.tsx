@@ -16,7 +16,7 @@ interface ProjectEditModalProps {
     briefing: string;
     websiteUrl?: string | null;
   };
-  labels: ProjectFormLabels;
+  labels: ProjectFormLabels & { cancel: string };
 }
 
 export function ProjectEditModal({
@@ -46,13 +46,9 @@ export function ProjectEditModal({
       isDismissDisabled={isDismissDisabled}
     >
       <ProjectForm
-        mode="edit"
-        variant="modal"
-        showCancel={false}
         labels={labels}
         projectId={projectId}
         initialValues={initialValues}
-        onCancel={handleClose}
         onSubmittingChange={setIsDismissDisabled}
         onSuccess={handleClose}
       />

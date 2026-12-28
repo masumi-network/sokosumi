@@ -4,7 +4,12 @@ import {
   leaveEntry as leave,
   meetingEntry as meeting,
 } from "@/test/calendar-entries";
-import { eventMinutes, findFreeSlots, unseenPeople } from "./find-a-time";
+import {
+  eventMinutes,
+  findFreeSlots,
+  freeRanges,
+  unseenPeople,
+} from "./find-a-time";
 
 // 2026-12-07 is a Monday.
 const base = {
@@ -121,5 +126,35 @@ describe("eventMinutes", () => {
     expect(eventMinutes("23:00", "23:59")).toBe(60);
     expect(eventMinutes("12:00", "11:00")).toBe(60);
     expect(eventMinutes("22:00", "23:59", true)).toBe(119);
+  });
+});
+
+describe("freeRanges", () => {
+  it("joins the free slots of a day into whole working hours", () => {
+    expect(freeRanges({ ...base, entries: [], personIds: ["me"] })).toEqual([
+      { date: "2026-12-07", start: "08:00", end: "18:00" },
+      { date: "2026-12-08", start: "08:00", end: "18:00" },
+    ]);
+  });
+
+  it("splits around meetings and drops gaps shorter than the length", () => {
+    const entries = [
+      meeting("me", "2026-12-07T10:00:00.000Z", "2026-12-07T11:00:00.000Z"),
+      meeting("me", "2026-12-07T13:00:00.000Z", "2026-12-07T17:30:00.000Z"),
+      meeting("ana", "2026-12-07T08:00:00.000Z", "2026-12-07T18:00:00.000Z"),
+    ];
+    expect(freeRanges({ ...base, entries, personIds: ["me"] }, 1)).toEqual([
+      { date: "2026-12-07", start: "08:00", end: "10:00" },
+      { date: "2026-12-07", start: "11:00", end: "13:00" },
+    ]);
+  });
+
+  it("keeps only the first days that have free time", () => {
+    const entries = [
+      meeting("me", "2026-12-07T08:00:00.000Z", "2026-12-07T18:00:00.000Z"),
+    ];
+    expect(freeRanges({ ...base, entries, personIds: ["me"] }, 1)).toEqual([
+      { date: "2026-12-08", start: "08:00", end: "18:00" },
+    ]);
   });
 });

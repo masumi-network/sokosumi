@@ -50,6 +50,7 @@ vi.mock("@/app/chat/catch-up/components/catch-up-view", () => ({
 }));
 
 import ChatPage from "@/app/chat/rooms/page";
+import { WideScreenHomeRedirect } from "@/app/chat/rooms/wide-screen-home-redirect.client";
 import { SidebarChatList } from "@/app/components/sidebar-chat-list.client";
 
 const USER_ID = "user_1";
@@ -150,5 +151,18 @@ describe("ChatPage progressive rooms (mobile LCP)", () => {
     });
 
     expect(shell).not.toBeNull();
+  });
+
+  it("sends a wide screen Home instead of the phone-only list", async () => {
+    loadSidebarChatListMock.mockResolvedValue({
+      rooms,
+      deferred: new Promise(() => {}),
+    });
+
+    const tree = await ChatPage({ searchParams: Promise.resolve({}) });
+
+    expect(
+      findElement(tree, (el) => el.type === WideScreenHomeRedirect),
+    ).not.toBeNull();
   });
 });

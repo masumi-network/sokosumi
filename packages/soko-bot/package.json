@@ -20,7 +20,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
     "clean": "rm -rf dist && rm -f tsconfig.tsbuildinfo",
     "prepare": "pnpm build",
     "lint": "biome lint .",
@@ -28,6 +28,7 @@
     "typecheck": "tsc --noEmit",
     "format": "biome format --write .",
     "test": "vitest run",
+    "avatar:strip-corners": "node scripts/strip-avatar-corners.ts",
     "test:quick": "vitest run --since-last-run",
     "test:ci": "vitest run"
   },
@@ -38,7 +39,7 @@
   "devDependencies": {
     "@types/node": "26.6.11",
     "@typescript/typescript6": "6.0.2",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

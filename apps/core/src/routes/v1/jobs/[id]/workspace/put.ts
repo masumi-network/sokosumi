@@ -22,13 +22,7 @@ import { requireUserContext } from "@/middleware/auth";
 import { jobSchema } from "@/schemas/job.schema";
 import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 import { serializeJobDetails } from "@/types/job";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "job_123",
-  }),
-});
+import { jobMutationParamsSchema } from "../../params";
 
 export const putJobWorkspaceRequestSchema = z.object({
   organizationId: z.string().min(1).nullable().openapi({ example: "org_123" }),
@@ -42,7 +36,7 @@ const route = withCoworkerContextHeaderParameters(
       "Change job workspace. Only the job's owner may move it. A job without an owner needs an organization owner or admin and cannot move to a personal workspace.",
     tags: ["Jobs"],
     request: {
-      params: paramsSchema,
+      params: jobMutationParamsSchema,
       body: {
         content: {
           "application/json": {

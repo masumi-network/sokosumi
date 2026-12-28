@@ -1,6 +1,9 @@
 import { runWithTransaction } from "@better-auth/core/context";
-import { EMAIL_CODE_SIGN_IN_METHODS_REMOVED } from "@sokosumi/utils";
-import type { BetterAuthPlugin } from "better-auth";
+import {
+  EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
+  EMAIL_CODE_SIGN_IN_METHODS_REMOVED,
+} from "@sokosumi/utils";
+import type { BetterAuthPlugin, GenericEndpointContext } from "better-auth";
 import {
   APIError,
   createAuthEndpoint,
@@ -11,9 +14,13 @@ import type { emailOTP } from "better-auth/plugins/email-otp";
 
 import { resolveSignUpNameBody } from "./auth-user-name";
 import {
+  CLAUDE_PROVIDER_ID,
   consumeXSignUp,
+  type EmailProofProviderId,
   expireXSignUpCookie,
   readXSignUp,
+  sameClaudeEmail,
+  signUpProofProvider,
   X_ACCOUNT_EXISTS,
 } from "./auth-x-identity";
 
@@ -44,9 +51,21 @@ function isEmailCodeSignIn(ctx: { path?: string }): boolean {
 export function resolveEmailCodeSignUpLoginMethod(ctx: {
   path?: string;
   body?: { password?: unknown; xSignUpAttempt?: unknown };
-}): "email" | "twitter" | null {
+  getCookie?: GenericEndpointContext["getCookie"];
+  context?: GenericEndpointContext["context"];
+}): "email" | EmailProofProviderId | null {
   if (!isEmailCodeSignIn(ctx)) return null;
-  if (typeof ctx.body?.xSignUpAttempt === "string") return "twitter";
+  const attempt = ctx.body?.xSignUpAttempt;
+  if (typeof attempt === "string") {
+    // The proof cookie names the provider; the row is gone by now.
+    const { getCookie, context } = ctx;
+    return getCookie &&
+      context &&
+      signUpProofProvider({ getCookie, context }, attempt) ===
+        CLAUDE_PROVIDER_ID
+      ? CLAUDE_PROVIDER_ID
+      : "twitter";
+  }
   return typeof ctx.body?.password === "string" ? "email" : null;
 }
 
@@ -82,14 +101,41 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
             ctx.body.xSignUpAttempt === undefined
               ? undefined
               : await readXSignUp(ctx, ctx.body.xSignUpAttempt);
+          // A new account is the user Better Auth inserted in this request and
+          // then signed in. An address checked as free can still gain an
+          // account before the endpoint runs; that sign-in is no creation.
+          const adapter = ctx.context.internalAdapter;
+          let createdUserId: string | undefined;
+          const tracking: typeof adapter = {
+            ...adapter,
+            // Generic in Better Auth; the wrapper only passes through.
+            createUser: (async (
+              ...args: Parameters<typeof adapter.createUser>
+            ) => {
+              const user = await adapter.createUser(...args);
+              createdUserId = user?.id;
+              return user;
+            }) as typeof adapter.createUser,
+          };
+          const withCreated = <T extends { user: { id: string } }>(
+            response: T,
+          ) =>
+            response.user.id === createdUserId
+              ? { ...response, [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true }
+              : response;
           if (!xSignUp && typeof ctx.body.password !== "string") {
-            const result = await signInEmailOTP({
-              ...ctx,
-              asResponse: false,
-              returnHeaders: true,
-            });
-            ctx.responseHeaders = result.headers;
-            return ctx.json(result.response);
+            ctx.context.internalAdapter = tracking;
+            try {
+              const result = await signInEmailOTP({
+                ...ctx,
+                asResponse: false,
+                returnHeaders: true,
+              });
+              ctx.responseHeaders = result.headers;
+              return ctx.json(withCreated(result.response));
+            } finally {
+              ctx.context.internalAdapter = adapter;
+            }
           }
 
           // Hash before writes. The existing endpoint still owns OTP validation
@@ -101,7 +147,7 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
             xSignUp
               ? new APIError("CONFLICT", { code: X_ACCOUNT_EXISTS })
               : userAlreadyExists();
-          const internalAdapter = ctx.context.internalAdapter;
+          const internalAdapter = tracking;
           try {
             const result = await runWithTransaction(
               ctx.context.adapter,
@@ -114,7 +160,17 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
                     const found = await internalAdapter.findUserByEmail(
                       ...args,
                     );
-                    if (found) throw existingAccount();
+                    // Proving the address Claude reported is signing in to
+                    // its account once, which links Claude to it (ADR 0097).
+                    if (
+                      found &&
+                      !(
+                        xSignUp?.providerId === CLAUDE_PROVIDER_ID &&
+                        sameClaudeEmail(found.user.email, xSignUp.email)
+                      )
+                    ) {
+                      throw existingAccount();
+                    }
                     return found;
                   },
                 };
@@ -146,7 +202,7 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
                   await consumeXSignUp(ctx, xSignUp.identifier);
                   if (
                     await internalAdapter.findAccountByKey({
-                      providerId: "twitter",
+                      providerId: xSignUp.providerId,
                       accountId: xSignUp.accountId,
                     })
                   ) {
@@ -156,9 +212,11 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
                 const account = xSignUp
                   ? await internalAdapter.createAccount({
                       userId,
-                      providerId: "twitter",
+                      providerId: xSignUp.providerId,
                       accountId: xSignUp.accountId,
-                      providerHandle: xSignUp.providerHandle,
+                      ...(xSignUp.providerHandle
+                        ? { providerHandle: xSignUp.providerHandle }
+                        : {}),
                     })
                   : await internalAdapter.linkAccount({
                       userId,
@@ -176,13 +234,13 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
             if ("error" in result) throw result.error;
             // Publish cookies only after the credential has committed.
             ctx.responseHeaders = result.headers;
-            if (xSignUp) expireXSignUpCookie(ctx);
-            return ctx.json(result.response);
+            if (xSignUp) expireXSignUpCookie(ctx, xSignUp.providerId);
+            return ctx.json(withCreated(result.response));
           } catch (error) {
             ctx.context.newSession = null;
             throw error;
           } finally {
-            ctx.context.internalAdapter = internalAdapter;
+            ctx.context.internalAdapter = adapter;
           }
         },
       ),
@@ -197,6 +255,19 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
               throw new APIError("BAD_REQUEST", {
                 message: "Email codes only sign in",
               });
+            }
+            if (!emailCode.options?.disableSignUp) {
+              // Better Auth sends to the same normalized address whether or
+              // not it finds an account when code sign-up is enabled.
+              return {
+                context: {
+                  context: {
+                    internalAdapter: {
+                      findUserByEmail: async () => null,
+                    },
+                  },
+                },
+              };
             }
           }),
         },

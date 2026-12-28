@@ -24,6 +24,8 @@
 import { writeFileSync } from "node:fs";
 import { err, ok } from "neverthrow";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { networkCursorKey } from "@/lib/network";
+import { PURCHASE_DIFF_SYNC_METADATA_KEY } from "@/services/job-purchase-diff.service";
 
 // Before any import reads the environment.
 await vi.hoisted(async () => {
@@ -115,7 +117,7 @@ const enabled =
   Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
 
 const CASE_TIMEOUT = 120_000;
-const KEY = "purchase-diff-sync:v2";
+const KEY = networkCursorKey("mainnet", PURCHASE_DIFF_SYNC_METADATA_KEY);
 const LOCK_KEY = "jobs-sync";
 const HOUR = 3_600_000;
 const answers: Record<string, unknown> = {};

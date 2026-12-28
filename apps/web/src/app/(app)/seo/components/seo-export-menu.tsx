@@ -46,7 +46,7 @@ export function SeoExportMenu({
   table,
   tableCopy = table,
   empty = false,
-  showTitle = false,
+  label,
 }: {
   name: string;
   /** The list's title: a tab can hold two lists, so the button's name says which one it exports. */
@@ -64,7 +64,8 @@ export function SeoExportMenu({
    * rows it planned.
    */
   empty?: boolean;
-  showTitle?: boolean;
+  /** Names what the menu exports, where the list beside it holds more than that. */
+  label?: string;
 }) {
   const t = useTranslations("App.Seo");
   const report = useSeoResultTranslations("App.Seo");
@@ -164,14 +165,17 @@ export function SeoExportMenu({
           aria-busy={pending || undefined}
         >
           {pending ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden />
+            <Loader2
+              className="size-4 animate-spin motion-reduce:animate-pulse"
+              aria-hidden
+            />
           ) : (
             <Ellipsis className="size-4" aria-hidden />
           )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {showTitle && <DropdownMenuLabel>{t(titleKey)}</DropdownMenuLabel>}
+        {label && <DropdownMenuLabel>{label}</DropdownMenuLabel>}
         <DropdownMenuItem disabled={empty} onSelect={download}>
           <Download aria-hidden />
           {t("export.csv")}

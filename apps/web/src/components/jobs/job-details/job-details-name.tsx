@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useCoreNetwork } from "@/contexts/core-network-context";
+import { useFocusFormFieldOnMount } from "@/hooks/effects/use-focus-form-field-on-mount";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { JobErrorCode } from "@/lib/actions/errors/error-codes/job";
 import { updateJobName } from "@/lib/actions/job/action";
@@ -65,6 +66,7 @@ export function useJobDetailsNameController(
   });
 
   const startEditing = () => {
+    form.reset({ name: job.name ?? "" });
     setEditing(true);
   };
 
@@ -74,7 +76,14 @@ export function useJobDetailsNameController(
   };
 
   const submit = async (data: JobDetailsNameFormSchemaType) => {
-    const result = await updateJobName({ jobId: job.id, data });
+    let result: Awaited<ReturnType<typeof updateJobName>>;
+    try {
+      result = await updateJobName({ jobId: job.id, data });
+    } catch {
+      toast.error(t("error"));
+      return;
+    }
+
     if (result.ok) {
       // The page reads the job from this query, and a refresh does not
       // replace its data. Without this write the old name stays on screen.
@@ -127,6 +136,57 @@ export function useJobDetailsNameController(
   };
 }
 
+function JobDetailsNameEditForm({
+  form,
+  handleSubmit,
+  handleCancel,
+}: Pick<JobDetailsNameProps, "form" | "handleSubmit" | "handleCancel">) {
+  const t = useTranslations("Components.Jobs.JobDetails.Header.JobName");
+  const { isSubmitting } = form.formState;
+
+  useFocusFormFieldOnMount(form, "name");
+
+  return (
+    <Form {...form}>
+      <form
+        onSubmit={form.handleSubmit(handleSubmit)}
+        className="flex w-full items-start gap-2"
+      >
+        <FormField
+          key="name"
+          control={form.control}
+          name="name"
+          render={({ field }) => (
+            <FormItem className="flex-1">
+              <FormControl>
+                <Input
+                  placeholder={t("Form.Name.placeholder")}
+                  type="text"
+                  {...field}
+                  value={field.value ?? ""}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <Button size="sm" type="submit" loading={isSubmitting}>
+          {t("save")}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          type="reset"
+          disabled={isSubmitting}
+          onClick={handleCancel}
+        >
+          {t("cancel")}
+        </Button>
+      </form>
+    </Form>
+  );
+}
+
 export default function JobDetailsName({
   editing,
   name,
@@ -135,47 +195,14 @@ export default function JobDetailsName({
   handleCancel,
 }: JobDetailsNameProps) {
   const t = useTranslations("Components.Jobs.JobDetails.Header.JobName");
-  const { isSubmitting } = form.formState;
 
   if (editing) {
     return (
-      <Form {...form}>
-        <form
-          onSubmit={form.handleSubmit(handleSubmit)}
-          className="flex w-full items-start gap-2"
-        >
-          <FormField
-            key="name"
-            control={form.control}
-            name="name"
-            render={({ field }) => (
-              <FormItem className="flex-1">
-                <FormControl>
-                  <Input
-                    placeholder={t("Form.Name.placeholder")}
-                    type="text"
-                    {...field}
-                    value={field.value ?? ""}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <Button size="sm" type="submit" loading={isSubmitting}>
-            {t("save")}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            type="reset"
-            disabled={isSubmitting}
-            onClick={handleCancel}
-          >
-            {t("cancel")}
-          </Button>
-        </form>
-      </Form>
+      <JobDetailsNameEditForm
+        form={form}
+        handleSubmit={handleSubmit}
+        handleCancel={handleCancel}
+      />
     );
   }
 

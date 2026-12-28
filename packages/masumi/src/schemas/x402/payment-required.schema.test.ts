@@ -10,7 +10,7 @@ import {
 import {
   isX402PaymentIdentifierAdvertised,
   narrowToChosenRequirement,
-  normalizeX402PaymentRequired,
+  normalizeX402PaymentRequiredWithSources,
   X402_PAYMENT_IDENTIFIER_EXTENSION_KEY,
   x402PaymentRequiredSchema,
   x402PaymentRequirementsSchema,
@@ -25,6 +25,13 @@ const PAY_TO = "0x52E29e0d2Aa49bfBfC548C0A9F2196F4aa51f3ea";
 // pre-charge rejection.
 const USDC_BASE_CANONICAL = USDC_BASE.toLowerCase();
 const PAY_TO_CANONICAL = PAY_TO.toLowerCase();
+
+/** The canonical node payload, without the per-entry source spellings. */
+function normalize(input: unknown) {
+  return normalizeX402PaymentRequiredWithSources(input).map(
+    ({ paymentRequired }) => paymentRequired,
+  );
+}
 
 function v2Entry(overrides: Record<string, unknown> = {}) {
   return {
@@ -73,9 +80,9 @@ function v1Entry(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("normalizeX402PaymentRequired", () => {
+describe("normalizeX402PaymentRequiredWithSources", () => {
   it("passes a v2 JSON body through in the node shape", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       error: "Payment required",
       resource: { url: "https://agent.example.com/api" },
@@ -104,7 +111,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("normalizes a v1 body: maxAmountRequired → amount, network name → CAIP-2", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       error: "Payment required",
       accepts: [v1Entry()],
@@ -141,7 +148,7 @@ describe("normalizeX402PaymentRequired", () => {
     // propagate cannot be undone AFTER the charge (see the schema comment —
     // this is NOT a byte-identity guarantee, which normalization already
     // breaks by rewriting `network` and canonicalizing the addresses).
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [
         v2Entry({
@@ -171,7 +178,7 @@ describe("normalizeX402PaymentRequired", () => {
     // spec-legal and only the node's parser decides which one wins. Soko
     // must not hand it one at all — that is the whole point of
     // narrowToChosenRequirement.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [
         v2Entry({
@@ -225,7 +232,7 @@ describe("normalizeX402PaymentRequired", () => {
     // spelling — but the collision check costs nothing extra to make
     // whitespace-insensitive, and a legitimate key never has surrounding
     // whitespace.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [
         v2Entry({
@@ -272,7 +279,7 @@ describe("normalizeX402PaymentRequired", () => {
     // prototype-pollution payload against a service the caller does not
     // deploy — the same fail-open-on-the-node's-parser reasoning that
     // justifies `dropShadowKeys`.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [
         v2Entry({
@@ -320,7 +327,7 @@ describe("normalizeX402PaymentRequired", () => {
     }
 
     const call = () =>
-      normalizeX402PaymentRequired({
+      normalize({
         x402Version: 2,
         accepts: [v2Entry({ outputSchema: deep })],
       });
@@ -347,7 +354,7 @@ describe("normalizeX402PaymentRequired", () => {
       },
     });
 
-    const call = () => normalizeX402PaymentRequired(hostile);
+    const call = () => normalize(hostile);
 
     expect(call).not.toThrow();
     expect(call().isErr()).toBe(true);
@@ -365,7 +372,7 @@ describe("normalizeX402PaymentRequired", () => {
       { payTo: `${PAY_TO}00` },
       { asset: "0x" },
     ]) {
-      const result = normalizeX402PaymentRequired({
+      const result = normalize({
         x402Version: 2,
         accepts: [v2Entry(overrides)],
       });
@@ -374,7 +381,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("emits the trimmed, lowercased asset and payTo it validated", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [
         v2Entry({
@@ -392,7 +399,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it('maps "base" to eip155:8453', () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       accepts: [v1Entry({ network: "base" })],
     });
@@ -411,7 +418,7 @@ describe("normalizeX402PaymentRequired", () => {
     };
     const header = Buffer.from(JSON.stringify(body), "utf8").toString("base64");
 
-    const result = normalizeX402PaymentRequired(header);
+    const result = normalize(header);
 
     expect(result.isOk()).toBe(true);
     const normalized = result._unsafeUnwrap();
@@ -421,7 +428,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("rejects an unknown network name instead of guessing", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       accepts: [v1Entry({ network: "solana-devnet" })],
     });
@@ -443,7 +450,7 @@ describe("normalizeX402PaymentRequired", () => {
     // file's fail-loud-never-guess contract, and it became a real bug the
     // moment `normalizeX402NetworkId` was reused without that trailing safeParse.
     for (const network of ["constructor", "__proto__", "toString", "valueOf"]) {
-      const result = normalizeX402PaymentRequired({
+      const result = normalize({
         x402Version: 1,
         accepts: [v1Entry({ network })],
       });
@@ -459,7 +466,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("rejects non-EVM CAIP-2 namespaces", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [v2Entry({ network: "solana:mainnet" })],
     });
@@ -468,7 +475,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("lowercases a shouty CAIP-2 id", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [v2Entry({ network: "EIP155:8453" })],
     });
@@ -479,7 +486,7 @@ describe("normalizeX402PaymentRequired", () => {
     // `eip155:08453` used to pass the pattern verbatim, minting a second
     // "canonical" spelling for chain 8453 — the exact thing the CAIP-19
     // unit-key design promises can never exist.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [v2Entry({ network: "eip155:08453" })],
     });
@@ -488,7 +495,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("rejects conflicting amount spellings", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [v2Entry({ amount: "1000", maxAmountRequired: "2000" })],
     });
@@ -499,14 +506,14 @@ describe("normalizeX402PaymentRequired", () => {
   it("refuses a zero amount per entry, letting a payable sibling win", () => {
     // Refused at selection rather than downstream at pricing: a zero demand
     // skips the menu entry, it does not fail the whole payload.
-    const zeroOnly = normalizeX402PaymentRequired({
+    const zeroOnly = normalize({
       x402Version: 2,
       accepts: [v2Entry({ amount: "0" })],
     });
     expect(zeroOnly.isErr()).toBe(true);
     expect(zeroOnly._unsafeUnwrapErr()).toMatch(/x402 amount is 0/);
 
-    const withSibling = normalizeX402PaymentRequired({
+    const withSibling = normalize({
       x402Version: 2,
       accepts: [v2Entry({ amount: "0" }), v2Entry({ amount: "1000" })],
     });
@@ -515,7 +522,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("accepts agreeing duplicate amount spellings", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       accepts: [v1Entry({ amount: "2500" })],
     });
@@ -523,7 +530,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("rejects an entry with no amount in either spelling", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [v2Entry({ amount: undefined })],
     });
@@ -544,7 +551,7 @@ describe("normalizeX402PaymentRequired", () => {
       "maxTimeoutSeconds",
     ] as const;
     for (const field of fields) {
-      const incompleteOnly = normalizeX402PaymentRequired({
+      const incompleteOnly = normalize({
         x402Version: 2,
         accepts: [v2Entry({ [field]: undefined })],
       });
@@ -554,7 +561,7 @@ describe("normalizeX402PaymentRequired", () => {
       );
       expect(incompleteOnly._unsafeUnwrapErr()).not.toMatch(/Unparseable/);
 
-      const withSibling = normalizeX402PaymentRequired({
+      const withSibling = normalize({
         x402Version: 2,
         accepts: [v2Entry({ [field]: undefined }), v2Entry({ amount: "1000" })],
       });
@@ -565,7 +572,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("still refuses the whole payload when an identity field has the wrong type", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [v2Entry({ scheme: 1 }), v2Entry()],
     });
@@ -574,7 +581,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("rejects a non-integer amount", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [v2Entry({ amount: "1.5" })],
     });
@@ -593,13 +600,13 @@ describe("normalizeX402PaymentRequired", () => {
       X402_MAX_TIMEOUT_SECONDS + 1,
     ]) {
       expect(
-        normalizeX402PaymentRequired({
+        normalize({
           x402Version: 2,
           accepts: [v2Entry({ maxTimeoutSeconds })],
         }).isErr(),
       ).toBe(true);
       expect(
-        normalizeX402PaymentRequired({
+        normalize({
           x402Version: 1,
           accepts: [v1Entry({ maxTimeoutSeconds })],
         }).isErr(),
@@ -611,7 +618,7 @@ describe("normalizeX402PaymentRequired", () => {
     // research 001 §2 records 60–3600 s in live Bazaar listings, so the cap
     // must not turn a legitimate 402 into a pre-charge 422.
     expect(X402_MAX_TIMEOUT_SECONDS).toBe(3600);
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [v2Entry({ maxTimeoutSeconds: X402_MAX_TIMEOUT_SECONDS })],
     });
@@ -630,13 +637,13 @@ describe("normalizeX402PaymentRequired", () => {
     // omitted passed every other check.
     for (const scheme of ["upto", "batch-settlement", "Exact", "EXACT"]) {
       expect(
-        normalizeX402PaymentRequired({
+        normalize({
           x402Version: 2,
           accepts: [v2Entry({ scheme })],
         }).isErr(),
       ).toBe(true);
       expect(
-        normalizeX402PaymentRequired({
+        normalize({
           x402Version: 1,
           accepts: [v1Entry({ scheme })],
         }).isErr(),
@@ -648,7 +655,7 @@ describe("normalizeX402PaymentRequired", () => {
     expect(X402_SUPPORTED_SCHEMES).toEqual(["exact"]);
     for (const scheme of X402_SUPPORTED_SCHEMES) {
       expect(
-        normalizeX402PaymentRequired({
+        normalize({
           x402Version: 2,
           accepts: [v2Entry({ scheme })],
         }).isOk(),
@@ -663,7 +670,7 @@ describe("normalizeX402PaymentRequired", () => {
     // out of the signed payload, so any other method silently breaks the
     // phased-settlement records regardless of what the node does with it.
     for (const assetTransferMethod of ["permit2", "erc7710", "EIP3009", ""]) {
-      const result = normalizeX402PaymentRequired({
+      const result = normalize({
         x402Version: 2,
         accepts: [
           v2Entry({
@@ -681,7 +688,7 @@ describe("normalizeX402PaymentRequired", () => {
 
   it("accepts an entry that names eip3009, or names no method at all", () => {
     expect(
-      normalizeX402PaymentRequired({
+      normalize({
         x402Version: 2,
         accepts: [
           v2Entry({
@@ -695,7 +702,7 @@ describe("normalizeX402PaymentRequired", () => {
       }).isOk(),
     ).toBe(true);
     expect(
-      normalizeX402PaymentRequired({
+      normalize({
         x402Version: 2,
         accepts: [v2Entry()],
       }).isOk(),
@@ -709,7 +716,7 @@ describe("normalizeX402PaymentRequired", () => {
       { name: "USD Coin", version: { major: 2 } },
     ]) {
       expect(
-        normalizeX402PaymentRequired({
+        normalize({
           x402Version: 2,
           accepts: [v2Entry({ extra })],
         }).isErr(),
@@ -727,7 +734,7 @@ describe("normalizeX402PaymentRequired", () => {
       "9223372036854775808",
     ]) {
       expect(
-        normalizeX402PaymentRequired({
+        normalize({
           x402Version: 2,
           accepts: [v2Entry({ amount })],
         }).isErr(),
@@ -735,7 +742,7 @@ describe("normalizeX402PaymentRequired", () => {
     }
 
     expect(
-      normalizeX402PaymentRequired({
+      normalize({
         x402Version: 2,
         accepts: [v2Entry({ amount: "9223372036854775807" })],
       }).isOk(),
@@ -786,7 +793,7 @@ describe("normalizeX402PaymentRequired", () => {
     ];
 
     for (const payload of oversized) {
-      expect(normalizeX402PaymentRequired(payload).isErr()).toBe(true);
+      expect(normalize(payload).isErr()).toBe(true);
     }
   });
 
@@ -796,7 +803,7 @@ describe("normalizeX402PaymentRequired", () => {
     // its length, so deleting `X402_MAX_RAW_SCHEME_LENGTH` from the wild
     // schema left the whole suite green — the payload merely failed one fence
     // later, with a different message. Only the MESSAGE tells the two apart.
-    const overLong = normalizeX402PaymentRequired({
+    const overLong = normalize({
       x402Version: 2,
       accepts: [
         v2Entry({ scheme: "e".repeat(X402_MAX_RAW_SCHEME_LENGTH + 1) }),
@@ -816,7 +823,7 @@ describe("normalizeX402PaymentRequired", () => {
     // One character shorter the payload PARSES, and the same value is refused
     // per entry by the allowlist instead — which is what the over-long case
     // silently fell through to while the cap was untested.
-    const atCap = normalizeX402PaymentRequired({
+    const atCap = normalize({
       x402Version: 2,
       accepts: [v2Entry({ scheme: "e".repeat(X402_MAX_RAW_SCHEME_LENGTH) })],
     });
@@ -859,14 +866,14 @@ describe("normalizeX402PaymentRequired", () => {
     ];
 
     for (const payload of oversized) {
-      expect(normalizeX402PaymentRequired(payload).isErr()).toBe(true);
+      expect(normalize(payload).isErr()).toBe(true);
     }
   });
 
   it("still accepts a realistically sized live entry", () => {
     // The bound must not turn a live Bazaar listing — whose largest field is
     // an `outputSchema` JSON schema — into a pre-charge 422.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       accepts: [
         v1Entry({
@@ -920,7 +927,7 @@ describe("normalizeX402PaymentRequired", () => {
     ];
 
     for (const payload of payloads) {
-      const result = normalizeX402PaymentRequired(payload);
+      const result = normalize(payload);
       expect(result.isErr()).toBe(true);
       expect(result._unsafeUnwrapErr().length).toBeLessThan(1024);
     }
@@ -945,7 +952,7 @@ describe("normalizeX402PaymentRequired", () => {
       extra: 7,
       resource: 8,
     };
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: Array.from({ length: X402_MAX_ACCEPTS_ENTRIES }, () => ({
         ...wrongTyped,
@@ -964,7 +971,7 @@ describe("normalizeX402PaymentRequired", () => {
     // did not generalize: measured 1 890 characters at 20 entries, because
     // the echo is one truncated URL per pooled resource and there are up to
     // 21 of them.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       accepts: Array.from({ length: X402_MAX_ACCEPTS_ENTRIES }, (_v, index) =>
         v1Entry({
@@ -982,7 +989,7 @@ describe("normalizeX402PaymentRequired", () => {
 
   it("still echoes a short network name in full", () => {
     // The truncation must not make the common operator-facing errors useless.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       accepts: [v1Entry({ network: "base-mainnet-typo" })],
     });
@@ -992,7 +999,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("rejects an empty accepts array", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [],
     });
@@ -1001,7 +1008,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("rejects more than 20 accepts entries pre-charge (node maxItems)", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: Array.from({ length: 21 }, () => v2Entry()),
     });
@@ -1009,7 +1016,7 @@ describe("normalizeX402PaymentRequired", () => {
     expect(result._unsafeUnwrapErr()).toMatch(/Unparseable x402 402 payload/);
 
     expect(
-      normalizeX402PaymentRequired({
+      normalize({
         x402Version: 2,
         accepts: Array.from({ length: 20 }, () => v2Entry()),
       }).isOk(),
@@ -1017,7 +1024,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("rejects disagreeing per-entry resource URLs instead of guessing", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       accepts: [
         v1Entry(),
@@ -1032,7 +1039,7 @@ describe("normalizeX402PaymentRequired", () => {
     // The wild union allows `resource` as a STRING as well as an object, and
     // nothing exercised the string arm: a normalizer that ignored it entirely
     // — reading only `resource.url` — left the whole suite green.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       resource: "https://top.example.com/api",
       accepts: [v2Entry()],
@@ -1045,7 +1052,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("pools a top-level string resource into the conflict fence", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       resource: "https://top.example.com/api",
       accepts: [v1Entry({ resource: "https://entry.example.com/api" })],
@@ -1059,7 +1066,7 @@ describe("normalizeX402PaymentRequired", () => {
     // The pool includes the top-level v2 resource AND the per-entry v1
     // strings, so a hybrid 402 whose top-level url contradicts an entry url
     // is caught, not silently preferred.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       resource: { url: "https://top.example.com/api" },
       accepts: [v1Entry({ resource: "https://entry.example.com/api" })],
@@ -1072,7 +1079,7 @@ describe("normalizeX402PaymentRequired", () => {
     // `resource: { url: "" }` is a MISSING value, not a second name for the
     // resource. Pooling it produced `Conflicting x402 resource URLs: ,
     // https://…` and refused a 402 that named exactly one resource.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       resource: { url: "" },
       accepts: [v1Entry({ resource: "https://agent.example.com/api" })],
@@ -1085,7 +1092,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("treats a whitespace-only per-entry resource as absent", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       accepts: [
         v1Entry({ resource: "   " }),
@@ -1100,7 +1107,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("omits the resource entirely when every url is empty", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       resource: { url: "" },
       accepts: [v2Entry()],
@@ -1111,7 +1118,7 @@ describe("normalizeX402PaymentRequired", () => {
   });
 
   it("accepts agreeing per-entry resource URLs across entries", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       accepts: [v1Entry(), v1Entry({ network: "base" })],
     });
@@ -1131,13 +1138,13 @@ describe("normalizeX402PaymentRequired", () => {
       { accepts: [v2Entry()] }, // no x402Version
       { x402Version: 2 }, // no accepts
     ]) {
-      const result = normalizeX402PaymentRequired(input);
+      const result = normalize(input);
       expect(result.isErr()).toBe(true);
     }
   });
 
   it("rejects a string that is not base64 JSON", () => {
-    const result = normalizeX402PaymentRequired("not-actually-base64-json");
+    const result = normalize("not-actually-base64-json");
     expect(result.isErr()).toBe(true);
     expect(result._unsafeUnwrapErr()).toMatch(/not base64-encoded JSON/);
   });
@@ -1151,7 +1158,7 @@ describe("normalizeX402PaymentRequired", () => {
     // allocation, and the resource server picks the size.
     const oversized = "A".repeat(X402_MAX_ENCODED_PAYLOAD_LENGTH + 1);
 
-    const result = normalizeX402PaymentRequired(oversized);
+    const result = normalize(oversized);
 
     expect(result.isErr()).toBe(true);
     expect(result._unsafeUnwrapErr()).toMatch(
@@ -1180,11 +1187,11 @@ describe("normalizeX402PaymentRequired", () => {
     expect(X402_MAX_ENCODED_PAYLOAD_LENGTH).toBe(262_144);
     expect(header.length).toBeGreaterThan(200_000);
     expect(header.length).toBeLessThanOrEqual(X402_MAX_ENCODED_PAYLOAD_LENGTH);
-    expect(normalizeX402PaymentRequired(header).isOk()).toBe(true);
+    expect(normalize(header).isOk()).toBe(true);
   });
 
   it("rejects an empty string payload", () => {
-    const result = normalizeX402PaymentRequired("   ");
+    const result = normalize("   ");
     expect(result.isErr()).toBe(true);
     expect(result._unsafeUnwrapErr()).toMatch(/Empty x402 payment-required/);
   });
@@ -1193,12 +1200,12 @@ describe("normalizeX402PaymentRequired", () => {
     const header = Buffer.from(JSON.stringify("hello"), "utf8").toString(
       "base64",
     );
-    const result = normalizeX402PaymentRequired(header);
+    const result = normalize(header);
     expect(result.isErr()).toBe(true);
   });
 });
 
-describe("normalizeX402PaymentRequired: a mixed accepts array", () => {
+describe("normalizeX402PaymentRequiredWithSources: a mixed accepts array", () => {
   // `accepts` is a MENU of options and the client picks ONE, so an option
   // Soko cannot settle must not cost it an option it can. Refusing the whole
   // 402 was not hypothetical: research 001 §2 records `batch-settlement`
@@ -1280,7 +1287,7 @@ describe("normalizeX402PaymentRequired: a mixed accepts array", () => {
         [v2Entry(), unselectable],
         [unselectable, v2Entry()],
       ]) {
-        const result = normalizeX402PaymentRequired({
+        const result = normalize({
           x402Version: 2,
           accepts,
         });
@@ -1294,7 +1301,7 @@ describe("normalizeX402PaymentRequired: a mixed accepts array", () => {
   it("still fails closed when that entry is the only one offered", () => {
     for (const [, unselectable] of UNSELECTABLE) {
       expect(
-        normalizeX402PaymentRequired({
+        normalize({
           x402Version: 2,
           accepts: [unselectable],
         }).isErr(),
@@ -1303,7 +1310,7 @@ describe("normalizeX402PaymentRequired: a mixed accepts array", () => {
   });
 
   it("fails closed, naming every refusal, when no entry is payable", () => {
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: [
         v2Entry({ scheme: "upto" }),
@@ -1327,7 +1334,7 @@ describe("normalizeX402PaymentRequired: a mixed accepts array", () => {
     // about the payload as a whole — the coworker re-requests exactly one
     // resource — so an unselectable entry naming a second one must still be a
     // loud refusal, not a silent drop.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 1,
       accepts: [
         v1Entry(),
@@ -1346,7 +1353,7 @@ describe("normalizeX402PaymentRequired: a mixed accepts array", () => {
     // One refusal per entry, up to 20, each echoing a network name at the raw
     // cap — the same reason the zod-issue and resource-pool echoes are
     // truncated as a whole rather than per value.
-    const result = normalizeX402PaymentRequired({
+    const result = normalize({
       x402Version: 2,
       accepts: Array.from({ length: X402_MAX_ACCEPTS_ENTRIES }, (_v, index) =>
         v2Entry({ network: `unknown-chain-${index}`.padEnd(64, "x") }),
@@ -1441,7 +1448,7 @@ describe("the exported node-shape schemas", () => {
     // loosened in the WILD schema so one unsupported option costs only its
     // own entry, on the stated promise that this schema re-imposes all three
     // on whatever survives selection. Every test of that promise went through
-    // `normalizeX402PaymentRequired`, where `selectPayableRequirement`
+    // `normalizeX402PaymentRequiredWithSources`, where `selectPayableRequirement`
     // refuses the same three values first — so all three bounds could be
     // deleted here with the suite still green, and the load-bearing half of
     // the argument was unpinned. Fed DIRECTLY, this is the only gate.
@@ -1546,7 +1553,7 @@ describe("isX402PaymentIdentifierAdvertised", () => {
 });
 
 describe("narrowToChosenRequirement", () => {
-  const multiEntry = normalizeX402PaymentRequired({
+  const multiEntry = normalize({
     x402Version: 2,
     error: "Payment required",
     resource: { url: "https://agent.example.com/api" },
@@ -1635,7 +1642,7 @@ describe("narrowToChosenRequirement", () => {
     // the caller's word for which entry the payload offered. An unverified
     // `chosen` would let a caller bug hand the node a `payTo` that never
     // appeared in the 402 Soko validated.
-    const foreign = normalizeX402PaymentRequired({
+    const foreign = normalize({
       x402Version: 2,
       accepts: [
         v2Entry({ payTo: "0x1111111111111111111111111111111111111111" }),
@@ -1704,7 +1711,7 @@ describe("narrowToChosenRequirement", () => {
       { extra: { toJSON: "x", name: "USD Coin", version: "2" } },
       { outputSchema: { toJSON: "x", type: "object" } },
     ]) {
-      const payload = normalizeX402PaymentRequired({
+      const payload = normalize({
         x402Version: 2,
         accepts: [v2Entry(overrides)],
       })._unsafeUnwrap();

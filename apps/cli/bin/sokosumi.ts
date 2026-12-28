@@ -35,7 +35,7 @@ export function isDirectEntrypoint(
 }
 
 /** The update notice and background check, after a command that succeeded. */
-export async function afterSuccessfulCommand(
+async function afterSuccessfulCommand(
   argv: string[] = process.argv.slice(2),
 ): Promise<void> {
   const { positionals, options } = parseArgv(argv);

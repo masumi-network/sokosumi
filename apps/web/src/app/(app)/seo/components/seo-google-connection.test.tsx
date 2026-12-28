@@ -87,7 +87,7 @@ function show(
   render(
     <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="en" messages={messages}>
-        <SeoGoogleConnection onConnected={vi.fn()} inRow={inRow} />
+        <SeoGoogleConnection inRow={inRow} />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );

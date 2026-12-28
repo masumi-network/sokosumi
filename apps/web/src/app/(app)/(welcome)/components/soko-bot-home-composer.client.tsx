@@ -33,7 +33,7 @@ import {
 } from "@/app/chat/components/room-helpers";
 import { GradientBackground } from "@/components/gradient-background";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
-import { MOBILE_BREAKPOINT } from "@/hooks/effects/use-mobile";
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 
 const NO_MENTIONS = {};
 

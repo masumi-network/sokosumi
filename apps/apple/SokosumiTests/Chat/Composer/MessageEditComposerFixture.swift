@@ -10,8 +10,8 @@
   import Testing
 
   /// The real `MessageEditComposer` in a window, editing "Original" (message_1 in room_1), with
-  /// `WorkspaceState` and `AuthState` in the environment. Rows 18a (keys), 18b (chrome) and 18c (when Save
-  /// is enabled) drive it.
+  /// `WorkspaceState` and `AuthState` in the environment. The tests of its keys, chrome and
+  /// Save enablement drive it.
   @MainActor struct MessageEditComposerFixture {
     let window: NSWindow
     let host: NSView

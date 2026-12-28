@@ -5,6 +5,7 @@ import {
   sokoBotDraftEmailInputSchema,
   sokoBotListIntegrationToolsInputSchema,
   sokoBotReadEmailInputSchema,
+  sokoBotReadsSlack,
   sokoBotReadsXDms,
   sokoBotRunIntegrationToolInputSchema,
   sokoBotSaveEmailAttachmentInputSchema,
@@ -14,6 +15,7 @@ import {
 } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
 import { PROVIDER_INBOX_PAGE_TOKEN } from "@/lib/soko-bot/persisted-value";
+import { SLACK_INBOX_PROVIDER } from "@/lib/soko-bot/slack-inbox";
 import { readSokoBotSource } from "@/lib/soko-bot/source-query";
 import {
   ownerPrivateRoom,
@@ -25,6 +27,7 @@ import {
   adToolkitRefusal,
   integrationToolSearchResult,
   listIntegrationTools,
+  nativeToolRefusal,
   readIntegrationTool,
   runIntegrationTool,
 } from "@/services/composio-integration-tools.service";
@@ -34,7 +37,12 @@ import {
   fetchInboxMessage,
   fetchInboxPage,
 } from "@/services/soko-bot-integrations.service";
+import {
+  readKeptMessage,
+  searchKeptMessages,
+} from "@/services/soko-bot-kept-inbox.service";
 import { listMcpServersForBot } from "@/services/soko-bot-mcp.service";
+import { SLACK_SOURCE } from "@/services/soko-bot-slack.service";
 import { readXDm, searchXDms } from "@/services/soko-bot-x-dms.service";
 import {
   type AuthorizedSokoBotRuntime,
@@ -174,6 +182,13 @@ export async function dispatchIntegrationsTools(
         !parsed.pageToken &&
         sokoBotReadsXDms(getSokoBotVersion(authorized.turn.versionId).skills) &&
         (await ownerPrivateTurn(authorized));
+      const readsSlack =
+        (!parsed.provider || parsed.provider === SLACK_INBOX_PROVIDER) &&
+        !parsed.pageToken &&
+        sokoBotReadsSlack(
+          getSokoBotVersion(authorized.turn.versionId).skills,
+        ) &&
+        (await ownerPrivateTurn(authorized));
       const result = await readSokoBotSource({
         source: "MAIL",
         filters: {
@@ -197,6 +212,16 @@ export async function dispatchIntegrationsTools(
             ? [
                 () =>
                   searchXDms(authorized.turn.sokoBotId, {
+                    query: parsed.query,
+                    since: parsed.since ? new Date(parsed.since) : undefined,
+                    limit,
+                  }),
+              ]
+            : []),
+          ...(readsSlack
+            ? [
+                () =>
+                  searchKeptMessages(SLACK_SOURCE, authorized.turn.sokoBotId, {
                     query: parsed.query,
                     since: parsed.since ? new Date(parsed.since) : undefined,
                     limit,
@@ -233,6 +258,23 @@ export async function dispatchIntegrationsTools(
         if (!message)
           throw new SokoBotRuntimeValidationError(
             "No X direct message with that id from the last day for the owner",
+          );
+        return message;
+      }
+      if (parsed.provider === SLACK_INBOX_PROVIDER) {
+        const message =
+          sokoBotReadsSlack(
+            getSokoBotVersion(authorized.turn.versionId).skills,
+          ) && (await ownerPrivateTurn(authorized))
+            ? await readKeptMessage(
+                SLACK_SOURCE,
+                authorized.turn.sokoBotId,
+                parsed.messageId,
+              )
+            : null;
+        if (!message)
+          throw new SokoBotRuntimeValidationError(
+            "No Slack message with that id from the last day for the owner",
           );
         return message;
       }
@@ -294,6 +336,7 @@ export async function dispatchIntegrationsTools(
           limit: parsed.limit ?? 20,
         }),
         parsed.query,
+        integration.provider.id,
       );
     }
 
@@ -306,6 +349,8 @@ export async function dispatchIntegrationsTools(
       if (refusal) throw new SokoBotRefusedUnsentError(refusal);
       const xDmRefusal = await xDmToolRefusal(authorized, parsed.tool);
       if (xDmRefusal) throw new SokoBotRefusedUnsentError(xDmRefusal);
+      const native = nativeToolRefusal(parsed.tool);
+      if (native) throw new SokoBotRefusedUnsentError(native);
       const { integration, readOnly } = await genericIntegration(
         authorized.turn.sokoBotId,
         parsed.provider.toLowerCase(),

@@ -178,7 +178,7 @@ describe.skipIf(!enabled)(
         news: { status: "ok", needs: null },
         ads: {
           status: "not_configured",
-          needs: expect.stringContaining("Meta's Ad Library"),
+          needs: "Competitor ad tracking isn't enabled yet.",
         },
         social: {
           status: "not_connected",

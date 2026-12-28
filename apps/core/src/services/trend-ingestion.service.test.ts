@@ -1,16 +1,15 @@
 import type { TrendPatternExtraction } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  TrendProviderCircuitBreaker,
-  TrendProviderError,
-  TrendProviderRegistry,
-} from "@/clients/trend-providers";
+import { TrendProviderCircuitBreaker } from "@/clients/trend-providers/circuit-breaker";
+import { TrendProviderRegistry } from "@/clients/trend-providers/registry";
+import { TrendProviderError } from "@/clients/trend-providers/types";
 import { expectCoreLogWhys } from "@/test/core-log";
 
 const {
   trendAccountFindMany,
   trendAccountUpdateMany,
   trendAccountUpdate,
+  trendAccountNicheFindFirst,
   trendPostUpsert,
   trendPostFindMany,
   trendPostUpdate,
@@ -21,6 +20,7 @@ const {
   trendAccountFindMany: vi.fn(),
   trendAccountUpdateMany: vi.fn(),
   trendAccountUpdate: vi.fn(),
+  trendAccountNicheFindFirst: vi.fn(),
   trendPostUpsert: vi.fn(),
   trendPostFindMany: vi.fn(),
   trendPostUpdate: vi.fn(),
@@ -35,6 +35,9 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: trendAccountFindMany,
       updateMany: trendAccountUpdateMany,
       update: trendAccountUpdate,
+    },
+    trendAccountNiche: {
+      findFirst: trendAccountNicheFindFirst,
     },
     trendPost: {
       upsert: trendPostUpsert,

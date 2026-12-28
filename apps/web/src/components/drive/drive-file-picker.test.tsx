@@ -108,6 +108,45 @@ describe("DriveFilePicker", () => {
     vi.restoreAllMocks();
   });
 
+  it("offers image thumbnails and skips attached, private, and unsupported files", async () => {
+    const selected = {
+      ...makeFile("mascot"),
+      mimeType: "image/webp",
+      resourceId: "mascot",
+    };
+    listDriveItemsMock.mockResolvedValue([
+      selected,
+      makeFile("added.jpg"),
+      makeFile("private.png", { dataRoom: true }),
+      makeFile("notes.pdf"),
+    ]);
+    const onSelect = vi.fn();
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <DriveFilePicker
+          open
+          onOpenChange={vi.fn()}
+          onSelect={onSelect}
+          imageOptions={{
+            description: "Choose a picture",
+            emptyMessage: "No images",
+            disabledReason: (file) =>
+              file.name === "added.jpg" ? "Already added" : undefined,
+          }}
+        />
+      </QueryClientProvider>,
+    );
+    const pick = await screen.findByRole("button", { name: /mascot/ });
+    expect(pick.querySelector("img")).toHaveAttribute("src", selected.fileUrl);
+    expect(
+      screen.getByRole("button", { name: /added.jpg.*Already added/ }),
+    ).toBeDisabled();
+    expect(screen.queryByText("notes.pdf")).not.toBeInTheDocument();
+    expect(screen.queryByText("private.png")).not.toBeInTheDocument();
+    await userEvent.setup().click(pick);
+    expect(onSelect).toHaveBeenCalledWith(selected);
+  });
+
   it("drops a file deleted elsewhere before the refetch returns while open", async () => {
     const queryClient = createQueryClient();
     const keepFile = makeFile("keep.pdf");

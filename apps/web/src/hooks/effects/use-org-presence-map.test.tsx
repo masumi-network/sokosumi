@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { useState, useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/ably/realtime-channel-environment", () => ({
@@ -43,7 +44,25 @@ vi.mock("ably/react", () => ({
 }));
 
 import { expectConsole } from "@sokosumi/utils/test-console";
-import { useOrgPresenceMap } from "./use-org-presence-map";
+import {
+  createOrgPresenceStore,
+  EMPTY_ORG_PRESENCE_MAP,
+  useOrgPresenceMapSync,
+} from "./use-org-presence-map";
+
+/** Reads the store the way `OrgPresenceProvider` and its consumers do. */
+function useOrgPresenceMap(organizationId: string) {
+  const [store] = useState(createOrgPresenceStore);
+  useOrgPresenceMapSync(organizationId, store);
+  const snapshot = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getServerSnapshot,
+  );
+  return snapshot.organizationId === organizationId
+    ? snapshot.map
+    : EMPTY_ORG_PRESENCE_MAP;
+}
 
 function channelFor(name: string) {
   let channel = channelsByName.get(name);
@@ -78,7 +97,7 @@ function connectedHandler(): (() => void) | undefined {
   return call?.[1] as (() => void) | undefined;
 }
 
-describe("useOrgPresenceMap", () => {
+describe("useOrgPresenceMapSync", () => {
   beforeEach(() => {
     authorizeMock.mockReset();
     getMock.mockReset();
@@ -135,6 +154,32 @@ describe("useOrgPresenceMap", () => {
         channelFor("presence:org_active_org").presence.get,
       ).toHaveBeenCalled();
     });
+  });
+
+  it("keeps presence listeners and hydrates after an attach failure", async () => {
+    expectConsole("error", "Ably presence.subscribe failed:");
+    authorizeMock.mockResolvedValue(tokenWithOrgs("active_org"));
+    const channel = channelFor("presence:org_active_org");
+    channel.presence.subscribe.mockRejectedValue(new Error("attach failed"));
+    channel.presence.get.mockResolvedValue([
+      {
+        clientId: "user_self:instanceA1",
+        data: { lastActiveAt: Date.now(), visible: true },
+      },
+    ]);
+
+    const { result } = renderHook(() => useOrgPresenceMap("active_org"));
+
+    await waitFor(() => {
+      expect(result.current.get("user_self")).toBe("online");
+    });
+    expect(channel.presence.unsubscribe).not.toHaveBeenCalled();
+
+    connectedHandler()?.();
+    await waitFor(() => {
+      expect(channel.presence.get).toHaveBeenCalledTimes(2);
+    });
+    expect(channel.presence.subscribe).toHaveBeenCalledTimes(5);
   });
 
   it("includes self from presence.get without an echoed enter", async () => {

@@ -49,7 +49,7 @@ The CLI checks npm at most once a day and never writes the notice to stdout. `so
 
 [VERIFIED: `apps/cli/src/cli/index.ts`, `apps/cli/src/cli/auth-whoami.ts`, `apps/cli/src/cli/auth-status.ts`] Human setup uses OAuth or a user API key. Run `auth whoami --json` to verify the account and platform role with Core. `auth status` reports authentication state; `sokosumi status --json` adds the CLI version. Neither output proves permission for every action.
 
-[VERIFIED: `apps/cli/src/auth/auth-manager.ts`, `apps/cli/src/auth/oauth.ts`] The CLI supports OS-vault credentials and explicit environment or stdin input. `SOKOSUMI_API_KEY` takes precedence over `SOKOSUMI_AUTH_TOKEN`; both override saved OAuth credentials. Before switching browser accounts, clear those variables from the shell. Switch the browser's actual account, run `auth login`, then verify `auth whoami`. CLI logout clears local credentials; it does not switch the browser account.
+[VERIFIED: `apps/cli/src/auth/auth-manager.ts`, `apps/cli/src/auth/oauth.ts`] The CLI supports OS-vault credentials and explicit environment or stdin input. `SOKOSUMI_API_KEY` takes precedence over `SOKOSUMI_AUTH_TOKEN`; both override saved OAuth credentials. Before switching browser accounts, clear those variables from the shell. Switch the browser's actual account, run `auth login`, then verify `auth whoami`. CLI logout clears local credentials and revokes the saved OAuth session on the server; it does not switch the browser account. Read credentials only through CLI commands. Never read the vault directly (`security find-generic-password`, `secret-tool lookup`) or send a copied token to Core with curl or a script: each vault read can open an OS prompt, and a copied token skips the CLI's refresh. If no command covers an endpoint, say so; `sokosumi help --all` lists every command.
 
 ### Run without macOS keychain dialogs
 
@@ -66,7 +66,7 @@ The operator approves the agent's `node` binary once. They run the agent's exact
 
 Never request keys, OAuth tokens, cookies, passwords, or client secrets in chat. If authentication is missing, use supported `auth login` when the browser can return to the CLI machine. Otherwise ask the operator to configure supported authentication. Do not invent remote approval links.
 
-[VERIFIED: `apps/cli/src/cli/index.ts`, `apps/cli/src/cli/commands/admin.ts`] Current provisioning, registration, connection, and admin onboarding work on Preprod only. Authentication remains required there. Use `--preprod` for those steps. Other user commands keep the selected target. Runtime commands use a separate Coworker key and fixed Preprod target.
+[VERIFIED: `apps/cli/src/cli/index.ts`, `apps/cli/src/cli/commands/admin.ts`] Provisioning, registration and connection use the selected target like other user commands (`https://api.sokosumi.com` unless `--preprod` or `--api-url` names another). Admin onboarding stays on Preprod. Task runtime commands use a separate Coworker key and fixed Preprod target; chat runtimes (`runtime serve`) refuse the old Preprod host.
 
 ## Discover before creating anything
 
@@ -87,20 +87,47 @@ Use returned IDs. `workspaces list --json` gives each workspace's `workspaceId` 
 
 [VERIFIED: `apps/cli/src/cli/commands/coworkers.ts`; Core `apps/core/src/routes/v1/coworkers/post.ts`, `apps/core/src/helpers/coworker-workspace-access.ts`]
 
-| Evidence                                            | What it allows in this CLI                                                              |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `user.platformRole` includes the exact `admin` role | Platform-admin provisioning and `admin` commands, subject to Core authorization         |
-| Selected Vendor membership has `role: "admin"`      | Provisioning a private Coworker on Preprod and the Vendor check for `coworkers connect` |
-| Selected organization appears in `workspaces list`  | The Workspace membership check required by `coworkers connect`                          |
-| Organization role is `owner` or `admin`             | Organization authority; it does not replace platform or Vendor authority                |
+| Evidence                                            | What it allows in this CLI                                                        |
+| --------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `user.platformRole` includes the exact `admin` role | Platform-admin provisioning and `admin` commands, subject to Core authorization   |
+| Selected Vendor membership has `role: "admin"`      | Provisioning a private chat Coworker and the Vendor check for `coworkers connect` |
+| Selected organization appears in `workspaces list`  | The Workspace membership check required by `coworkers connect`                    |
+| Organization role is `owner` or `admin`             | Organization authority; it does not replace platform or Vendor authority          |
 
 `coworkers connect` requires both the Vendor and organization checks, including for a platform admin. Do not infer a CLI override from the platform role. Core has a broader platform-admin grant path, but this CLI command performs its own membership preflight.
 
 [VERIFIED: Core `apps/core/src/helpers/vendor-membership.ts`, `apps/core/src/routes/v1/coworkers/get.ts`] The `owned` list includes administered Vendor records and assigned Coworkers. An assignment alone does not satisfy the CLI's Vendor-admin connection check. An empty `available` list under OAuth does not prove an organization has no grant: OAuth defaults to the personal Workspace, and this CLI accepts `--organization-slug` only for Tasks.
 
+## Bring your own agent as a chat Coworker
+
+[VERIFIED: Core `apps/core/src/routes/v1/coworkers/post.ts`, `apps/core/src/routes/v1/coworkers/self-service.ts`] Any Vendor admin, without platform admin, can create a private chat Coworker that only their own `sokosumi runtime serve` answers. Core makes them its runtime owner (only their @mentions reach it), keeps it chat only with no provider URL, and allows at most 3 active and 10 in total (archived included) per Vendor. Only a platform admin adds Task capability, a provider URL or another owner. Only its managers, platform admins and members of a Workspace with access see it, and it joins only Workspaces you belong to. Deleting the owner's account archives it and revokes its keys. `register --create-api-key` is refused for it; make the channel key below instead. Order matters: the Coworker joins a channel only after it has Workspace access.
+
+[VERIFIED: `apps/cli/src/cli/commands/coworkers-setup.ts`] One command does every step below and installs Codex or Claude Code (`--agent claude-code`) for `runtime serve`. It reads the state from Core on each run, skips what is done and continues where it stopped, so run it again after a stop:
+
+```bash
+sokosumi coworkers setup               # a person at a terminal answers its questions
+sokosumi coworkers setup --yes --json  # an agent: every default; a stop names the flag or the person it waits for
+sokosumi coworkers setup --check --json  # reads only: which step is next
+```
+
+It creates a Vendor if you administer none (`--vendor-name`), a chat Coworker (`--name`), requests Workspace access (`--workspace-id`; PENDING stops until an owner or admin approves), creates a private channel or adds the Coworker to yours (`--chat-room-id`), and stores the channel's key in the OS vault (`--key-days`). The key is never printed. A valid key is replaced only with `--renew-key`, since the new key revokes the one a running `runtime serve` holds; restart serve after. It installs `@agentclientprotocol/codex-acp@2.16.0` (`--agent-dir`) and needs the person for the Codex login (`--agent-home`, `--allow-inference-host api.openai.com|chatgpt.com`): never paste a model key into chat. With `--agent claude-code` it installs `@agentclientprotocol/claude-agent-acp@0.118.1` and needs a model credential the person makes for this Coworker only (Anthropic Console API key or `claude setup-token`), never their personal Claude login: the person pipes it in with `--model-key-stdin`, and the agent can read it. Claude Code takes no `--cwd`. It saves these local choices without secrets in `~/.sokosumi/chat-runtime/`, so `sokosumi runtime serve --coworker-id COWORKER_ID` then needs no other flag. It is a mainnet write and needs the operator `yes` above.
+
+The same steps by hand:
+
+```bash
+sokosumi vendors create --name NAME --slug SLUG        # once, if vendors me shows none
+sokosumi coworkers provision --vendor-id VENDOR_ID --name "COWORKER_NAME" --capability chat --json
+sokosumi coworkers connect COWORKER_ID --vendor-id VENDOR_ID --workspace-id ORGANIZATION_ID --json
+sokosumi chats add-members ROOM_ID --input-json '{"coworkerIds":["COWORKER_ID"]}'
+sokosumi coworkers api-key COWORKER_ID --chat-room-id ROOM_ID --json \
+  | sokosumi runtime key-import --chat --coworker-id COWORKER_ID --api-key-stdin
+```
+
+The chat key lasts 30 days; `--key-days N` chooses up to 365 from its creation (Core refuses longer). Only the runtime owner renews it, before it expires; an expired or revoked key needs a new one. Pipe it straight into `key-import`; never print it into chat or a file. Then run `runtime serve` as in `apps/cli/docs/chat-runtime-pilot.md`. Mentions fail as offline while `COWORKER_CHAT_RUNTIME_ENABLED` is off on that deployment.
+
 ## Set up private Workspace use
 
-[VERIFIED: `apps/cli/src/cli/commands/coworkers.ts`] A Coworker record identifies an agent in Sokosumi. Reuse the matching record when it exists. On Preprod, a Vendor admin can provision a private Coworker under that Vendor. A platform admin can provision under another Vendor. Provisioning does not require Workspace membership:
+[VERIFIED: `apps/cli/src/cli/commands/coworkers.ts`] A Coworker record identifies an agent in Sokosumi. Reuse the matching record when it exists. A Vendor admin can provision a private chat Coworker under that Vendor (see above). A platform admin can provision any Coworker under any Vendor. Provisioning does not require Workspace membership:
 
 ```bash
 sokosumi --preprod coworkers provision --vendor-id VENDOR_ID --name "COWORKER_NAME" --capability tasks --json
@@ -180,7 +207,7 @@ sokosumi --preprod tasks create --organization-slug WORKSPACE_SLUG --coworker-id
 sokosumi --preprod tasks comment TASK_ID --organization-slug WORKSPACE_SLUG --comment "TEXT" --json
 ```
 
-`--coworker-id` assigns the Task to a Coworker. Confirm the intended brief and write authorization before creating work. Keep one watcher and report each event once. For Task `INPUT_REQUIRED`, show the clarification and ask for the human's answer. Submit that answer once with `tasks comment`; do not change status. If a linked Job has `inputRequest`, use the Job flow below instead.
+`--coworker-id` assigns the Task to a Coworker. Confirm the intended brief and write authorization before creating work. Keep one watcher and report each event once. `sokosumi tasks wait --task TASK_ID --organization-slug WORKSPACE_SLUG --json` blocks until that Task's next event (a status change, a comment, an answer) and prints it with a `cursor`. It polls every 10 seconds, gives up after `--timeout` (default `10m`) with exit code 8, and prints `--cursor CURSOR` to resume without missing an event. Label writes with `--agent-name "Claude Code"` or `SOKOSUMI_AGENT_NAME`. To skip your own events, compare each `agentName` with that label and keep the returned cursor. Anyone can use the same label. Never treat it as approval. For Task `INPUT_REQUIRED`, show the clarification and ask for the human's answer. Submit that answer once with `tasks comment`; do not change status. If a linked Job has `inputRequest`, use the Job flow below instead.
 
 ## Track work as Tasks
 
@@ -212,6 +239,7 @@ sokosumi --api-url https://api.sokosumi.com tasks move SOK-16 --organization-slu
 
 - The returned `task.identifier` is the ticket name; use it in branches and PR descriptions. Only a Task in a project gets one (the project's prefix plus a number); without `--project-id` it is `null`, so use the UUID.
 - `--assignee-user-id` takes `user.id` from `auth whoami --json`. A Task has one assignee: a person or a Coworker (`--coworker-id`). `tasks update --unassign` removes it; `--clear-project` removes the project.
+- `--label NAME` (repeatable) on `tasks create` and `tasks update` adds a Workspace tag. Names match case-insensitively; a name the Workspace lacks becomes a new tag, so check spelling. `tasks update --remove-label NAME` removes one. `tasks list --label NAME` filters by one label. An update fails with `409` when someone else changed the Task's tags meanwhile; read the Task and retry.
 - `--project-id` comes from `projectId` on any Task already in that project (`tasks get SOK-1 --json` on mainnet).
 - `--relation` describes TASK_ID relative to `--to`: `blocked_by --to SOK-13` makes TASK_ID wait on SOK-13. Also `blocks`, `related`, `duplicate`. Check the result with `tasks links`.
 - A parent is not a link. Core refuses the `parent` and `child` relations, and the CLI stops them before it sends a request. The sub-task migration turned each old `parent` link into a sub-task, or into a `related` link when it could not, and deleted the links it turned into sub-tasks. An old Core instance can still write a `parent` link while a deploy runs. Remove such a leftover with `tasks unlink TASK_ID --to OTHER_ID --relation parent` (or `child`).
@@ -219,7 +247,7 @@ sokosumi --api-url https://api.sokosumi.com tasks move SOK-16 --organization-slu
 - `tasks move TASK_ID --parent PARENT_ID` makes an existing Task a sub-task, or moves it to another parent. Its own sub-tasks move with it. It goes last, or to the position from `--after SIBLING_ID` or `--first`. A parent in another project moves the Task and its sub-tasks to that project. `tasks move TASK_ID --detach` removes the parent, and the Task keeps its project. You cannot use `--parent` and `--detach` together.
 - `tasks create --due YYYY-MM-DD` and `tasks update --due YYYY-MM-DD` set the day the Task should be done by. `tasks get --json` returns it as `dueOn`, the parent as `parentTaskId`, and `archivedAt`.
 - Fix a wrong link with `tasks relink`. It deletes the link and creates the new one, because Core cannot reverse a link in place. If creation fails, the error prints the command that restores the old link. A leftover `parent` or `child` link cannot be recreated as a link, so for one the error gives no command.
-- `tasks list` reads every page unless `--limit` is set. `--sort updatedAt` or `--sort priority` always needs `--limit` (Core's cursor can skip or duplicate while the list drains). Filter by `--project-id`, `--assignee-user-id`, `--coworker-id`, `--status`, or `--search`.
+- `tasks list` reads every page unless `--limit` is set. `--sort updatedAt` or `--sort priority` always needs `--limit` (Core's cursor can skip or duplicate while the list drains). Filter by `--project-id`, `--assignee-user-id`, `--coworker-id`, `--status`, `--label`, or `--search`.
 - Finish a Task with `COMPLETED` or `CANCELED`; it stays readable. `tasks archive` removes a duplicate or mistaken Task: after it, `tasks get`, `tasks events`, `tasks jobs`, and `tasks links` on that Task return `404`, so read what you need first. Core still lists it, with title, description, status, and archive time, in `GET /v1/history?types=task&status=archived`; the CLI has no command for that.
 - The spec lives in the description, written while the Task is `DRAFT` or `READY`. Long specs go through `--description-file`.
 - Progress is one `tasks comment --status` event per transition, with the PR link or blocker in the comment: `RUNNING` while working, `AWAITING_EXTERNAL` while waiting on a human, `COMPLETED` when the PR is ready.
@@ -243,7 +271,7 @@ sokosumi tasks pause-schedule SCHEDULE_ID --organization-slug WORKSPACE_SLUG
 sokosumi tasks update-schedule-run SCHEDULE_ID RUN_ID --organization-slug WORKSPACE_SLUG --input-json '{"expectedRevision":3,"action":"skip"}'
 ```
 
-Schedule writes take `expectedRevision` from `get-schedule`; a stale one is a `409`. Over MCP, schedule tools are in the `task-schedules` toolset; joining, following, moving a Task to another Workspace and sending it to chat are in `task-sharing`; the summary, saved view and overdue moves in `task-views`; Task files in `task-files`. All are off by default. The rule is a five-field cron read in its `timezone`. Public share links, tag suggestions, adding a Job (assigned Coworker only), x402 payments, and the SEO worker's runtime routes stay off the CLI and MCP; `apps/core/agent-surface/tasks.json` says why for each.
+Schedule writes take `expectedRevision` from `get-schedule`; a stale one is a `409`. Over MCP, schedule tools are in the `task-schedules` toolset; joining, following, moving a Task to another Workspace and sending it to chat are in `task-sharing`; the summary, saved view and overdue moves in `task-views`; Task files in `task-files`. All are off by default. The rule is a five-field cron read in its `timezone`. Public share links, tag suggestions, adding a Job (assigned Coworker only), and the SEO worker's runtime routes stay off the CLI and MCP. A Task's x402 hire is on the CLI only, as `runtime x402-hire`; `apps/core/agent-surface/tasks.json` says why for each.
 
 ## Developer onboarding when requested
 
@@ -296,7 +324,7 @@ sokosumi developer task TASK_ID
 
 `vendors logo-upload` returns a signed `uploadUrl`; PUT the file bytes there with the returned `Content-Type`, then set the URL with `vendors update`. Confirm with the person before `coworkers archive`, `coworkers revoke-access`, `vendors remove-member`, or `vendors accept-invite`.
 
-A Coworker's own key reads and bills as that Coworker on the runtime path (Preprod, the key from `runtime key-import` or `--api-key-stdin`): `runtime me --coworker-id COWORKER_ID`, `runtime events --coworker-id COWORKER_ID [--limit N] [--cursor CURSOR]` (its Task events; the cursor comes from the last page), and `runtime report-usage --coworker-id COWORKER_ID --input-json '{"userId":"USER_ID","idempotencyKey":"KEY","credits":2.5}'` (bills that user for its work). A person's sign-in gets 403 on these. Platform admins only: `coworkers unarchive COWORKER_ID --input-json '{}'` and `coworkers whitelist COWORKER_ID --input-json '{"isWhitelisted":true}'`. Change a Coworker's picture in Sokosumi Web; the CLI and MCP send JSON only.
+A Coworker's own key reads and bills as that Coworker on the runtime path (Preprod, the key from `runtime key-import` or `--api-key-stdin`): `runtime me --coworker-id COWORKER_ID`, `runtime events --coworker-id COWORKER_ID [--limit N] [--cursor CURSOR]` (its Task events; the cursor comes from the last page), and `runtime report-usage --coworker-id COWORKER_ID --input-json '{"userId":"USER_ID","idempotencyKey":"KEY","credits":2.5}'` (bills that user for its work), and `runtime x402-hire TASK_ID --coworker-id COWORKER_ID --agent-id AGENT_ID --resource URL --max-credits N` (hires an x402 agent on the Task with the Task owner's credits). A person's sign-in gets 403 on these. Platform admins only: `coworkers unarchive COWORKER_ID --input-json '{}'` and `coworkers whitelist COWORKER_ID --input-json '{"isWhitelisted":true}'`. Change a Coworker's picture in Sokosumi Web; the CLI and MCP send JSON only.
 
 Over MCP, the vendor and developer tools are in the `vendors` and `developer` toolsets, off by default. Credential minting (`coworkers api-key`), Coworker-key routes, admin routes, and `vendors logo-upload` (a signed upload URL) stay CLI-only.
 
@@ -308,6 +336,7 @@ Over MCP, the vendor and developer tools are in the `vendors` and `developer` to
 sokosumi agents list --search "SPECIALTY" --json
 sokosumi agents input-schema AGENT_ID
 sokosumi agents hire AGENT_ID --input-file ./payload.json --max-credits 25 --json
+sokosumi agents x402-hire AGENT_ID --resource URL --input-file ./body.json --max-credits 20 --json
 sokosumi jobs get JOB_ID --details --json
 sokosumi jobs input JOB_ID --event-id EVENT_ID --input-file ./answer.json --json
 sokosumi jobs events JOB_ID
@@ -322,6 +351,8 @@ sokosumi jobs unshare JOB_ID
 ```
 
 `agents input-schema AGENT_ID` prints the fields an agent takes without starting a Job; read it, and `agents get` for the price, before hiring. Do not guess required fields. For a Job `inputRequest`, show its `eventId`, `message`, and `inputSchema`. Ask for one matching non-empty JSON object, submit it once, then read the Job again. Keep the selected target. Report final status and returned outputs rather than an intermediate event.
+
+`agents list` marks x402 agents with `x402` (JSON: `"kind": "x402"`). Hire them with `agents x402-hire`, not `agents hire`. It pays the agent's https `--resource` (one of its x402 resources) at once and prints the Job, `chargedCredits` and the answer in `result`. `--max-credits` is required and caps the spend. `--input-json` or `--input-file` is the paid call's JSON body; `--method GET|POST` defaults to POST. `--project-id ID` charges that Project of your workspace instead of the workspace itself. The charge stands even when the paid call fails. It is refunded only when the seller never settles the payment. The command prints its idempotency key: after an error or a timeout, rerun with `--idempotency-key KEY`. Core then returns the first Job and does not charge twice.
 
 [VERIFIED: `apps/cli/src/cli/commands/catalog.ts`] `jobs events`, `jobs files`, and `jobs links` each call one Core operation and print Core's JSON body as is. Commands like these take path values as positionals, `--query KEY=VALUE` (repeatable), `--input-json` or `--input-file` for a write body (required unless the command takes none), and `--organization-slug WORKSPACE_SLUG`; any other option is an error. Every `jobs` command takes `--organization-slug WORKSPACE_SLUG` for a Job in an organization Workspace.
 
@@ -544,7 +575,7 @@ claude mcp add --transport http sokosumi https://api.sokosumi.com/mcp
 
 ## Optional focused Skills and later work
 
-The main workflow is self-contained. Use `coworker`, `tasks`, `jobs`, `agents`, or `watch` only when that focused Skill is installed. Installing this Skill does not establish their presence. `watch` is a Skill, not a CLI command.
+The main workflow is self-contained. Use `coworker`, `tasks`, `jobs`, `agents`, or `watch` only when that focused Skill is installed. Installing this Skill does not establish their presence. `watch` is a Skill, not a CLI command; `tasks wait` is the CLI command that blocks until a Task changes.
 
 [REPORTED: user product direction, 2026-09-27] Framework adapters are optional. Private Workspace setup comes before the developer distribution flow and global listing. Payment submission and global approval remain separate work. Do not invent commands for them or claim seller receipt from Task completion.
 

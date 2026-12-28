@@ -8,9 +8,17 @@ import { getEnv } from "@/config/env";
 import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { getBalance, getOrganizationPoolBalance } from "@/lib/credits/balance";
 import { spend } from "@/lib/credits/spend";
+import {
+  CMO_RECOVERY_EMAIL_EVENT,
+  parseCmoRecoveryAskKey,
+} from "@/lib/cuso-email/recovery";
 import { createNetworkScope, type MainnetScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import {
+  dailyCreditCapRefusal,
+  dailyCreditCapRefusalNow,
+} from "@/lib/soko-bot/daily-credit-cap";
 
 const SOKO_BOT_TURN_COST_HISTORY_SIZE = 3;
 const SOKO_BOT_BILLING_SHORTFALL_ERROR_KIND = "insufficient_credits";
@@ -20,7 +28,12 @@ export class SokoBotBillingAccessError extends Error {
   constructor(
     message: string,
     /** `cmo_paused`: a Cuso without a paid CMO plan (ADR 0068). */
-    readonly reason: "seat" | "credits" | "cmo_paused" = "credits",
+    /** `daily_cap`: the bot spent its owner's daily credit limit. */
+    readonly reason:
+      | "seat"
+      | "credits"
+      | "cmo_paused"
+      | "daily_cap" = "credits",
   ) {
     super(message);
   }
@@ -43,6 +56,16 @@ export interface SokoBotUsageChargeResult {
 
 function sokoBotTurnUsageIdempotencyKey(turnId: string): string {
   return `soko-bot-turn:${turnId}`;
+}
+
+/**
+ * The owner's balance for a Soko Bot charge, so a runtime caller that also
+ * checks the Network reads credits through this service, not the module.
+ */
+export async function sokoBotOwnerBalance(
+  ...args: Parameters<typeof getBalance>
+): Promise<bigint> {
+  return await getBalance(...args);
 }
 
 /**
@@ -141,6 +164,131 @@ async function cusoMayWork(
     "@/services/cmo-billing.service"
   );
   return cmoSubscriptionAllowsWork(scope, projectId, new Date());
+}
+
+/** Cuso's free answers to replies on one email D thread (decision 9). */
+const CMO_CHECKOUT_FREE_REPLIES = 3;
+
+type CheckoutReplyDb = Pick<
+  Prisma.TransactionClient,
+  "chatRoomMention" | "cusoEmailThread" | "sokoBotTurn"
+>;
+
+/**
+ * The email D thread a chat mention replies on, for this Cuso: the owner's
+ * reply to recovery email D, which Cuso answers free while he waits at
+ * checkout (decision 9). Null for any other email thread, or chat.
+ */
+async function cmoCheckoutReplyThread(
+  db: CheckoutReplyDb,
+  chatMentionId: string,
+  sokoBotId: string,
+): Promise<string | null> {
+  const { cusoEmailThreadForTurn } = await import(
+    "@/services/cuso-email-reply.service"
+  );
+  const threadId = await cusoEmailThreadForTurn(db, {
+    source: "CHAT",
+    chatMentionId,
+  });
+  if (!threadId) return null;
+  const thread = await db.cusoEmailThread.findUnique({
+    where: { id: threadId },
+    select: { askKey: true, sokoBotId: true },
+  });
+  return thread?.sokoBotId === sokoBotId &&
+    parseCmoRecoveryAskKey(thread.askKey ?? "")?.stage === "d"
+    ? threadId
+    : null;
+}
+
+/**
+ * Whether the thread has a free answer left: fewer than
+ * {@link CMO_CHECKOUT_FREE_REPLIES} earlier answers on it. A turn that failed
+ * or was cancelled answered nothing, so it does not count. `before` is the
+ * turn's own start at the charge; `otherThan` leaves out the turn being
+ * reserved.
+ */
+async function checkoutReplyLeft(
+  db: CheckoutReplyDb,
+  sokoBotId: string,
+  threadId: string,
+  bounds: { before?: Date; otherThan?: string } = {},
+): Promise<boolean> {
+  const earlier = await db.sokoBotTurn.count({
+    where: {
+      sokoBotId,
+      source: "CHAT",
+      status: { notIn: ["FAILED", "CANCELLED"] },
+      chatMention: {
+        message: { metadata: { path: ["email_thread_id"], equals: threadId } },
+      },
+      ...(bounds.before ? { createdAt: { lt: bounds.before } } : {}),
+      ...(bounds.otherThan ? { id: { not: bounds.otherThan } } : {}),
+    },
+  });
+  return earlier < CMO_CHECKOUT_FREE_REPLIES;
+}
+
+/**
+ * Under the bot's lock, where foreground turns are serialized: two replies
+ * that passed {@link requireSokoBotTurnFunding} together recount here, so
+ * only the free answers left run past the pause.
+ */
+export async function requireCmoCheckoutReplyLeft(
+  tx: Prisma.TransactionClient,
+  sokoBotId: string,
+  threadId: string,
+  reservedTurnId?: string,
+): Promise<void> {
+  if (
+    !(await checkoutReplyLeft(tx, sokoBotId, threadId, {
+      otherThan: reservedTurnId,
+    }))
+  )
+    throw new SokoBotBillingAccessError(
+      "Cuso is paused: his free answers on this email are used up.",
+      "cmo_paused",
+    );
+}
+
+/**
+ * A recovery email turn, or Cuso's answer to a reply on email D, of a Cuso
+ * at checkout counts as free hiring (docs/features/cmo-recovery-emails.md,
+ * decisions 6 and 9). Only Core writes the brief event and the thread's
+ * ask key, so no request can claim either.
+ */
+async function isCmoRecoveryTurnAtCheckout(
+  scope: MainnetScope,
+  turnId: string,
+  sokoBotId: string,
+  projectId: string,
+  tx: Prisma.TransactionClient,
+): Promise<boolean> {
+  const [brief, turn] = await Promise.all([
+    tx.sokoBotRuntimeEvent.findFirst({
+      where: { turnId, type: CMO_RECOVERY_EMAIL_EVENT },
+      select: { id: true },
+    }),
+    tx.sokoBotTurn.findUnique({
+      where: { id: turnId },
+      select: { source: true, chatMentionId: true, createdAt: true },
+    }),
+  ]);
+  const replyThread =
+    brief === null && turn?.source === "CHAT" && turn.chatMentionId !== null
+      ? await cmoCheckoutReplyThread(tx, turn.chatMentionId, sokoBotId)
+      : null;
+  const recovery =
+    brief !== null ||
+    (replyThread !== null &&
+      turn !== null &&
+      (await checkoutReplyLeft(tx, sokoBotId, replyThread, {
+        before: turn.createdAt,
+      })));
+  if (!recovery) return false;
+  const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
+  return isCmoAtCheckout(scope, projectId, tx);
 }
 
 /** A shared bot's payer is its organization alone, whoever asked. */
@@ -268,14 +416,58 @@ export async function requireSokoBotTurnFunding(
   /** Null: a shared bot acting on its own, paid by the Organization pool. */
   userId: string | null,
   sokoBotId: string,
-): Promise<void> {
+  options: {
+    /**
+     * Core's recovery email turn: at checkout it runs past the pause and
+     * counts as free hiring (docs/features/cmo-recovery-emails.md).
+     */
+    cmoRecoveryEmail?: boolean;
+    /** The chat mention the turn answers: a reply on email D runs free too. */
+    chatMentionId?: string;
+  } = {},
+): Promise<{
+  /** Admitted as a free answer on this email D thread: recount it under the bot lock. */
+  checkoutReplyThreadId?: string;
+} | void> {
   const scope = createNetworkScope("mainnet");
+  // The owner's daily limit, before the balance: a turn that starts past it
+  // would spend more. The turn that crosses it still finishes.
+  const capped = await dailyCreditCapRefusalNow(sokoBotId, 0n);
+  if (capped) throw new SokoBotBillingAccessError(capped, "daily_cap");
   const payer = await sokoBotPayer(scope, sokoBotId, scope.sharedDb);
-  if (payer?.freeHiring) {
-    // Nothing is charged, so only a member's Seat still gates the turn.
-    if (userId !== null && payer.organizationId !== null) {
-      await requireMemberSeat(userId, payer.organizationId);
+  /** False, or what admitted the turn: the recovery brief or a D reply. */
+  const freeAtCheckout = async (
+    projectId: string,
+  ): Promise<false | { checkoutReplyThreadId?: string }> => {
+    let checkoutReplyThreadId: string | undefined;
+    if (options.cmoRecoveryEmail !== true) {
+      const thread =
+        options.chatMentionId === undefined
+          ? null
+          : await cmoCheckoutReplyThread(
+              scope.sharedDb,
+              options.chatMentionId,
+              sokoBotId,
+            );
+      if (
+        !thread ||
+        !(await checkoutReplyLeft(scope.sharedDb, sokoBotId, thread))
+      )
+        return false;
+      checkoutReplyThreadId = thread;
     }
+    const { isCmoAtCheckout } = await import("@/services/cmo-billing.service");
+    if (!(await isCmoAtCheckout(scope, projectId))) return false;
+    return checkoutReplyThreadId ? { checkoutReplyThreadId } : {};
+  };
+  // Nothing is charged, so only a member's Seat still gates the turn.
+  const requireFreeTurnSeat = async (organizationId: string | null) => {
+    if (userId !== null && organizationId !== null) {
+      await requireMemberSeat(userId, organizationId);
+    }
+  };
+  if (payer?.freeHiring) {
+    await requireFreeTurnSeat(payer.organizationId);
     return;
   }
   // Pool credits alone never pay for a Cuso's turn (ADR 0068).
@@ -284,6 +476,11 @@ export async function requireSokoBotTurnFunding(
     payer.projectId &&
     !(await cusoMayWork(scope, payer.projectId))
   ) {
+    const free = await freeAtCheckout(payer.projectId);
+    if (free) {
+      await requireFreeTurnSeat(payer.organizationId);
+      return free;
+    }
     throw new SokoBotBillingAccessError(
       "Cuso is paused: his Project has no active CMO subscription.",
       "cmo_paused",
@@ -417,6 +614,7 @@ export async function recordSokoBotTurnUsage(
     scope,
     {
       sokoBotId: input.sokoBotId,
+      turnId: input.turnId,
       userId: input.userId,
       idempotencyKey: sokoBotTurnUsageIdempotencyKey(input.turnId),
       referenceId: input.turnId,
@@ -449,18 +647,26 @@ export async function recordSokoBotCheckUsage(input: {
 /**
  * A price in credits for work Core does for a bot outside any turn, charged
  * once per `key` to the bot's payer. A payer with less than the price pays
- * what is left (`shortfall`); one with nothing pays nothing.
+ * what is left (`shortfall`); one with nothing pays nothing. Nor does one
+ * whose bot has no room under its daily limit, when `withinDailyLimit`: for
+ * work that has not been done yet.
  */
 export async function chargeSokoBotCredits(input: {
   sokoBotId: string;
   key: string;
   credits: number;
+  withinDailyLimit?: boolean;
+  /** Marks what was paid for, in the debit's transaction; a throw undoes both. */
+  onCharged?: (
+    tx: Prisma.TransactionClient,
+    chargedCents: bigint,
+  ) => Promise<unknown>;
 }): Promise<SokoBotUsageChargeResult> {
   const scope = createNetworkScope("mainnet");
   const expectedCents = convertCreditsToCents(input.credits);
   return serializableTransaction(async (tx) => {
     const payer = await sokoBotPayer(scope, input.sokoBotId, tx);
-    return chargeSokoBotUsage(
+    const charge = await chargeSokoBotUsage(
       scope,
       {
         sokoBotId: input.sokoBotId,
@@ -468,20 +674,27 @@ export async function chargeSokoBotCredits(input: {
         idempotencyKey: input.key,
         referenceId: null,
         expectedCents,
+        withinDailyLimit: input.withinDailyLimit,
       },
       tx,
     );
+    if (charge.chargedCents > 0n)
+      await input.onCharged?.(tx, charge.chargedCents);
+    return charge;
   }, "Credits changed while charging this check; try again.");
 }
 
 async function chargeSokoBotUsage(
   scope: MainnetScope,
   input: {
+    /** The turn this charge pays for; none for work outside a turn. */
+    turnId?: string;
     sokoBotId: string;
     userId: string | null;
     idempotencyKey: string;
     referenceId: string | null;
     expectedCents: bigint;
+    withinDailyLimit?: boolean;
   },
   tx: Prisma.TransactionClient,
 ): Promise<SokoBotUsageChargeResult> {
@@ -514,7 +727,19 @@ async function chargeSokoBotUsage(
   }
 
   // No usage row: a shortfall would make the next turn pay the remainder.
-  if (payer?.freeHiring) {
+  if (
+    payer?.freeHiring ||
+    (payer?.cuso &&
+      payer.projectId &&
+      input.turnId &&
+      (await isCmoRecoveryTurnAtCheckout(
+        scope,
+        input.turnId,
+        input.sokoBotId,
+        payer.projectId,
+        tx,
+      )))
+  ) {
     // Nothing drawn, so no wallet for the low-balance check.
     return {
       chargedCents: 0n,
@@ -525,6 +750,18 @@ async function chargeSokoBotUsage(
     };
   }
   const organizationId = payer?.organizationId ?? null;
+  if (
+    input.withinDailyLimit &&
+    (await dailyCreditCapRefusal(tx, input.sokoBotId, expectedCents))
+  ) {
+    return {
+      chargedCents: 0n,
+      expectedCents,
+      shortfall: true,
+      organizationId,
+      cusoProjectId,
+    };
+  }
   // An empty wallet pays nothing; credits gone after the balance covered the
   // charge throw, and the caller's transaction rolls back.
   const spent = await spend({
@@ -550,6 +787,39 @@ async function chargeSokoBotUsage(
     };
   }
   const { chargedCents } = spent;
+  await insertSokoBotUsage(scope, tx, {
+    idempotencyKey,
+    referenceId: input.referenceId,
+    sokoBotId: input.sokoBotId,
+    userId: input.userId,
+    organizationId,
+    cents: chargedCents,
+    transactionId: spent.transactionId,
+  });
+  return {
+    chargedCents,
+    expectedCents,
+    shortfall: spent.shortfall,
+    organizationId,
+    cusoProjectId,
+  };
+}
+
+/** The receipt of a bot's spend, in the transaction of its debit. */
+export async function insertSokoBotUsage(
+  scope: MainnetScope,
+  tx: Prisma.TransactionClient,
+  receipt: {
+    idempotencyKey: string;
+    referenceId: string | null;
+    sokoBotId: string;
+    userId: string | null;
+    organizationId: string | null;
+    cents: bigint;
+    transactionId: string;
+  },
+): Promise<void> {
+  const usage = scope.networkTable("soko_bot_usage");
   // Match Prisma's uuid(7): IDs increase within a millisecond and precede the row time.
   const id = uuidv7();
   const now = new Date();
@@ -569,23 +839,16 @@ async function chargeSokoBotUsage(
     id,
     now,
     now,
-    idempotencyKey,
-    input.referenceId,
-    input.sokoBotId,
-    input.userId,
-    organizationId,
-    chargedCents,
-    spent.transactionId,
+    receipt.idempotencyKey,
+    receipt.referenceId,
+    receipt.sokoBotId,
+    receipt.userId,
+    receipt.organizationId,
+    receipt.cents,
+    receipt.transactionId,
   ];
   await tx.$executeRaw`INSERT INTO ${usage} (${PrismaRaw.join(columns)}) VALUES (${PrismaRaw.join(values)}) RETURNING ${PrismaRaw.join(
     columns.map((column) => PrismaRaw.sql`${usage}.${column}`),
     ", ",
   )}`;
-  return {
-    chargedCents,
-    expectedCents,
-    shortfall: spent.shortfall,
-    organizationId,
-    cusoProjectId,
-  };
 }

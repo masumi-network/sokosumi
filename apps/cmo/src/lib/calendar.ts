@@ -1,26 +1,9 @@
 import type { CmoOverview } from "@sokosumi/core-client";
+import { stripCmoInternalIds } from "@sokosumi/utils";
 
 import { channelInfo, formatMedia } from "./channels";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
-
-/** How the calendar marks an entry; the legend uses the same kinds. */
-export type CalendarKind = "post" | "ad" | "article" | "news";
-
-export function calendarKind(
-  entry: Pick<Entry, "format" | "channel">,
-): CalendarKind {
-  const group = channelInfo(entry.channel)?.group;
-  if (group === "ads") return "ad";
-  if (group === "email") return "news";
-  if (group === "search") return "article";
-  if (group === "social") return "post";
-  const text = `${entry.format} ${entry.channel}`.toLowerCase();
-  if (/\bad\b|ads|sponsored/.test(text)) return "ad";
-  if (/newsletter|email/.test(text)) return "news";
-  if (/article|blog|seo|website/.test(text)) return "article";
-  return "post";
-}
 
 /**
  * Social networks Cuso posts to once connected. On TikTok each video waits
@@ -50,7 +33,7 @@ export function waitsForNetwork(
   connected: readonly string[],
 ): SocialProvider | null {
   const channel = entry.channel.toLowerCase();
-  return entry.status === "draft" &&
+  return (entry.status === "draft" || entry.status === "scheduled") &&
     isSocialProvider(channel) &&
     !connected.includes(channel)
     ? channel
@@ -136,16 +119,6 @@ export function planWeeks(
   return weeks;
 }
 
-/** "27 Oct to 21 Nov": the days the plan covers. */
-export function planRange(calendar: Pick<Entry, "date">[]): string | null {
-  const dates = calendar.map((entry) => entry.date).sort();
-  const first = dates[0];
-  const last = dates.at(-1);
-  if (!first || !last) return null;
-  const short = { day: "numeric", month: "short" } as const;
-  return `${formatDay(first, short)} to ${formatDay(last, short)}`;
-}
-
 /** A channel id as people write it: "linkedin" reads "LinkedIn". */
 export function channelLabel(channel: string): string {
   const key = channel.trim().toLowerCase();
@@ -186,4 +159,26 @@ export function foldCopies<
         ]),
       ],
     }));
+}
+
+/** The first words of a piece, without Markdown, for its card. */
+export function excerpt(entry: Pick<Entry, "draft" | "brief">): string {
+  const text =
+    entry.draft ?? (entry.brief ? stripCmoInternalIds(entry.brief) : "");
+  return wholeWords(
+    text
+      .replace(/[#*_>`[\]()]/g, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+    320,
+  );
+}
+
+export function placementLabel(placement: string, provider: string): string {
+  if (placement === "comment")
+    return provider === "x" ? "First reply" : "First comment";
+  if (placement === "bio") return "Profile link";
+  if (placement.startsWith("thread"))
+    return `Thread reply ${placement.slice(6)}`;
+  return "Post";
 }

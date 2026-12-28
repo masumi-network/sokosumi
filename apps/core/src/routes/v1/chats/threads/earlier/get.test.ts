@@ -14,15 +14,15 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   return { ...actual, authMiddleware: stubAuthMiddleware };
 });
 
-const { roomFindManyMock, queryRawUnsafeMock } = vi.hoisted(() => ({
+const { roomFindManyMock, queryRawMock } = vi.hoisted(() => ({
   roomFindManyMock: vi.fn(),
-  queryRawUnsafeMock: vi.fn(),
+  queryRawMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     chatRoom: { findMany: roomFindManyMock },
-    $queryRawUnsafe: queryRawUnsafeMock,
+    $queryRaw: queryRawMock,
   },
 }));
 
@@ -75,12 +75,12 @@ function earlierRow(roomId: string, parentMessageId: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   roomFindManyMock.mockResolvedValue([{ id: ROOM_A }, { id: ROOM_B }]);
-  queryRawUnsafeMock.mockResolvedValue([]);
+  queryRawMock.mockResolvedValue([]);
 });
 
 describe("GET /chats/threads/earlier", () => {
   it("lists the reader's read Threads across their rooms, one page", async () => {
-    queryRawUnsafeMock.mockResolvedValue([
+    queryRawMock.mockResolvedValue([
       earlierRow(ROOM_B, PARENT_B),
       earlierRow(ROOM_A, PARENT_A),
     ]);

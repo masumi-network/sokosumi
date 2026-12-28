@@ -4,10 +4,12 @@ import { DndContext, DragOverlay } from "@dnd-kit/core";
 import type { TaskStatus } from "@sokosumi/core-client";
 import { makeUserTasksChannelName } from "@sokosumi/utils";
 import { ChannelProvider, useChannel } from "ably/react";
+import { ListTodo } from "lucide-react";
 import { useQueryState } from "nuqs";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
-import { TASKS_TOOLBAR_ROW_CLASS } from "@/app/tasks/constants";
+import { NewTaskButton } from "@/app/components/new-task-button.client";
+import { TASKS_BOARD_MAX_HEIGHT_CLASS } from "@/app/tasks/constants";
 import {
   KANBAN_COLUMNS,
   type KanbanColumnDefinition,
@@ -26,10 +28,15 @@ import {
   type ProjectFilterOption,
   type TasksFilters,
 } from "@/app/tasks/utils/tasks-filters";
-import { EmptyState } from "@/components/common/empty-state";
+import { PageEmpty } from "@/components/common/page-empty";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
+import type { TaskEventListeners } from "@/hooks/effects/use-board-card-reread";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
 import { type TaskEventData, taskEventDataSchema } from "@/lib/ably/schema";
 import type { CoworkerOption } from "@/lib/types/coworker";
@@ -40,7 +47,6 @@ import { CreateTaskModal, CreateTaskModalProvider } from "./create-task-modal";
 import { KanbanBoard } from "./kanban-board";
 import { TaskCard } from "./task-card";
 import { isTaskDnDDraggable } from "./task-dnd";
-import { TaskListItem } from "./task-list-item";
 import { TaskListView } from "./task-list-view";
 import { ShowOpenSubtasksContext } from "./task-open-subtasks";
 import { TaskReopenToReadyDialog } from "./task-reopen-to-ready-dialog";
@@ -150,6 +156,9 @@ interface TasksBoardProps extends TasksBoardModelProps {
   canCreateTask: boolean;
   density: TasksDensity;
   shownSort: TasksSort;
+  /** The server has no Tasks at all. */
+  /** No Tasks, and no search or filter that hides them. */
+  nothingYet: boolean;
   onClearFilters: () => void;
   onClearSearch: () => void;
 }
@@ -165,12 +174,14 @@ function TasksBoard(props: TasksBoardProps) {
     density,
     shownSort,
     isTaskPaginationInSync,
+    nothingYet,
     onClearFilters,
     onClearSearch,
   } = props;
   const {
     tTasks,
     shownItems,
+    searchStale,
     columnCursorById,
     columnHiddenById,
     listCursor,
@@ -272,42 +283,55 @@ function TasksBoard(props: TasksBoardProps) {
       <div
         className={cn(
           "content-in flex min-h-0 flex-1 flex-col gap-4",
-          viewMode === "board" ? "max-h-[calc(100dvh-150px)]" : "max-h-full",
+          viewMode === "board" ? TASKS_BOARD_MAX_HEIGHT_CLASS : "max-h-full",
         )}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-4">
           <div
             className={cn(
+              "relative",
               viewMode === "board" ? "flex min-h-0 min-w-0 flex-1" : "",
+              searchResultsClass(searchStale),
             )}
           >
-            {showFilteredEmpty ? (
-              <div className="bg-card-background flex flex-1 items-center justify-center rounded-xl">
-                {emptySearch ? (
-                  <EmptyState
-                    title={tTasks("Filters.noSearchMatchesTitle")}
-                    description={tTasks("Filters.noSearchMatchesDescription", {
-                      query: emptySearch,
-                    })}
-                    descriptionClassName="wrap-anywhere"
-                    action={
-                      <Button variant="outline" onClick={onClearSearch}>
-                        {tTasks("Filters.clearSearch")}
-                      </Button>
-                    }
-                  />
-                ) : (
-                  <EmptyState
-                    title={tTasks("Filters.noMatchesTitle")}
-                    description={tTasks("Filters.noMatchesDescription")}
-                    action={
-                      <Button variant="outline" onClick={onClearFilters}>
-                        {tTasks("Filters.clear")}
-                      </Button>
-                    }
-                  />
-                )}
-              </div>
+            <SearchResultsLoadingBar loading={searchStale} />
+            {nothingYet && shownItems.length === 0 ? (
+              <PageEmpty
+                kind="first"
+                icon={ListTodo}
+                className="flex-1"
+                title={tTasks("List.empty.title")}
+                description={tTasks("List.empty.description")}
+                action={canCreateTask ? <NewTaskButton /> : undefined}
+              />
+            ) : showFilteredEmpty ? (
+              emptySearch ? (
+                <PageEmpty
+                  kind="none"
+                  className="flex-1"
+                  title={tTasks("Filters.noSearchMatchesTitle")}
+                  description={tTasks("Filters.noSearchMatchesDescription", {
+                    query: emptySearch,
+                  })}
+                  action={
+                    <Button variant="outline" onClick={onClearSearch}>
+                      {tTasks("Filters.clearSearch")}
+                    </Button>
+                  }
+                />
+              ) : (
+                <PageEmpty
+                  kind="none"
+                  className="flex-1"
+                  title={tTasks("Filters.noMatchesTitle")}
+                  description={tTasks("Filters.noMatchesDescription")}
+                  action={
+                    <Button variant="outline" onClick={onClearFilters}>
+                      {tTasks("Filters.clear")}
+                    </Button>
+                  }
+                />
+              )
             ) : isMounted ? (
               <DndContext
                 sensors={sensors}
@@ -339,9 +363,6 @@ function TasksBoard(props: TasksBoardProps) {
                     footer={listFooter}
                     compact={density === "compact"}
                     statusLabels={labels.filters.statusOptions}
-                    labels={{
-                      emptyList: labels.listPlaceholder,
-                    }}
                   />
                 )}
                 <DragOverlay>
@@ -353,23 +374,14 @@ function TasksBoard(props: TasksBoardProps) {
                         height: activeDragRect?.height,
                       }}
                     >
-                      {viewMode === "board" ? (
-                        <TaskCard
-                          task={activeDragTask}
-                          quietStatus={
-                            COLUMN_MAIN_STATUS[activeDragTask.columnId]
-                          }
-                          compact={density === "compact"}
-                          statusLabels={labels.filters.statusOptions}
-                        />
-                      ) : (
-                        <TaskListItem
-                          task={activeDragTask}
-                          isOverlay
-                          compact={density === "compact"}
-                          statusLabels={labels.filters.statusOptions}
-                        />
-                      )}
+                      <TaskCard
+                        task={activeDragTask}
+                        quietStatus={
+                          COLUMN_MAIN_STATUS[activeDragTask.columnId]
+                        }
+                        compact={density === "compact"}
+                        statusLabels={labels.filters.statusOptions}
+                      />
                     </div>
                   ) : null}
                 </DragOverlay>
@@ -396,9 +408,6 @@ function TasksBoard(props: TasksBoardProps) {
                 footer={listFooter}
                 compact={density === "compact"}
                 statusLabels={labels.filters.statusOptions}
-                labels={{
-                  emptyList: labels.listPlaceholder,
-                }}
               />
             )}
           </div>
@@ -453,6 +462,7 @@ export function TasksView(props: TasksViewProps) {
   } = useTasksViewShell(props);
 
   const shownSort = effectiveTasksSort(routeFilters.sort, viewMode);
+  const [taskEventListeners] = useState<TaskEventListeners>(() => new Set());
   const replaceRouteFilters = (
     patch: Partial<TasksFilters>,
     navigator: { replace: (href: string) => void } = router,
@@ -467,6 +477,17 @@ export function TasksView(props: TasksViewProps) {
       activeOrganizationId,
     );
   };
+
+  const nothingYet =
+    tasks.length === 0 &&
+    isTaskPaginationInSync &&
+    !routeFilters.search &&
+    !hasClearableTasksFilters(routeFilters, activeOrganizationId) &&
+    listNextCursor === null &&
+    Object.values(columnHiddenCountById).every((count) => !count) &&
+    Object.values(columnNextCursorById).every((cursor) => cursor === null);
+  // One empty project says nothing about the others: the header stays whole.
+  const firstUse = nothingYet && !routeFilters.projectId;
 
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [, setSearchQuery] = useQueryState("q", { shallow: false });
@@ -495,15 +516,16 @@ export function TasksView(props: TasksViewProps) {
   const content = (
     <div
       className={cn(
-        "flex h-full min-h-0 flex-1 flex-col gap-5",
+        "flex h-full min-h-0 flex-1 flex-col",
         LIST_MOBILE_CREATE_FAB_CLEARANCE,
       )}
     >
-      <div ref={toolbarRef} className={TASKS_TOOLBAR_ROW_CLASS}>
+      <div ref={toolbarRef}>
         <TasksViewToolbarActions
           filters={{
             activeOrganizationId,
             userId,
+            firstUse,
             coworkerOptions,
             projectOptions,
             labels: { ...labels.filters, columns: labels.columns },
@@ -544,6 +566,8 @@ export function TasksView(props: TasksViewProps) {
         shownSort={shownSort}
         serverTasksFiltersResetKey={serverTasksFiltersResetKey}
         isTaskPaginationInSync={isTaskPaginationInSync}
+        taskEventListeners={taskEventListeners}
+        nothingYet={nothingYet}
         onClearFilters={handleClearFilters}
         onClearSearch={handleClearSearch}
       />
@@ -562,7 +586,12 @@ export function TasksView(props: TasksViewProps) {
           >
             <TasksRealtimeListener
               userId={userId}
-              onEvent={handleEventUpdate}
+              onEvent={(data) => {
+                handleEventUpdate(data);
+                for (const listener of taskEventListeners) {
+                  listener(data.taskId);
+                }
+              }}
             />
           </ChannelProvider>
         </LazyAblyProvider>

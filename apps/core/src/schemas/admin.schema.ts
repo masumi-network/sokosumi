@@ -31,6 +31,18 @@ export const adminSearchQuerySchema = z.object({
     }),
 });
 
+export const adminUserSearchQuerySchema = adminSearchQuerySchema.extend({
+  organizationId: z
+    .string()
+    .min(1)
+    .optional()
+    .openapi({
+      param: { name: "organizationId", in: "query" },
+      description: "Only members of this organization.",
+      example: "org_123",
+    }),
+});
+
 export const adminUserOptionSchema = z
   .object({
     id: z.string().openapi({ example: "user_123" }),

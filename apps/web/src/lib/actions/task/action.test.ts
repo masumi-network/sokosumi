@@ -721,10 +721,12 @@ describe("setTaskStatusFromDrag", () => {
     await setTaskStatusFromDrag({
       taskId: "task-1",
       desiredStatus: TaskStatus.READY,
+      expectedStatus: TaskStatus.DRAFT,
     });
 
     expect(taskServiceMock.createTaskEvent).toHaveBeenCalledWith("task-1", {
       status: TaskStatus.READY,
+      expectedStatus: TaskStatus.DRAFT,
     });
   });
 
@@ -738,6 +740,7 @@ describe("setTaskStatusFromDrag", () => {
     await setTaskStatusFromDrag({
       taskId: "task-1",
       desiredStatus: TaskStatus.READY,
+      expectedStatus: TaskStatus.DRAFT,
     });
 
     expect(revalidatePath).toHaveBeenCalledWith("/tasks");
@@ -757,11 +760,13 @@ describe("setTaskStatusFromDrag", () => {
     await setTaskStatusFromDrag({
       taskId: "task-1",
       desiredStatus: TaskStatus.READY,
+      expectedStatus: TaskStatus.COMPLETED,
       comment: "  Please revise the deliverable  ",
     });
 
     expect(taskServiceMock.createTaskEvent).toHaveBeenCalledWith("task-1", {
       status: TaskStatus.READY,
+      expectedStatus: TaskStatus.COMPLETED,
       comment: "Please revise the deliverable",
     });
   });
@@ -782,6 +787,7 @@ describe("setTaskStatusFromDrag", () => {
       setTaskStatusFromDrag({
         taskId: "task-1",
         desiredStatus: TaskStatus.READY,
+        expectedStatus: TaskStatus.COMPLETED,
       }),
     ).rejects.toThrow(/comment is required/i);
     expect(taskServiceMock.createTaskEvent).not.toHaveBeenCalled();
@@ -797,9 +803,11 @@ describe("setTaskStatusFromDrag", () => {
     await setTaskStatusFromDrag({
       taskId: "task-1",
       desiredStatus: TaskStatus.READY,
+      expectedStatus: TaskStatus.COMPLETED,
     });
     expect(taskServiceMock.createTaskEvent).toHaveBeenCalledWith("task-1", {
       status: TaskStatus.READY,
+      expectedStatus: TaskStatus.COMPLETED,
     });
   });
 
@@ -819,6 +827,7 @@ describe("setTaskStatusFromDrag", () => {
     const result = await setTaskStatusFromDrag({
       taskId: "task-1",
       desiredStatus: TaskStatus.READY,
+      expectedStatus: TaskStatus.DRAFT,
     });
 
     expect(result).toEqual({
@@ -1215,4 +1224,87 @@ describe("revalidateTasksAfterArchive", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
     expect(taskServiceMock.deleteTask).not.toHaveBeenCalled();
   });
+});
+
+describe("marking a Task Ready from a stale view", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    taskServiceMock.getTaskById.mockReset();
+    taskServiceMock.createTaskEvent.mockReset();
+  });
+
+  async function refusal() {
+    const { CoreApiRequestError } = await import("@/lib/clients/core.client");
+    return new CoreApiRequestError("Task status is CREDITS_TOPPED_UP", {
+      status: 409,
+      kind: "task_status_conflict",
+    });
+  }
+
+  it("sends the status the viewer saw, not the fresh one", async () => {
+    taskServiceMock.getTaskById.mockResolvedValue(
+      buildTask({
+        id: "task-1",
+        status: TaskStatus.CREDITS_TOPPED_UP,
+        assigneeId: "cow_1",
+      }),
+    );
+    taskServiceMock.createTaskEvent.mockRejectedValue(await refusal());
+    const { setTaskStatusFromDrag } = await import("./action");
+
+    const result = await setTaskStatusFromDrag({
+      taskId: "task-1",
+      desiredStatus: TaskStatus.READY,
+      expectedStatus: TaskStatus.OUT_OF_CREDITS,
+    });
+
+    expect(taskServiceMock.createTaskEvent).toHaveBeenCalledWith("task-1", {
+      status: TaskStatus.READY,
+      expectedStatus: TaskStatus.OUT_OF_CREDITS,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: { kind: "task_status_conflict" },
+    });
+  });
+
+  it.each([
+    { runAt: undefined, expected: TaskStatus.DRAFT },
+    // Clearing the Run at moved a Queued Task to Draft in this same save.
+    { runAt: null, expected: TaskStatus.DRAFT },
+  ])(
+    "edit form sends $expected when runAt is $runAt",
+    async ({ runAt, expected }) => {
+      taskServiceMock.patchTask.mockResolvedValue({
+        id: "task-1",
+        status: runAt === null ? TaskStatus.DRAFT : TaskStatus.QUEUED,
+      });
+      taskServiceMock.createTaskEvent.mockRejectedValue(await refusal());
+      const { updateTask } = await import("./action");
+      const { revalidatePath } = await import("next/cache");
+
+      const result = await updateTask({
+        taskId: "task-1",
+        name: "Task",
+        description: "Do work",
+        assigneeId: "coworker-1",
+        assigneeSokoBotId: null,
+        assigneeUserId: null,
+        desiredStatus: TaskStatus.READY,
+        openedStatus: runAt === null ? TaskStatus.QUEUED : TaskStatus.DRAFT,
+        runAt,
+      });
+
+      expect(taskServiceMock.createTaskEvent).toHaveBeenCalledWith("task-1", {
+        status: TaskStatus.READY,
+        expectedStatus: expected,
+      });
+      expect(result).toEqual({
+        ok: false,
+        error: { kind: "task_status_conflict" },
+      });
+      // The rest of the edit is saved.
+      expect(revalidatePath).toHaveBeenCalledWith("/tasks");
+    },
+  );
 });

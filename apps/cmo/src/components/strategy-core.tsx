@@ -1,5 +1,7 @@
 "use client";
 
+import { META_ADS_OFFERED } from "@sokosumi/utils";
+import { managedBudget } from "../lib/ads";
 import { AGENT_NAME } from "../lib/agent";
 import "./strategy-core.css";
 
@@ -23,7 +25,7 @@ type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Stage = NonNullable<Strategy["funnel"]>[number];
 type Source = CmoOverview["measurement"][number];
 
-const SOURCE_ICONS = {
+export const SOURCE_ICONS = {
   google_analytics: ChartLine,
   google_search_console: Search,
   shopify: ShoppingBag,
@@ -145,7 +147,7 @@ export function FunnelPlan({
           const { label, people } = STAGES[stage.stage];
           const share = shares?.get(stage.stage);
           return (
-            <li key={stage.stage} className="sc-stage">
+            <li key={stage.stage} className="sc-stage" tabIndex={0}>
               <div className="sc-stage-head">
                 <span
                   className={`sc-stage-number num ${sliceFill(index, stages.length)}`}
@@ -278,27 +280,30 @@ export function AdsChoice({
   approved = false,
 }: {
   ads: NonNullable<Strategy["ads"]>;
-  onSetAds?: (monthly: number, currency: string) => Promise<void>;
+  onSetAds?: (monthly: number) => Promise<void>;
   /** The plan is approved: a new budget writes a version to approve. */
   approved?: boolean;
 }) {
-  const on = ads.monthly > 0;
+  const monthly = managedBudget(ads);
+  // A suggestion in another currency was never a US dollar amount.
+  const suggested =
+    ads.currency.toUpperCase() === "USD" ? ads.suggest : undefined;
+  const on = monthly > 0;
   const [wants, setWants] = useState<boolean | null>(
     on ? true : ads.setByOwner ? false : null,
   );
   const [amount, setAmount] = useState(
-    String(on ? ads.monthly : (ads.suggest?.monthly ?? "")),
+    String(on ? monthly : (suggested?.monthly ?? "")),
   );
   const [saving, setSaving] = useState(false);
   const value = Number(amount.replace(/[^\d.]/g, ""));
-  const suggested = ads.suggest;
   const questionId = useId();
 
-  async function save(monthly: number) {
+  async function save(next: number) {
     if (!onSetAds) return;
     setSaving(true);
     try {
-      await onSetAds(monthly, ads.currency);
+      await onSetAds(next);
     } catch {
       // The host shows the refusal; the choice stays to try again.
     } finally {
@@ -311,19 +316,22 @@ export function AdsChoice({
       <p id={questionId} className="sc-budget-question">
         Do you want ads?
       </p>
-      {suggested && !on && wants !== false ? (
+      {suggested &&
+      (META_ADS_OFFERED || suggested.channel !== "meta_ads") &&
+      !on &&
+      wants !== false ? (
         <p>
-          {AGENT_NAME} suggests {money(suggested.monthly, ads.currency)} a month
-          on {channelLabel(suggested.channel)}. {ads.expect}
+          {AGENT_NAME} suggests {money(suggested.monthly, "USD")} a month on{" "}
+          {channelLabel(suggested.channel)}. {ads.expect}
         </p>
       ) : on ? (
         <p>
-          {money(ads.monthly, ads.currency)} a month. {ads.expect}
+          {money(monthly, "USD")} a month. {ads.expect}
         </p>
       ) : null}
       <p className="note">
-        Ads are extra to your plan: you pay the ad network directly, and{" "}
-        {AGENT_NAME} never spends more than the budget you set.
+        Ads cost extra. You can add a marketing budget for Google Ads in CMO.
+        {META_ADS_OFFERED ? " You pay Meta directly." : ""}
       </p>
       {/* Ad blockers hide anything labelled "Ads" (Brave hid these buttons, 2026-11-24). */}
       <div className="ob-tabs" role="group" aria-labelledby={questionId}>
@@ -349,8 +357,8 @@ export function AdsChoice({
       </div>
       {wants && approved ? (
         <p className="note">
-          {AGENT_NAME} plans the ads into a new version of your strategy. They
-          start once you approve it.
+          {AGENT_NAME} adds ads to a new strategy for your approval. You choose
+          when to launch each ad.
         </p>
       ) : null}
       {wants ? (
@@ -363,12 +371,12 @@ export function AdsChoice({
           }}
         >
           <label className="sc-budget-input">
-            <span>{ads.currency}</span>
+            <span>USD</span>
             <input
               inputMode="decimal"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
-              aria-label={`Monthly ad budget in ${ads.currency}`}
+              aria-label="Monthly ad budget in USD"
               disabled={!onSetAds}
             />
             <span className="note">a month</span>
@@ -450,7 +458,9 @@ export function MeasureFunnel({
   measureError = null,
   connectedLinks = {},
 }: {
-  sources: Source[];
+  sources: (Omit<Source, "status"> & {
+    status: Source["status"] | "reconnect";
+  })[];
   /** What a connected source leads to, beside its "Connected". */
   connectedLinks?: Partial<Record<Source["provider"], React.ReactNode>>;
   onConnect: (
@@ -485,6 +495,12 @@ export function MeasureFunnel({
       <ul>
         {sources.map((source) => {
           const Icon = SOURCE_ICONS[source.provider];
+          const label =
+            source.status === "pending"
+              ? "Finish connecting"
+              : source.status === "reconnect"
+                ? "Reconnect"
+                : "Connect";
           return (
             <li key={source.provider}>
               <span className="sc-source-icon">
@@ -499,19 +515,20 @@ export function MeasureFunnel({
                   <StatusText>Connected</StatusText>
                   {connectedLinks[source.provider]}
                 </span>
+              ) : source.readOnly ? (
+                <span className="note">Managed by the original Cuso</span>
               ) : (
                 <button
                   type="button"
                   className="button button-secondary button-small"
+                  aria-label={`${label} ${source.name}`}
                   disabled={pending !== null}
                   onClick={() => connect(source.provider)}
                 >
                   {pending === source.provider ? (
                     <Loader2 size={14} className="spin" aria-hidden="true" />
                   ) : null}
-                  {source.status === "pending"
-                    ? "Finish connecting"
-                    : "Connect"}
+                  {label}
                 </button>
               )}
             </li>

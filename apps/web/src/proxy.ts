@@ -110,6 +110,12 @@ export async function proxy(request: NextRequest) {
       applyDocumentSecurityHeaders(maintenanceRedirect, securityHeaderOptions);
       return maintenanceRedirect;
     }
+  } else if (pathname === "/maintenance") {
+    // A tab left open on the maintenance page lands back in the app on reload
+    // once maintenance ends.
+    const appRedirect = NextResponse.redirect(new URL("/", request.url));
+    applyDocumentSecurityHeaders(appRedirect, securityHeaderOptions);
+    return appRedirect;
   }
 
   const response = NextResponse.next();

@@ -26,11 +26,18 @@ export interface HistoryFilters {
   scope: HistoryScope;
   type: HistoryType | null;
   projectId: string | null;
+  /** Optional Coworker filter matching direct or attributed spend. */
+  coworkerId?: string | null;
   /** One Task's charges and refunds, opened from that Task's page. */
   taskId: string | null;
 }
 
 export interface ProjectFilterOption {
+  id: string;
+  name: string;
+}
+
+export interface CoworkerFilterOption {
   id: string;
   name: string;
 }
@@ -43,6 +50,7 @@ export interface HistoryFiltersSearchParams {
   scope?: HistoryFilterQueryParam;
   type?: HistoryFilterQueryParam;
   projectId?: HistoryFilterQueryParam;
+  coworkerId?: HistoryFilterQueryParam;
   taskId?: HistoryFilterQueryParam;
 }
 
@@ -51,6 +59,7 @@ export const HISTORY_FILTER_PARAM_KEYS = {
   scope: "scope",
   type: "type",
   projectId: "projectId",
+  coworkerId: "coworkerId",
   taskId: "taskId",
 } as const;
 
@@ -163,6 +172,7 @@ export function parseHistoryFilters(
   searchParams: HistoryFiltersSearchParams,
   activeOrganizationId: string | null,
 ): HistoryFilters {
+  const coworkerId = normalizeOptionalString(searchParams.coworkerId);
   return {
     q: sanitizeHistorySearchInput(normalizeOptionalString(searchParams.q)),
     scope: sanitizeHistoryScopeInput(
@@ -173,6 +183,7 @@ export function parseHistoryFilters(
     projectId: sanitizeHistoryUuidInput(
       normalizeOptionalString(searchParams.projectId),
     ),
+    ...(coworkerId ? { coworkerId } : {}),
     taskId: sanitizeHistoryUuidInput(
       normalizeOptionalString(searchParams.taskId),
     ),
@@ -191,6 +202,8 @@ export function getHistoryFiltersFromSearchParams(
       type: searchParams.get(HISTORY_FILTER_PARAM_KEYS.type) ?? undefined,
       projectId:
         searchParams.get(HISTORY_FILTER_PARAM_KEYS.projectId) ?? undefined,
+      coworkerId:
+        searchParams.get(HISTORY_FILTER_PARAM_KEYS.coworkerId) ?? undefined,
       taskId: searchParams.get(HISTORY_FILTER_PARAM_KEYS.taskId) ?? undefined,
     },
     activeOrganizationId,
@@ -234,6 +247,15 @@ export function buildHistoryFiltersSearchParams(
     nextSearchParams.delete(HISTORY_FILTER_PARAM_KEYS.projectId);
   }
 
+  if (filters.coworkerId) {
+    nextSearchParams.set(
+      HISTORY_FILTER_PARAM_KEYS.coworkerId,
+      filters.coworkerId,
+    );
+  } else {
+    nextSearchParams.delete(HISTORY_FILTER_PARAM_KEYS.coworkerId);
+  }
+
   if (filters.taskId) {
     nextSearchParams.set(HISTORY_FILTER_PARAM_KEYS.taskId, filters.taskId);
   } else {
@@ -247,5 +269,5 @@ export function getHistoryFiltersResetKey(
   filters: HistoryFilters,
   activeOrganizationId: string | null,
 ): string {
-  return `${activeOrganizationId ?? "personal"}:${filters.q ?? "all"}:${filters.scope}:${filters.type ?? "all"}:${filters.projectId ?? "all"}:${filters.taskId ?? "all"}`;
+  return `${activeOrganizationId ?? "personal"}:${filters.q ?? "all"}:${filters.scope}:${filters.type ?? "all"}:${filters.projectId ?? "all"}:${filters.coworkerId ?? "all"}:${filters.taskId ?? "all"}`;
 }

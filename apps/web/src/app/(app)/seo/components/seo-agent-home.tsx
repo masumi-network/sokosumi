@@ -1,8 +1,7 @@
 "use client";
 
-import { GOOGLE_EVENTS_AS_OF } from "@sokosumi/utils";
-import { Play } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { Play, Radar, RefreshCw } from "lucide-react";
+import { useFormatter, useLocale, useNow, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,16 +10,9 @@ import {
 } from "@/components/ui/holder-surface";
 import { useSeoAgentLeadFocusRecovery } from "@/hooks/effects/use-seo-agent-lead-focus-recovery";
 import { useSeoAgentVerdictFocus } from "@/hooks/effects/use-seo-agent-verdict-focus";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoAgentFigures } from "./seo-agent-figures";
-import {
-  SeoAgentGraphics,
-  seoAgentGraphicAvailable,
-} from "./seo-agent-graphics";
+import { SeoAgentGraphics } from "./seo-agent-graphics";
 import {
   type SeoAgentBrief,
   type SeoAgentStep,
@@ -35,8 +27,12 @@ import {
   SeoStepRow,
 } from "./seo-agent-steps";
 import { currentDiscoveryResult } from "./seo-audit-discovery";
-import { useSeoChatIdentity } from "./seo-chat-panel";
+import { SeoInlineChat, useSeoChatIdentity } from "./seo-chat-panel";
+import { SeoAgentOrb } from "./seo-chat-turn";
+import { SeoDate } from "./seo-date";
 import { SeoGettingStarted } from "./seo-getting-started";
+import { SeoIntentMismatches } from "./seo-intent-mismatches";
+import { SeoMarketOpportunityCard } from "./seo-markets";
 import { SeoAutomation } from "./seo-monitors";
 import { seoOverviewModel } from "./seo-overview-model";
 import { seoRarelyShown } from "./seo-performance-model";
@@ -44,23 +40,24 @@ import { SeoPlanMessage } from "./seo-plan-message";
 import { seoPlanMessage } from "./seo-plan-message-model";
 import { SeoPlanPdfLink } from "./seo-plan-pdf-link";
 import { SeoPropertyPerformance } from "./seo-property-performance";
+import { SeoRecheck } from "./seo-recheck";
 import { SeoReportPlan } from "./seo-report-plan";
 import { SeoRunDiffBaseline, SeoRunDiffCard } from "./seo-run-diff-card";
-import { seoLinkBaseline, seoRunDiffOf } from "./seo-run-diff-model";
-import { seoRunsDateCheck } from "./seo-runs-model";
+import {
+  seoLinkBaseline,
+  seoRunDiffOf,
+  seoRunDiffView,
+} from "./seo-run-diff-model";
+import { seoRunDays, seoRunsDateCheck, seoRunsRow } from "./seo-runs-model";
 import { SeoCheckRunning, SeoSetupCard } from "./seo-setup";
 import {
   seoCheckRunning,
   seoRunAction,
   seoRunningCheck,
+  seoStarting,
 } from "./seo-setup-model";
-import { SEO_ROW_LIST_CLASS, SeoDate } from "./seo-shared";
-import {
-  latestSeoMeasurements,
-  savedSeoStatistics,
-  seoReportedPeriod,
-  seoSearchTraffic,
-} from "./seo-statistics-model";
+import { SEO_ROW_LIST_CLASS } from "./seo-shared";
+import { savedSeoStatistics, seoSearchTraffic } from "./seo-statistics-model";
 import { SeoStrategyLine } from "./seo-strategy";
 import { lastRuleCheck, seoSummary } from "./seo-summary-model";
 import { seoWorklistEvidence } from "./seo-worklist-evidence";
@@ -96,41 +93,62 @@ function SeoAgentPanel({
   statisticsSync: SeoWorkspaceModel["statisticsSync"];
 }) {
   const t = useTranslations("App.Seo");
-  const analyticsLine = useSeoAnalyticsLine(
-    model,
-    brief.steps.some(
-      (step) => step.kind === "connect" && step.provider === "ga4",
-    ),
-  );
-  const report = useSeoResultTranslations("App.Seo");
-  const reportFormat = useSeoResultFormatter();
+  // A missing snapshot for this selection says nothing about either Google account.
+  const showConnections =
+    !model.setup && model.data.availableActions.canSyncMetrics;
+  const analyticsLine = useSeoAnalyticsLine(model, showConnections);
+  const locale = useLocale();
+  const format = useFormatter();
   // "No issues" holds only for the newest check, and only if it measured something.
   const lastCheckMeasured = (brief.lastCheck?.checked ?? 0) > 0;
   // The written plan and the verdict card both show one: the plan takes the place of the card. A first read of
   // the selected pages' links has no comparison: it shows the counts the next comparable check changes.
   const runDiffFold = (id: string | undefined) => {
     const diff = seoRunDiffOf(model.data, id);
-    if (diff) return <SeoRunDiffCard diff={diff} />;
+    // The card draws nothing for a check it cannot compare with no earlier plan: no element, so no wrapper rule either.
+    if (diff)
+      return seoRunDiffView(diff).kind === "notComparable" &&
+        !diff.previousPlan ? null : (
+        <SeoRunDiffCard diff={diff} />
+      );
     const links = seoLinkBaseline(model.data, id);
     return links ? <SeoRunDiffBaseline links={links} /> : null;
   };
   const check = lastRuleCheck(model.data);
+  const selectedPlan = useSelectedSeoPlan(model);
   const runsShown = seoRunsDateCheck(
     model.data,
     model.filters,
     check?.id ?? null,
   );
-  // How the pages do in search sits next to whether they are healthy.
+  // Match Search Console property totals to the selected report's own source Task so historical reports never show newer totals.
+  const auditSourceTaskId =
+    selectedPlan.report?.sourceTaskId ?? check?.sourceTaskId;
   const auditReport =
     !model.filters.pageId &&
     !model.filters.scopeId &&
     !model.filters.from &&
-    check?.sourceTaskId
+    auditSourceTaskId
       ? model.data.auditSearchConsole?.find(
-          (row) => row.taskId === check.sourceTaskId && row.propertyTotals,
+          (row) => row.taskId === auditSourceTaskId && row.propertyTotals,
         )
       : undefined;
   const traffic = auditReport ? null : seoSearchTraffic(model.data.metrics);
+  // The plan's row of figures keeps its clicks figure: the audit's own Search Console window, when it has one.
+  const auditTotals = auditReport?.propertyTotals;
+  const figureTraffic =
+    auditReport &&
+    auditTotals?.clicks != null &&
+    auditTotals.impressions != null
+      ? {
+          clicks: auditTotals.clicks,
+          impressions: auditTotals.impressions,
+          period: {
+            from: new Date(auditReport.from).toISOString().slice(0, 10),
+            to: new Date(auditReport.to).toISOString().slice(0, 10),
+          },
+        }
+      : traffic;
   const rarelyShown = Boolean(
     traffic && seoRarelyShown(traffic.impressions, traffic.period),
   );
@@ -139,6 +157,7 @@ function SeoAgentPanel({
   const checkRunning = seoCheckRunning(model.data);
   const inFlight = seoRunningCheck(model.data);
   const checkQueued = inFlight?.status === "requested";
+  const clock = useNow({ updateInterval: checkQueued ? 60_000 : undefined });
   // A check that ran during this visit: its end is news for a screen reader.
   const [checkSeen, setCheckSeen] = useState(checkRunning);
   if (checkRunning && !checkSeen) setCheckSeen(true);
@@ -161,41 +180,16 @@ function SeoAgentPanel({
     dialogRow.current = button;
     setDialogKey(seoActionKey(action));
   };
-  // Missing search statistics are a banner over the result, not one of the steps.
-  const statisticsStep = brief.steps.find(
-    (step) => step.kind === "connect" && step.provider === "search_console",
-  );
-  // Google Analytics has its own line with the statistics settings below the plan.
-  const analyticsStep = brief.steps.find(
-    (step): step is Extract<SeoAgentStep, { kind: "connect" }> =>
-      step.kind === "connect" && step.provider === "ga4",
-  );
   // Until the first check has a result, the setup card is the one thing to do: no step shows with it. A failed
   // sync has its alert and Retry in the verdict card, so the refresh step would say it twice.
-  const selectedPlan = useSelectedSeoPlan(model);
   const { actionSeverity, actions } = seoOverviewModel(model.data);
   // The plan the SEO worker wrote for the report in view (including historical reports that carry a written
   // auditPlan). Only reports without a written auditPlan fall back to the legacy plan block and verdict card.
   const message = setup
     ? null
     : seoPlanMessage(model.data, selectedPlan.report, actionSeverity);
-  // Match Search Console property totals to the selected report's own source Task so historical reports never show newer totals.
-  const planAuditReport =
-    !model.filters.pageId &&
-    !model.filters.scopeId &&
-    !model.filters.from &&
-    selectedPlan.report?.sourceTaskId
-      ? model.data.auditSearchConsole?.find(
-          (row) =>
-            row.taskId === selectedPlan.report?.sourceTaskId &&
-            row.propertyTotals,
-        )
-      : undefined;
-  const planTraffic = planAuditReport
-    ? null
-    : selectedPlan.historical
-      ? null
-      : traffic;
+  const { days: runTimelineDays } = seoRunDays(model.data, model.filters);
+  const timelineShowsRunning = seoRunsRow(runTimelineDays, checkRunning);
   const steps = setup
     ? []
     : brief.steps.filter(
@@ -205,8 +199,9 @@ function SeoAgentPanel({
             // The written plan names its actions and counts the rest.
             (message || selectedPlan.actionKeys.has(seoActionKey(step.action)))
           ) &&
-          step !== statisticsStep &&
-          step !== analyticsStep &&
+          // The unified Strategy brief already summarizes and links all strategy recommendations.
+          !(message && step.kind === "strategy") &&
+          step.kind !== "connect" &&
           !(step.kind === "refresh" && statisticsSync.state === "failed"),
       );
   // The first proposal with its own button is the lead step. An action shows as a row with its finding and its
@@ -224,6 +219,13 @@ function SeoAgentPanel({
       );
   // The lead step opens the list of steps in the verdict card. With a written plan there is no verdict card.
   const lead = message || primary === -1 ? undefined : steps[primary];
+  const hasInteractiveStep = steps.some((step) =>
+    step.kind === "refresh"
+      ? false
+      : step.kind === "competitors"
+        ? canEdit && (canRequestAnalysis || !step.available)
+        : true,
+  );
   // A viewer who cannot edit has no lead step, yet the rows still belong under the headline that counts them.
   const stepsInCard =
     lead !== undefined || (!canEdit && !setup && !message && steps.length > 0);
@@ -241,9 +243,9 @@ function SeoAgentPanel({
   // The headline counts the rows of the list under it: an issue count beside more rows would not add up.
   const headline = seoActionHeadline(steps, actionSeverity);
   const headlineSplit = headline.parts.length
-    ? `: ${reportFormat.list(
+    ? `: ${format.list(
         headline.parts.map((part) =>
-          report("summary.severityCount", {
+          t("summary.severityCount", {
             count: part.count,
             severity: part.severity,
           }),
@@ -252,9 +254,9 @@ function SeoAgentPanel({
     : "";
   // The headline carries the severities, so the Agent tab needs no issues tile.
   const severitySplit = numbers.issues?.parts.length
-    ? `: ${reportFormat.list(
+    ? `: ${format.list(
         numbers.issues.parts.map((part) =>
-          report("summary.severityCount", {
+          t("summary.severityCount", {
             count: part.count,
             severity: part.severity,
           }),
@@ -263,17 +265,17 @@ function SeoAgentPanel({
     : "";
   // With no fix row, the issues the check found lead: no row under the headline fixes them.
   const headlineLead = headline.fixes
-    ? `${report("agent.verdict.actions", { count: headline.fixes })}${headlineSplit}`
+    ? `${t("agent.verdict.actions", { count: headline.fixes })}${headlineSplit}`
     : brief.issues
-      ? `${report("agent.verdict.issuesFound", { count: brief.issues })}${severitySplit}`
+      ? `${t("agent.verdict.issuesFound", { count: brief.issues })}${severitySplit}`
       : null;
   const headlineText = headline.suggestions
     ? headlineLead
-      ? report("agent.verdict.andSuggestions", {
+      ? t("agent.verdict.andSuggestions", {
           lead: headlineLead,
           count: headline.suggestions,
         })
-      : report("agent.verdict.waiting", { count: headline.suggestions })
+      : t("agent.verdict.waiting", { count: headline.suggestions })
     : headlineLead;
   const evidence = seoWorklistEvidence(
     model.data,
@@ -282,21 +284,9 @@ function SeoAgentPanel({
       Boolean(model.filters.pageId || model.filters.scopeId),
     ),
     actions,
-    report,
+    t,
     model.reviewDismissals,
   ).filter((item) => !item.strategy && !item.place);
-  // During setup the banner waits until the first check runs: then the statistics are the next useful thing.
-  // The setup card now keeps its own Google control while a check runs; the banner waits until setup ends.
-  const banner =
-    statisticsStep?.kind === "connect" && !setup ? (
-      <SeoStepRow
-        banner={t("agent.statisticsMissing")}
-        step={statisticsStep}
-        model={model}
-        // The banner carries the filled button only where no step does.
-        first={primary === -1}
-      />
-    ) : null;
   const stepItem = (step: SeoAgentStep, index: number) =>
     step.kind === "action" ? (
       <SeoActionStepRow
@@ -311,8 +301,12 @@ function SeoAgentPanel({
         }}
       />
     ) : step.kind === "strategy" ? (
-      <SeoActionsLinkRow key="strategy" model={model}>
-        {report("agent.steps.strategy", {
+      <SeoActionsLinkRow
+        key={step.places ? "places" : "strategy"}
+        model={model}
+        places={step.places}
+      >
+        {t("agent.steps.strategy", {
           count: step.count,
           places: step.places ? "yes" : "no",
         })}
@@ -327,7 +321,7 @@ function SeoAgentPanel({
       />
     );
   const trafficLine = traffic
-    ? report("agent.traffic", {
+    ? t("agent.traffic", {
         impressions: traffic.impressions,
         clicks: traffic.clicks,
         // Every Search Console read is filtered to the Audit's pages.
@@ -368,56 +362,123 @@ function SeoAgentPanel({
         </Button>
       </div>
     ) : null;
-  const planDiff = message ? runDiffFold(selectedPlan.report?.id) : null;
-  const graphic = seoAgentGraphicAvailable(model);
-  const hasSearchSummary = Boolean(
-    planDiff ||
-      auditReport?.propertyTotals ||
-      numbers.keywords ||
-      numbers.searches ||
-      traffic,
+  // Core omits cross-page strategy in page views. Keep the same chat and use only the scoped evidence.
+  const pageChat = Boolean(model.filters.pageId && model.data.auditId);
+  const plan = (
+    <SeoReportPlan selected={selectedPlan} model={model} onOpen={openAction} />
   );
-  const hasPlanFigures = Boolean(hasSearchSummary || graphic);
-  // The line above the figures names the period of the data they show. The audit's own Search Console read
-  // asked for a window whose end is not necessarily a day Google reported, so it is named as a window. Synced
-  // statistics end on the last day Google actually reported, which lies before the audit: Google reports late.
-  const format = useFormatter();
-  const isoDay = (value: Date | string) =>
-    new Date(value).toISOString().slice(0, 10);
-  const auditWindow = auditReport
-    ? { from: isoDay(auditReport.from), to: isoDay(auditReport.to) }
-    : null;
-  const searchThrough = auditWindow
-    ? null
-    : (traffic?.period.to ??
-      seoReportedPeriod(
-        latestSeoMeasurements(model.data.metrics).filter(
-          (metric) =>
-            metric.source === "search_console" &&
-            metric.key === "clicks" &&
-            metric.coverage !== "unavailable",
-        ),
-      )?.to ??
-      null);
-  const dataEnd = auditWindow?.to ?? searchThrough;
-  const day = (value: string) =>
-    format.dateTime(new Date(`${value}T12:00:00Z`), {
-      dateStyle: "medium",
-      timeZone: "UTC",
-    });
-  // Past the last day of the update table, a chart can miss an update: the day shows.
-  const updatesAsOf =
-    dataEnd && dataEnd > GOOGLE_EVENTS_AS_OF ? GOOGLE_EVENTS_AS_OF : null;
-  const searchId = useId();
-  // A missing Analytics connection is a notice of the tab, not a row of its results: it stands before the gray
-  // holder, on the page background, with a gap of its own. The line is one mounted instance in one place: a
-  // state change re-skins it, it never moves, so its status node, its focus handoff and an approval in flight
-  // survive. Its other causes keep the slim line there too, as an item before the holder.
+  const status = (
+    <>
+      {!timelineShowsRunning || !pageChat ? (
+        <SeoCheckRunning workspace={model.data} />
+      ) : null}
+      {upkeep}
+    </>
+  );
+  const card = !setup && !message && (
+    <div className={cn(HOLDER_ITEM_CLASS, "content-rise space-y-2 p-4")}>
+      <h3
+        lang={locale}
+        ref={verdict}
+        tabIndex={-1}
+        className="focus-visible:outline-ring rounded-sm text-lg font-semibold text-balance focus-visible:outline-2"
+        data-testid="seo-agent-verdict"
+        // The search numbers alone name no period; the line under them does.
+        aria-describedby={trafficLead ? periodId : undefined}
+      >
+        {headlineText
+          ? headlineText
+          : brief.fixes
+            ? t("agent.verdict.fixes", { count: brief.fixes })
+            : brief.opportunities
+              ? t("agent.verdict.waiting", {
+                  count: brief.opportunities,
+                })
+              : brief.earlierIssues
+                ? t("overview.earlierFindings", {
+                    count: brief.earlierIssues,
+                  })
+                : brief.checkClear && lastCheckMeasured
+                  ? rarelyShown
+                    ? t("agent.verdict.clearRarelyShown", {
+                        pages: brief.lastCheck?.pages ?? 1,
+                      })
+                    : t("agent.verdict.clear")
+                  : brief.lastCheck
+                    ? t("actions.checksIncomplete")
+                    : brief.ruleCheckOutsideSelection
+                      ? t("agent.verdict.noPageCheckInView")
+                      : // No call to run a check where no check can run: lead with what is known.
+                        canRequestAnalysis
+                        ? t("agent.verdict.noCheck")
+                        : trafficLead
+                          ? trafficLine
+                          : t("agent.verdict.noCheckOff")}
+      </h3>
+      {/* The runs row over the tabs names the day of the check in view. */}
+      {brief.lastCheck && !runsShown ? (
+        <p lang={locale} className="text-muted-foreground text-sm">
+          {t("agent.lastCheckOn")} <SeoDate day value={brief.lastCheck.at} />
+        </p>
+      ) : null}
+      {runDiffFold(brief.lastCheck?.id)}
+      <SeoStrategyLine strategy={model.data.strategy} />
+      {auditReport && <SeoPropertyPerformance evidence={auditReport} />}
+      <SeoAgentFigures
+        model={model}
+        traffic={traffic}
+        periodId={periodId}
+        trafficLead={trafficLead}
+        layout={pageChat ? "tiles" : undefined}
+      />
+      {firstCheck ? (
+        // A narrowed view has no setup card, so the first check starts
+        // here. A check in flight does not hold back another.
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => model.setDialog("analysis")}
+        >
+          <Play />
+          {t("runAnalysis")}
+        </Button>
+      ) : null}
+      {!pageChat && status}
+      {stepsInCard ? (
+        // The verdict and its steps are one card: the headline says what is wrong, and every step follows
+        // it in one list. The first step leads, with its button.
+        <ul
+          role="list"
+          aria-label={t("agent.nextTitle")}
+          className={cn(
+            SEO_ROW_LIST_CLASS,
+            "-mx-4 -mb-4 rounded-none rounded-b-lg border-0 border-t bg-transparent [&>li:first-child]:rounded-t-none [&>li:first-child>button]:rounded-t-none",
+          )}
+          onFocus={() => {
+            leadFocused.current = true;
+          }}
+          onBlur={(event) => {
+            // Focus that moved on, or went to the page by a click, has left. Focus whose element is gone,
+            // or whose window lost focus, still counts as in the list.
+            if (
+              event.relatedTarget ||
+              (document.hasFocus() && event.target.isConnected)
+            )
+              leadFocused.current = false;
+          }}
+        >
+          {lead ? stepItem(lead, primary) : null}
+          {steps.map((step, index) =>
+            index === primary ? null : stepItem(step, index),
+          )}
+        </ul>
+      ) : null}
+    </div>
+  );
   return (
     <div className="min-w-0 space-y-3">
       {/* First on the tab, in one place on every width: a move would remount the control and drop an approval in flight. */}
-      {banner}
-      {analyticsStep && !setup ? (
+      {showConnections ? (
         <SeoAgentStatistics model={model} line={analyticsLine} />
       ) : null}
       <section
@@ -433,96 +494,46 @@ function SeoAgentPanel({
           {inFlight?.needsAttention
             ? t("setup.checkAttentionBadge")
             : checkQueued
-              ? t("runs.queued")
+              ? t(
+                  seoStarting(inFlight, clock)
+                    ? "analysis.starting"
+                    : "runs.queued",
+                )
               : checkRunning
                 ? t("setup.checkRunningBadge")
                 : checkSeen
                   ? t("setup.checkEnded")
                   : ""}
         </p>
-        {/* Keep the pending approval above the plan. How the pages do in search comes before the plan, in its own card. */}
-        {setup || !message ? null : hasPlanFigures ? (
-          <section
-            aria-labelledby={searchId}
-            className={cn(
-              HOLDER_ITEM_CLASS,
-              "content-rise min-w-0 space-y-2.5 p-3 sm:space-y-3 sm:p-4",
-            )}
-          >
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-              <h3 id={searchId} className="text-sm font-semibold">
-                {t("agent.searchPerformance")}
-              </h3>
-              {dataEnd ? (
-                <p className="text-muted-foreground text-xs">
-                  {auditWindow
-                    ? t("agent.searchWindow", {
-                        from: day(auditWindow.from),
-                        to: day(auditWindow.to),
-                      })
-                    : t("agent.searchThrough", {
-                        day: day(searchThrough ?? ""),
-                      })}
-                  {updatesAsOf
-                    ? ` · ${t("overview.googleUpdatesAsOf", { day: day(updatesAsOf) })}`
-                    : ""}
-                </p>
-              ) : null}
-            </div>
-            <div
-              className={cn(
-                "grid min-w-0 gap-3 sm:gap-4",
-                hasSearchSummary &&
-                  graphic &&
-                  "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:items-start",
-              )}
-            >
-              {hasSearchSummary ? (
-                <div className="min-w-0 space-y-2.5">
-                  {auditReport && (
-                    <SeoPropertyPerformance
-                      evidence={auditReport}
-                      compact
-                      dense={graphic}
-                    />
-                  )}
-                  <SeoAgentFigures
-                    model={model}
-                    traffic={traffic}
-                    periodId={periodId}
-                    trafficLead={false}
-                  />
-                  {/* The plan stays on its audit after a newer focused check: it compares its own check. */}
-                  {planDiff}
-                </div>
-              ) : null}
-              {graphic ? (
-                <div
-                  className={cn(
-                    "min-w-0",
-                    hasSearchSummary &&
-                      "border-border max-lg:border-t max-lg:pt-3 lg:border-s lg:ps-4",
-                  )}
-                >
-                  <SeoAgentGraphics
-                    model={model}
-                    plain
-                    compact
-                    labelledThrough={searchThrough}
-                  />
-                </div>
-              ) : null}
-            </div>
-          </section>
-        ) : null}
+        {!setup && (
+          <SeoRecheck
+            workspace={model.data}
+            observationId={
+              selectedPlan.selectedId ??
+              brief.lastCheck?.id ??
+              selectedPlan.report?.id
+            }
+          />
+        )}
+        {/* Keep the pending approval above the plan. How the pages do in search is a section of the plan. */}
         {setup ? null : message ? (
           <SeoPlanMessage
             selected={selectedPlan}
             model={model}
             message={message}
             titleRef={verdict}
-            traffic={planTraffic}
-            propertyTotals={planAuditReport?.propertyTotals ?? null}
+            // In the chat the plan is a short summary: its search numbers are one row of figures, each opening
+            // the tab that holds the full view. The test diff stays under View details of the checks card.
+            searchFigures={
+              <SeoAgentFigures
+                model={model}
+                traffic={figureTraffic}
+                propertyTotal={Boolean(auditReport)}
+                periodId={periodId}
+                trafficLead={false}
+                layout="tiles"
+              />
+            }
             pdf={
               selectedPlan.report?.sourceTaskId ? (
                 <SeoPlanPdfLink
@@ -535,123 +546,70 @@ function SeoAgentPanel({
             }
             status={
               <>
-                <SeoCheckRunning workspace={model.data} />
+                {!timelineShowsRunning ? (
+                  <SeoCheckRunning workspace={model.data} />
+                ) : null}
                 {upkeep}
               </>
             }
           />
+        ) : pageChat ? (
+          <div data-testid="seo-plan-inline-chat">
+            <SeoInlineChat
+              model={model}
+              messages={[
+                {
+                  key: selectedPlan.report?.id ?? model.filters.pageId!,
+                  at: selectedPlan.report?.observedAt,
+                  selected: true,
+                  node: (
+                    <div className="space-y-1.5">
+                      <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
+                        <SeoAgentOrb
+                          interactive={false}
+                          className="size-5 sm:hidden"
+                        />
+                        {t("planMessage.authorName")}
+                      </p>
+                      <div className="flex items-start gap-3.5 sm:pe-24">
+                        <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
+                        <div className="min-w-0 flex-1 space-y-3">
+                          {plan}
+                          {card}
+                          <SeoIntentMismatches workspace={model.data} />
+                          <SeoAgentGraphics model={model} />
+                        </div>
+                      </div>
+                    </div>
+                  ),
+                },
+              ]}
+              footer={status}
+            />
+          </div>
         ) : (
-          <SeoReportPlan
-            selected={selectedPlan}
-            model={model}
-            onOpen={openAction}
-          />
+          <>
+            {plan}
+            {card}
+            <SeoIntentMismatches workspace={model.data} />
+          </>
         )}
+        {/* Under a written plan, in its column. */}
+        {message ? (
+          <SeoIntentMismatches
+            workspace={model.data}
+            className="sm:ps-12 sm:pe-12 lg:pe-20"
+          />
+        ) : null}
         {setup ? (
           <SeoSetupCard model={model} setup={setup} />
-        ) : message ? null : (
-          <div className={cn(HOLDER_ITEM_CLASS, "content-rise space-y-2 p-4")}>
-            <h3
-              lang="en"
-              ref={verdict}
-              tabIndex={-1}
-              className="focus-visible:outline-ring rounded-sm text-lg font-semibold text-balance focus-visible:outline-2"
-              data-testid="seo-agent-verdict"
-              // The search numbers alone name no period; the line under them does.
-              aria-describedby={trafficLead ? periodId : undefined}
-            >
-              {headlineText
-                ? headlineText
-                : brief.fixes
-                  ? report("agent.verdict.fixes", { count: brief.fixes })
-                  : brief.opportunities
-                    ? report("agent.verdict.waiting", {
-                        count: brief.opportunities,
-                      })
-                    : brief.earlierIssues
-                      ? report("overview.earlierFindings", {
-                          count: brief.earlierIssues,
-                        })
-                      : brief.checkClear && lastCheckMeasured
-                        ? rarelyShown
-                          ? report("agent.verdict.clearRarelyShown", {
-                              pages: brief.lastCheck?.pages ?? 1,
-                            })
-                          : report("agent.verdict.clear")
-                        : brief.lastCheck
-                          ? report("actions.checksIncomplete")
-                          : brief.ruleCheckOutsideSelection
-                            ? report("agent.verdict.noPageCheckInView")
-                            : // No call to run a check where no check can run: lead with what is known.
-                              canRequestAnalysis
-                              ? report("agent.verdict.noCheck")
-                              : trafficLead
-                                ? trafficLine
-                                : report("agent.verdict.noCheckOff")}
-            </h3>
-            {/* The runs row over the tabs names the day of the check in view. */}
-            {brief.lastCheck && !runsShown ? (
-              <p lang="en" className="text-muted-foreground text-sm">
-                {report("agent.lastCheckOn")}{" "}
-                <SeoDate report day value={brief.lastCheck.at} />
-              </p>
-            ) : null}
-            {runDiffFold(brief.lastCheck?.id)}
-            <SeoStrategyLine strategy={model.data.strategy} />
-            {auditReport && <SeoPropertyPerformance evidence={auditReport} />}
-            <SeoAgentFigures
-              model={model}
-              traffic={traffic}
-              periodId={periodId}
-              trafficLead={trafficLead}
-            />
-            {firstCheck ? (
-              // A narrowed view has no setup card, so the first check starts
-              // here. A check in flight does not hold back another.
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => model.setDialog("analysis")}
-              >
-                <Play />
-                {t("runAnalysis")}
-              </Button>
-            ) : null}
-            <SeoCheckRunning workspace={model.data} />
-            {upkeep}
-            {stepsInCard ? (
-              // The verdict and its steps are one card: the headline says what is wrong, and every step follows
-              // it in one list. The first step leads, with its button.
-              <ul
-                role="list"
-                aria-label={report("agent.nextTitle")}
-                className={cn(
-                  SEO_ROW_LIST_CLASS,
-                  "-mx-4 -mb-4 rounded-none rounded-b-lg border-0 border-t bg-transparent [&>li:first-child]:rounded-t-none [&>li:first-child>button]:rounded-t-none",
-                )}
-                onFocus={() => {
-                  leadFocused.current = true;
-                }}
-                onBlur={(event) => {
-                  // Focus that moved on, or went to the page by a click, has left. Focus whose element is gone,
-                  // or whose window lost focus, still counts as in the list.
-                  if (
-                    event.relatedTarget ||
-                    (document.hasFocus() && event.target.isConnected)
-                  )
-                    leadFocused.current = false;
-                }}
-              >
-                {lead ? stepItem(lead, primary) : null}
-                {steps.map((step, index) =>
-                  index === primary ? null : stepItem(step, index),
-                )}
-              </ul>
-            ) : null}
-          </div>
+        ) : (
+          <SeoMarketOpportunityCard model={model} />
         )}
         {/* With a written plan the picture sits above it; the verdict card keeps its own below. */}
-        {!setup && !message ? <SeoAgentGraphics model={model} /> : null}
+        {!setup && !message && !pageChat ? (
+          <SeoAgentGraphics model={model} />
+        ) : null}
         {/* The setup card has no line for upkeep, so it sits under the card. */}
         {setup && upkeep ? <div className="px-2">{upkeep}</div> : null}
         {!setup && !model.data.observations.length ? (
@@ -659,44 +617,91 @@ function SeoAgentPanel({
         ) : null}
         {/* With a first step, every step is in the verdict card. Without one, the list shows open under the
           verdict card. A viewer who cannot edit keeps the steps in the card (stepsInCard). */}
-        {stepsInCard ||
-        ((setup || banner) && !steps.length) ? null : steps.length ? (
-          <div className="space-y-2">
-            {/* The verdict names the issues its steps fix. A written plan has no verdict, so the list has its title. */}
-            {headlineText && !message ? null : (
-              <h3 lang="en" className="px-2 text-sm font-semibold">
-                {report("agent.nextTitle")}
-              </h3>
-            )}
-            <ul
-              role="list"
-              aria-label={report("agent.nextTitle")}
-              className={SEO_ROW_LIST_CLASS}
-            >
-              {steps.map((step, index) => stepItem(step, index))}
-            </ul>
-          </div>
+        {stepsInCard || (setup && !steps.length) ? null : steps.length ? (
+          message ? (
+            hasInteractiveStep ? (
+              <div className="sm:ps-12 sm:pe-12 lg:pe-20">
+                <div className={HOLDER_ITEM_CLASS}>
+                  <h3
+                    lang={locale}
+                    className="border-border text-muted-foreground border-b px-4 py-2 text-xs font-medium"
+                  >
+                    {t("agent.nextTitle")}
+                  </h3>
+                  <ul
+                    role="list"
+                    aria-label={t("agent.nextTitle")}
+                    className="divide-border divide-y [&>li]:rounded-none [&>li]:border-0 [&>li]:bg-transparent [&>li]:px-4 [&>li]:py-3 [&>li]:shadow-none [&>li>button]:rounded-none [&>li>button]:border-0 [&>li:last-child]:rounded-b-lg [&>li:last-child>button]:rounded-b-lg [&>li:focus-within]:relative [&>li:focus-within]:z-10"
+                  >
+                    {steps.map((step, index) => stepItem(step, index))}
+                  </ul>
+                </div>
+              </div>
+            ) : (
+              <ul
+                role="list"
+                aria-label={t("agent.nextTitle")}
+                className="space-y-1.5 sm:ps-12 sm:pe-12 lg:pe-20"
+              >
+                {steps.map((step) => {
+                  const Icon = step.kind === "refresh" ? RefreshCw : Radar;
+                  const text =
+                    step.kind === "refresh"
+                      ? t(`agent.steps.refresh.${step.reason}`)
+                      : step.kind === "competitors"
+                        ? t(
+                            step.available
+                              ? "agent.steps.competitors.available"
+                              : "agent.steps.competitors.unavailable",
+                          )
+                        : null;
+                  if (!text) return null;
+                  return (
+                    <li
+                      key={`${step.kind}:${"reason" in step ? step.reason : ""}`}
+                      className="text-muted-foreground flex items-center gap-2 px-1 text-xs"
+                    >
+                      <Icon aria-hidden className="size-3.5 shrink-0" />
+                      <span>{text}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          ) : (
+            <div className="space-y-2">
+              {/* The verdict names the issues its steps fix. A written plan has no verdict, so the list has its title. */}
+              {headlineText ? null : (
+                <h3 lang={locale} className="px-2 text-sm font-semibold">
+                  {t("agent.nextTitle")}
+                </h3>
+              )}
+              <ul
+                role="list"
+                aria-label={t("agent.nextTitle")}
+                className={SEO_ROW_LIST_CLASS}
+              >
+                {steps.map((step, index) => stepItem(step, index))}
+              </ul>
+            </div>
+          )
         ) : message ||
           selectedPlan.plan ||
-          (analyticsStep &&
+          (showConnections &&
             (!analyticsLine.hidden || analyticsLine.analytics !== "unknown")) ||
           statisticsSync.state === "failed" ||
           evidence.length ? null : (
           // The Analytics line, a sync that runs or failed, each still ask for something: "nothing is waiting"
           // would be wrong. Only a hidden line with no cause to name asks for nothing.
           <p
-            lang="en"
+            lang={locale}
             className="text-muted-foreground max-w-prose px-2 text-sm"
           >
-            {report("agent.nothingNext")}
+            {t("agent.nothingNext")}
           </p>
         )}
-        {!setup && evidence.length > 0 && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void model.setFilters({ tab: "actions" })}
-          >
+        {!setup && !message && evidence.length > 0 && (
+          <Button size="sm" variant="outline" onClick={model.showActions}>
             {t("agent.reviewEvidence", { count: evidence.length })}
           </Button>
         )}

@@ -19,6 +19,7 @@ describe("useRoomsClientRoomSurfaceGuard", () => {
     function Probe({ roomId }: { roomId: string | null }) {
       // Registered before the guard: its passive cleanup runs after the guard's
       // layout cleanup only if the guard stays in useLayoutEffect.
+      // biome-ignore lint/correctness/useExhaustiveDependencies(roomId): Observe the cleanup after a room switch as well as an Activity hide.
       useEffect(() => {
         return () => {
           passiveCleanupObserved.push({
@@ -57,6 +58,15 @@ describe("useRoomsClientRoomSurfaceGuard", () => {
     // Start pending room-bound async work while room-1 is active.
     const startedBoundaryGen = boundaryLoadGenerationRef.current;
     const startedThreadGen = threadLoadGenerationRef.current;
+    rerender(
+      <Activity mode="visible">
+        <Probe roomId="room-1" />
+      </Activity>,
+    );
+    expect(boundaryLoadGenerationRef.current).toBe(startedBoundaryGen);
+    expect(threadLoadGenerationRef.current).toBe(startedThreadGen);
+    expect(passiveCleanupObserved).toEqual([]);
+
     let resolvePending!: () => void;
     const pendingWork = new Promise<void>((resolve) => {
       resolvePending = resolve;

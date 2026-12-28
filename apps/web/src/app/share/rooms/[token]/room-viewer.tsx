@@ -90,6 +90,8 @@ export function RoomViewer({
       );
   }
 
+  const [signingOut, setSigningOut] = useState(false);
+
   return (
     <div className="flex w-full flex-col gap-4 p-4 md:px-8 md:py-6">
       <header className="flex min-w-0 flex-wrap items-center gap-3">
@@ -104,9 +106,18 @@ export function RoomViewer({
           type="button"
           variant="ghost"
           size="sm"
+          loading={signingOut}
           onClick={async () => {
-            await fetch(`${base}/signout`, { method: "POST" });
-            router.refresh();
+            setSigningOut(true);
+            try {
+              const res = await fetch(`${base}/signout`, { method: "POST" });
+              if (!res.ok) return;
+              router.refresh();
+            } catch {
+              // Network error: button returns to idle so the user can retry.
+            } finally {
+              setSigningOut(false);
+            }
           }}
         >
           <LogOut aria-hidden className="size-4" />
@@ -171,7 +182,7 @@ export function RoomViewer({
               ))}
             </ul>
           </nav>
-          <section className="min-w-0" aria-live="polite">
+          <section className="min-w-0">
             {open?.kind === "file" && open.resourceId ? (
               <RoomFile
                 key={open.resourceId}
@@ -433,7 +444,7 @@ function RoomQuestions({
 }) {
   const t = useTranslations("Share.Room");
   const questionId = useId();
-  const { questions, setQuestions } = useRoomQuestions(
+  const { questions, setQuestions, status, retry } = useRoomQuestions(
     `${base}/questions?resourceId=${encodeURIComponent(resourceId)}`,
   );
   const [body, setBody] = useState("");
@@ -443,6 +454,19 @@ function RoomQuestions({
   return (
     <div className="grid gap-3 border-t pt-4">
       <h3 className="text-sm font-medium">{t("questionsTitle")}</h3>
+      {status === "failed" ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <p
+            role="alert"
+            className="text-muted-foreground min-w-0 flex-1 text-sm"
+          >
+            {t("sharedFailed")}
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={retry}>
+            {t("retry")}
+          </Button>
+        </div>
+      ) : null}
       {questions.length > 0 ? (
         <ul className="grid gap-3">
           {questions.map((question) => (

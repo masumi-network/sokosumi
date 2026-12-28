@@ -9,7 +9,7 @@ import { useTranslations } from "next-intl";
 import { RadioGroup } from "radix-ui";
 
 import { assetContentUrl } from "@/app/projects/components/image-studio/types";
-import { usePrefersReducedMotion } from "@/hooks/effects/use-media-query";
+import { usePrefersReducedMotion } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
 export type ShortFormat = CreateProjectShortVideoJobRequest["format"];

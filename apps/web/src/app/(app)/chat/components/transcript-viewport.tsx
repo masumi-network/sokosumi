@@ -235,15 +235,18 @@ export function TranscriptViewport({
     placingLanding: AbortController | null;
     reported?: boolean;
   }>({ atEnd, placingLanding: null });
-  const updateReach = (
-    change: { atEnd: boolean } | { placingLanding: AbortController | null },
-  ) => {
-    const reach = Object.assign(reachRef.current, change);
-    const reported = reach.atEnd && reach.placingLanding === null;
-    if (reported === reach.reported) return;
-    reach.reported = reported;
-    atEndCallbackRef.current?.(reported);
-  };
+  const updateReach = useCallback(
+    (
+      change: { atEnd: boolean } | { placingLanding: AbortController | null },
+    ) => {
+      const reach = Object.assign(reachRef.current, change);
+      const reported = reach.atEnd && reach.placingLanding === null;
+      if (reported === reach.reported) return;
+      reach.reported = reported;
+      atEndCallbackRef.current?.(reported);
+    },
+    [],
+  );
   const setAtEnd = (value: boolean) => {
     setAtEndState(value);
     updateReach({ atEnd: value });
@@ -610,7 +613,7 @@ export function TranscriptViewport({
         return true;
       },
     }),
-    [landingAbort, list, scroller, virtualizer],
+    [landingAbort, list, scroller, updateReach, virtualizer],
   );
 
   // Stable: an inline callback is detached and reattached on every render,

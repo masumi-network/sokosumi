@@ -116,11 +116,38 @@ describe("soko-bot ingest", () => {
         }),
       ],
     });
-    expect(message).toContain("New mail or X direct messages arrived");
+    expect(message).toContain("New mail or messages arrived");
     expect(message).toContain("never answer on X yourself");
     expect(message).toContain("## X direct messages (1), triaged by Jev");
     expect(message).toContain("[twitter:dm1] · urgent 90%");
     expect(message).not.toContain("## Mail");
+    expect(message).not.toContain("Nothing new in mail or calendar.");
+  });
+
+  it("lists Slack messages under their own heading, with the private rule", () => {
+    const message = buildIngestMessage({
+      kind: "delta",
+      timeZone: "UTC",
+      mail: [],
+      events: [],
+      slackMessages: [
+        urgent({
+          provider: "slack",
+          id: "D1:1764576000.000100",
+          threadId: "D1",
+          from: "Hannah Weber",
+          to: [],
+          subject: "Slack DM",
+          snippet: "Can you approve the flyer by 14:00?",
+          receivedAt: "2026-08-26T05:00:00Z",
+          unread: true,
+          labels: ["SLACK"],
+        }),
+      ],
+    });
+    expect(message).toContain("never post or answer on Slack yourself");
+    expect(message).toContain("## Slack messages (1), triaged by Jev");
+    expect(message).toContain("[slack:D1:1764576000.000100] · urgent 90%");
     expect(message).not.toContain("Nothing new in mail or calendar.");
   });
 

@@ -7,7 +7,6 @@ import type {
   InitiateProjectSocialConnectionResponse,
   Project,
   ProjectCloseStatus,
-  ProjectContextMd,
   ProjectSocialConnection,
   SocialAccountChoices,
   SocialPost,
@@ -73,10 +72,6 @@ interface ResolveProjectSiteIconParameters extends AuthenticatedRequest {
   projectId: string;
 }
 
-interface GetProjectContextMdParameters extends AuthenticatedRequest {
-  projectId: string;
-}
-
 interface CloseProjectParameters extends AuthenticatedRequest {
   projectId: string;
   operationId: string;
@@ -107,8 +102,7 @@ interface FinalizeProjectSocialConnectionParameters
   projectId: string;
   connectionId: string;
   callbackProof?: string;
-  pendingDataToken?: string;
-  connectToken?: string;
+  zernioConnectionId?: string;
   /** The `SocialAccountChoice.id` the person picked. */
   accountChoiceId?: string;
   /** Answer with the accounts to pick from instead of refusing several. */
@@ -481,29 +475,6 @@ export const removeProjectDesignMd = withSession<
   } catch (error) {
     console.error("Failed to remove project DESIGN.md", error);
     throwCoreActionError(error, "Failed to remove project DESIGN.md");
-  }
-});
-
-export const getProjectContextMd = withSession<
-  GetProjectContextMdParameters,
-  ProjectContextMd
->(async ({ projectId }) => {
-  const normalizedProjectId = projectId.trim();
-  if (!normalizedProjectId) {
-    throw new Error("Project required");
-  }
-
-  try {
-    const contextMd =
-      await projectService.getProjectContextMd(normalizedProjectId);
-    if (!contextMd) {
-      throw new Error("Context not found");
-    }
-
-    return contextMd;
-  } catch (error) {
-    console.error("Failed to load project memory", error);
-    throwCoreActionError(error, "Failed to load project memory");
   }
 });
 

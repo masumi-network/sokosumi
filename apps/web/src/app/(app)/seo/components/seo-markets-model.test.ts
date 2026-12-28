@@ -32,20 +32,37 @@ it("joins historical country rows to the audited task and pages; excludes domest
     ctr: 0,
     averagePosition: 2,
     countries: {
-      rows: [row("US", 12), row("DE", 4), row("GB", 6), row("NO", 0)],
+      rows: [
+        row("US", 12),
+        row("DE", 4),
+        row("GB", 6),
+        row("NO", 0),
+        row("ZZZ", 8),
+        row("XKX", 3),
+      ],
       truncated: false,
       rowLimit: 10,
     },
   };
   data.auditSearchConsole = [owner];
-  expect(seoMarketEvidence(data).foreign.map((row) => row.key)).toEqual([
-    "GB",
-    "DE",
-  ]);
+  const result = seoMarketEvidence(data);
+  expect(result.foreign.map((row) => row.key)).toEqual(["GB", "DE", "XKX"]);
+  expect(result.primaryCountryCode).toBe("US");
+  expect(result.primaryShare).toBeCloseTo(12 / 25, 5);
+  expect(result.internationalShare).toBeCloseTo(13 / 25, 5);
+  expect(result.foreign[0]?.share).toBeCloseTo(6 / 25, 5);
+  // Search Console names no country for ZZZ: the shares leave it out and say how much. XKX names a country.
+  expect(result.unidentifiedImpressions).toBe(8);
   data.auditSearchConsole = [
     { ...owner, pageUrls: [data.pages[0].url, "https://elsewhere.example/"] },
   ];
   expect(seoMarketEvidence(data).evidence).toBeUndefined();
   data.auditSearchConsole = [{ ...owner, taskId: "other-audit" }];
   expect(seoMarketEvidence(data).evidence).toBeUndefined();
+  // A Kosovo audit (XK) finds its own Search Console row (XKX): it is the primary row, not a foreign one.
+  data.auditSearchConsole = [owner];
+  data.observations[0] = { ...data.observations[0], countryCode: "XK" };
+  const kosovo = seoMarketEvidence(data);
+  expect(kosovo.primaryRow?.key).toBe("XKX");
+  expect(kosovo.foreign.map((row) => row.key)).toEqual(["US", "GB", "DE"]);
 });

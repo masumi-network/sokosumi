@@ -62,13 +62,12 @@ async function ensureWorkspaceForCreatedOrganization(organization: {
 
 /**
  * Seeds the local free subscription (and its member credit grants) the moment
- * an organization exists. Previously this only happened when Stripe's
- * customer.created webhook arrived, so a freshly created organization had no
- * credits and rejected invitation accepts ("An active organization
- * subscription is required") until the webhook round-trip completed — a race
- * the create-organization wizard hits every time because it invites members
- * seconds after creation. The webhook re-runs the same idempotent ensure
- * later, finding this period and creating nothing.
+ * an organization exists. Waiting for Stripe's customer.created webhook would
+ * leave a freshly created organization with no credits, rejecting invitation
+ * accepts ("An active organization subscription is required") until the
+ * round-trip completed — a race the create-organization wizard would hit every
+ * time because it invites members seconds after creation. The webhook re-runs
+ * the same idempotent ensure later, finding this period and creating nothing.
  */
 async function ensureFreeSubscriptionForCreatedOrganization(organization: {
   id: string;

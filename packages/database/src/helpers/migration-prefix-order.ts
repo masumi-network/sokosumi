@@ -14,7 +14,10 @@
  * not a pass, so it throws.
  */
 
-import { MIGRATION_PREFIX } from "./migration-prefix-uniqueness.js";
+import {
+  MIGRATION_PREFIX,
+  sortUniqueMigrationRoots,
+} from "./migration-prefix-uniqueness.js";
 
 export interface MigrationOrderViolation {
   folder: string;
@@ -61,4 +64,26 @@ export function findMigrationOrderViolations(
     .sort()
     .map((folder): MigrationOrderViolation => ({ folder, reason: "removed" }));
   return [...added, ...removed];
+}
+
+export interface MigrationRootOrderInput {
+  root: string;
+  headFolders: readonly string[];
+  baseFolders: readonly string[];
+}
+
+export interface MultiRootMigrationOrderViolation
+  extends MigrationOrderViolation {
+  root: string;
+}
+
+export function findMultiRootMigrationOrderViolations(
+  roots: readonly MigrationRootOrderInput[],
+): MultiRootMigrationOrderViolation[] {
+  return sortUniqueMigrationRoots(roots).flatMap(
+    ({ root, headFolders, baseFolders }) =>
+      findMigrationOrderViolations(headFolders, baseFolders).map(
+        (violation) => ({ root, ...violation }),
+      ),
+  );
 }

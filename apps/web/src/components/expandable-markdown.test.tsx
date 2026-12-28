@@ -63,21 +63,6 @@ describe("ExpandableMarkdown", () => {
     expect(collapsedContainer).toHaveStyle({ maxHeight: "5lh" });
   });
 
-  it("applies custom collapsed max-height when lineClamp is provided", () => {
-    const { container } = render(
-      <ExpandableMarkdown
-        content={"Some markdown content"}
-        lineClamp={3}
-        expandLabel="Expand"
-        collapseLabel="Collapse"
-      />,
-    );
-
-    const collapsedContainer = container.querySelector(".line-clamp-3");
-
-    expect(collapsedContainer).toHaveStyle({ maxHeight: "3lh" });
-  });
-
   it("starts expanded with no expand control when defaultOpen is true", () => {
     const { container } = render(
       <ExpandableMarkdown
@@ -152,5 +137,29 @@ describe("ExpandableMarkdown", () => {
       "aria-expanded",
       "false",
     );
+  });
+
+  it("keeps keyboard focus on the toggle button across expand and collapse", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ExpandableMarkdown
+        content={"Some markdown content"}
+        expandLabel="Expand"
+        collapseLabel="Collapse"
+      />,
+    );
+
+    const toggle = screen.getByRole("button", { name: "Expand" });
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    const collapseToggle = screen.getByRole("button", { name: "Collapse" });
+    expect(collapseToggle).toBe(toggle);
+    expect(collapseToggle).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Expand" })).toHaveFocus();
   });
 });

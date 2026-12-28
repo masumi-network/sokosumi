@@ -4,6 +4,7 @@ import type { ChatRoomMessage } from "@sokosumi/core-client";
 import { Loader2, Search } from "lucide-react";
 import { type ReactNode, type Ref, useId, useRef, useState } from "react";
 import { messageSender } from "@/app/chat/components/room-helpers";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -12,10 +13,10 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useIsMobile } from "@/hooks/effects/use-mobile";
 import { useRoomSearchQuery } from "@/hooks/effects/use-room-search-query";
 import { useTimeout } from "@/hooks/effects/use-timeout";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { useLocalizedDateTime } from "@/lib/utils/datetime.client";
 import { splitVoiceTranscript } from "@/lib/utils/voice-message";
@@ -229,6 +230,8 @@ export function RoomSearchPanel({
   const isPending = liveQuery !== debouncedQuery;
   const showLoading =
     results.length === 0 && (isLoading || (isPending && liveQuery !== ""));
+  // Closing keeps isLoading set for the next open, so only an open panel spins.
+  const searching = open && (isLoading || (isPending && liveQuery !== ""));
   // A stale error yields to the loading state once the next fetch is due.
   const showError = Boolean(error) && !isLoading && !isPending;
   const showIdle = !liveQuery && !isLoading && !error;
@@ -253,8 +256,8 @@ export function RoomSearchPanel({
         isMobile ? "w-full" : isExpanded ? "w-56 xl:w-64" : "w-8",
       )}
     >
-      <Search
-        aria-hidden
+      <SearchFieldIcon
+        loading={searching}
         className={cn(
           "pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 transition-colors",
           isExpanded ? "text-muted-foreground" : "text-foreground",
@@ -291,6 +294,7 @@ export function RoomSearchPanel({
         aria-label={labels.open}
         aria-keyshortcuts={isMobile ? undefined : shortcutKeys}
         role="combobox"
+        aria-busy={searching}
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         aria-autocomplete="list"

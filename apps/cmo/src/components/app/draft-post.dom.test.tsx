@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act } from "react";
+import { Activity, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,9 +41,62 @@ function draft(patch: Partial<Draft> = {}): Draft {
         name: "studio-intro.mp4",
       },
     ],
+    heldForReview: false,
     ...patch,
   };
 }
+
+it.each(["NEEDS_APPROVAL", "DRAFT"])(
+  "says Alexa checks a held video, with nothing to press (%s)",
+  async (status) => {
+    await act(async () =>
+      root.render(
+        <DraftPost
+          actions={actions()}
+          draft={draft({ status, provider: "tiktok", heldForReview: true })}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain(
+      "Alexa, our human CMO, is checking this post before it goes out.",
+    );
+    expect(host.textContent).not.toContain("Written, no time yet");
+    expect(host.querySelectorAll("button")).toHaveLength(0);
+  },
+);
+
+it("asks whether a post a connect handed back is already out", async () => {
+  await act(async () =>
+    root.render(
+      <DraftPost
+        actions={actions()}
+        draft={draft({ askedIfPosted: true })}
+        canApprove
+      />,
+    ),
+  );
+  expect(host.textContent).toContain(
+    "Did you already post this? Decline it if you did. Approve and Cuso posts it.",
+  );
+  expect(host.textContent).not.toContain("two minutes after you approve");
+});
+
+it("shows the same Berlin posting time on the approval card as Today", async () => {
+  const scheduledAt = new Date("2035-12-13T15:00:00Z");
+  await act(async () =>
+    root.render(
+      <DraftPost
+        actions={actions()}
+        draft={draft({ scheduledAt })}
+        timeZone="Europe/Berlin"
+      />,
+    ),
+  );
+  const planned = host.querySelector("time")?.textContent;
+  expect(planned).toContain("4:00 PM");
+  await press("Approve");
+  expect(host.querySelector(".draft-done time")?.textContent).toBe(planned);
+});
 
 function actions(patch: Partial<DraftActions> = {}): DraftActions {
   return {
@@ -74,6 +127,28 @@ async function press(label: string) {
 }
 
 describe("DraftPost", () => {
+  it("keeps local edits separate when a poll replaces the revision", async () => {
+    const drafts = actions();
+    await act(async () =>
+      root.render(<DraftPost draft={draft()} actions={drafts} />),
+    );
+    await press("Edit");
+    const box = host.querySelector("textarea");
+    await act(async () =>
+      root.render(
+        <DraftPost
+          draft={draft({ revision: 4, text: "New version" })}
+          actions={drafts}
+        />,
+      ),
+    );
+    expect(box?.value).toBe(draft().text);
+    expect(host.querySelector("details")?.textContent).toContain("New version");
+    await press("Save");
+    expect(drafts.edit).not.toHaveBeenCalled();
+    await press("Discard and reload");
+    expect(host.textContent).toContain("New version");
+  });
   it("plays the video and approves the draft as it was shown", async () => {
     const drafts = actions();
     await act(async () =>
@@ -104,8 +179,8 @@ describe("DraftPost", () => {
     expect(host.textContent).not.toContain("Decline");
   });
 
-  it("posts a TikTok video only after the owner confirms it, with nothing ticked for them", async () => {
-    const drafts = actions({
+  const tikTokActions = () =>
+    actions({
       tikTokCreator: async () => ({
         creator: {
           creator_nickname: "acme",
@@ -118,12 +193,22 @@ describe("DraftPost", () => {
         error: null,
       }),
     });
+
+  async function confirmTikTok() {
+    const boxes = [...host.querySelectorAll<HTMLInputElement>("input")];
+    await act(async () => boxes[3]?.click());
+  }
+
+  it("posts a TikTok video only after the owner confirms it, with nothing ticked for them", async () => {
+    const drafts = tikTokActions();
     await act(async () =>
       root.render(
         <DraftPost draft={draft({ provider: "tiktok" })} actions={drafts} />,
       ),
     );
 
+    expect(host.textContent).toContain("Goes out the moment you press Post.");
+    expect(host.textContent).not.toContain("Planned for");
     expect(host.textContent).toContain("Posts as acme");
     expect(host.textContent).toContain("Everyone on TikTok can see it");
     expect(host.textContent).toContain("made with AI");
@@ -158,6 +243,71 @@ describe("DraftPost", () => {
       acceptedMusicUsage: true,
       previewConsent: true,
     });
+    expect(host.querySelector(".draft-done")?.textContent).toBe(
+      "Posted. TikTok can take a few minutes to show it.",
+    );
+  });
+
+  describe("a TikTok video planned for a day", () => {
+    // Monday 21 December 2026, 11:00 in Berlin.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function renderPlanned(scheduledAt: string, drafts: DraftActions) {
+      await act(async () =>
+        root.render(
+          <DraftPost
+            compact
+            draft={draft({
+              provider: "tiktok",
+              scheduledAt: new Date(scheduledAt),
+            })}
+            actions={drafts}
+            timeZone="Europe/Berlin"
+          />,
+        ),
+      );
+    }
+
+    it("says it goes out on Post, and asks before posting ahead of its day", async () => {
+      const drafts = tikTokActions();
+      await renderPlanned("2026-12-23T15:00:00Z", drafts);
+
+      expect(host.querySelector(".cf > .note")?.textContent).toBe(
+        "Goes out the moment you press Post. Planned for Wednesday, Dec 23.",
+      );
+      await confirmTikTok();
+      await press("Post to TikTok");
+      expect(drafts.approve).not.toHaveBeenCalled();
+      expect(host.textContent).toContain(
+        "Post this now instead of on Wednesday, Dec 23?",
+      );
+
+      await press("Wait until Wednesday, Dec 23");
+      expect(drafts.approve).not.toHaveBeenCalled();
+      expect(host.textContent).not.toContain("Post this now");
+
+      await press("Post to TikTok");
+      await press("Post now");
+      expect(drafts.approve).toHaveBeenCalledTimes(1);
+    });
+
+    it("posts at once on its planned day in the owner's time zone", async () => {
+      const drafts = tikTokActions();
+      // 23:30 in Berlin is still Monday there.
+      await renderPlanned("2026-12-21T22:30:00Z", drafts);
+
+      expect(host.textContent).toContain("Planned for Monday, Dec 21.");
+      await confirmTikTok();
+      await press("Post to TikTok");
+      expect(drafts.approve).toHaveBeenCalledTimes(1);
+      expect(host.textContent).not.toContain("Post this now");
+    });
   });
 
   it("offers no TikTok post when TikTok cannot be read or takes no more videos", async () => {
@@ -178,6 +328,63 @@ describe("DraftPost", () => {
       "Connect TikTok again to post this video.",
     );
     expect(host.textContent).not.toContain("Post to TikTok");
+  });
+
+  it("falls back to error copy when reading TikTok creator rejects and preserves it across Activity hide and reveal while reloading", async () => {
+    const reload = Promise.withResolvers<{
+      creator: null;
+      error: string | null;
+    }>();
+    const tikTokCreator = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network"))
+      .mockReturnValueOnce(reload.promise);
+    const draftActions = actions({ tikTokCreator });
+    const tiktokDraft = draft({ provider: "tiktok" });
+
+    await act(async () =>
+      root.render(
+        <Activity mode="visible">
+          <DraftPost draft={tiktokDraft} actions={draftActions} />
+        </Activity>,
+      ),
+    );
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "TikTok could not be read. Try again.",
+    );
+    expect(host.textContent).not.toContain("Post to TikTok");
+
+    await act(async () =>
+      root.render(
+        <Activity mode="hidden">
+          <DraftPost draft={tiktokDraft} actions={draftActions} />
+        </Activity>,
+      ),
+    );
+    await act(async () =>
+      root.render(
+        <Activity mode="visible">
+          <DraftPost draft={tiktokDraft} actions={draftActions} />
+        </Activity>,
+      ),
+    );
+    // While the reveal re-read is in flight, keep showing the existing error
+    // instead of briefly flashing the loading copy.
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "TikTok could not be read. Try again.",
+    );
+    expect(host.textContent).not.toContain("Reading your TikTok account");
+
+    await act(async () => {
+      reload.resolve({
+        creator: null,
+        error: "Connect TikTok again to post this video.",
+      });
+      await Promise.resolve();
+    });
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "Connect TikTok again to post this video.",
+    );
   });
 
   it("says why an approval was refused and keeps the draft", async () => {
@@ -306,6 +513,24 @@ describe("a report that made a video", () => {
 });
 
 describe("Calendar", () => {
+  it("shows members the held post without an approval action", async () => {
+    await act(async () =>
+      root.render(
+        <CalendarPage
+          overview={cmoOverview({ viewerCanApprove: false, drafts: [draft()] })}
+          drafts={actions()}
+          onAsk={async () => {}}
+        />,
+      ),
+    );
+    const waiting = host.querySelector(".cal-waiting");
+    expect(waiting?.textContent).toContain(
+      "An owner or admin must approve this post.",
+    );
+    expect(host.textContent).not.toContain("Waiting for you");
+    expect(waiting?.querySelector("button")).toBeNull();
+  });
+
   it("leads with the posts that wait for the owner", async () => {
     await act(async () =>
       root.render(

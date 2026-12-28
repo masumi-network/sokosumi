@@ -52,12 +52,10 @@ export function DriveDataRoomDialog({
   store,
   folder,
   onOpenChange,
-  onChanged,
 }: {
   store: FileStore;
   folder: DriveDataRoomFolder | null;
   onOpenChange: (open: boolean) => void;
-  onChanged?: () => void;
 }) {
   const t = useTranslations("App.Drive.DataRoom");
   const queryClient = useQueryClient();
@@ -73,7 +71,6 @@ export function DriveDataRoomDialog({
       await action();
       void invalidateDrive(queryClient, store);
       toast.success(done);
-      onChanged?.();
       onOpenChange(false);
     } catch (error) {
       toast.error(dataRoomRefusal(error) ?? t("saveFailed"));

@@ -111,3 +111,10 @@ An MCP tool that writes acts on whatever Core issued its token. MCP writes to ma
    ```
 
 Removing an operation deletes its row in the same PR; the completeness check fails on the stale row. The wave that removes the last `backlog` key also deletes `backlog` support from the check and this page.
+
+## CLI writes
+
+Paths in this section are relative to the repository root.
+
+- **Recover partial CLI writes.** If a follow-up write fails, preserve its HTTP status and CLI exit code. Print a retry for only the unfinished step with the original target and Workspace flags (`tasks create --label`). If the first response lacks the ID needed to continue, fail explicitly and tell the caller to inspect the result before retrying.
+- **Add and remove through a replace-all field.** A client flag that adds or removes one item of a set Core replaces whole (`workspaceTagIds` on `PATCH /tasks/{id}`) reads the current set, sends the new set, and sends the read set as the compare-and-set (`expectedWorkspaceTagIds`), so a concurrent change answers `409` instead of being overwritten (`tasks update --label` in `apps/cli/src/cli/commands/tasks.ts`).

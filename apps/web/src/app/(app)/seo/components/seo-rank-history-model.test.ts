@@ -1,6 +1,6 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
-import { seoRankHistory } from "./seo-rank-history-model";
+import { seoRankHistory, seoRankSnapshots } from "./seo-rank-history-model";
 import { seoTestKeyword } from "./seo-test-fixture";
 
 type Keyword = ProjectSeoWorkspace["keywords"][number];
@@ -141,6 +141,26 @@ describe("seoRankHistory", () => {
     ]);
     expect(series.map((item) => [item.cut, item.points.length])).toEqual([
       [true, 1],
+    ]);
+  });
+
+  it("exposes single-day paid reads via seoRankSnapshots while keeping seoRankHistory multi-day", () => {
+    const rows = [
+      row("desktop", [point("2026-10-01T08:00:00Z", 12)]),
+      row("mobile", [point("2026-10-01T08:00:00Z", 11)]),
+    ];
+    expect(seoRankHistory(rows)).toEqual([]);
+    expect(seoRankSnapshots(rows)).toEqual([
+      {
+        device: "mobile",
+        cut: false,
+        points: [{ date: "2026-10-01", value: 11 }],
+      },
+      {
+        device: "desktop",
+        cut: false,
+        points: [{ date: "2026-10-01", value: 12 }],
+      },
     ]);
   });
 });

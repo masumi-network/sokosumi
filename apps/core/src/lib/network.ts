@@ -121,11 +121,22 @@ export function requireNetworkOn(value: unknown): Network {
 }
 
 /**
- * The lock, cursor or cache key `name` of one Network.
- *
- * shortcut: Mainnet keeps today's unprefixed key until the move renames the
- * stored keys to `mainnet:`; switch Mainnet to the prefix in the same change.
+ * The stable Network key used for locks, hash inputs and in-memory work.
+ * Mainnet keeps the bare name so existing locks and identities stay valid.
+ * Preprod also uses its stable prefix for sync state that predates the move.
+ * Use networkCursorKey for cursor rows renamed when their table moves.
  */
 export function networkKey(network: Network, name: string): string {
   return requireNetwork(network) === "mainnet" ? name : `${network}:${name}`;
+}
+
+/**
+ * The move renames Mainnet's six cursor rows in the same transaction that
+ * moves sync_metadata out of public, so the layout names both table and key.
+ * shortcut: drop the public-layout branch once that layout is retired.
+ */
+export function networkCursorKey(network: Network, name: string): string {
+  return requireNetwork(network) === "mainnet" && networkUsesSharedSchema()
+    ? name
+    : `${network}:${name}`;
 }

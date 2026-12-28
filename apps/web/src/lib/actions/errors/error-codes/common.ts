@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noEnum: Existing enum; repo-conventions.test.mjs keeps the count from growing.
 export enum CommonErrorCode {
   UNAUTHENTICATED = "UNAUTHENTICATED",
   UNAUTHORIZED = "UNAUTHORIZED",

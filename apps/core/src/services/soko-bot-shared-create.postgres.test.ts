@@ -542,44 +542,41 @@ describe.skipIf(!enabled)("shared Soko Bot creation against PostgreSQL", () => {
     ).toBe(rhythms);
   }, 30000);
 
-  // Close locks the workspace, then the Project. A create that wrote the
-  // Project before its bot insert took the workspace key share would wait on
-  // the close while the close waits on it: a deadlock. Close queues first on
-  // the held workspace row, so it wins that row when it is released.
-  it("does not deadlock a create against a close that holds the workspace", async () => {
+  // Close locks the workspace, then the Project, both FOR NO KEY UPDATE. The
+  // create's key shares on the workspace (its own, and the bot insert's
+  // foreign key) do not wait for that lock in either order, so the two cannot
+  // deadlock: here the create runs to its end while the close is queued on
+  // the workspace row, and the close then archives the new bot.
+  it("does not deadlock a create against a close that waits for the workspace", async () => {
     const project = await prisma.project.create({
       data: { workspaceId: fixture.workspace, name: "Race", identifier: "RCD" },
     });
     const hold = await holdRowLock(
-      `SELECT id FROM ${sharedTable("workspace").sql} WHERE id = '${fixture.workspace}' FOR UPDATE`,
+      `SELECT id FROM ${sharedTable("workspace").sql} WHERE id = '${fixture.workspace}' FOR SHARE`,
     );
-    let creation: Promise<unknown> | undefined;
+    let bot: Awaited<ReturnType<typeof createSharedSokoBot>> | undefined;
     let close: ReturnType<typeof closeProject> | undefined;
     try {
       close = closeProject(fixture, project.id);
       await waitForLockWait(
-        `%from ${sharedTable("workspace").sql}%for update%`,
+        `%from ${sharedTable("workspace").sql}%for no key update%`,
       );
-      creation = createSharedSokoBot({
+      bot = await createSharedSokoBot({
         callerUserId: fixture.member,
         workspaceId: fixture.workspace,
         projectId: project.id,
         name: "Race bot",
-      }).catch((error: unknown) => error);
-      await waitForLockWait("%", 2);
+      });
     } finally {
       await hold.release();
     }
-    const created = await creation;
     await close;
 
-    // The close won: the create finds the Project closing and refuses.
-    expect(created).toMatchObject({
-      message: "The project is not an open project of this workspace",
+    const after = await prisma.sokoBot.findUniqueOrThrow({
+      where: { id: bot.id },
+      select: { archivedAt: true },
     });
-    expect(
-      await prisma.sokoBot.count({ where: { projectId: project.id } }),
-    ).toBe(0);
+    expect(after.archivedAt).not.toBeNull();
   }, 30000);
 
   // A deletion soft-deletes a shared bot under its row lock. A reactivation

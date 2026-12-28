@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { useTrackActivity } from "@/app/components/activity/use-activity";
 import {
   SeoWorkspaceLoadError,
   seoLoadErrorStatus,
@@ -23,7 +24,12 @@ import { useSeoFixCheckResults } from "@/hooks/effects/use-seo-fix-check-results
 import { useSeoWorkspaceSessionGuard } from "@/hooks/effects/use-seo-workspace-session-guard";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { mutateSeo, type SeoActionError } from "@/lib/actions/seo/action";
-import { type SeoCommand, seoReviewIdentity } from "@/lib/actions/seo/types";
+import {
+  type SeoCommand,
+  seoActionKey,
+  seoLaunchKey,
+  seoReviewIdentity,
+} from "@/lib/actions/seo/types";
 import { useSession } from "@/lib/auth/auth.client";
 import {
   seoOwnerApiPath,
@@ -31,7 +37,8 @@ import {
   seoWorkspaceOwner,
 } from "@/lib/seo/owner";
 import { seoSearchConsoleWarning } from "@/lib/seo/search-console-warning";
-import { canSetBriefPage, type SeoSetupGoalChoice } from "./seo-brief-model";
+import { type SeoSetupGoalChoice } from "./seo-brief-model";
+import { competitorMatchesSearch } from "./seo-competitors-model";
 import { type SeoCheckKind, seoKeywordTargetPageId } from "./seo-form-model";
 import {
   type SeoReviewTarget,
@@ -45,13 +52,20 @@ import {
 } from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
+import { useSeoActionNavigation } from "./use-seo-action-navigation";
+import { useSeoMarketPreference } from "./use-seo-analysis-market";
 import { useSeoAutopilot } from "./use-seo-autopilot";
-import { useSeoBrief, useSeoGoalSuggestion } from "./use-seo-brief";
+import {
+  suggestionPages,
+  useGoalDisclosure,
+  useSeoBrief,
+  useSeoGoalSuggestion,
+} from "./use-seo-brief";
 import { useSeoChatState } from "./use-seo-chat-state";
 import { useSeoConnectionStatus } from "./use-seo-connection";
-import { useSeoFilters } from "./use-seo-filters";
-
-export { seoSameSelection } from "./seo-workspace-selection";
+import { SEO_FILTER_RESETS, useSeoFilters } from "./use-seo-filters";
+import { useSeoPlanPick } from "./use-seo-plan-pick";
+import { useSeoProgress } from "./use-seo-progress";
 
 const SEO_RUNNING_REFRESH_MS = 15_000;
 
@@ -74,10 +88,16 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const t = useTranslations("App.Seo");
   const { data: session } = useSession();
   const owner = seoWorkspaceOwner(initialData);
-  const [pickedPlanId, setPickedPlanId] = useState<string | null>(null);
-  const { filters, setFilters, query, invalidDates } = useSeoFilters(() =>
-    setShownAction(null),
-  );
+  const trackActivity = useTrackActivity();
+  const { filters, setFilters, query, invalidDates, timelineTo } =
+    useSeoFilters(() => {
+      navigation.setShownAction(null);
+      navigation.setHighlightedAction(null);
+      navigation.setShownStrategy(false);
+      navigation.setShownMove(null);
+      navigation.requestedSection.current = null;
+    });
+  const { pickedPlanId, setPickedPlanId } = useSeoPlanPick(timelineTo);
   const initialQuery = useRef(query.toString());
   const identity = JSON.stringify([
     session?.session.activeOrganizationId,
@@ -128,9 +148,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         : undefined,
     // Server data seeded after a late session is not fresh enough to skip the read.
     initialDataUpdatedAt: 0,
-    // Another day of the same selection keeps the page in view while it loads: no jump back to the first
-    // read and forward again. Another page, scope or channel reads afresh.
-    // Dates that cannot be read show no old read under them.
+    // Only keep the previous view while changing valid dates within one selection.
     placeholderData: (previous, previousQuery) =>
       !invalidDates &&
       previousQuery &&
@@ -149,7 +167,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         ? SEO_RUNNING_REFRESH_MS
         : false,
   });
-  const data = result.data ?? initialData;
+  const data = useSeoProgress(result, initialData, identity);
   const reviewDismissals = seoReviewDismissals(data);
   const google = useSeoConnectionStatus("search_console").status;
   const setupIdentity = JSON.stringify([identity, owner.kind, owner.id]);
@@ -199,18 +217,15 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   function requireGoogleSetup() {
     if (!waitingForGoogle) return false;
     if (!setupWorkspace) return true;
-    void setFilters({
-      tab: "agent",
-      from: null,
-      to: null,
-      pageId: null,
-      scopeId: null,
-      channel: null,
-    });
+    void setFilters(SEO_FILTER_RESETS.setup, { history: "replace" });
     return true;
   }
   const [keywordSearch, setKeywordSearch] = useState("");
   const [competitorSearch, setCompetitorSearch] = useState("");
+  const [addedPage, setAddedPage] = useState<{
+    owner: string;
+    url: string;
+  } | null>(null);
   const [dialog, setDialogState] = useState<SeoDialog>(null);
   const [statisticsSource, setStatisticsSource] =
     useState<SeoStatisticsProvider>();
@@ -229,20 +244,18 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const [reviewGoal, setReviewGoal] = useState<
     (SeoSetupGoalChoice & { scopeKey: string }) | null
   >(null);
-  // Returning to an earlier page selection must not restore consent from a closed review.
   if (reviewGoal && reviewGoal.scopeKey !== setupScopeKey) {
     setReviewGoal(null);
     if (dialog === "analysis") setDialogState(null);
   }
-  function setDialog(value: SeoDialog) {
+  function setDialog(value: SeoDialog, goal?: SeoSetupGoalChoice) {
     if (value === "analysis" && requireGoogleSetup()) return;
     setStatisticsSource(undefined);
     setKeywordDraft(null);
     setAnalysisKind(null);
-    setReviewGoal(null);
+    setReviewGoal(goal ? { ...goal, scopeKey: setupScopeKey } : null);
     setDialogState(value);
   }
-  /** Opens the schedule form on the schedule's default check: the Light audit where paid search data allows it. */
   function openMonitor() {
     setDialog("monitor");
   }
@@ -400,7 +413,20 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         (command.kind === "request_analysis" && command.body.setupGoal)
       )
         await brief.invalidate();
+      if (command.kind === "request_analysis" && command.body.setupGoal)
+        // A new audit closes setup. Recheck the saved goal when review opens again.
+        void brief.refreshSuggestions("none");
+      if (command.kind === "add_page")
+        setAddedPage({ owner: setupIdentity, url: command.body.url });
       toast.success(success);
+      if (command.kind === "request_analysis" && response.value)
+        for (const { kind, id, taskId } of response.value)
+          if (
+            kind === "audit_full" &&
+            taskId &&
+            !data.analyses.some((item) => item.id === id)
+          )
+            trackActivity({ kind: "seo", owner, taskId });
       if (response.value) onAnalysisAccepted?.(response.value);
       setDialog(null);
       await refetchForViewer();
@@ -415,39 +441,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       setPending(false);
     }
   }
-  // A row that names the strategy actions (Agent tab, Competitors list) leads to their group. The group opens in
-  // full and takes the focus once. A count of other actions (the plan) leads to the top of the list and opens no group.
-  const [shownStrategy, setShownStrategy] = useState<
-    false | "strategy" | "list"
-  >(false);
-  function showStrategy() {
-    setShownStrategy("strategy");
-    void setFilters({ tab: "actions" });
-  }
-  function showActions() {
-    setShownStrategy("list");
-    void setFilters({ tab: "actions" });
-  }
-  // The lead of the Agent tab opens its action on the Actions tab, in the list with the other actions.
-  const [shownAction, setShownAction] = useState<string | null>(null);
-  const [prevTab, setPrevTab] = useState(filters.tab);
-  if (prevTab !== filters.tab) {
-    setPrevTab(filters.tab);
-    if (prevTab === "actions" && shownAction !== null) {
-      setShownAction(null);
-    }
-  } else if (
-    filters.tab === "actions" &&
-    shownAction !== null &&
-    !data.actions.some((action) => seoActionKey(action) === shownAction)
-  ) {
-    // Clear the request when the action leaves the list (even if it was the last action and the list unmounts).
-    setShownAction(null);
-  }
-  function showAction(key: string) {
-    setShownAction(key);
-    void setFilters({ tab: "actions" });
-  }
+  const navigation = useSeoActionNavigation(data, { filters, setFilters });
   const chatIdentity = JSON.stringify([
     session?.session.activeOrganizationId,
     session?.user.id,
@@ -478,7 +472,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     });
   }
   const filteredCompetitors = data.competitors.filter((row) =>
-    row.url.toLocaleLowerCase().includes(competitorSearch.toLocaleLowerCase()),
+    competitorMatchesSearch(row, competitorSearch),
   );
   function toggleKeyword(row: ProjectSeoKeyword) {
     return execute({
@@ -572,7 +566,9 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       success,
     );
   }
-  function createActionTask(action: ProjectSeoAction) {
+  function createActionTask(
+    action: Pick<ProjectSeoAction, "observationId" | "id">,
+  ) {
     return execute({
       kind: "create_action_task",
       body: {
@@ -584,46 +580,39 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       },
     });
   }
-  const setupGoalPageId =
-    setup?.check === "next" &&
-    !hasPreviousCheck &&
-    !data.analyses.length &&
-    filters.tab === "agent"
-      ? data.scope.pageIds[0]
-      : undefined;
-  const [advancedScope, setAdvancedScope] = useState<string | null>(null);
-  const setupGoalAdvanced =
-    Boolean(setupGoalPageId) && advancedScope === setupScopeKey;
-  if (advancedScope !== null && !setupGoalAdvanced) setAdvancedScope(null);
-  function setSetupGoalAdvanced(open: boolean) {
-    setAdvancedScope(open && setupGoalPageId ? setupScopeKey : null);
-  }
+  const { addedId, setupGoalPageId, suggestionId } = suggestionPages(
+    data,
+    addedPage?.owner === setupIdentity ? addedPage.url : undefined,
+    Boolean(
+      setup &&
+        !hasPreviousCheck &&
+        !data.analyses.length &&
+        filters.tab === "agent",
+    ),
+  );
+  const { setupGoalAdvanced, setSetupGoalAdvanced } = useGoalDisclosure(
+    setupScopeKey,
+    setupGoalPageId,
+  );
   const brief = useSeoBrief(
     owner,
     session?.user.id,
     session?.session.activeOrganizationId ?? null,
-    setupGoalAdvanced ||
+    (result.isFetchedAfterMount && result.isSuccess && Boolean(suggestionId)) ||
       dialog === "brief" ||
       dialog === "analysis" ||
       filters.tab === "actions" ||
+      filters.tab === "health" ||
       (filters.tab === "agent" &&
         (data.actions.length > 0 ||
           data.observations.some((row) => row.planCandidates?.length))),
   );
-  const setupGoalSuggestion = useSeoGoalSuggestion(
+  const pageRead = useSeoGoalSuggestion(
     owner,
     session?.user.id,
     session?.session.activeOrganizationId ?? null,
-    setupGoalAdvanced &&
-      setupGoalPageId &&
-      brief.data &&
-      Number.isInteger(brief.data.revision) &&
-      canSetBriefPage(brief.data.pages, setupGoalPageId) &&
-      !brief.data.pages.some(
-        (page) => page.pageId === setupGoalPageId && page.action,
-      )
-      ? setupGoalPageId
-      : undefined,
+    result.isFetchedAfterMount && result.isSuccess ? suggestionId : undefined,
+    data,
   );
   const statisticsSync = useSeoAutopilot({
     data,
@@ -641,17 +630,24 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   return {
     data,
     reviewDismissals,
+    marketPreference: useSeoMarketPreference(identity, data),
     brief,
     setupGoalAdvanced,
     setSetupGoalAdvanced,
     setupGoalPageId,
-    setupGoalSuggestion,
+    ...pageRead,
+    addedId,
+    organizationCredits: Boolean(session?.session.activeOrganizationId),
     setupScopeKey,
     reviewGoal: reviewGoal?.scopeKey === setupScopeKey ? reviewGoal : null,
     statisticsSync,
     setup,
     waitingForGoogle,
     googleConnected: google.data?.status === "connected",
+    googleDisconnected:
+      google.isSuccess &&
+      ["not_connected", "needs_reconnect"].includes(google.data.status),
+    googleAvailable: google.data?.status !== "unavailable",
     setupHistoryError:
       needsSetupHistory && setupHistory.isError && !setupHistory.data,
     retrySetupHistory: () => setupHistory.refetch(),
@@ -659,13 +655,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     skipGoogleSetup,
     viewerKey: identity,
     openChat,
-    shownStrategy,
-    setShownStrategy,
-    showStrategy,
-    showActions,
-    shownAction,
-    setShownAction,
-    showAction,
+    ...navigation,
     chatDraft,
     setChatDraft,
     chatQuestion,
@@ -717,19 +707,5 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   };
 }
 
+export { seoActionKey };
 export type SeoWorkspaceModel = ReturnType<typeof useSeoWorkspace>;
-
-/** One action of one check; action ids repeat across checks. */
-export function seoActionKey(action: { observationId: string; id: string }) {
-  return `${action.observationId}:${action.id}`;
-}
-
-/** A manual Run uses the frozen schedule revision. Other launches use their Core idempotency key. */
-function seoLaunchKey(command: SeoCommand) {
-  if (command.kind === "request_analysis") return command.body.idempotencyKey;
-  if (command.kind === "create_monitor") return command.body.operationId;
-  if (command.kind === "monitor_run_now")
-    return `run:${command.monitorId}:${command.expectedRevision}`;
-  if (command.kind === "continue_crawl") return command.idempotencyKey;
-  return null;
-}

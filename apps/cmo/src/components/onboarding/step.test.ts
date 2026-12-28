@@ -18,7 +18,7 @@ const running = (kind: Work["kind"], status: Work["status"] = "running") => ({
   steps: [],
   sections: [],
   sectionsSaved: 0,
-  sectionsTotal: 16,
+  sectionsTotal: 19,
 });
 
 const brain = cmoOverview().brandBrain as NonNullable<
@@ -197,6 +197,17 @@ describe("onboardingStep", () => {
     );
   });
 
+  it("waits on the planning screen when Brand is confirmed while research is still wrapping up", () => {
+    expect(
+      onboardingStep(
+        saved({
+          brandBrainConfirmedAt: confirmed,
+          work: running("research"),
+        }),
+      ),
+    ).toEqual({ step: "plan", phase: "planning" });
+  });
+
   it("waits on the planning screen while the first plan is written", () => {
     expect(
       onboardingStep(
@@ -291,6 +302,18 @@ describe("onboardingStep", () => {
         },
       }),
     ).toBe(false);
+    // A note counts as much as a no, whichever answer it sits on.
+    for (const answer of ["yes", "unsure"] as const) {
+      const noted = { ...question(answer), note: "We rebrand" };
+      const { note: _note, ...bare } = noted;
+      const fits = (asked: typeof bare) =>
+        planUnfitted({
+          ...overview,
+          strategy: { ...answered, questions: [asked], changes: [] },
+        });
+      expect(fits(noted)).toBe(true);
+      expect(fits(bare)).toBe(false);
+    }
     // A later no after a revision clears changes in Core, so Update strategy
     // shows again instead of Approve.
     expect(

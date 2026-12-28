@@ -1,8 +1,12 @@
 import type { StudioProductPhoto } from "@sokosumi/core-client";
-import { resolveUserUploadContentType } from "@sokosumi/utils";
+import {
+  isStudioLogoMime,
+  resolveUserUploadContentType,
+  STUDIO_LOGO_MIME_TYPES,
+} from "@sokosumi/utils";
 import { ImagePlus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { toast } from "sonner";
 
 import { ROOM_COMPOSER_TOOL_BUTTON_CLASSNAME } from "@/components/chat/room-message-composer";
@@ -19,8 +23,7 @@ import {
   uploadDriveFile,
 } from "@/lib/utils/drive-file-upload.client";
 
-const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MAX_PHOTO_MIB = 12;
+export const MAX_PHOTO_MIB = 12;
 
 export function StudioProductPhotoControl({
   photo,
@@ -29,6 +32,7 @@ export function StudioProductPhotoControl({
   onPhotoChange,
   addLabel,
   iconOnly = false,
+  renderAddButton,
 }: {
   photo: StudioProductPhoto | null;
   uploading: boolean;
@@ -36,6 +40,7 @@ export function StudioProductPhotoControl({
   onPhotoChange: (photo: StudioProductPhoto | null) => void;
   addLabel?: string;
   iconOnly?: boolean;
+  renderAddButton?: (openUpload: () => void) => ReactNode;
 }) {
   const t = useTranslations("App.Studio");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -44,7 +49,7 @@ export function StudioProductPhotoControl({
   async function handlePhoto(file: File) {
     if (uploading || uploadingRef.current) return;
     const mime = resolveUserUploadContentType(file.name, file.type);
-    if (!mime || !IMAGE_TYPES.includes(mime) || file.size === 0) {
+    if (!mime || !isStudioLogoMime(mime) || file.size === 0) {
       toast.error(t("productPhotoType"));
       return;
     }
@@ -79,7 +84,7 @@ export function StudioProductPhotoControl({
   return (
     <div className="flex max-w-full min-w-0 shrink-0 items-center gap-1">
       <input
-        accept={IMAGE_TYPES.join(",")}
+        accept={STUDIO_LOGO_MIME_TYPES.join(",")}
         aria-label={addLabel ?? t("productPhoto")}
         className="hidden"
         onChange={(event) => {
@@ -108,6 +113,8 @@ export function StudioProductPhotoControl({
             <X aria-hidden />
           </Button>
         </>
+      ) : renderAddButton ? (
+        renderAddButton(() => inputRef.current?.click())
       ) : (
         <Tooltip>
           <TooltipTrigger asChild>

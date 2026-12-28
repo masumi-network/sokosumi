@@ -18,13 +18,13 @@ interface AgentIconProps {
 }
 
 function AgentIconComponent({ agent, className, isMuted }: AgentIconProps) {
-  const { icon, name } = agent;
+  const { icon } = agent;
 
   if (icon) {
     return (
       <ResolverSVGIcon
         svgUrl={icon}
-        alt={`${name} icon`}
+        alt=""
         className={cn("size-4", className, isMuted && "opacity-60")}
       />
     );

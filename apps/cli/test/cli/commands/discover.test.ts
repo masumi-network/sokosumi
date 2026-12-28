@@ -75,12 +75,11 @@ test("discover collects Core resources with stable JSON fields", async () => {
     config,
     client: {
       get: async <T>(pathname: string) => {
-        const data =
-          pathname === "/v1/agents"
-            ? [{ id: "agent-1", name: "Researcher", status: "ONLINE" }]
-            : pathname === "/v1/coworkers"
-              ? [{ id: "coworker-1", name: "Worker", capabilities: ["tasks"] }]
-              : [{ id: "job-1", name: "Job", status: "RUNNING" }];
+        const data = pathname.startsWith("/v1/agents?")
+          ? [{ id: "agent-1", name: "Researcher", status: "ONLINE" }]
+          : pathname === "/v1/coworkers"
+            ? [{ id: "coworker-1", name: "Worker", capabilities: ["tasks"] }]
+            : [{ id: "job-1", name: "Job", status: "RUNNING" }];
         return { data } as T;
       },
       post: async <T>() => ({ data: null }) as T,

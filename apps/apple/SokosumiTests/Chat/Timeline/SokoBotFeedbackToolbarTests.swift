@@ -22,7 +22,7 @@
   }
 
   extension NativeWindowTests {
-    /// Row 38b: web #5554 moved the Soko Bot turn's useful / not useful thumbs out of the footer and into the
+    /// Web #5554 moved the Soko Bot turn's useful / not useful thumbs out of the footer and into the
     /// message's hover toolbar, at its head; a rated thumb stays filled and both lock, and the footer keeps only
     /// approvals and Tasks. The test host builds no accessibility tree, so the tests find the thumbs by pixels.
     @MainActor struct SokoBotFeedbackToolbarTests {

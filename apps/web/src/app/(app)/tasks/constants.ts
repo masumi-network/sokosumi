@@ -2,10 +2,16 @@ export const TASKS_ROUTE_REFRESH_DEBOUNCE_MS = 500;
 
 /**
  * The board fills the screen under the app header, `main`'s padding and the
- * 40px Tasks toolbar with its gap (9rem in all). Any taller and `main`
- * scrolls the whole page by the difference. The loading skeleton uses it too.
+ * page header with its two rows (11rem in all, 12rem on a phone), plus the
+ * optional Preprod strip. Any taller and `main` scrolls the whole page by the
+ * difference. The loading skeleton uses it too.
  */
-export const TASKS_BOARD_MIN_HEIGHT_CLASS = "min-h-[calc(100dvh-9rem)]";
+export const TASKS_BOARD_MIN_HEIGHT_CLASS =
+  "min-h-[calc(100dvh-12rem-var(--app-strip-height,0px))] md:min-h-[calc(100dvh-11rem-var(--app-strip-height,0px))]";
+
+/** The box around the board, on the page and in its loading shell. */
+export const TASKS_BOARD_MAX_HEIGHT_CLASS =
+  "max-h-[calc(100dvh-198px-var(--app-strip-height,0px))] md:max-h-[calc(100dvh-182px-var(--app-strip-height,0px))]";
 
 /**
  * The row above the columns that names the columns past the board's right
@@ -13,9 +19,6 @@ export const TASKS_BOARD_MIN_HEIGHT_CLASS = "min-h-[calc(100dvh-9rem)]";
  * never move and the shortcuts never cover a card.
  */
 export const TASKS_BOARD_EDGE_ROW_CLASS = "flex h-8 shrink-0";
-
-/** The row that holds the Tasks toolbar, on the board and in its loading shell. */
-export const TASKS_TOOLBAR_ROW_CLASS = "flex items-start gap-2";
 
 /**
  * The board re-renders the whole page on a task event, about a dozen Core
@@ -52,7 +55,7 @@ export const TASK_DETAIL_SIDEBAR_CLASS =
 
 /** Admin / developer owner strip above TaskDetailView — same max width. */
 export const TASK_DETAIL_CONTEXT_STRIP_CLASS =
-  "mx-auto w-full max-w-[80rem] px-4 pt-2";
+  "mx-auto w-full max-w-[80rem] pt-2 md:px-4";
 
 /**
  * `TaskCard` frame per density. The tasks loading skeleton uses the same

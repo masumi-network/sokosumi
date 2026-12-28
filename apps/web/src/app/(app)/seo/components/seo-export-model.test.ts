@@ -62,10 +62,10 @@ describe("seoTopPagesExport", () => {
     );
     expect(table.rows.map((row) => row.at(-2))).toEqual([
       3,
-      "Not read: shares a landing path with another selected page",
+      "Unavailable because two selected pages share the same path",
       // In the read, no row: a measured zero. Not in the read: no number.
       0,
-      "Not in this read",
+      "Not included in this sync",
     ]);
     expect(seoTopPagesExport(rows, t).header).not.toContain(
       "Key events (organic)",
@@ -120,7 +120,7 @@ describe("seoTablePlan", () => {
       plan.table.columns.find((column) => column.name === name)?.type;
     expect(type("Keyword")).toBe("text");
     expect(type("Page")).toBe("url");
-    expect(type("Searches a month")).toBe("number");
+    expect(type("Est. searches a month")).toBe("number");
     expect(type("Difficulty")).toBe("number");
     expect(type("Position")).toBe("number");
     expect(type("Last checked")).toBe("date");
@@ -136,11 +136,11 @@ describe("seoTablePlan", () => {
     const [tracked, read, idea] = rows;
     expect(read.values[id("Difficulty")]).toBe(35);
     expect(idea.values[id("Difficulty")]).toBe(42);
-    expect(idea.values[id("Searches a month")]).toBe(300);
-    expect(read.values[id("Searches a month")]).toBe(1200);
+    expect(idea.values[id("Est. searches a month")]).toBe(300);
+    expect(read.values[id("Est. searches a month")]).toBe(1200);
     expect(read.values[id("Last checked")]).toBe("2026-10-08");
     expect(id("Position") in tracked.values).toBe(false);
-    expect(id("Searches a month") in tracked.values).toBe(false);
+    expect(id("Est. searches a month") in tracked.values).toBe(false);
   });
 
   it("puts every row in batches of at most 100 under the same key, never cutting any", () => {
@@ -186,7 +186,7 @@ describe("seoKeywordsExport", () => {
       "Page",
       "Country code",
       "Language code",
-      "Searches a month",
+      "Est. searches a month",
       "Position",
       "Last checked",
       "Priority",

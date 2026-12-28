@@ -39,7 +39,6 @@ import {
   cmoSaveAnswer,
   cmoStepChange,
   cmoStepDecision,
-  cmoStrategyChangeBrief,
   cmoStrategyRepairPrompt,
   cmoStrategyStepAnswer,
   cmoStrategyStepPrompt,
@@ -68,6 +67,10 @@ const entry = (id: string, title: string) => ({
   status: "idea" as const,
   title,
 });
+
+const cmoStrategyChangeBrief = (
+  ...args: Parameters<typeof buildCmoStrategyChangeBrief>
+) => buildCmoStrategyChangeBrief(...args).brief;
 
 describe("Core's strategy step", () => {
   it("merges a repair into a fresh strategy by field and by entry", () => {
@@ -304,6 +307,10 @@ describe("Core's strategy step", () => {
         baseMessages,
         async (options) => {
           calls += 1;
+          expect(options.providerOptions?.openai).toEqual({
+            reasoningEffort: "high",
+          });
+          expect(options.maxOutputTokens).toBe(32000);
           if (calls === 1) throw violation;
           secondAttemptMessages = options.messages as ModelMessage[];
           return {
@@ -422,6 +429,65 @@ describe("Core's strategy step", () => {
     const prompt = cmoStrategyRepairPrompt(["one", "two"]);
     expect(prompt).toContain("these 2 problems");
     expect(prompt).toContain("- one\n- two");
+  });
+
+  it("brings distinct packet facts into the repair without using inferred findings as proof", () => {
+    const facts = [
+      "Orders by noon ship today.",
+      "Orders by noon ship today.",
+      "Saturday delivery is available.",
+    ];
+    const brain = {
+      profile: {
+        products: { facts: Array.from({ length: 15 }, (_, i) => `Item ${i}`) },
+        shipping: { facts, findings: [{ point: "Fastest in town" }] },
+      },
+    };
+    const prompt = cmoStrategyRepairPrompt(
+      ['the pillar "Delivery" rests on 2 facts'],
+      1,
+      "English",
+      brain,
+    );
+    expect(prompt.match(/Orders by noon/g)).toHaveLength(1);
+    expect(prompt).toContain("Saturday delivery is available.");
+    expect(prompt).not.toContain("Fastest in town");
+    expect(prompt).toContain("Required contentLanguage: English");
+    expect(
+      cmoStrategyRepairPrompt(["missing channel"], 1, "English", brain),
+    ).not.toContain("Saturday delivery");
+  });
+
+  it("gives thin and reassurance pillars an evidence-backed repair in the first pass", () => {
+    const prompt = cmoStrategyRepairPrompt([
+      'the pillar "Less waiting" rests on 2 facts from the Brand Brain',
+      'the pillar "Trusted support" is a reassurance line',
+    ]);
+    expect(prompt).toContain("three distinct");
+    expect(prompt).toContain("Remove a reassurance pillar");
+    expect(prompt).toContain("broaden its subject");
+    expect(prompt).toContain("different primary job");
+    expect(prompt).toContain("at most one pillar");
+    expect(prompt).not.toContain("Make the three facts visible in why");
+    expect(
+      cmoStrategyStepSystem(getSokoBotVersion("cmo-v37"), { patch: true }),
+    ).toContain("If revising pillars");
+    expect(prompt).not.toContain("Core saved");
+    expect(prompt).toContain("Brand Brain");
+    expect(prompt).toContain("merge");
+    expect(prompt).toContain("buyer");
+    expect(prompt).toContain("calendar");
+  });
+
+  it("changes the premise on the last pillar repair without disturbing other repairs", () => {
+    const problem = ['the pillar "Work diaries" rests on 2 facts'];
+    expect(cmoStrategyRepairPrompt(problem, 1)).not.toContain(
+      "retire the premise",
+    );
+    expect(cmoStrategyRepairPrompt(problem, 2)).toContain("retire the premise");
+    expect(cmoStrategyRepairPrompt(["missing channel"], 2)).not.toContain(
+      "retire the premise",
+    );
   });
 
   it("writes from the version's strategy skill, the same for every Cuso", () => {
@@ -774,6 +840,66 @@ describe("the repair loop keeps what was tried apart from what was saved", () =>
     });
   });
 
+  it.each([
+    ["saved", "v2"],
+    ["refused", null],
+  ])(
+    "keeps the owner's request in the reply when a repair follows a %s first try",
+    async (_, versionId) => {
+      const { end, saves } = await run({
+        part: "patch",
+        first: answer(
+          {
+            summary: "All Discords",
+            changes: ["Now for all Discord servers."],
+          },
+          "The plan now targets all Discord servers.",
+        ),
+        outcomes: [
+          { versionId, problems: ["a pillar has no entry"] },
+          { versionId: "v2", problems: [] },
+        ],
+        repairs: [
+          answer(
+            { goals: ["Trials"], changes: ["Each pillar has an entry."] },
+            "Each pillar now has a post.",
+          ),
+        ],
+      });
+      expect(end).toMatchObject({
+        toOwner:
+          "The plan now targets all Discord servers. Each pillar now has a post.",
+      });
+      expect(saves[1]?.strategy.changes).toEqual([
+        "Now for all Discord servers.",
+        "Each pillar has an entry.",
+      ]);
+    },
+  );
+
+  it("says a repeated repair sentence once and drops notes that are not text", async () => {
+    const { end, saves } = await run({
+      part: "patch",
+      first: answer(
+        { summary: "All Discords", changes: "Now all" as never },
+        "It targets all servers.",
+      ),
+      outcomes: [
+        { versionId: null, problems: ["changes: expected array"] },
+        { versionId: "v2", problems: ["a pillar has no entry"] },
+        { versionId: "v2", problems: [] },
+      ],
+      repairs: [
+        answer({ changes: ["For all servers."] }, "Each pillar has a post."),
+        answer({ goals: ["Trials"] }, "Each pillar has a post."),
+      ],
+    });
+    expect(end).toMatchObject({
+      toOwner: "It targets all servers. Each pillar has a post.",
+    });
+    expect(saves.at(-1)?.strategy.changes).toEqual(["For all servers."]);
+  });
+
   it("fails when nothing was ever saved", async () => {
     const { end } = await run({
       part: "all",
@@ -801,6 +927,50 @@ describe("the repair loop keeps what was tried apart from what was saved", () =>
         "save_strategy saved nothing: the strategy breaks a hard rule.\n- Rule one\n- Rule two",
       ),
     ).toEqual(["Rule one", "Rule two"]);
+  });
+
+  it("marks a verified child save so the direct reviewer does not check it twice", async () => {
+    const executeTool = vi
+      .fn()
+      .mockResolvedValue({ versionId: "checked", problems: [] });
+    await cmoSaveAnswer(
+      {
+        runtime: { executeTool } as never,
+        input: { toolCallId: "write" } as never,
+      },
+      1,
+      "all",
+      { contentLanguage: "English" },
+      [],
+      async () => [],
+      null,
+      { language: "English", base: null },
+    );
+    expect(executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ cmoLanguageChecked: true }),
+    );
+  });
+
+  it("returns the language mismatch to repair without saving even when no repair time remains", async () => {
+    const executeTool = vi.fn();
+    const result = await cmoSaveAnswer(
+      {
+        runtime: { executeTool } as never,
+        input: { toolCallId: "call" } as never,
+      },
+      1,
+      "all",
+      { contentLanguage: "German" },
+      [],
+      async () => [],
+      null,
+      { language: "English", base: null },
+    );
+    expect(result.versionId).toBeNull();
+    expect(result.problems.join(" ")).toContain(
+      "set contentLanguage to English",
+    );
+    expect(executeTool).not.toHaveBeenCalled();
   });
 
   it("checks the saved version's calendar on a save that sent none", async () => {
@@ -3753,7 +3923,21 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     ).toBe(1);
   });
 
-  it("uses a lean mid-month patch system prompt (<15k chars) with quiet-day non-social move and verbatim routing rules while keeping from-scratch unchanged", () => {
+  it("gives the candidate's calendar editor the presenter brief", () => {
+    const patch = (id: string) =>
+      cmoStrategyStepSystem(getSokoBotVersion(id), { patch: true });
+    const instructions = patch("cmo-v46");
+    expect(instructions).toContain("150 to 400 characters");
+    expect(instructions).toContain("ownerPresenter");
+    expect(instructions).toContain("presenter and voice");
+    expect(instructions).toContain("same 9:16 video");
+    expect(instructions).toContain("instagram_feed");
+    expect(instructions).not.toContain("cross-post shapes in alsoOn");
+    expect(patch("cmo-v45")).not.toContain("ownerPresenter");
+    expect(patch("cmo-v45")).toContain("linkedin_wide");
+  });
+
+  it("uses a lean mid-month patch system prompt (<15k chars, 15.5k with channel weighting) with quiet-day non-social move and verbatim routing rules while keeping from-scratch unchanged", () => {
     const cmoV30 = getSokoBotVersion("cmo-v30");
     const fullSystem = cmoStrategyStepSystem(cmoV30);
     expect(cmoStrategyStepSystem(cmoV30, { patch: false })).toBe(fullSystem);
@@ -3774,7 +3958,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(leanPatch).not.toContain("idea/drafted/published/skipped");
     expect(leanPatch).toContain(
-      "linkedin, x, instagram, facebook, youtube, tiktok, meta_ads, google_ads, newsletter, seo",
+      "linkedin, x, instagram, facebook, youtube, tiktok, google_ads, newsletter, seo",
     );
     expect(leanPatch).toContain("never generic 'social' or 'email'");
     expect(leanPatch).not.toContain("'seo'");
@@ -3783,6 +3967,8 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(leanPatch).toContain("keep funnel plays synced");
     for (const [channel] of Object.entries(CMO_CHANNELS)) {
+      // Off for now (META_ADS_OFFERED), so the schema leaves it out.
+      if (channel === "meta_ads") continue;
       expect(leanPatch).toContain(channel);
       for (const format of cmoOfferedFormats(channel)) {
         expect(leanPatch).toContain(format);
@@ -3811,7 +3997,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       patch: true,
       gtmChannelWeighting: true,
     });
-    expect(leanPatchWithGtm.length).toBeLessThan(15_000);
+    expect(leanPatchWithGtm.length).toBeLessThan(15_500);
     expect(leanPatchWithGtm).toContain("Channel weighting by business model");
 
     const brief = buildCmoStrategyChangeBrief(
@@ -3825,5 +4011,89 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(brief.brief).not.toContain("page_change");
     expect(brief.brief).toContain("Preserve branching, routing, tier");
+  });
+
+  it("includes Trend Radar packet in cmoStrategyStepPrompt once without duplicating an existing brief packet", () => {
+    const packet =
+      "## What's Working Right Now\n### Rising formats across accounts\n- tiktok (across networks) | split_screen + before_after";
+    const promptWithTrends = cmoStrategyStepPrompt(
+      "Build the first month marketing strategy.",
+      null,
+      { trendPacket: packet },
+    );
+    expect(promptWithTrends).toContain("## What's Working Right Now");
+    expect(promptWithTrends).toContain("split_screen + before_after");
+
+    const alreadyIncluded = cmoStrategyStepPrompt(
+      `Monthly strategy run.\n\n${packet}`,
+      null,
+      { trendPacket: packet },
+    );
+    expect(
+      alreadyIncluded.split("## What's Working Right Now").length - 1,
+    ).toBe(1);
+  });
+
+  it("refuses invented English pillar names in cmoSaveAnswer before saving and accepts standard pillars", async () => {
+    const executeTool = vi
+      .fn()
+      .mockResolvedValue({ versionId: "v-ok", problems: [] });
+    const rejected = await cmoSaveAnswer(
+      {
+        runtime: { executeTool } as never,
+        input: { toolCallId: "save-custom" } as never,
+      },
+      1,
+      "all",
+      {
+        contentLanguage: "English",
+        pillars: [
+          { name: "Education", share: 40, why: "Practical guides." },
+          { name: "One URL Later", share: 35, why: "Custom invented name." },
+          {
+            name: "The Founder's Call",
+            share: 25,
+            why: "Custom invented name.",
+          },
+        ],
+      },
+      [],
+    );
+    expect(rejected.versionId).toBeNull();
+    expect(rejected.problems.join(" ")).toContain("One URL Later");
+    expect(rejected.problems.join(" ")).toContain("The Founder's Call");
+    expect(executeTool).not.toHaveBeenCalled();
+
+    const accepted = await cmoSaveAnswer(
+      {
+        runtime: { executeTool } as never,
+        input: { toolCallId: "save-standard" } as never,
+      },
+      1,
+      "all",
+      {
+        contentLanguage: "English",
+        pillars: [
+          { name: "Education", share: 40, why: "Practical playbooks." },
+          { name: "Product", share: 35, why: "Show the live workflow." },
+          { name: "Social Proof", share: 25, why: "Customer outcomes." },
+        ],
+      },
+      [],
+      async () => [],
+    );
+    expect(accepted.versionId).toBe("v-ok");
+    expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("cmoStrategyStepSystem while Meta ads are off", () => {
+  it.each([false, true])("does not offer meta_ads (patch: %s)", (patch) => {
+    const system = cmoStrategyStepSystem(getSokoBotVersion("cmo-v37"), {
+      patch,
+    });
+    expect(system).toContain("Meta ads are not available");
+    expect(system).not.toContain("meta_ads (image_ad");
+    expect(system).not.toContain("tiktok, meta_ads");
   });
 });

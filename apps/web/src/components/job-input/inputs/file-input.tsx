@@ -34,6 +34,7 @@ export function FileInput({
   );
 
   const isSubmitting = form.formState.isSubmitting;
+  const isDisabled = isSubmitting || Boolean(field.disabled);
   const maxFiles = Number(transformedValidations.max ?? 1);
   const currentFiles = (field.value as File[]) ?? [];
 
@@ -42,7 +43,7 @@ export function FileInput({
       id={id}
       value={currentFiles}
       onValueChange={field.onChange}
-      disabled={isSubmitting || field.disabled}
+      disabled={isDisabled}
       accept={transformedValidations.accept?.toString()}
       maxFiles={maxFiles}
       multiple={maxFiles > 1}
@@ -57,7 +58,7 @@ export function FileInput({
       {currentFiles.length < maxFiles && (
         <FileUploadDropzone
           className={`flex-row flex-wrap border-dotted text-center ${
-            isSubmitting ? "opacity-50" : ""
+            isDisabled ? "opacity-50" : ""
           }`}
         >
           <FileUploadTrigger asChild>
@@ -80,7 +81,7 @@ export function FileInput({
             <FileUploadItem key={index} value={file}>
               <FileUploadItemPreview />
               <FileUploadItemMetadata />
-              {!isSubmitting && (
+              {!isDisabled && (
                 <FileUploadItemDelete asChild>
                   <Button size="icon" className="cursor-pointer md:size-8">
                     <X />

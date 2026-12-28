@@ -67,14 +67,12 @@ const NAME_ONLY_MIME_PREFIXES = ["audio/", "video/", "image/"];
  * and `lib/files/ooxml.ts` takes the text out of the parts that carry prose
  * without an XML parser and inside explicit caps.
  *
- * **PDF is now read too**, by the sandboxed parser this comment used to
- * promise: `lib/files/pdf.ts` runs `pdfjs-dist` in a child process with its
+ * **PDF is read too**, by a sandboxed parser: `lib/files/pdf.ts` runs `pdfjs-dist` in a child process with its
  * own heap, killed from the outside on a wall clock, with page and output
  * caps enforced inside the page loop. The reasoning for the process
  * boundary and for each bound is there rather than repeated here.
  *
- * What has not changed is the standard the old comment set. A PDF we cannot
- * read is `UNSUPPORTED` **with a named reason** — a missing parser, a
+ * A PDF we cannot read is `UNSUPPORTED` **with a named reason** — a missing parser, a
  * password, a timeout, a scan with no text layer — and is still findable by
  * name and still downloadable. It is never silently indexed as empty, which
  * would look searched and not be.
@@ -444,11 +442,11 @@ export async function extractDocumentAsync(input: {
    * Unpacked fine, and still produced nothing. Say which of those it was.
    *
    * Four parts each over the per-part cap exhaust the whole document
-   * budget, every later part is refused, and the result is empty text —
-   * which used to arrive here as `null` and be reported as "could not be
-   * unpacked. It may be encrypted or damaged." The document is neither. It
-   * is text-dense, and telling somebody their file is damaged when it is
-   * not is worse than telling them nothing.
+   * budget, every later part is refused, and the result is empty text.
+   * Reporting that as "could not be unpacked. It may be encrypted or
+   * damaged." would be wrong: the document is neither. It is text-dense, and
+   * telling somebody their file is damaged when it is not is worse than
+   * telling them nothing.
    */
   if (ooxml.text.trim().length === 0 && ooxml.shortfall !== null) {
     return {
@@ -460,10 +458,10 @@ export async function extractDocumentAsync(input: {
     };
   }
 
-  // The `source` the PDF arm has passed all along. Without it every cap in
-  // `ooxml.ts` was invisible: a 400-slide deck read to slide 200 was
-  // recorded INDEXED at coverage 1.0 with no reason, and search silently
-  // could not find the back half.
+  // The same `source` the PDF arm passes. Without it every cap in `ooxml.ts`
+  // is invisible: a 400-slide deck read to slide 200 is recorded INDEXED at
+  // coverage 1.0 with no reason, and search silently cannot find the back
+  // half.
   return resultFromText(ooxml.text, {
     truncated: ooxml.truncated,
     coverage: ooxml.coverage,

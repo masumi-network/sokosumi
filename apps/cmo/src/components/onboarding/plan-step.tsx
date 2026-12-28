@@ -10,8 +10,12 @@ import { changeIdeas } from "../../lib/change-ideas";
 import { formatMedia } from "../../lib/channels";
 import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import { WriteNewStrategy } from "../app/write-new-strategy";
-import { CusoVideo } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 import { EntrySheet } from "../entry-sheet";
+import {
+  ShareStrategyButton,
+  type ShareStrategyResult,
+} from "../share-strategy-button";
 import { AdsChoice } from "../strategy-core";
 import { outcomeLine } from "../strategy-reveal";
 import { SubmitButton } from "../submit-button";
@@ -20,12 +24,11 @@ import {
   Checklist,
   type ChecklistItem,
   EXAMPLE_PLANNING_PHASES,
-  INITIAL_PLANNING_PHASES,
   PLANNING_PHASES,
   useElapsed,
   workNow,
 } from "./checklist";
-import { CusoScene } from "./cuso-scene";
+import { CusoScene, ONBOARDING_CUSO_SIZE } from "./cuso-scene";
 import {
   MonthPanel,
   PlanPanel,
@@ -41,7 +44,7 @@ import {
   useAnswers,
 } from "./questions";
 import { Refusal } from "./refusal";
-import { type PlanPhase, planUnfitted } from "./step";
+import { onboardingOutOfCredits, type PlanPhase, planUnfitted } from "./step";
 import { StrategyDeck } from "./strategy-deck";
 import { GoalBlock } from "./tiles";
 
@@ -166,9 +169,8 @@ export function planningChecklist(
   strategyShort: CmoOverview["strategyShort"] = null,
   calendarIncomplete?: boolean,
 ): ChecklistItem[] {
-  const phases = !strategy
-    ? INITIAL_PLANNING_PHASES
-    : calendarIsExamples(strategy)
+  const phases =
+    !strategy || calendarIsExamples(strategy)
       ? EXAMPLE_PLANNING_PHASES
       : PLANNING_PHASES;
   const hasCalendarDone = calendarComplete(
@@ -213,7 +215,7 @@ interface PlanStepProps {
   /** Cuso writes or changes the plan; a refusal comes back as text. */
   onRequest: (note?: string) => Promise<string | null>;
   /** The owner's own monthly ad budget; a refusal comes back as text. */
-  onSetAds: (monthly: number, currency: string) => Promise<string | null>;
+  onSetAds: (monthly: number) => Promise<string | null>;
   onAnswer: (
     questionId: string,
     answer: Answer,
@@ -224,6 +226,8 @@ interface PlanStepProps {
   onApprove: () => Promise<void>;
   /** The plan was just requested: wait for Cuso's work to show up. */
   starting?: boolean;
+  /** Refusal or error from an automatic strategy start attempt, shown beside retry. */
+  initialRefusal?: string | null;
   /** Set when the founder opened the plan again: leads on to where they were. */
   ahead?: { label: string; onClick: () => void };
   /** The top-up checkout; left out or null when this Cuso may not top up. */
@@ -232,6 +236,8 @@ interface PlanStepProps {
   subscribe?: StartTopUp | null;
   /** Continues without a subscription, for a tester Core allows it. */
   skip?: SkipSubscription | null;
+  /** Mints a public link so the founder can share this strategy with teammates. */
+  onShare?: () => Promise<ShareStrategyResult>;
 }
 
 /**
@@ -264,6 +270,7 @@ export function PlanStep(props: PlanStepProps) {
     return (
       <WriteNeeded
         overview={overview}
+        initialRefusal={props.initialRefusal ?? null}
         onWrite={() => onRequest()}
         topUp={topUp}
         subscribe={subscribe}
@@ -294,8 +301,10 @@ function Planning({
 }: PlanningProps) {
   const work = overview.work;
   const running =
-    starting || (work?.kind === "strategy" && work.status === "running");
-  const noCredits = !running && overview.billing.availableCredits <= 0;
+    starting ||
+    ((work?.kind === "strategy" || work?.kind === "research") &&
+      work.status === "running");
+  const noCredits = !running && onboardingOutOfCredits(overview);
   const elapsed = useElapsed(work?.startedAt, running);
   const steps = work?.kind === "strategy" ? work.steps : [];
   const checklist = planningChecklist(
@@ -310,15 +319,15 @@ function Planning({
       <div className="ob-lead">
         {running ? (
           <CusoScene
-            scene="planning"
+            scene="writing"
             now={workNow(steps, checklist) ?? "Getting started"}
           />
         ) : (
           <CusoVideo
-            clip="point"
-            fallback="pointing"
-            alt={`${AGENT_NAME} pointing`}
-            size={176}
+            clip="confused"
+            fallback="confused"
+            alt={`${AGENT_NAME} stopped`}
+            size={ONBOARDING_CUSO_SIZE}
           />
         )}
         <h1 className="ob-h1">
@@ -359,6 +368,7 @@ function Planning({
 
 interface WriteNeededProps {
   overview: CmoOverview;
+  initialRefusal?: string | null;
   onWrite: () => Promise<string | null>;
   topUp: StartTopUp | null;
   subscribe: StartTopUp | null;
@@ -368,13 +378,15 @@ interface WriteNeededProps {
 /** Brand is confirmed and nothing writes the plan: one button does. */
 function WriteNeeded({
   overview,
+  initialRefusal = null,
   onWrite,
   topUp,
   subscribe,
   skip,
 }: WriteNeededProps) {
   const [pending, startTransition] = useTransition();
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(initialRefusal);
+  const shownRefusal = refusal ?? initialRefusal;
   return (
     <section className="ob-wait">
       <div className="ob-lead">
@@ -400,9 +412,9 @@ function WriteNeeded({
           {pending ? "Starting…" : "Write my strategy"}
           {pending ? null : <ArrowRight size={16} aria-hidden="true" />}
         </button>
-        {refusal ? (
+        {shownRefusal ? (
           <Refusal
-            text={refusal}
+            text={shownRefusal}
             topUp={topUp}
             subscribe={subscribe}
             skip={skip}
@@ -431,6 +443,7 @@ export function PlanReview({
   topUp = null,
   subscribe = null,
   skip = null,
+  onShare,
 }: PlanReviewProps) {
   const strategy = overview.strategy as Strategy;
   const tabs = planTabs(strategy);
@@ -529,8 +542,33 @@ export function PlanReview({
     send("Fitting your strategy to your answers", onUpdate).catch(() => {});
   };
 
-  // Before approval one line says what approving does; no post count.
-  const line = approved ? null : "Nothing goes out until you approve.";
+  const isChange = Boolean(asked || work?.change);
+  const reviewSteps = work?.kind === "strategy" ? work.steps : [];
+  const reviewWritingNow = writing
+    ? isChange
+      ? "Changing your strategy"
+      : (workNow(
+          reviewSteps,
+          planningChecklist(
+            reviewSteps,
+            strategy,
+            true,
+            overview.strategyShort ?? null,
+            overview.strategyCalendarIncomplete,
+          ),
+        ) ?? "Running final checks")
+    : null;
+
+  // Before approval one line says what approving does; while final checks or a
+  // change run, explain that the owner can already read the slides while
+  // Approve waits for Cuso to finish.
+  const line = approved
+    ? null
+    : writing
+      ? isChange
+        ? `You can read the strategy while ${AGENT_NAME} applies your change. Approve unlocks when he finishes.`
+        : "You can read through your strategy now. Approve unlocks as soon as final checks finish."
+      : "Nothing goes out until you approve.";
   // The short goal is the headline.
   const sentence = strategy.idea?.sentence ?? strategy.summary;
   const goal = outcomeLine(strategy) || firstClause(sentence);
@@ -568,9 +606,7 @@ export function PlanReview({
       ) : writing ? (
         <>
           <Loader2 size={16} className="spin" aria-hidden="true" />
-          {asked || work?.change
-            ? `${AGENT_NAME} is changing it`
-            : `${AGENT_NAME} is finishing`}
+          {isChange ? `${AGENT_NAME} is changing it` : "Final checks running"}
         </>
       ) : (
         <>
@@ -583,16 +619,16 @@ export function PlanReview({
 
   const ads = strategy.ads;
   // A no the plan already follows is only kept; anything else re-plans.
-  async function setAds(monthly: number, currency: string) {
+  async function setAds(monthly: number) {
     if (monthly === 0 && ads?.monthly === 0) {
-      const refused = await onSetAds(0, currency);
+      const refused = await onSetAds(0);
       setRefusal(refused);
       if (refused) throw new Error(refused);
       return;
     }
     await send(
-      monthly > 0 ? `Ad budget: ${currency} ${monthly} a month` : "No ads",
-      () => onSetAds(monthly, currency),
+      monthly > 0 ? `Ad budget: USD ${monthly} a month` : "No ads",
+      () => onSetAds(monthly),
     );
   }
   // An approval covers what the owner said yes or no to, not what stayed open.
@@ -607,16 +643,7 @@ export function PlanReview({
       <div className="ob-lead">
         {/* Cuso leads the hiring step; the app's Strategy page has its own head. */}
         {readOnly ? null : (
-          <CusoScene
-            scene="planning"
-            now={
-              writing
-                ? asked
-                  ? "Changing your strategy"
-                  : "Finishing your strategy"
-                : null
-            }
-          />
+          <CusoScene scene="planning" now={reviewWritingNow} />
         )}
         {readOnly || !line ? null : <p className="muted">{line}</p>}
       </div>
@@ -831,6 +858,7 @@ export function PlanReview({
                   question={currentQuestion}
                   index={questionIndex}
                   answered={answered}
+                  sizeTo={questions.map((item) => item.question)}
                   onAnswer={async (value, text) => {
                     const editing = atIndex !== -1;
                     if (editing) {
@@ -862,7 +890,7 @@ export function PlanReview({
                   </div>
                   {unfitted ? (
                     <div className="ob-unfitted" role="status">
-                      <p>This strategy still shows your old answer.</p>
+                      <p>This strategy does not show your latest answer yet.</p>
                       <button
                         type="button"
                         className="button button-secondary button-small"
@@ -879,7 +907,7 @@ export function PlanReview({
             {askingQuestion && currentQuestion && unfitted ? (
               <div className="card ob-checks">
                 <div className="ob-unfitted" role="status">
-                  <p>This strategy still shows your old answer.</p>
+                  <p>This strategy does not show your latest answer yet.</p>
                   <button
                     type="button"
                     className="button button-secondary button-small"
@@ -984,7 +1012,13 @@ export function PlanReview({
                     pending={!approved}
                   />
                 ) : (
-                  <ResultsPanel strategy={strategy} approved={approved} />
+                  <ResultsPanel
+                    strategy={strategy}
+                    approved={approved}
+                    hasShopify={overview.measurement.some(
+                      (item) => item.provider === "shopify",
+                    )}
+                  />
                 )}
               </div>
               <button
@@ -1013,8 +1047,11 @@ export function PlanReview({
         </div>
       </div>
 
-      {locked && !primary ? null : (
+      {locked && !primary && (!onShare || readOnly) ? null : (
         <div className="ob-bar">
+          {onShare && !readOnly ? (
+            <ShareStrategyButton onShare={onShare} disabled={busy} />
+          ) : null}
           {locked ? null : (
             <button
               type="button"

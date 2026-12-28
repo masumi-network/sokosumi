@@ -1,5 +1,6 @@
 import type { z } from "@hono/zod-openapi";
 import type { AgentStatus } from "@sokosumi/database";
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { netTable, netType } from "@sokosumi/database/sql-tables";
 
 import {
@@ -12,7 +13,10 @@ import {
   buildMetadataOverrideScalarUpdate,
 } from "@/helpers/admin-agent";
 import { conflict, notFound } from "@/helpers/error";
-import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  requireWrittenRow,
+} from "@/helpers/prisma";
 import type { NetworkDb, NetworkScope, SharedDb } from "@/lib/db/network-scope";
 import type { patchAdminAgentMetadataOverrideBodySchema } from "@/schemas/admin-agent.schema";
 import { readRates } from "./availability";
@@ -31,8 +35,7 @@ function escapeIlikeLiteral(value: string): string {
     .replaceAll("_", "\\_");
 }
 
-// On the shared client with the Network's schema-qualified names: the scope's
-// Network side has tagged raw SQL only, which cannot bind one value twice.
+// On the shared client with the Network's schema-qualified names.
 async function findAdminAgentIdsOrderedByDisplayName(
   scope: NetworkScope,
   options: {
@@ -44,17 +47,18 @@ async function findAdminAgentIdsOrderedByDisplayName(
   },
 ): Promise<string[]> {
   const client: SharedDb = scope.sharedDb;
-  const agentTable = netTable(scope.network, "Agent").sql;
-  const overrideTable = netTable(scope.network, "AgentMetadataOverride").sql;
-  const statusType = netType(scope.network, "AgentStatus").sql;
-  const direction = options.sortOrder === "asc" ? "ASC" : "DESC";
+  const agentTable = netTable(scope.network, "Agent");
+  const overrideTable = netTable(scope.network, "AgentMetadataOverride");
+  const statusType = netType(scope.network, "AgentStatus");
+  const direction =
+    options.sortOrder === "asc" ? Prisma.sql`ASC` : Prisma.sql`DESC`;
   const trimmed = options.q?.trim();
   const searchPattern = trimmed ? `%${escapeIlikeLiteral(trimmed)}%` : null;
   const status = options.status ?? null;
 
   if (options.cursor) {
-    const rows = await client.$queryRawUnsafe<Array<{ id: string }>>(
-      `
+    const rows = await client.$queryRaw<Array<{ id: string }>>(
+      Prisma.sql`
       WITH ordered AS (
         SELECT
           a.id,
@@ -64,45 +68,38 @@ async function findAdminAgentIdsOrderedByDisplayName(
         FROM ${agentTable} a
         LEFT JOIN ${overrideTable} o ON o."agentId" = a.id
         WHERE (
-          $1::text IS NULL
-          OR a.name ILIKE $1 ESCAPE '\\'
-          OR a."blockchainIdentifier" ILIKE $1 ESCAPE '\\'
-          OR o.name ILIKE $1 ESCAPE '\\'
+          ${searchPattern}::text IS NULL
+          OR a.name ILIKE ${searchPattern} ESCAPE '\\'
+          OR a."blockchainIdentifier" ILIKE ${searchPattern} ESCAPE '\\'
+          OR o.name ILIKE ${searchPattern} ESCAPE '\\'
         )
-        AND ($2::${statusType} IS NULL OR a.status = $2::${statusType})
+        AND (${status}::${statusType} IS NULL OR a.status = ${status}::${statusType})
       )
       SELECT id
       FROM ordered
-      WHERE rn > (SELECT rn FROM ordered WHERE id = $3)
+      WHERE rn > (SELECT rn FROM ordered WHERE id = ${options.cursor})
       ORDER BY rn
-      LIMIT $4
+      LIMIT ${options.take}
       `,
-      searchPattern,
-      status,
-      options.cursor,
-      options.take,
     );
     return rows.map((row) => row.id);
   }
 
-  const rows = await client.$queryRawUnsafe<Array<{ id: string }>>(
-    `
+  const rows = await client.$queryRaw<Array<{ id: string }>>(
+    Prisma.sql`
     SELECT a.id
     FROM ${agentTable} a
     LEFT JOIN ${overrideTable} o ON o."agentId" = a.id
     WHERE (
-      $1::text IS NULL
-      OR a.name ILIKE $1 ESCAPE '\\'
-      OR a."blockchainIdentifier" ILIKE $1 ESCAPE '\\'
-      OR o.name ILIKE $1 ESCAPE '\\'
+      ${searchPattern}::text IS NULL
+      OR a.name ILIKE ${searchPattern} ESCAPE '\\'
+      OR a."blockchainIdentifier" ILIKE ${searchPattern} ESCAPE '\\'
+      OR o.name ILIKE ${searchPattern} ESCAPE '\\'
     )
-    AND ($2::${statusType} IS NULL OR a.status = $2::${statusType})
+    AND (${status}::${statusType} IS NULL OR a.status = ${status}::${statusType})
     ORDER BY COALESCE(o.name, a.name) ${direction}, a.id ${direction}
-    LIMIT $3
+    LIMIT ${options.take}
     `,
-    searchPattern,
-    status,
-    options.take,
   );
   return rows.map((row) => row.id);
 }
@@ -379,6 +376,32 @@ export async function deleteOverride(scope: NetworkScope, id: string) {
   return requireAgentDetail(scope, id);
 }
 
+/**
+ * Shows or hides an Agent in the catalog. Sync leaves the choice alone until
+ * the Agent's endpoint or discovery identity moves (`evaluateRevisionExposureGuard`).
+ * Returns the Agent as the admin detail reads it.
+ */
+export async function setAgentShown(
+  scope: NetworkScope,
+  id: string,
+  isShown: boolean,
+) {
+  try {
+    return requireWrittenRow(
+      await scope.networkDb.agent.update({
+        where: { id },
+        data: { isShown },
+        include: adminAgentDetailInclude,
+      }),
+    );
+  } catch (error) {
+    if (isPrismaRecordNotFoundError(error)) {
+      throw notFound("Agent not found");
+    }
+    throw error;
+  }
+}
+
 /** Every rate, or none: an empty table is an answer here, not an error. */
 export function listRates(scope: NetworkScope) {
   return readRates(scope.networkDb.creditCost);
@@ -437,9 +460,11 @@ export async function updateRate(
 
 export async function deleteRate(scope: NetworkScope, id: string) {
   try {
-    return await scope.networkDb.creditCost.delete({
-      where: { id },
-    });
+    return requireWrittenRow(
+      await scope.networkDb.creditCost.delete({
+        where: { id },
+      }),
+    );
   } catch (error) {
     if (isPrismaRecordNotFoundError(error)) {
       throw notFound("Credit cost not found");

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 let isMobile = false;
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => isMobile,
 }));
 
@@ -13,7 +13,6 @@ vi.mock("next-intl", () => ({
     ({
       show: "Show sidebar",
       hide: "Hide sidebar",
-      unreadChats: "Unread chats",
     })[key] ?? key,
 }));
 

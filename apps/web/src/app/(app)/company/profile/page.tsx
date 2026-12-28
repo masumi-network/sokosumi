@@ -28,11 +28,11 @@ export default async function CompanyProfilePage() {
       candidate.organizationId === session.session.activeOrganizationId,
   );
   if (!company || !membership)
-    return <PersonalWorkspaceNotice title={t("tabs.profile")} />;
+    return <PersonalWorkspaceNotice title={t("profile.title")} />;
   if (!company.access.manage)
-    return <OwnerOnlyNotice title={t("tabs.profile")} />;
+    return <OwnerOnlyNotice title={t("profile.title")} />;
   return (
-    <CompanyPage title={t("tabs.profile")}>
+    <CompanyPage title={t("profile.title")}>
       <ProfilePanel
         company={company}
         organization={

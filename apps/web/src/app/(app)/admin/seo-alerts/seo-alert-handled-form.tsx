@@ -53,11 +53,20 @@ export function SeoAlertHandledForm({
 }) {
   const [note, setNote] = useState(earlierNote ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    "handle" | "reopen" | "clear" | null
+  >(null);
   const [pending, startTransition] = useTransition();
   const noteId = `seo-alert-note-${id}`;
+  const helpId = `${noteId}-help`;
+  const errorId = `${noteId}-error`;
 
-  function submit(call: () => Promise<ActionResultDto<void, ActionError>>) {
+  function submit(
+    action: "handle" | "reopen" | "clear",
+    call: () => Promise<ActionResultDto<void, ActionError>>,
+  ) {
     setError(null);
+    setPendingAction(action);
     startTransition(async () => {
       try {
         const result = await call();
@@ -65,6 +74,8 @@ export function SeoAlertHandledForm({
         else setError(result.error.message || labels.failed);
       } catch {
         setError(labels.failed);
+      } finally {
+        setPendingAction(null);
       }
     });
   }
@@ -85,10 +96,13 @@ export function SeoAlertHandledForm({
             size="sm"
             disabled={pending}
             onClick={() =>
-              seenAt && submit(() => reopenSeoAlertAction({ id, seenAt }))
+              seenAt &&
+              submit("reopen", () => reopenSeoAlertAction({ id, seenAt }))
             }
           >
-            {pending ? labels.saving : labels.reopen}
+            {pending && pendingAction === "reopen"
+              ? labels.saving
+              : labels.reopen}
           </Button>
         </>
       ) : (
@@ -96,7 +110,7 @@ export function SeoAlertHandledForm({
           className="space-y-2"
           onSubmit={(event) => {
             event.preventDefault();
-            submit(() =>
+            submit("handle", () =>
               markSeoAlertHandledAction({ id, runId, reasons, note, seenAt }),
             );
           }}
@@ -106,13 +120,19 @@ export function SeoAlertHandledForm({
             id={noteId}
             value={note}
             maxLength={NOTE_MAX_LENGTH}
+            aria-describedby={error ? `${helpId} ${errorId}` : helpId}
+            aria-invalid={Boolean(error)}
             onChange={(event) => setNote(event.target.value)}
             className="bg-background max-w-xl"
           />
-          <p className="text-muted-foreground text-xs">{labels.help}</p>
+          <p id={helpId} className="text-muted-foreground text-xs">
+            {labels.help}
+          </p>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" disabled={pending}>
-              {pending ? labels.saving : labels.markHandled}
+              {pending && pendingAction === "handle"
+                ? labels.saving
+                : labels.markHandled}
             </Button>
             {seenAt && (
               <Button
@@ -121,16 +141,22 @@ export function SeoAlertHandledForm({
                 size="sm"
                 disabled={pending}
                 onClick={() =>
-                  submit(() => reopenSeoAlertAction({ id, seenAt }))
+                  submit("clear", () => reopenSeoAlertAction({ id, seenAt }))
                 }
               >
-                {labels.clearHandling}
+                {pending && pendingAction === "clear"
+                  ? labels.saving
+                  : labels.clearHandling}
               </Button>
             )}
           </div>
         </form>
       )}
-      <p role="alert" className="text-destructive text-sm">
+      <p
+        id={errorId}
+        role="alert"
+        className="text-destructive text-sm empty:hidden"
+      >
         {error}
       </p>
     </div>

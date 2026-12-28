@@ -262,6 +262,8 @@ export function useOrgPresencePublisher(organizationId: string | null): void {
     };
   }, [ably]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(ably): A new Ably client re-enters presence once the setup effect above has installed its sync.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(organizationId): A workspace switch leaves the old org presence channel and enters the new one; the sync reads organizationIdRef.
   useEffect(() => {
     syncRef.current();
   }, [ably, organizationId]);

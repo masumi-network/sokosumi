@@ -10,6 +10,10 @@ import { dateTimeSchema } from "@/helpers/datetime.js";
 import { taskTagIdSchema, taskTagsSchema } from "@/helpers/task-tags";
 import { coworkerSummarySchema } from "@/schemas/coworker.schema";
 import {
+  taskPaymentClaimSummarySchema,
+  taskSpendApprovalSummarySchema,
+} from "@/schemas/coworker-grant.schema";
+import {
   channelSchema,
   taskEventStatusSchema,
   taskPrioritySchema,
@@ -22,6 +26,7 @@ import {
 } from "@/schemas/job.schema";
 import { organizationSummarySchema } from "@/schemas/organization.schema";
 import { projectSummarySchema } from "@/schemas/project.schema";
+import { seoAnalysisOutputKindSchema } from "@/schemas/seo-analysis-enums.schema";
 import { taskShareSchema } from "@/schemas/share.schema";
 import { sokoBotSummarySchema } from "@/schemas/soko-bot.schema";
 import { workspaceTagColorFields } from "@/schemas/tag-color.schema";
@@ -134,6 +139,10 @@ export const taskEventSchema = z
     taskId: z.string().openapi({ example: "tsk_123" }),
     createdAt: dateTimeSchema,
     updatedAt: dateTimeSchema,
+    agentName: z.string().nullish().openapi({
+      description: "Self-reported display name of the agent used by the actor.",
+      example: "Claude Code",
+    }),
     actor: taskEventActorSchema.nullable().openapi({
       description:
         "Actor that produced the event. Null when no actor FK is set.",
@@ -507,6 +516,7 @@ export const taskSchema = taskBaseSchema
             auditId: z.string().uuid().nullable(),
             projectId: z.string().uuid().nullable(),
             resultAvailable: z.boolean().optional(),
+            kind: seoAnalysisOutputKindSchema.optional(),
           })
           .openapi("TaskSeoAudit"),
         z.null(),
@@ -522,6 +532,18 @@ export const taskSchema = taskBaseSchema
       description:
         "Statuses the requesting actor may move this task to right now, in display order and excluding the current one. Computed per actor: a user never sees coworker-set statuses such as INPUT_REQUIRED or APPROVAL_REQUIRED. POST /tasks/{id}/events rejects a user status outside this list.",
     }),
+    maxCredits: z.number().nullable().optional().openapi({
+      example: 10,
+      description: "Optional per-Task credit budget cap.",
+    }),
+    autoApproveSpendWithinCap: z.boolean().optional().openapi({
+      example: false,
+      description:
+        "Whether third-party coworker charges within active caps are auto-approved on this Task.",
+    }),
+    ownerLastViewedAt: dateTimeSchema.nullable().optional(),
+    pendingSpendApproval: taskSpendApprovalSummarySchema.nullable().optional(),
+    paymentClaims: z.array(taskPaymentClaimSummarySchema).optional(),
   })
   .openapi("Task");
 
@@ -529,6 +551,11 @@ export const taskListSchema = z.array(taskListItemSchema);
 
 export const createTaskJobRequestSchema = createJobRequestSchema.extend({
   agentId: z.string().openapi({ example: "agent_123" }),
+  approvalId: z.string().uuid().optional().openapi({
+    example: "0198b2f4-1111-7000-8000-000000000001",
+    description:
+      "Optional single-use TaskSpendApproval voucher id issued after human approval.",
+  }),
 });
 
 export const taskWorkspaceSchema = z

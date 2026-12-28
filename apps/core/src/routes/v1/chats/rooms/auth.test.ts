@@ -31,7 +31,7 @@ const {
   memberFindUniqueMock,
   messageFindManyMock,
   messageCountMock,
-  queryRawUnsafeMock,
+  queryRawMock,
 } = vi.hoisted(() => {
   const prismaTransactionMock = vi.fn();
   const roomFindFirstMock = vi.fn();
@@ -39,7 +39,7 @@ const {
   const memberFindUniqueMock = vi.fn();
   const messageFindManyMock = vi.fn();
   const messageCountMock = vi.fn();
-  const queryRawUnsafeMock = vi.fn();
+  const queryRawMock = vi.fn();
   return {
     prismaTransactionMock,
     roomFindFirstMock,
@@ -47,10 +47,10 @@ const {
     memberFindUniqueMock,
     messageFindManyMock,
     messageCountMock,
-    queryRawUnsafeMock,
+    queryRawMock,
     prismaDefaultMock: {
       $transaction: prismaTransactionMock,
-      $queryRawUnsafe: queryRawUnsafeMock,
+      $queryRaw: queryRawMock,
       chatRoom: {
         findFirst: roomFindFirstMock,
       },
@@ -79,6 +79,12 @@ const {
       },
       chatRoomPinnedMessage: {
         groupBy: vi.fn(),
+      },
+      workspace: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+      coworkerGrant: {
+        findUnique: vi.fn().mockResolvedValue(null),
       },
     },
   };
@@ -117,10 +123,6 @@ vi.mock("ai", () => ({
     async ({ messages }: { messages: unknown[] }) => messages,
   ),
   UI_MESSAGE_STREAM_HEADERS: {},
-}));
-
-vi.mock("@/lib/sokosumi-ai-provider", () => ({
-  getSokosumiProvider: vi.fn(),
 }));
 
 vi.mock("@/helpers/access-control", () => ({
@@ -247,7 +249,7 @@ beforeEach(() => {
   memberFindUniqueMock.mockReset();
   messageFindManyMock.mockReset();
   messageCountMock.mockReset();
-  queryRawUnsafeMock.mockReset();
+  queryRawMock.mockReset();
 });
 
 const forbiddenActors = [["coworker", coworkerAuthContext]] as const;
@@ -420,6 +422,8 @@ describe("chat room user auth guards", () => {
           },
           // The human mention rows are written in the same transaction.
           chatRoomUserMember: { findMany: vi.fn().mockResolvedValue([]) },
+          workspace: { findFirst: vi.fn().mockResolvedValue(null) },
+          coworkerGrant: { findUnique: vi.fn().mockResolvedValue(null) },
         }),
     );
 
@@ -467,7 +471,7 @@ describe("chat room user auth guards", () => {
     });
     organizationFindUniqueMock.mockResolvedValue({ id: ORG_ID });
     memberFindUniqueMock.mockResolvedValue({ role: "member" });
-    queryRawUnsafeMock.mockResolvedValue([]);
+    queryRawMock.mockResolvedValue([]);
 
     const response = await createApp(userAuthContext).request(`/${ROOM_ID}`);
 
@@ -576,6 +580,7 @@ const membershipCasesWithoutInteractiveTx = new Set([
   "GET /{id}/messages/{messageId}",
   "GET /{id}/stream/messages",
   "GET /{id}/stream/active",
+  "POST /{id}/read",
   "POST /{id}/stream",
 ]);
 

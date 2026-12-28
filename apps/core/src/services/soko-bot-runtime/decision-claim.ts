@@ -12,6 +12,7 @@ import {
   networkStamp,
   requirePreprodTurnMayProceed,
 } from "@/helpers/preprod-control";
+import { requireWrittenRow } from "@/helpers/prisma";
 import {
   authorizedPreprodWorkspaces,
   delegationJobLink,
@@ -473,15 +474,17 @@ export async function prepareDecision(
               );
             }
             await acknowledgeExternalReceipt(snap.linkedJobId, tx);
-            const acceptedDecision = await tx.sokoBotPendingDecision.update({
-              where: { id: decision.id, status: "PROCESSING" },
-              data: {
-                status: "ACCEPTED",
-                resolvedAt: new Date(),
-                resolvedByUserId: decision.firstResolverUserId,
-                resultingEntityId: snap.linkedJobId,
-              },
-            });
+            const acceptedDecision = requireWrittenRow(
+              await tx.sokoBotPendingDecision.update({
+                where: { id: decision.id, status: "PROCESSING" },
+                data: {
+                  status: "ACCEPTED",
+                  resolvedAt: new Date(),
+                  resolvedByUserId: decision.firstResolverUserId,
+                  resultingEntityId: snap.linkedJobId,
+                },
+              }),
+            );
             return { kind: "accepted" as const, result: acceptedDecision };
           }
 
@@ -587,15 +590,17 @@ export async function prepareDecision(
             }
           }
           if (externalDecision) await acknowledgeExternalReceipt(targetId, tx);
-          return tx.sokoBotPendingDecision.update({
-            where: { id: decision.id, status: "PROCESSING" },
-            data: {
-              status: "ACCEPTED",
-              resolvedAt: new Date(),
-              resolvedByUserId: decision.firstResolverUserId,
-              resultingEntityId: targetId,
-            },
-          });
+          return tx.sokoBotPendingDecision
+            .update({
+              where: { id: decision.id, status: "PROCESSING" },
+              data: {
+                status: "ACCEPTED",
+                resolvedAt: new Date(),
+                resolvedByUserId: decision.firstResolverUserId,
+                resultingEntityId: targetId,
+              },
+            })
+            .then(requireWrittenRow);
         }, "Soko Bot approval recovery changed concurrently").catch(
           handleRefusal,
         );

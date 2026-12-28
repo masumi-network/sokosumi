@@ -29,10 +29,17 @@ import {
 import { printCommandHelp } from "./commands/command-help.js";
 import type { CommandOutput } from "./commands/command-helpers.js";
 import { runCoworkersCommand } from "./commands/coworkers.js";
+import {
+  type CoworkerSetupContext,
+  defaultCoworkerSetupContext,
+  parseSetupAgent,
+  runCoworkersSetup,
+} from "./commands/coworkers-setup.js";
 import { runDiscoverCommand } from "./commands/discover.js";
 import { runEvalsCommand } from "./commands/evals.js";
 import { runGenericCommand } from "./commands/generic.js";
 import { runJobsCommand } from "./commands/jobs.js";
+import { runPostAsBot } from "./commands/post-as-bot.js";
 import {
   type RuntimeDependencies,
   runRuntimeCommand,
@@ -56,19 +63,21 @@ import { runVendorsCommand } from "./commands/vendors.js";
 import { runWorkspacesCommand } from "./commands/workspaces.js";
 import { buildJsonError, CliError } from "./errors.js";
 import {
-  type CliOptions,
   formatAllHelp,
   formatGroupHelp,
   formatHelpText,
   formatUnknownCommand,
-  GLOBAL_BOOLEAN_FLAG_BY_TOKEN,
-  GLOBAL_VALUE_OPTIONS,
   helpJson,
   isHelpGroup,
-  type ValueOptionName,
 } from "./help.js";
 import { CLI_VERSION } from "./metadata.js";
-import { requirePreprodCoworkerRegistration } from "./registration-authority.js";
+import {
+  BOOLEAN_OPTIONS,
+  type CliOptions,
+  GLOBAL_BOOLEAN_FLAG_BY_TOKEN,
+  REPEATED_VALUE_OPTIONS,
+  VALUE_OPTIONS,
+} from "./option-names.js";
 
 type CliOptionValue = string | string[];
 
@@ -87,6 +96,8 @@ export interface CliDependencies {
   update?: UpdateContext;
   /** Skill folders and prompts for `skills install`; tests pass a stub. */
   skills?: SkillsContext;
+  /** Prompts, vault and programs for `coworkers setup`; tests pass a stub. */
+  coworkerSetup?: CoworkerSetupContext;
   /**
    * A person at a terminal: bare `sokosumi` opens the TUI. Otherwise it prints
    * the help overview. Defaults to stdin and stdout being TTYs.
@@ -107,99 +118,6 @@ export interface CliResult {
   tui?: boolean;
 }
 
-const BOOLEAN_OPTION_NAMES = [
-  "create-api-key",
-  "details",
-  "personal",
-  "unassign",
-  "clear-project",
-  "include-subtasks",
-  "first",
-  "detach",
-  "wait",
-  "tick",
-  "markdown",
-  "summary-md",
-  "check",
-  "all",
-  "global",
-  "project",
-  "yes",
-] as const;
-
-const VALUE_OPTIONS = new Set<ValueOptionName>([
-  ...GLOBAL_VALUE_OPTIONS,
-  "search",
-  "limit",
-  "scope",
-  "capability",
-  "channel",
-  "id",
-  "metadata-json",
-  "metadata-file",
-  "name",
-  "caption",
-  "company",
-  "company-logo",
-  "url",
-  "base-url",
-  "description",
-  "image",
-  "priority",
-  "api-key-name",
-  "api-key-expires-at",
-  "coworker-id",
-  "event-id",
-  "status",
-  "comment",
-  "agent",
-  "skill",
-  "input-json",
-  "input-file",
-  "max-credits",
-  "vendor-id",
-  "workspace-id",
-  "organization-id",
-  "organization-slug",
-  "provider",
-  "model",
-  "hermes-path",
-  "hermes-home",
-  "runtime-directory",
-  "timeout-ms",
-  "result-file",
-  "email",
-  "slug",
-  "description-file",
-  "project-id",
-  "assignee-user-id",
-  "to",
-  "relation",
-  "note",
-  "parent",
-  "after",
-  "due",
-  "sort",
-  "suite",
-  "cases",
-  "repeats",
-  "soko-bot-version",
-  "cuso-version",
-  "out",
-  "query",
-  "file",
-  "cursor",
-]);
-
-const REPEATED_VALUE_OPTIONS = new Set<ValueOptionName>([
-  "agent",
-  "skill",
-  "capability",
-  "channel",
-  "query",
-]);
-
-const BOOLEAN_OPTIONS = new Set<string>(BOOLEAN_OPTION_NAMES);
 const CORE_COMMAND_SECTIONS = new Set(
   CLI_COMMAND_CATALOG.map((entry) => entry.command.split(" ")[0]).filter(
     (section) =>
@@ -267,28 +185,27 @@ export function parseArgv(argv: string[]): ParsedArgv {
       options[name] = true;
       continue;
     }
-    if (!VALUE_OPTIONS.has(name as ValueOptionName)) {
+    if (!VALUE_OPTIONS.has(name)) {
       throw new CliError("VALIDATION", `Unknown option: --${name}`);
     }
     const value = inlineValue === undefined ? argv[index + 1] : inlineValue;
     if (value === undefined || value === "" || value.startsWith("--")) {
       throw new CliError("VALIDATION", `Option --${name} requires a value`);
     }
-    const optionName = name as ValueOptionName;
     const optionMap = options as Record<
       string,
       CliOptionValue | boolean | undefined
     >;
-    const previous = optionMap[optionName];
-    if (REPEATED_VALUE_OPTIONS.has(optionName) && previous !== undefined) {
+    const previous = optionMap[name];
+    if (REPEATED_VALUE_OPTIONS.has(name) && previous !== undefined) {
       const values = Array.isArray(previous)
         ? previous
         : typeof previous === "string"
           ? [previous]
           : [];
-      optionMap[optionName] = [...values, value];
+      optionMap[name] = [...values, value];
     } else {
-      optionMap[optionName] = value;
+      optionMap[name] = value;
     }
     if (inlineValue === undefined) index += 1;
   }
@@ -298,6 +215,7 @@ export function parseArgv(argv: string[]): ParsedArgv {
 function getCoreClient(
   session: CliSession,
   dependencies: CliDependencies,
+  agentName: string | undefined,
   organizationSlug?: string,
 ): CoreHttpClient {
   return (
@@ -309,6 +227,7 @@ function getCoreClient(
       clientId: session.config.clientId,
       clientSecret: session.config.clientSecret,
       environment: session.env,
+      agentName,
       organizationSlug,
       network: session.network,
     })
@@ -336,13 +255,6 @@ function writeJsonError(
   const message = redactErrorMessage(error, knownSecrets);
   stdout.write(`${JSON.stringify(buildJsonError(message, error))}\n`);
 }
-function isCoworkerRegistration(words: string[]): boolean {
-  return (
-    words[0] === "coworkers" &&
-    ["register", "provision", "connect"].includes(words[1] ?? "")
-  );
-}
-
 /** Help for no words (the overview), a group, or one command. */
 async function printHelp(
   words: string[],
@@ -357,7 +269,7 @@ async function printHelp(
           environment: dependencies.env || process.env,
           loadFiles: dependencies.env === undefined,
           preprod: options.preprod,
-          preprodDefault: isCoworkerRegistration(words) || words[0] === "admin",
+          preprodDefault: words[0] === "admin",
           apiUrl: options["api-url"],
           authManager: dependencies.authManager,
           // Help prints what main prints, whatever SOKOSUMI_NETWORK holds.
@@ -416,14 +328,20 @@ export async function runCli(
     await printHelp(helpWords, options, dependencies, stdout);
     return { help: true };
   }
+  const setup = positionals[0] === "coworkers" && positionals[1] === "setup";
+  // coworkers setup takes --agent and --yes; every other install flag stays misplaced there.
   const installFlag = (
     ["agent", "skill", "global", "project", "yes"] as const
-  ).find((name) => options[name] !== undefined);
+  ).find(
+    (name) =>
+      options[name] !== undefined &&
+      !(setup && (name === "agent" || name === "yes")),
+  );
   const misplaced = options.all
     ? "--all only works with sokosumi help."
     : installFlag &&
         !(positionals[0] === "skills" && positionals[1] === "install")
-      ? `--${installFlag} only works with sokosumi skills install.`
+      ? `--${installFlag} only works with sokosumi skills install${installFlag === "yes" || installFlag === "agent" ? " and coworkers setup" : ""}.`
       : undefined;
   if (misplaced) {
     const error = new Error(misplaced);
@@ -442,7 +360,6 @@ export async function runCli(
   const genericRow = GENERIC_ROWS.find(
     (entry) => entry.command === positionals.slice(0, 2).join(" "),
   );
-  const coworkerRegistration = isCoworkerRegistration(positionals);
   const adminOnboarding = positionals[0] === "admin";
 
   const commandRow = COMMAND_ROWS.get(positionals.slice(0, 2).join(" "));
@@ -554,7 +471,11 @@ export async function runCli(
         options,
         stdout,
         readStdin: dependencies.readStdin,
-        dependencies: dependencies.runtime,
+        // Only chat runtimes read the environment (SOKOSUMI_NETWORK); Task runtimes never do.
+        dependencies:
+          positionals[1] === "serve" || options.chat
+            ? { env: dependencies.env, ...dependencies.runtime }
+            : dependencies.runtime,
       });
       return {};
     } catch (error) {
@@ -603,11 +524,12 @@ export async function runCli(
 
   let session: CliSession;
   try {
+    if (setup) parseSetupAgent(options);
     session = bootstrapCliSession({
       environment: dependencies.env || process.env,
       loadFiles: dependencies.env === undefined,
       preprod: options.preprod,
-      preprodDefault: coworkerRegistration || adminOnboarding,
+      preprodDefault: adminOnboarding,
       apiUrl: options["api-url"],
       authUrl: options["auth-url"],
       clientId: options["client-id"],
@@ -621,6 +543,13 @@ export async function runCli(
     throw error;
   }
   const { env, config, targetExplicit, authManager } = session;
+  const clientFor = (slug?: string) =>
+    getCoreClient(
+      session,
+      dependencies,
+      options["agent-name"] ?? env.SOKOSUMI_AGENT_NAME,
+      slug,
+    );
   const networkSelectionLocked = isNetworkSelectionLocked(config, {
     preprod: options.preprod,
     apiUrl: options["api-url"],
@@ -672,9 +601,19 @@ export async function runCli(
     if (genericRow?.command === "users file-upload") {
       await requireAuthenticatedSession(session);
       await runUserFileUpload({
-        client: getCoreClient(session, dependencies, organizationSlug),
+        client: clientFor(organizationSlug),
         stdout,
         json: options.json,
+        args: positionals.slice(2),
+        options,
+      });
+      return {};
+    }
+    if (genericRow?.command === "cmo-review post-as-bot") {
+      await requireAuthenticatedSession(session);
+      await runPostAsBot({
+        client: clientFor(organizationSlug),
+        stdout,
         args: positionals.slice(2),
         options,
       });
@@ -683,7 +622,7 @@ export async function runCli(
     if (genericRow) {
       await requireAuthenticatedSession(session);
       await runGenericCommand({
-        client: getCoreClient(session, dependencies, organizationSlug),
+        client: clientFor(organizationSlug),
         stdout,
         row: genericRow,
         args: positionals.slice(2),
@@ -693,9 +632,6 @@ export async function runCli(
     }
     if (rest.length > 0) {
       throw new Error(`Unexpected argument: ${rest[0]}`);
-    }
-    if (coworkerRegistration) {
-      requirePreprodCoworkerRegistration(config.target);
     }
     if (adminOnboarding) {
       validateAdminCommand({
@@ -713,7 +649,7 @@ export async function runCli(
     }
     if (section === "discover" && command === undefined) {
       await runDiscoverCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         config,
         stdout,
         json: options.json,
@@ -722,7 +658,7 @@ export async function runCli(
     }
     if (section === "admin") {
       await runAdminCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         target: config.target,
@@ -734,7 +670,7 @@ export async function runCli(
     }
     if (section === "evals") {
       await runEvalsCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         subcommand: command,
@@ -746,7 +682,7 @@ export async function runCli(
     }
     if (section === "agents") {
       await runAgentsCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         subcommand: command,
@@ -755,12 +691,29 @@ export async function runCli(
       });
       return {};
     }
+    if (setup) {
+      if (positionalId !== undefined)
+        throw new Error(`Unexpected argument: ${positionalId}`);
+      await runCoworkersSetup({
+        client: clientFor(),
+        clientFor,
+        stdout,
+        json: options.json === true,
+        target: config.target,
+        apiUrl: config.apiUrl,
+        network: session.network,
+        options,
+        context: dependencies.coworkerSetup ?? defaultCoworkerSetupContext(),
+      });
+      return {};
+    }
     if (section === "coworkers") {
       await runCoworkersCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         target: config.target,
+        apiUrl: config.apiUrl,
         subcommand: command,
         positionalId,
         options,
@@ -769,7 +722,7 @@ export async function runCli(
     }
     if (section === "vendors") {
       await runVendorsCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         subcommand: command,
@@ -780,7 +733,7 @@ export async function runCli(
     }
     if (section === "workspaces") {
       await runWorkspacesCommand({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         stdout,
         json: options.json,
         subcommand: command,
@@ -791,7 +744,7 @@ export async function runCli(
     }
     if (section === "tasks") {
       await runTasksCommand({
-        client: getCoreClient(session, dependencies, organizationSlug),
+        client: clientFor(organizationSlug),
         stdout,
         json: options.json,
         subcommand: command,
@@ -802,7 +755,7 @@ export async function runCli(
     }
     if (section === "jobs") {
       await runJobsCommand({
-        client: getCoreClient(session, dependencies, organizationSlug),
+        client: clientFor(organizationSlug),
         stdout,
         json: options.json,
         subcommand: command,
@@ -817,7 +770,7 @@ export async function runCli(
       positionalId === undefined
     ) {
       return await runAuthWhoami({
-        client: getCoreClient(session, dependencies),
+        client: clientFor(),
         config,
         stdout,
         json: options.json,

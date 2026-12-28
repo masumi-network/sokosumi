@@ -3,7 +3,7 @@ import CoreAPI
 import Foundation
 import SokosumiChat
 
-/// ably-cocoa-backed `RealtimeConnection` (SOK-976).
+/// ably-cocoa-backed `RealtimeConnection`.
 ///
 /// One socket: the user chat-control channel, the user notifications channel
 /// (when the token grants it), membership room channels, the watched room's
@@ -109,7 +109,7 @@ public final class AblyRealtimeConnection: RealtimeConnection, @unchecked Sendab
     lock.withLock { presence }?.publish(data)
   }
 
-  /// Presence on the notifications channel is the app in front (SOK-1090).
+  /// Presence on the notifications channel is the app in front.
   /// The answer is sent when it changes and again whenever Ably restores
   /// the members it holds.
   public func setInFront(_ inFront: Bool) {

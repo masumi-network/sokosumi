@@ -17,5 +17,5 @@ export function useDesignMdGenerationLifecycle(
       mountedRef.current = false;
       clearPollTimeout();
     };
-  }, [clearPollTimeout]);
+  }, [clearPollTimeout, mountedRef]);
 }

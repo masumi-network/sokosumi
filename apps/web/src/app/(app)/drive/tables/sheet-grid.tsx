@@ -456,6 +456,12 @@ export function SheetGrid({
                       onRename(column.id, event.currentTarget.value)
                     }
                     onKeyDown={(event) => {
+                      if (
+                        event.nativeEvent.isComposing ||
+                        event.keyCode === 229
+                      ) {
+                        return;
+                      }
                       if (event.key === "Enter") event.currentTarget.blur();
                       if (event.key === "Escape") onRename(column.id, null);
                     }}
@@ -490,7 +496,7 @@ export function SheetGrid({
                       type="button"
                       aria-label={t("columnMenu", { column: column.name })}
                       className={cn(
-                        "text-tertiary hover:bg-accent hover:text-foreground grid size-5 shrink-0 place-items-center rounded-sm opacity-0 transition-opacity duration-100 motion-reduce:transition-none group-hover/head:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100",
+                        "text-tertiary hover:bg-accent hover:text-foreground hit-area focus-visible:ring-ring grid size-5 shrink-0 place-items-center rounded-sm opacity-0 transition-opacity duration-100 outline-hidden motion-reduce:transition-none group-hover/head:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 data-[state=open]:opacity-100 pointer-coarse:opacity-100",
                         selected && "opacity-100",
                       )}
                     >
@@ -675,6 +681,9 @@ export function SheetGrid({
             value={sheet.edit?.text ?? ""}
             onChange={(event) => sheet.setEdit({ text: event.target.value })}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                return;
+              }
               if (event.key === "Enter") {
                 sheet.commitEdit();
                 setMobileEdit(false);

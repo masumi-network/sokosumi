@@ -189,6 +189,36 @@ describe("useOtherWorkspaceRoomsLiveSync", () => {
     queryClient.clear();
   });
 
+  it("keeps one subscription and its pending throttle timer across an unrelated rerender", () => {
+    const queryClient = new QueryClient();
+    const requestRead = vi.fn();
+    const { rerender, unmount } = render(
+      <LiveSyncProbe queryClient={queryClient} requestRead={requestRead} />,
+    );
+
+    act(() => {
+      notifyOrganizationChatRoomsChanged({ collections: ["active"] });
+      notifyOrganizationChatRoomsChanged({ collections: ["active"] });
+    });
+    expect(requestRead).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <LiveSyncProbe queryClient={queryClient} requestRead={requestRead} />,
+    );
+    act(() => {
+      notifyOrganizationChatRoomsChanged({ collections: ["active"] });
+    });
+    expect(requestRead).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(requestRead).toHaveBeenCalledTimes(2);
+
+    unmount();
+    queryClient.clear();
+  });
+
   it("unsubscribes and clears pending throttle timer on StrictMode replay, Activity hide, and unmount", () => {
     const queryClient = new QueryClient({
       defaultOptions: {

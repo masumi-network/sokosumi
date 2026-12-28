@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isProjectIdentifierUniqueConstraintError } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
@@ -7,14 +6,6 @@ import prisma from "@/lib/db/prisma";
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
-
-const migrationSql = readFileSync(
-  new URL(
-    "../../../../packages/database/prisma/migrations/20261002085134_project_identifier/migration.sql",
-    import.meta.url,
-  ),
-  "utf8",
-);
 
 const workspaceA = randomUUID();
 const workspaceB = randomUUID();
@@ -57,52 +48,6 @@ describe.skipIf(!enabled)("project identifier against PostgreSQL", () => {
   afterAll(async () => {
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.$disconnect();
-  });
-
-  it("backfills existing projects uniquely per workspace, oldest first", async () => {
-    const wsOne = randomUUID();
-    const wsTwo = randomUUID();
-    const wsThree = randomUUID();
-    await prisma.$transaction(
-      async (tx) => {
-        const schema = `identifier_test_${randomUUID().replaceAll("-", "")}`;
-        await tx.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
-        await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
-        await tx.$executeRawUnsafe(
-          'CREATE TABLE project (id text PRIMARY KEY, "workspaceId" uuid NOT NULL, name text NOT NULL, "createdAt" timestamp NOT NULL)',
-        );
-        await tx.$executeRaw`INSERT INTO project VALUES
-          ('c', ${wsOne}::uuid, 'sok', '2026-01-03'),
-          ('a', ${wsOne}::uuid, 'Sokosumi', '2026-01-01'),
-          ('b', ${wsOne}::uuid, 'Sokosumi Web', '2026-01-02'),
-          ('d', ${wsTwo}::uuid, 'Sokosumi', '2026-01-01'),
-          ('e', ${wsOne}::uuid, '42 Labs', '2026-01-04'),
-          ('f', ${wsOne}::uuid, '🚀', '2026-01-05'),
-          ('g', ${wsOne}::uuid, 'A', '2026-01-06'),
-          ('h', ${wsThree}::uuid, 'Sōkosumi', '2026-01-02'),
-          ('i', ${wsTwo}::uuid, 'Café', '2026-01-03')`;
-
-        await tx.$executeRawUnsafe(migrationSql);
-
-        const rows = await tx.$queryRaw<{ id: string; identifier: string }[]>`
-          SELECT id, identifier FROM project ORDER BY id`;
-        expect(
-          Object.fromEntries(rows.map((r) => [r.id, r.identifier])),
-        ).toEqual({
-          a: "SOK",
-          b: "SOK2",
-          c: "SOK3",
-          d: "SOK",
-          e: "P42",
-          f: "PRJ",
-          g: "AX",
-          h: "SOK",
-          i: "CAF",
-        });
-        await tx.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
-      },
-      { timeout: 20000 },
-    );
   });
 
   it("derives the identifier from the name on insert and suffixes collisions", async () => {

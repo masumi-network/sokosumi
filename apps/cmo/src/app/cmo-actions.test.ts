@@ -1,13 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cmoChatMessage, cmoOverview } from "../test-fixtures/cmo";
+import { cmoChatMessage, cmoOverview, cmoStrategy } from "../test-fixtures/cmo";
 
 const startCmoOnboarding = vi.fn();
 const listCmoCusos = vi.fn();
 const listCmoPlans = vi.fn();
-const getContactLists = vi.fn();
-const postContactLists = vi.fn();
-const postContactListsByIdImport = vi.fn();
 const getCmoOverviewForProject = vi.fn();
 const startCmoOverForProject = vi.fn();
 const revalidatePath = vi.fn();
@@ -17,6 +14,9 @@ const redirect = vi.fn((to: string) => {
 const cookieJar = new Map<string, string>();
 const setCookie = vi.fn((name: string, value: string) => {
   cookieJar.set(name, value);
+});
+const deleteCookie = vi.fn((name: string) => {
+  cookieJar.delete(name);
 });
 
 /** The …ForProject operations a Cuso action calls, by name. */
@@ -30,14 +30,24 @@ const forProject = Object.fromEntries(
     "chooseCmoAdAccountForProject",
     "confirmCmoBrandBrainForProject",
     "connectCmoAdsForProject",
+    "manageCmoGoogleAds",
     "connectCmoMeasurementForProject",
     "disconnectCmoSocialConnectionForProject",
     "finalizeCmoAdsForProject",
     "finalizeCmoMeasurementForProject",
     "finalizeCmoSocialConnectionForProject",
     "fixCmoBrandSectionForProject",
+    "generateCmoCalendarEntryForProject",
+    "getCmoBrandMediaForProject",
     "getCmoCalendarEntryTextForProject",
+    "getCmoCalendarForProject",
+    "getCmoChatWorkForProject",
+    "getCmoOverviewShellForProject",
+    "getCmoSeoForProject",
     "getCmoTrendPostForProject",
+    "getCmoUpdatesForProject",
+    "createCmoStrategyShareForProject",
+    "discoverCmoTrendWatchlistForProject",
     "getCmoTrendWatchlistForProject",
     "initiateCmoSocialConnectionForProject",
     "launchCmoSearchAdForProject",
@@ -48,13 +58,16 @@ const forProject = Object.fromEntries(
     "refreshCmoTrendsForProject",
     "removeCmoTrendSourceForProject",
     "requestCmoStrategyForProject",
+    "restartCmoForProject",
     "retryCmoOnboardingForProject",
     "revertCmoUpdateForProject",
     "setCmoAdBudgetForProject",
     "setCmoAdCampaignStatusForProject",
+    "setCmoGoogleAuditAccessForProject",
     "startCmoPlanCheckoutForProject",
     "startCmoTopUpForProject",
     "updateCmoBrandBrainForProject",
+    "uploadCmoChatPictureForProject",
   ].map((name) => [name, vi.fn()]),
 );
 
@@ -63,6 +76,7 @@ const standardRoutes = Object.fromEntries(
   [
     "completeSokoBotIntegrationAuth",
     "getChatsRoomsByIdMessages",
+    "postChatsRoomsByIdMembersMe",
     "postChatsRoomsByIdMessages",
     "postComposioCallbackComplete",
   ].map((name) => [name, vi.fn()]),
@@ -78,6 +92,13 @@ vi.mock("next/headers", () => ({
     get: (name: string) =>
       cookieJar.has(name) ? { name, value: cookieJar.get(name) } : undefined,
     set: setCookie,
+    delete: deleteCookie,
+  }),
+}));
+
+vi.mock("../lib/auth", () => ({
+  getAuth: () => ({
+    api: { getSession: async () => ({ user: { id: "owner" } }) },
   }),
 }));
 
@@ -92,9 +113,6 @@ vi.mock("@sokosumi/core-client", () => ({
   listCmoPlans,
   startCmoOnboarding,
   listCmoCusos,
-  getContactLists,
-  postContactLists,
-  postContactListsByIdImport,
   getCmoOverviewForProject,
   startCmoOverForProject,
   ...forProject,
@@ -102,8 +120,8 @@ vi.mock("@sokosumi/core-client", () => ({
 }));
 
 const {
-  addMailingList,
   addTrendSource,
+  adminRestartCmo,
   answerBrandQuestion,
   answerPlanQuestion,
   applyPlanAnswers,
@@ -111,6 +129,7 @@ const {
   approveStrategy,
   chooseAdAccount,
   connectAds,
+  managedGoogleAds,
   connectMeasurement,
   finalizeAds,
   finalizeMeasurement,
@@ -118,22 +137,28 @@ const {
   loadAdCampaigns,
   loadAdChoices,
   loadApp,
+  loadCommercial,
+  retryCommercial,
   loadMessages,
   loadPieceText,
   loadState,
+  discoverTrendWatchlist,
   loadTrendBreakouts,
   loadTrendPost,
   loadTrendWatchlist,
   pauseEntry,
   refreshTrends,
+  shareStrategy,
   removeTrendSource,
   requestStrategy,
   retryLearning,
   revertUpdate,
   saveBrandBrain,
   sendMessage,
+  uploadChatPicture,
   setAdBudget,
   setAdCampaignStatus,
+  setAuditAccess,
   connectChannel,
   connectSetupChannel,
   disconnectChannel,
@@ -150,6 +175,7 @@ const {
   startPlanCheckout,
   startTopUp,
 } = await import("./cmo-actions");
+const { connectReturnError } = await import("../lib/connect-return");
 
 const cmoBrandBrain = cmoOverview().brandBrain;
 if (!cmoBrandBrain) throw new Error("The fixture has a Brand Brain");
@@ -183,6 +209,15 @@ describe("onboard", () => {
         body: { websiteUrl: "https://acme.io/" },
       }),
     );
+  });
+
+  it("cancels a pending approval from another tab on withdrawal", async () => {
+    cookieJar.set("cmo-audit-project-9", "pending");
+    forProject.setCmoGoogleAuditAccessForProject!.mockResolvedValue({
+      data: { data: { access: "public" } },
+    });
+    expect(await setAuditAccess("project-9", "public")).toBeNull();
+    expect(cookieJar.has("cmo-audit-project-9")).toBe(false);
   });
 
   it("hires a test copy of the Cuso the hire form names", async () => {
@@ -457,6 +492,19 @@ describe("social accounts", () => {
     );
   });
 
+  it("says YouTube is busy when its quota is used up", async () => {
+    forProject.finalizeCmoSocialConnectionForProject.mockResolvedValue({
+      error: { kind: "social_youtube_quota_exceeded" },
+    });
+
+    const result = await finalizeChannel("project-1", { connectionId: "ca_1" });
+
+    expect(result).toEqual({ state: "failed", reason: "youtube_busy" });
+    expect(connectReturnError("youtube_busy")).toBe(
+      "YouTube is busy right now. Your sign-in was fine. Try again later.",
+    );
+  });
+
   it("hands back the accounts to pick from, then sends the pick with the sign-in", async () => {
     const choices = [
       {
@@ -472,8 +520,7 @@ describe("social accounts", () => {
     const signIn = {
       connectionId: "zernio:profile",
       callbackProof: "proof",
-      pendingDataToken: "pending",
-      connectToken: "connect",
+      zernioConnectionId: "conn_1",
     };
     expect(await finalizeChannel("project-1", signIn)).toEqual({
       state: "choose",
@@ -502,74 +549,6 @@ describe("social accounts", () => {
     expect(
       await finalizeChannel("project-1", { connectionId: "ca_1" }),
     ).toEqual({ state: "failed", reason: "failed" });
-  });
-});
-
-describe("addMailingList", () => {
-  const inWorkspace = {
-    headers: { authorization: "Bearer t", "x-organization-slug": "acme" },
-  };
-
-  beforeEach(() => {
-    getCmoOverviewForProject.mockResolvedValue({
-      data: { data: { projectId: "project-1", organizationSlug: "acme" } },
-      response: { status: 200 },
-    });
-    postContactListsByIdImport.mockResolvedValue({ data: { data: {} } });
-  });
-
-  it("imports into the workspace's Newsletter list", async () => {
-    getContactLists.mockResolvedValue({
-      data: {
-        data: [
-          { id: "list-0", name: "VIP", kind: "manual" },
-          { id: "list-1", name: "newsletter", kind: "manual" },
-        ],
-      },
-    });
-
-    const result = await addMailingList("project-1", "ada@example.com");
-
-    expect(result.error).toBeNull();
-    expect(postContactLists).not.toHaveBeenCalled();
-    expect(postContactListsByIdImport).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ...inWorkspace,
-        path: { id: "list-1" },
-        body: { text: "ada@example.com" },
-      }),
-    );
-  });
-
-  it("creates the Newsletter list the first time", async () => {
-    getContactLists.mockResolvedValue({ data: { data: [] } });
-    postContactLists.mockResolvedValue({ data: { data: { id: "list-9" } } });
-
-    await addMailingList("project-1", "ada@example.com");
-
-    expect(postContactLists).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ...inWorkspace,
-        body: { name: "Newsletter", color: "blue" },
-      }),
-    );
-    expect(postContactListsByIdImport).toHaveBeenCalledWith(
-      expect.objectContaining({ path: { id: "list-9" } }),
-    );
-  });
-
-  it("passes Core's refusal on", async () => {
-    getContactLists.mockResolvedValue({
-      data: { data: [{ id: "list-1", name: "Newsletter", kind: "manual" }] },
-    });
-    postContactListsByIdImport.mockResolvedValue({
-      error: { message: "No email addresses found in that text" },
-    });
-
-    expect(await addMailingList("project-1", "nothing")).toEqual({
-      overview: null,
-      error: "No email addresses found in that text",
-    });
   });
 });
 
@@ -699,6 +678,256 @@ describe("start over", () => {
   });
 });
 
+describe("adminRestartCmo", () => {
+  it("calls restartCmoForProject, clears skipped-steps cookie, revalidates, and redirects to the same project", async () => {
+    cookieJar.set("cmo-skipped-project-2", "questions,accounts");
+    forProject.restartCmoForProject.mockResolvedValue({
+      data: { data: { restarted: true, turnId: "turn-fresh-1" } },
+    });
+
+    await expect(adminRestartCmo("project-2")).rejects.toThrow(
+      "redirect /?project=project-2",
+    );
+
+    expect(forProject.restartCmoForProject).toHaveBeenCalledWith(
+      expect.objectContaining({ path: { projectId: "project-2" } }),
+    );
+    expect(deleteCookie).toHaveBeenCalledWith("cmo-skipped-project-2");
+    expect(revalidatePath).toHaveBeenCalledWith("/");
+    expect(redirect).toHaveBeenCalledWith("/?project=project-2");
+  });
+
+  it("returns the error message and does not redirect when Core refuses", async () => {
+    forProject.restartCmoForProject.mockResolvedValue({
+      error: { message: "Admin access required" },
+    });
+
+    expect(await adminRestartCmo("project-2")).toBe("Admin access required");
+    expect(deleteCookie).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("the app's poll", () => {
+  const month = cmoOverview({ approvedStrategy: cmoStrategy });
+  const shellOf = (
+    calendarRevision: string,
+    updatesRevision = "u1",
+    overrides: Partial<typeof month> = {},
+  ) => {
+    const {
+      strategy: _s,
+      approvedStrategy: _a,
+      strategyShort: _ss,
+      strategyCalendarIncomplete: _sci,
+      media: _m,
+      postRevisions: _pr,
+      strategyVersions: _sv,
+      updates: _u,
+      brandBrain: _bb,
+      brandMedia: _bm,
+      upNext: _un,
+      production: _p,
+      ...rest
+    } = { ...month, ...overrides };
+    return { ...rest, calendarRevision, updatesRevision };
+  };
+  const calendarOf = (
+    calendarRevision: string,
+    approvedStrategy = cmoStrategy,
+  ) => ({
+    strategy: cmoStrategy,
+    approvedStrategy,
+    strategyShort: null,
+    strategyCalendarIncomplete: false,
+    strategyVersion: month.strategyVersion,
+    strategyVersions: month.strategyVersions,
+    media: month.media,
+    postRevisions: month.postRevisions,
+    production: month.production,
+    upNext: month.upNext,
+    calendarRevision,
+  });
+
+  beforeEach(() => {
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: { data: shellOf("cal-r1", "upd-r1") },
+      response: { status: 200 },
+    });
+    forProject.getCmoCalendarForProject.mockResolvedValue({
+      data: { data: calendarOf("cal-r1") },
+      response: { status: 200 },
+    });
+    forProject.getCmoUpdatesForProject.mockResolvedValue({
+      data: {
+        data: { updates: [], nextCursor: null, updatesRevision: "upd-r1" },
+      },
+      response: { status: 200 },
+    });
+    forProject.getCmoChatWorkForProject.mockResolvedValue({
+      data: { data: { items: [] } },
+      response: { status: 200 },
+    });
+    standardRoutes.getChatsRoomsByIdMessages.mockResolvedValue({
+      data: { data: [] },
+    });
+  });
+
+  it("polls /shell and skips /calendar while calendarRevision is unchanged", async () => {
+    const first = await loadApp("project-1");
+    expect(forProject.getCmoChatWorkForProject).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { projection: "slim" } }),
+    );
+    expect(forProject.getCmoOverviewShellForProject).toHaveBeenCalledTimes(1);
+    expect(forProject.getCmoCalendarForProject).toHaveBeenCalledTimes(1);
+    expect(getCmoOverviewForProject).not.toHaveBeenCalled();
+    expect(first.overview?.monthRevision).toBe("cal-r1");
+    expect(first.overview?.approvedStrategy).toEqual(cmoStrategy);
+
+    const again = await loadApp("project-1", {
+      view: "calendar",
+      calendarRevision: "cal-r1",
+      updatesRevision: "upd-r1",
+    });
+
+    expect(forProject.getCmoCalendarForProject).toHaveBeenCalledTimes(1);
+    expect(again.overview?.monthRevision).toBe("cal-r1");
+    expect(again.overview?.businessName).toBe("Acme");
+    expect(JSON.stringify(again)).not.toContain('"calendar"');
+  });
+
+  it("fetches /calendar again once calendarRevision changes", async () => {
+    const first = await loadApp("project-1");
+    const rewritten = {
+      ...cmoStrategy,
+      calendar: cmoStrategy.calendar.map((entry) => ({
+        ...entry,
+        status: "scheduled" as const,
+      })),
+    };
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: { data: shellOf("cal-r2", "upd-r1") },
+      response: { status: 200 },
+    });
+    forProject.getCmoCalendarForProject.mockResolvedValue({
+      data: { data: calendarOf("cal-r2", rewritten) },
+      response: { status: 200 },
+    });
+
+    const next = await loadApp("project-1", {
+      calendarRevision: first.overview?.monthRevision,
+    });
+
+    expect(next.overview?.approvedStrategy).toEqual(rewritten);
+    expect(next.overview?.monthRevision).toBe("cal-r2");
+  });
+
+  it("skips chat-work, messages, and updates when polling off the chat tab", async () => {
+    const polled = await loadApp("project-1", {
+      view: "today",
+      calendarRevision: "cal-r1",
+      updatesRevision: "upd-r1",
+    });
+
+    expect(forProject.getCmoOverviewShellForProject).toHaveBeenCalledTimes(1);
+    expect(forProject.getCmoChatWorkForProject).not.toHaveBeenCalled();
+    expect(forProject.getCmoCalendarForProject).not.toHaveBeenCalled();
+    expect(forProject.getCmoUpdatesForProject).not.toHaveBeenCalled();
+    expect(standardRoutes.getChatsRoomsByIdMessages).not.toHaveBeenCalled();
+    expect(polled.messages).toBeUndefined();
+    expect(polled.work).toBeUndefined();
+  });
+
+  it("falls back to legacy overview when /shell returns 404 on old Core", async () => {
+    forProject.getCmoOverviewShellForProject.mockResolvedValueOnce({
+      data: undefined,
+      response: { status: 404 },
+    });
+    getCmoOverviewForProject.mockResolvedValueOnce({
+      data: { data: month },
+      response: { status: 200 },
+    });
+
+    const polled = await loadApp("project-1", { view: "chat" });
+    expect(getCmoOverviewForProject).toHaveBeenCalledTimes(1);
+    expect(polled.overview?.businessName).toBe("Acme");
+    expect(polled.overview?.approvedStrategy).toEqual(cmoStrategy);
+  });
+
+  it("does not advance updatesRevision on off-tab polls so switching to chat/results fetches new reports (limit 60)", async () => {
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: { data: shellOf("cal-r1", "upd-r2") },
+      response: { status: 200 },
+    });
+
+    const offTab = await loadApp("project-1", {
+      view: "today",
+      calendarRevision: "cal-r1",
+      updatesRevision: "upd-r1",
+    });
+    expect(forProject.getCmoUpdatesForProject).not.toHaveBeenCalled();
+    // Must keep upd-r1, NOT advance to shell's upd-r2.
+    expect(offTab.overview?.updatesRevision).toBe("upd-r1");
+
+    forProject.getCmoUpdatesForProject.mockResolvedValueOnce({
+      data: {
+        data: { updates: [], nextCursor: null, updatesRevision: "upd-r2" },
+      },
+      response: { status: 200 },
+    });
+    const onChat = await loadApp("project-1", {
+      view: "chat",
+      calendarRevision: offTab.overview?.monthRevision,
+      updatesRevision: offTab.overview?.updatesRevision,
+    });
+    expect(forProject.getCmoUpdatesForProject).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { limit: 60 } }),
+    );
+    expect(onChat.overview?.updatesRevision).toBe("upd-r2");
+  });
+
+  it("does not advance revisions when /calendar or /updates fails so the next poll retries", async () => {
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: { data: shellOf("cal-r2", "upd-r2") },
+      response: { status: 200 },
+    });
+    forProject.getCmoCalendarForProject.mockRejectedValueOnce(
+      new Error("network"),
+    );
+    forProject.getCmoUpdatesForProject.mockRejectedValueOnce(
+      new Error("network"),
+    );
+
+    const failed = await loadApp("project-1", {
+      view: "chat",
+      calendarRevision: "cal-r1",
+      updatesRevision: "upd-r1",
+    });
+    expect(failed.overview?.monthRevision).toBe("cal-r1");
+    expect(failed.overview?.calendarRevision).toBe("cal-r1");
+    expect(failed.overview?.updatesRevision).toBe("upd-r1");
+
+    forProject.getCmoCalendarForProject.mockResolvedValueOnce({
+      data: { data: calendarOf("cal-r2") },
+      response: { status: 200 },
+    });
+    forProject.getCmoUpdatesForProject.mockResolvedValueOnce({
+      data: {
+        data: { updates: [], nextCursor: null, updatesRevision: "upd-r2" },
+      },
+      response: { status: 200 },
+    });
+
+    const retried = await loadApp("project-1", {
+      view: "chat",
+      calendarRevision: failed.overview?.monthRevision,
+      updatesRevision: failed.overview?.updatesRevision,
+    });
+    expect(retried.overview?.monthRevision).toBe("cal-r2");
+    expect(retried.overview?.updatesRevision).toBe("upd-r2");
+  });
+});
+
 describe("the Cuso on screen", () => {
   // The person also works with project-1 in acme; the page shows project-2.
   const onScreen = {
@@ -743,7 +972,7 @@ describe("the Cuso on screen", () => {
     ],
     [
       "setAdBudget",
-      () => setAdBudget("project-2", 500, "EUR"),
+      () => setAdBudget("project-2", 500),
       "setCmoAdBudgetForProject",
     ],
     [
@@ -776,9 +1005,14 @@ describe("the Cuso on screen", () => {
     ],
     [
       "connectAds",
-      () => connectAds("project-2", "google_ads", "app"),
+      () => connectAds("project-2", "meta_ads", "app"),
       "connectCmoAdsForProject",
-      { provider: "google_ads" },
+      { provider: "meta_ads" },
+    ],
+    [
+      "managedGoogleAds",
+      () => managedGoogleAds("project-2", { action: "refresh" }),
+      "manageCmoGoogleAds",
     ],
     [
       "finalizeAds",
@@ -880,6 +1114,52 @@ describe("the Cuso on screen", () => {
     const chatInBeta = {
       headers: { authorization: "Bearer t", "X-Organization-Slug": "beta" },
     };
+    const {
+      strategy: _s,
+      approvedStrategy: _a,
+      strategyShort: _ss,
+      strategyCalendarIncomplete: _sci,
+      media: _m,
+      postRevisions: _pr,
+      strategyVersions: _sv,
+      updates: _u,
+      brandBrain: _bb,
+      brandMedia: _bm,
+      upNext: _un,
+      production: _p,
+      ...betaShell
+    } = { ...cmoOverview(), ...onScreen };
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: {
+        data: { ...betaShell, calendarRevision: "c-2", updatesRevision: "u-2" },
+      },
+      response: { status: 200 },
+    });
+    forProject.getCmoCalendarForProject.mockResolvedValue({
+      data: {
+        data: {
+          strategy: null,
+          approvedStrategy: null,
+          strategyShort: null,
+          strategyVersion: null,
+          strategyVersions: [],
+          media: [],
+          postRevisions: {},
+          production: cmoOverview().production,
+          upNext: [],
+          calendarRevision: "c-2",
+        },
+      },
+      response: { status: 200 },
+    });
+    forProject.getCmoUpdatesForProject.mockResolvedValue({
+      data: { data: { updates: [], nextCursor: null, updatesRevision: "u-2" } },
+      response: { status: 200 },
+    });
+    forProject.getCmoChatWorkForProject.mockResolvedValue({
+      data: { data: { items: [] } },
+      response: { status: 200 },
+    });
     standardRoutes.getChatsRoomsByIdMessages.mockResolvedValue({
       data: { data: [] },
     });
@@ -892,6 +1172,44 @@ describe("the Cuso on screen", () => {
     expect(standardRoutes.getChatsRoomsByIdMessages).toHaveBeenCalledWith(
       expect.objectContaining({ ...chatInBeta, path: { id: "room-2" } }),
     );
+  });
+
+  it("joins Cuso's room when a workspace member is not in it yet, then reads the thread", async () => {
+    getCmoOverviewForProject.mockResolvedValue({
+      data: { data: { ...cmoOverview(), ...onScreen } },
+      response: { status: 200 },
+    });
+    standardRoutes.getChatsRoomsByIdMessages
+      .mockResolvedValueOnce({ data: undefined, response: { status: 404 } })
+      .mockResolvedValueOnce({ data: { data: [] }, response: { status: 200 } });
+    standardRoutes.postChatsRoomsByIdMembersMe.mockResolvedValue({
+      data: { data: {} },
+    });
+
+    await expect(loadMessages("project-2")).resolves.toEqual([]);
+    expect(standardRoutes.postChatsRoomsByIdMembersMe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: { authorization: "Bearer t", "X-Organization-Slug": "beta" },
+        path: { id: "room-2" },
+      }),
+    );
+    expect(standardRoutes.getChatsRoomsByIdMessages).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not join a room for any other failed read", async () => {
+    getCmoOverviewForProject.mockResolvedValue({
+      data: { data: { ...cmoOverview(), ...onScreen } },
+      response: { status: 200 },
+    });
+    standardRoutes.getChatsRoomsByIdMessages.mockResolvedValue({
+      data: undefined,
+      response: { status: 500 },
+    });
+
+    await expect(loadMessages("project-2")).rejects.toThrow(
+      "Could not load chat",
+    );
+    expect(standardRoutes.postChatsRoomsByIdMembersMe).not.toHaveBeenCalled();
   });
 
   it("sends to the room the page names, without reading the Cuso again, and hands back the stored message", async () => {
@@ -932,6 +1250,64 @@ describe("the Cuso on screen", () => {
       fromCuso: false,
       content: "hi",
     });
+  });
+
+  it("keeps a picture in the owner's own Project before it is sent", async () => {
+    forProject.uploadCmoChatPictureForProject.mockResolvedValue({
+      data: {
+        data: {
+          fileId: "file-1",
+          name: "team.png",
+          url: "https://blob.example/team.png",
+        },
+      },
+    });
+    expect(await uploadChatPicture("project-2", "team.png", "cGlj")).toEqual({
+      picture: { name: "team.png", url: "https://blob.example/team.png" },
+      error: null,
+    });
+    expect(forProject.uploadCmoChatPictureForProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: { projectId: "project-2" },
+        body: { filename: "team.png", picture: "cGlj" },
+      }),
+    );
+  });
+
+  it("hands back why a picture was refused", async () => {
+    forProject.uploadCmoChatPictureForProject.mockResolvedValue({
+      error: { message: "The picture must be a PNG, JPEG or WebP." },
+    });
+    expect(await uploadChatPicture("project-2", "a.png", "eA==")).toEqual({
+      picture: null,
+      error: "The picture must be a PNG, JPEG or WebP.",
+    });
+  });
+
+  it("sends the page the owner wrote from with the message", async () => {
+    standardRoutes.postChatsRoomsByIdMessages.mockResolvedValue({
+      error: { message: "Forbidden" },
+    });
+    const page = {
+      title: "Calendar",
+      path: "/calendar",
+      summary: "the month's posts by day.",
+    };
+    await sendMessage(
+      "project-2",
+      { roomId: "room-2", sokoBotId: "bot-2", organizationSlug: "beta" },
+      "move this",
+      page,
+    ).catch(() => null);
+    expect(standardRoutes.postChatsRoomsByIdMessages).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: {
+          content: "move this",
+          mentionedSokoBotIds: ["bot-2"],
+          pageContext: page,
+        },
+      }),
+    );
   });
 
   it("refuses a send Core turned down, so the words go back to the box", async () => {
@@ -990,6 +1366,82 @@ describe("the Cuso on screen", () => {
         body: { connectionId: "ca_1" },
       }),
     );
+  });
+
+  it.each([
+    [false, false, "google_analytics", true],
+    [true, false, "google_search_console", false],
+    [false, true, "google_analytics", false],
+    [true, true, null, false],
+  ] as const)(
+    "rechecks SEO connections before starting Google (Analytics %s, Search Console %s)",
+    async (analytics, search, first, pair) => {
+      const measurement = [
+        {
+          provider: "google_analytics",
+          status: analytics ? "connected" : "none",
+        },
+        {
+          provider: "google_search_console",
+          status: search ? "connected" : "none",
+        },
+      ];
+      getCmoOverviewForProject.mockResolvedValueOnce({
+        data: { data: { ...onScreen, measurement } },
+      });
+      forProject.getCmoSeoForProject.mockResolvedValueOnce({
+        data: { data: { searchConsole: { status: "connected" } } },
+      });
+      forProject.setCmoGoogleAuditAccessForProject.mockResolvedValueOnce({
+        data: { data: { access: "both" } },
+      });
+      await connectMeasurement(
+        "project-2",
+        "google_analytics",
+        "seo",
+        true,
+        "both",
+      );
+      const connect = forProject.connectCmoMeasurementForProject;
+      if (!first) {
+        expect(
+          forProject.setCmoGoogleAuditAccessForProject,
+        ).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            path: { projectId: "project-2" },
+            body: { access: "both" },
+          }),
+        );
+        expect(connect).not.toHaveBeenCalled();
+        return;
+      }
+      expect(connect).toHaveBeenCalledTimes(1);
+      const request = connect.mock.calls[0][0];
+      expect(request.path.provider).toBe(first);
+      const url = new URL(request.body.returnUrl);
+      expect(url.searchParams.get("from")).toBe("seo");
+      expect(url.searchParams.has("pair")).toBe(pair);
+      expect(url.searchParams.has("audit")).toBe(true);
+      expect(JSON.parse(cookieJar.get("cmo-audit-project-2")!)).toMatchObject({
+        nonce: url.searchParams.get("audit"),
+        access: "both",
+        provider: first,
+      });
+    },
+  );
+
+  it("refuses a different Google service or a pending authorization on the verifier return", async () => {
+    for (const [provider, status] of [
+      ["google_analytics", "ACTIVE"],
+      ["google_search_console", "PENDING"],
+    ]) {
+      standardRoutes.completeSokoBotIntegrationAuth.mockResolvedValueOnce({
+        data: { data: { provider, status } },
+      });
+      expect(
+        await finalizeMeasurement("project-2", "google_search_console", "s_1"),
+      ).toBe(false);
+    }
   });
 
   it("sends the provider back with the Project it started from", async () => {
@@ -1053,6 +1505,8 @@ describe("the Cuso on screen", () => {
       listCmoPlans.mockResolvedValueOnce({
         error: { message: "Polar is not configured" },
       });
+      expect(await loadPlans()).toBeNull();
+      listCmoPlans.mockResolvedValueOnce({ data: { data: [] } });
       expect(await loadPlans()).toEqual([]);
     });
   });
@@ -1271,6 +1725,110 @@ describe("the Cuso on screen", () => {
         summary: null,
         error: "Could not refresh your watchlist right now. Try again.",
       });
+
+      // Discover watchlist success and network error
+      forProject.discoverCmoTrendWatchlistForProject.mockResolvedValueOnce({
+        data: {
+          data: {
+            added: 4,
+            sources: [],
+            maxSources: 15,
+            remainingSlots: 11,
+          },
+        },
+        response: { status: 200 },
+      });
+      const discovered = await discoverTrendWatchlist("project-2", {
+        onlyIfNeverSeeded: true,
+      });
+      expect(discovered).toEqual({
+        result: {
+          added: 4,
+          sources: [],
+          maxSources: 15,
+          remainingSlots: 11,
+        },
+        error: null,
+      });
+      expect(
+        forProject.discoverCmoTrendWatchlistForProject,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2" },
+          body: { onlyIfNeverSeeded: true },
+        }),
+      );
+
+      forProject.discoverCmoTrendWatchlistForProject.mockRejectedValueOnce(
+        new Error("ECONNRESET"),
+      );
+      const discoverOffline = await discoverTrendWatchlist("project-2");
+      expect(discoverOffline).toEqual({
+        result: null,
+        error: "Could not find accounts for your market right now. Try again.",
+      });
+    });
+
+    it("mints a public strategy share link via createCmoStrategyShareForProject", async () => {
+      forProject.createCmoStrategyShareForProject.mockResolvedValueOnce({
+        data: {
+          data: {
+            token: "abc.sig",
+            shareUrl: "https://app.cmo.xyz/share/strategy/abc.sig",
+          },
+        },
+        response: { status: 200 },
+      });
+
+      await expect(shareStrategy("project-2")).resolves.toEqual({
+        shareUrl: "https://app.cmo.xyz/share/strategy/abc.sig",
+        error: null,
+      });
+
+      forProject.createCmoStrategyShareForProject.mockResolvedValueOnce({
+        data: undefined,
+        response: { status: 404 },
+      });
+
+      await expect(shareStrategy("project-2")).resolves.toEqual({
+        shareUrl: null,
+        error: "There is no strategy to share yet.",
+      });
     });
   });
+});
+
+it("returns the accepted replacement ID without coupling it to an overview refresh", async () => {
+  forProject.generateCmoCalendarEntryForProject.mockResolvedValueOnce({
+    data: {
+      data: { queued: true, affectedEntryIds: ["commercial:replacement"] },
+    },
+  });
+  await expect(retryCommercial("project-1", "original")).resolves.toEqual({
+    replacementId: "replacement",
+    error: null,
+  });
+  expect(forProject.generateCmoCalendarEntryForProject).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: { projectId: "project-1", id: "original" },
+      query: { action: "retryCommercial" },
+    }),
+  );
+  expect(getCmoOverviewForProject).not.toHaveBeenCalled();
+});
+
+it("requests and returns only the commercial Chat focused", async () => {
+  forProject.getCmoCalendarForProject.mockResolvedValueOnce({
+    data: { data: { commercials: [{ id: "latest" }, { id: "older" }] } },
+  });
+  await expect(loadCommercial("project-1", "older")).resolves.toEqual({
+    id: "older",
+  });
+  expect(forProject.getCmoCalendarForProject).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: { projectId: "project-1" },
+      query: { commercialId: "older" },
+    }),
+  );
 });

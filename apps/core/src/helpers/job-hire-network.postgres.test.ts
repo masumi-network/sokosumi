@@ -1030,6 +1030,35 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
   );
 
   it(
+    "refuses a Soko Bot's Task hire over its daily credit limit, before the seller",
+    async () => {
+      const { default: shared } = await import("@/lib/db/prisma");
+      const limit = (dailyCreditCap: number | null) =>
+        shared.sokoBot.update({
+          where: { id: ids.bot },
+          data: { dailyCreditCap },
+        });
+      await limit(0);
+      try {
+        const observed = await observe(() =>
+          app.request(`https://example.com/v1/tasks/${ids.botTask}/jobs`, {
+            method: "POST",
+            headers: { ...json, ...bearer(botToken) },
+            body: JSON.stringify({ ...JSON.parse(body()), agentId: ids.paid }),
+          }),
+        );
+        expect(observed.status).toBe(422);
+        expect(observed.body).toContain("daily credit limit is 0 credits");
+        expect(observed.outside).toEqual([]);
+        expect(observed.node).toEqual([]);
+      } finally {
+        await limit(null);
+      }
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
     "hires as a Soko Bot decision does, on Mainnet",
     async () => {
       const { createAgentJobForUser } = await import("@/helpers/job");

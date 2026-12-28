@@ -200,7 +200,7 @@ export default function JobDetailsView({
           </div>
         </div>
 
-        <aside className="border-border hidden w-56 shrink-0 border-l md:block md:min-h-[calc(100dvh-4rem)]">
+        <aside className="border-border hidden w-56 shrink-0 border-l md:block md:min-h-[calc(100dvh-4rem-var(--app-strip-height,0px))]">
           <div className="sticky top-20 pt-1 pr-2 pl-6">
             <JobMetaDetails job={job} projectName={projectName} />
           </div>
@@ -457,7 +457,7 @@ function JobDetailsContent({
     <div
       className={cn(
         "rounded-lg pr-3 pl-3",
-        isCardEvent && "bg-card-background border-border border",
+        isCardEvent && "bg-card-background",
       )}
     >
       <div className={cn("flex items-center gap-4", isCardEvent && "py-3")}>

@@ -16,7 +16,10 @@ vi.mock("next/headers", () => ({
         : undefined,
   }),
 }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/signin" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/signin",
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));

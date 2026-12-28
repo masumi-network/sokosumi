@@ -75,7 +75,8 @@
       "fallbackRoomName": "una conversación",
       "fallbackTaskName": "Tu tarea",
       "fallbackCoworkerName": "un coworker",
-      "fallbackProjectName": "Tu proyecto"
+      "fallbackProjectName": "Tu proyecto",
+      "fallbackMailboxName": "tu buzón"
     },
     "event": {
       "footer": "Recibes este correo porque esta notificación está activada en <settings>tus preferencias de notificaciones</settings>.",
@@ -192,6 +193,12 @@
           "subject": "Sokosumi - No se pudo completar el cierre de {projectName}",
           "body": "No se pudo completar el cierre de {projectName} tras varios intentos. Abre el proyecto para revisar el problema y volver a intentar cerrarlo."
         }
+      },
+      "mailboxAssigned": {
+        "button": "Abrir hilo",
+        "title": "Hilo asignado a ti",
+        "subject": "Sokosumi - {assignedBy} te asignó un hilo en {mailboxName}",
+        "body": "{assignedBy} te asignó un hilo en {mailboxName}."
       }
     },
     "followUp": {
@@ -252,10 +259,7 @@
       }
     },
     "billing": {
-      "linkInstructions": "O copia y pega esta URL en tu navegador:",
       "footer": "Recibes este correo porque los avisos de facturación están activados en <settings>tus preferencias de notificaciones</settings>.",
-      "greeting": "Hola {name}",
-      "greetingWithoutName": "Hola",
       "lowBalance": {
         "subject": "Sokosumi - Tus créditos se están agotando",
         "preview": "Te quedan {credits} créditos.",
@@ -264,12 +268,22 @@
         "button": "Añadir créditos"
       },
       "cusoLowCredits": {
-        "subject": "CMO - A {cusoName} para {businessName} se le acaban los créditos",
+        "subject": "{cusoName} de {businessName} tiene pocos créditos",
         "preview": "A {cusoName} le quedan {credits} créditos.",
         "title": "Créditos agotándose",
         "body": "A {cusoName} para {businessName} le quedan {credits} créditos. Se pausa cuando se acaban.",
-        "nextGrant": "Sus próximos créditos del plan llegan el {date}.",
-        "button": "Recargar o cambiar de plan"
+        "button": "Recargar o cambiar de plan",
+        "creditsLeft": "Créditos restantes",
+        "nextPlanCredits": "Próximos créditos del plan",
+        "footer": "Recibes este correo porque trabajas con Cuso para {businessName}."
+      },
+      "cmoMonthReady": {
+        "subject": "CMO - {cusoName} terminó tu mes de publicaciones para {businessName}",
+        "preview": "{readyCount} publicaciones están listas para {businessName}.",
+        "title": "Tu mes de publicaciones está listo",
+        "body": "{cusoName} terminó de generar {readyCount} publicaciones para {businessName}. Abre tu calendario para revisar o ajustar cualquier detalle antes de que se publiquen.",
+        "button": "Abrir calendario",
+        "footer": "Recibes este correo porque aprobaste un plan mensual de marketing para {businessName} en CMO.XYZ."
       }
     }
   },
@@ -314,5 +328,157 @@
       "linkInstructions": "O copia y pega esta URL en tu navegador:",
       "footer": "Recibes este aviso una vez por persona. Puedes desactivarlo en los ajustes de la sala."
     }
+  },
+  "cusoReply": {
+    "title": "Tu mensaje a Cuso",
+    "openInApp": "Abrir en {product}",
+    "failure": {
+      "cancelled": "La respuesta se detuvo antes de terminar.",
+      "usageLimit": "Tu asistente alcanzó su límite de uso. Podrá responder de nuevo cuando se amplíe o se restablezca el límite.",
+      "failed": "Algo salió mal por nuestra parte. Inténtalo de nuevo. Si sigue pasando, contacta con soporte."
+    }
+  },
+  "cusoFixedReply": {
+    "chooseBusiness": {
+      "body": "Trabajas conmigo para más de un negocio. ¿De qué negocio se trata?",
+      "after": "Responde con su número o su nombre y contestaré tu mensaje.",
+      "link": "Abrir {product}"
+    },
+    "unknownSender": {
+      "body": "No encontré una cuenta de {product} con un correo confirmado para esta dirección, así que todavía no puedo ayudarte por correo. Inicia sesión en {product} con esta dirección y vuelve a escribirme.",
+      "link": "Abrir {product}"
+    },
+    "unverifiedMail": {
+      "body": "No pude verificar que este correo viniera de ti, así que no hice nada. Escríbeme en {product}, por favor.",
+      "link": "Abrir {product}"
+    },
+    "noCuso": {
+      "body": "Todavía no me has contratado para ningún negocio. Contrátame en {product} y también responderé tus correos.",
+      "link": "Contratar a Cuso en {product}"
+    },
+    "inviteOnly": {
+      "body": "Por ahora {product} solo funciona con invitación. Cuando te inviten, contrátame en {product} y también responderé tus correos.",
+      "link": "Abrir {product}"
+    }
+  },
+  "cusoAsk": {
+    "strategy": {
+      "subject": "Tu estrategia para {business} está lista",
+      "body": "Escribí tu estrategia para {business}. Apruébala y preparo el mes. Nada se publica hasta que la apruebes.",
+      "link": "Revisar estrategia"
+    },
+    "drafts": {
+      "subject": "{count, plural, one {# publicación para {business} espera} other {# publicaciones para {business} esperan}} tu OK",
+      "body": "{count, plural, one {# publicación que hice para {business} espera} other {# publicaciones que hice para {business} esperan}} tu OK. Nada se publica hasta que lo apruebes.",
+      "link": "Revisar publicaciones"
+    },
+    "changes": "¿Quieres cambiar algo antes? Responde a este correo y Cuso contesta en tu chat."
+  },
+  "cusoRecovery": {
+    "button": {
+      "b": "Revisar tu Brand Brain",
+      "c": "Revisar tu estrategia",
+      "d": "Elegir un plan",
+      "e": "Conectar una cuenta",
+      "f": "Abrir CMO"
+    },
+    "off": "¿No quieres recordatorios como este?",
+    "offLink": "Desactivar estos recordatorios"
+  },
+  "cmoSignupRecovery": {
+    "first": {
+      "subject": "Dime tu sitio web y me pongo a trabajar",
+      "body": "Te registraste en {product}, pero aún no me has dado tu sitio web. Dame la dirección y lo leo, encuentro a tus compradores y competidores, y escribo un mes de marketing para tu negocio. No pagas nada hasta que apruebes la estrategia.",
+      "button": "Darle tu sitio web a Cuso"
+    },
+    "second": {
+      "subject": "¿Todavía quieres una estrategia de marketing?",
+      "body": "Una dirección es todo lo que necesito para empezar.",
+      "button": "Empezar con tu sitio web"
+    }
+  },
+  "cmoWelcome": {
+    "subject": "Bienvenido a {product}",
+    "greeting": "Hola,",
+    "intro": "Soy Patrick, fundador de {product}. Gracias por registrarte.",
+    "reply": "Eres uno de nuestros primeros usuarios. Si algo no te convence o tienes una idea, responde a este correo. Me llega directamente a mí.",
+    "chat": "O reserva una charla rápida:",
+    "name": "Patrick",
+    "company": "Sumico, Inc.",
+    "photoAlt": "Patrick Tobler"
+  },
+  "cmo": {
+    "pill": {
+      "yourCode": "Tu código",
+      "needsYou": "Te toca",
+      "monthReady": "Mes listo",
+      "newFromCuso": "Nuevo de Cuso",
+      "siteChanges": "Cambios",
+      "postToday": "Para publicar hoy"
+    },
+    "postToday": {
+      "subject": "{businessName}: {count} publicaciones para hoy",
+      "subjectOne": "{businessName}: 1 publicación para hoy",
+      "preview": "Están listas, con imágenes y videos.",
+      "title": "{count} publicaciones para hoy",
+      "titleOne": "1 publicación para hoy",
+      "body": "Tus publicaciones de hoy están listas en tu página Hoy, con imágenes y videos. Abre cada una, publícala y marca Publicado. Conecta una cuenta cuando quieras y Cuso publica por ti.",
+      "button": "Abrir Hoy",
+      "footer": "Recibes este correo porque publicas tú mismo para {businessName}.",
+      "offLink": "Dejar de recibir estos correos"
+    },
+    "changesLive": {
+      "subject": "{businessName}: {changeCount} cambios aprobados ya están en tu sitio",
+      "subjectOne": "{businessName}: 1 cambio aprobado ya está en tu sitio",
+      "preview": "La revisión semanal los encontró publicados.",
+      "title": "{changeCount} cambios están publicados",
+      "titleOne": "1 cambio está publicado",
+      "body": "La revisión de esta semana encontró {changeCount} de los cambios que aprobaste en el sitio de {businessName}. No tienes que hacer nada. Después de 28 días, la página de SEO muestra qué hizo cada cambio por tus clics desde Google, si hay suficientes clics para comparar.",
+      "bodyOne": "La revisión de esta semana encontró 1 de los cambios que aprobaste en el sitio de {businessName}. No tienes que hacer nada. Después de 28 días, la página de SEO muestra qué hizo el cambio por tus clics desde Google, si hay suficientes clics para comparar.",
+      "builderFallback": "quien construye tu sitio",
+      "button": "Ver lo que está publicado",
+      "footer": "Recibes este correo porque enviaste estos cambios a {builderName}."
+    },
+    "siteBuilder": {
+      "subject": "{businessName}: {changeCount} cambios de texto para el sitio",
+      "subjectOne": "{businessName}: 1 cambio de texto para el sitio",
+      "preview": "Aprobados y listos para el sitio.",
+      "title": "Cambios para el sitio de {businessName}",
+      "body": "{ownerName} aprobó {changeCount} cambios de texto para el sitio de {businessName}. La página detrás del botón muestra cada uno: qué página, el texto que hay ahora y el texto nuevo.",
+      "bodyOne": "{ownerName} aprobó 1 cambio de texto para el sitio de {businessName}. La página detrás del botón muestra qué página, el texto que hay ahora y el texto nuevo.",
+      "ownerFallback": "El propietario",
+      "button": "Abrir los cambios",
+      "footer": "Recibes este correo porque {ownerName} te nombró como la persona que construye el sitio de {businessName}. Responde para contactarle."
+    },
+    "replyPanel": "<b>Responde a este correo</b> para contestar a Cuso. Tu respuesta aparece en tu chat con él."
+  },
+  "cusoChat": {
+    "pill": {
+      "one": "Nuevo en el chat",
+      "many": "{count} sin leer"
+    },
+    "greeting": "Hola {name},",
+    "greetingWithoutName": "Hola,",
+    "cuso": {
+      "subject": "Cuso te respondió sobre {business}",
+      "title": "Cuso te respondió",
+      "body": "Cuso te respondió en tu chat para {business}."
+    },
+    "member": {
+      "subject": "{author} escribió en tu chat para {business}",
+      "title": "{author} escribió en tu chat",
+      "body": "{author} escribió en tu chat con Cuso para {business}."
+    },
+    "many": {
+      "subject": "{count} mensajes nuevos en tu chat para {business}",
+      "title": "{count} mensajes nuevos",
+      "body": "tu chat con Cuso para {business} tiene {count} mensajes que aún no leíste.",
+      "latest": "El más reciente:"
+    },
+    "replyWithMember": "<b>Responde a este correo</b> para escribir en tu chat. Cuso y {author} lo ven allí.",
+    "orOpenChat": "O abre el chat",
+    "openChat": "Abrir el chat",
+    "replyNote": "Una respuesta a este correo aparece en tu chat como tuya, así que no lo reenvíes.",
+    "why": "Recibes este correo porque trabajas con Cuso para {business}."
   }
 }

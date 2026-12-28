@@ -31,10 +31,11 @@ import {
   withSession,
 } from "@/middleware/auth-middleware";
 
-/** The price terms never pass through the browser: a new full audit approves them here. A cap the browser sends goes on, so Core refuses it as a stale price. */
+/** Core verifies the exact approved market bundle. Legacy single-market requests still get their default price here. */
 function withFullAuditPrice(
   analysis: RequestProjectSeoAnalysisRequest,
 ): RequestProjectSeoAnalysisRequest {
+  if (analysis.fullAuditPrice?.version === 2) return analysis;
   return analysis.kind === "audit_full"
     ? {
         ...analysis,
@@ -65,6 +66,7 @@ const monitorCommandSchema = z.discriminatedUnion("kind", [
       expectedRevision: scheduleRevision,
       allowLimitedAudit: z.literal(true).optional(),
       searchConsolePropertyId: z.string().min(1).max(500).optional(),
+      analyticsPropertyId: z.string().min(1).max(500).optional(),
     })
     .strict(),
   z
@@ -165,6 +167,9 @@ export const mutateSeo = withSession<
           ...(command.searchConsolePropertyId && {
             searchConsolePropertyId: command.searchConsolePropertyId,
           }),
+          ...(command.analyticsPropertyId && {
+            analyticsPropertyId: command.analyticsPropertyId,
+          }),
         });
         break;
       case "monitor_update":
@@ -179,6 +184,14 @@ export const mutateSeo = withSession<
           withFullAuditPrice(command.body),
         );
         if (command.body.kind === "page_check") analyses = workspace.analyses;
+        if (command.body.kind === "audit_full")
+          analyses =
+            workspace?.analyses?.filter(
+              (row) =>
+                row.kind === "audit_full" &&
+                row.taskId &&
+                (row.status === "requested" || row.status === "running"),
+            ) ?? null;
         break;
       }
       case "continue_crawl":

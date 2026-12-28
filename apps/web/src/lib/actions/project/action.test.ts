@@ -30,7 +30,6 @@ const projectServiceMock = {
   recycleSocialAccountPost: vi.fn(),
   disconnectSocialConnection: vi.fn(),
   finalizeSocialConnection: vi.fn(),
-  getProjectContextMd: vi.fn(),
   initiateSocialConnection: vi.fn(),
   patchProject: vi.fn(),
   publishSocialPost: vi.fn(),
@@ -495,32 +494,6 @@ describe("project actions", () => {
         reason: cancelInput.reason,
       },
     );
-  });
-
-  it("loads project memory through the service", async () => {
-    const contextMd = {
-      content: "# Memory",
-      url: "https://blob.example/CONTEXT.md",
-      updatedAt: "2026-08-16T10:00:00.000Z",
-      version: 1,
-      model: {
-        id: "mistral/mistral-medium-latest",
-        label: "Mistral Medium",
-        region: "eu" as const,
-      },
-      lineCount: 1,
-    };
-    projectServiceMock.getProjectContextMd.mockResolvedValue(contextMd);
-
-    const { getProjectContextMd } = await import("./action");
-    const result = await getProjectContextMd({
-      projectId: " project-1 ",
-    });
-
-    expect(projectServiceMock.getProjectContextMd).toHaveBeenCalledWith(
-      "project-1",
-    );
-    expect(result).toEqual(contextMd);
   });
 
   it("rejects an unparsable website URL instead of storing null", async () => {

@@ -1,5 +1,4 @@
 import {
-  SOKO_BOT_INTEGRATION_PROVIDERS,
   SOKO_BOT_SLACK_CAPTURE_TOOLS,
   SOKO_BOT_X_CAPTURE_TOOLS,
 } from "./integrations.js";
@@ -67,13 +66,4 @@ export const CONNECTION_USAGE: Readonly<
 /** Any other toolkit is reachable by the bot's integration tool only. */
 export function connectionUsage(provider: string): readonly ConnectionUse[] {
   return CONNECTION_USAGE[provider] ?? [BOT];
-}
-
-/** Providers with a dedicated reader in code: each needs a usage entry. */
-export function connectionProvidersWithReaders(): string[] {
-  return [
-    ...SOKO_BOT_INTEGRATION_PROVIDERS.map((provider) => provider.id),
-    SOKO_BOT_SLACK_CAPTURE_TOOLS.provider,
-    SOKO_BOT_X_CAPTURE_TOOLS.provider,
-  ];
 }

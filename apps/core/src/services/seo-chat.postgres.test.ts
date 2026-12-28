@@ -4,12 +4,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getEnv } from "@/config/env";
 import { parsePublicSeoArtifact } from "@/helpers/project-seo-report";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { legacyReport } from "@/test-fixtures/project-seo";
 import { recordNativeSeoMetrics } from "./project-seo.service";
 import { createSeoAudit } from "./seo-audit.service";
 import { listSeoChat, sendSeoChat } from "./seo-chat.service";
+
+const mainnet = () => createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -83,17 +86,26 @@ describe.skipIf(!enabled)(
       await prisma.workspace.create({
         data: { id: outsideWorkspaceId, userId: outsideUserId },
       });
-      await prisma.creditBucket.create({
+      const orgTopUp = await mainnet().transaction.create({
+        data: { organizationId, amount: convertCreditsToCents(100) },
+      });
+      await mainnet().creditBucket.create({
         data: {
-          organization: { connect: { id: organizationId } },
+          organizationId,
           amount: convertCreditsToCents(100),
-          sourceTransaction: {
-            create: { organizationId, amount: convertCreditsToCents(100) },
-          },
+          sourceTransactionId: orgTopUp.id,
         },
       });
     });
     afterAll(async () => {
+      await mainnet().transaction.deleteMany({
+        where: {
+          OR: [
+            { organizationId },
+            { userId: { in: [firstUserId, secondUserId, outsideUserId] } },
+          ],
+        },
+      });
       await prisma.organization.deleteMany({ where: { id: organizationId } });
       await prisma.workspace.deleteMany({ where: { id: outsideWorkspaceId } });
       await prisma.user.deleteMany({

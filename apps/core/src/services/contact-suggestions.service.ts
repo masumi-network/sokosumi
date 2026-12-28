@@ -27,6 +27,7 @@ import { companyDomain } from "@/lib/contacts/capture-filters";
 import { getBalance } from "@/lib/credits/balance";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { requireDailyCredits } from "@/lib/soko-bot/daily-credit-cap";
 import { ExaUnavailableError, searchExa } from "@/lib/soko-bot/exa";
 import { gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
@@ -266,7 +267,7 @@ async function requireManualList(tx: Tx, actor: ContactActor, id: string) {
   return list;
 }
 
-async function billingOwner(actor: ContactActor) {
+export async function billingOwner(actor: ContactActor) {
   const workspace = await prisma.workspace.findUniqueOrThrow({
     where: { id: actor.workspaceId },
     select: { organizationId: true },
@@ -275,10 +276,12 @@ async function billingOwner(actor: ContactActor) {
 }
 
 /** Refuses unless the balance covers the most this run can cost. */
-async function requireBalance(
+export async function requireBalance(
   owner: { userId: string; organizationId: string | null },
   credits: number,
+  sokoBotId: string | null | undefined,
 ) {
+  await requireDailyCredits(prisma, sokoBotId, convertCreditsToCents(credits));
   const balance = await getBalance(
     createNetworkScope("mainnet"),
     owner.userId,
@@ -363,7 +366,11 @@ export async function findPeopleForList(
   const focus = input.focus?.trim();
   const query = focus ? `${brief}\nThis search: ${focus}` : brief;
   const owner = await billingOwner(actor);
-  await requireBalance(owner, input.size * CREDITS_PER_PERSON_FOUND);
+  await requireBalance(
+    owner,
+    input.size * CREDITS_PER_PERSON_FOUND,
+    actor.sokoBotId,
+  );
 
   const [known, members] = await Promise.all([
     prisma.contactSuggestion.findMany({
@@ -417,6 +424,7 @@ export async function findPeopleForList(
       });
     const credits = kept.length * CREDITS_PER_PERSON_FOUND;
     const cents = convertCreditsToCents(credits);
+    await requireDailyCredits(tx, actor.sokoBotId, cents);
     const transactionId = await createTaskEventTransaction({
       userId: owner.userId,
       organizationId: owner.organizationId,
@@ -435,6 +443,7 @@ export async function findPeopleForList(
         transactionId,
         costUsdMicros,
         createdByUserId: actor.userId,
+        sokoBotId: actor.sokoBotId,
       },
       select: { id: true },
     });
@@ -586,7 +595,7 @@ export async function enrichContactFromWeb(
   if (contact.kind !== "PERSON")
     throw unprocessableEntity("Enrich looks up people, not organizations");
   const owner = await billingOwner(actor);
-  await requireBalance(owner, ENRICH_CREDITS);
+  await requireBalance(owner, ENRICH_CREDITS, actor.sokoBotId);
 
   const known: KnownPerson = {
     name: contact.name,
@@ -659,10 +668,12 @@ export async function enrichContactFromWeb(
       }
     }
     const credits = filled.length ? ENRICH_CREDITS : 0;
+    const cents = convertCreditsToCents(credits);
+    await requireDailyCredits(tx, actor.sokoBotId, cents);
     const transactionId = await createTaskEventTransaction({
       userId: owner.userId,
       organizationId: owner.organizationId,
-      cents: convertCreditsToCents(credits),
+      cents,
       scope: createNetworkScope("mainnet"),
       tx,
     });
@@ -673,10 +684,11 @@ export async function enrichContactFromWeb(
         query,
         requested: 1,
         found: hit ? 1 : 0,
-        chargedCents: convertCreditsToCents(credits),
+        chargedCents: cents,
         transactionId,
         costUsdMicros,
         createdByUserId: actor.userId,
+        sokoBotId: actor.sokoBotId,
       },
     });
     return { filled, sourceUrl: hit?.url ?? null, credits };

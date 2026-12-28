@@ -30,12 +30,16 @@ vi.mock("@/app/social/components/social-calendar-preview", () => ({
   }) => <>{children}</>,
 }));
 vi.mock("@/app/tasks/components/create-task-modal", () => ({
+  CreateTaskModal: () => <div data-testid="create-task-modal" />,
   CreateTaskModalProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
 }));
 vi.mock("@/components/refresh-prefetched-page.client", () => ({
   RefreshPrefetchedPage: () => null,
+}));
+vi.mock("@/app/calendar/components/calendar-url-adapter", () => ({
+  CalendarUrlAdapter: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("@/app/calendar/components/workspace-calendar", () => ({
   WorkspaceCalendar: (props: {
@@ -52,9 +56,6 @@ vi.mock("@/app/calendar/components/workspace-calendar", () => ({
       data-testid="workspace-calendar"
     />
   ),
-}));
-vi.mock("@/app/calendar/components/calendar-create-task-modal", () => ({
-  CalendarCreateTaskModal: () => <div data-testid="create-task-modal" />,
 }));
 
 import CalendarPage from "./page";

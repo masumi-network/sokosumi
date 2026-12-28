@@ -119,6 +119,9 @@ describe("useRoomPdfRenderer", () => {
     );
     expect(screen.getByTestId("state")).toHaveTextContent("loading");
 
+    rerender(<Harness url="/share/rooms/tok/files/doc-1" />);
+    await waitFor(() => expect(getDocumentMock).toHaveBeenCalledOnce());
+
     rerender(<Harness url="/share/rooms/tok/files/doc-2" />);
 
     await waitFor(() => {
@@ -133,6 +136,18 @@ describe("useRoomPdfRenderer", () => {
     );
     expect(first.renderCalls).toHaveLength(0);
     expect(second.renderCalls).toHaveLength(1);
+    expect(getDocumentMock).toHaveBeenCalledTimes(2);
+
+    getDocumentMock.mockReturnValue({ promise: Promise.resolve(second.doc) });
+    rerender(
+      <Harness url="/share/rooms/tok/files/doc-2" t={() => "Page one"} />,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("host").querySelector("canvas"),
+      ).toHaveAttribute("aria-label", "Page one"),
+    );
+    expect(getDocumentMock).toHaveBeenCalledTimes(3);
 
     unmount();
   });

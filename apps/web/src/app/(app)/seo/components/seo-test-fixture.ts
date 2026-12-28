@@ -1,13 +1,13 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { screen, within } from "@testing-library/react";
 
-/** Shows the fields of the check dialog, which opens on a summary of its defaults. */
+/** Shows the optional lists of a focused check: its keywords, competitors and devices. */
 export async function openCheckOptions(user: {
   click: (element: Element) => Promise<void>;
 }) {
   await user.click(
     within(screen.getByRole("dialog")).getByRole("button", {
-      name: /^Change options/,
+      name: "Change options",
     }),
   );
 }

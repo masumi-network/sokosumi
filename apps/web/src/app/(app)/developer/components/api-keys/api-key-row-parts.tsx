@@ -1,5 +1,6 @@
 "use client";
 
+import type { SokosumiNetwork } from "@sokosumi/core-client";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { useFormatter, type useTranslations } from "next-intl";
 
@@ -7,21 +8,33 @@ import {
   useFormatShortTimeAgo,
   useSharedNow,
 } from "@/components/short-time-ago";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { MAINNET, PREPROD } from "@/lib/network/network-choice";
 
 import type { ApiKeyRecord } from "./types";
 import { lastUsedAt } from "./utils";
 
+export function resolveApiKeyNetwork(apiKey: ApiKeyRecord): SokosumiNetwork {
+  return apiKey.network === PREPROD || apiKey.prefix === "soko_preprod_"
+    ? PREPROD
+    : MAINNET;
+}
+
 // Shared by the API keys table and the stacked phone list.
 type Translate = ReturnType<typeof useTranslations>;
 
-export function ApiKeyStatus({
-  apiKey,
-  t,
-}: {
-  apiKey: ApiKeyRecord;
-  t: Translate;
-}) {
+type ApiKeyRowProps = { apiKey: ApiKeyRecord; t: Translate };
+
+export function ApiKeyNetwork({ apiKey, t }: ApiKeyRowProps) {
+  return (
+    <Badge variant="muted">
+      {t(`Network.${resolveApiKeyNetwork(apiKey)}`)}
+    </Badge>
+  );
+}
+
+export function ApiKeyStatus({ apiKey, t }: ApiKeyRowProps) {
   return (
     <span className="bg-quinary text-foreground inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
       {apiKey.enabled ? t("Status.enabled") : t("Status.disabled")}
@@ -73,9 +86,9 @@ export function ApiKeyActions({
         variant="ghost"
         // DESIGN.md touch targets: 40px below md, 32px from md up.
         className="size-10 md:size-8"
-        onClick={(e) => {
+        onClick={async (e) => {
           e.stopPropagation();
-          onToggleStatus(apiKey);
+          await onToggleStatus(apiKey);
         }}
         title={
           apiKey.enabled

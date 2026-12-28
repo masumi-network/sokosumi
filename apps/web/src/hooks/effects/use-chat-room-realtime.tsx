@@ -152,6 +152,7 @@ export function useChatRoomRealtime({
     [roomIds],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(roomIdsKey): Membership changes re-register the room scope and re-sync channels; the effect reads the latest list from roomIdsRef.
   useEffect(() => {
     if (!currentUserId) {
       return;
@@ -394,6 +395,8 @@ export function useChatRoomRealtime({
 
   // Tear down every channel when the Ably client or user identity changes, or
   // on unmount. Membership deltas are handled above without full re-sub.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(ably): A new Ably client tears down every room channel attached on the old one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(currentUserId): A user switch tears down every room channel the previous user attached.
   useEffect(() => {
     return () => {
       syncGenerationRef.current += 1;

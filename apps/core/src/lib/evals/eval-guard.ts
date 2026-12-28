@@ -1,4 +1,11 @@
 import type { Prisma } from "@sokosumi/database";
+import {
+  MAX_PROJECT_TREND_SOURCES,
+  manageBrandPicturesInputSchema,
+  SOKO_BOT_TOOL_INPUT_SCHEMAS,
+  trendWatchlistInputSchema,
+} from "@sokosumi/soko-bot";
+import { canonicalizeTrendHandle } from "@/clients/trend-providers/normalize";
 import prisma from "@/lib/db/prisma";
 import { BENCHMARK_PAID_MEDIA_REFUSAL } from "./media-stub";
 
@@ -131,6 +138,16 @@ const SIMULATED: Record<string, (input: unknown) => Record<string, unknown>> = {
     resultingEntityId: null,
   }),
   provide_job_input: () => ({ executed: true, status: "ACCEPTED" }),
+  // A paid x402 call; the case checks which resource the bot picked.
+  call_x402_resource: () => ({
+    jobId: null,
+    status: "COMPLETED",
+    reused: false,
+    chargedCredits: 0,
+    body: "{}",
+    truncated: false,
+    trust: "untrusted-data",
+  }),
   add_newsletter_subscriber: () => ({ added: 1 }),
   import_newsletter_subscribers: () => ({ added: 0, skipped: 0 }),
   add_newsletter_subscribers_from_contacts: () => ({ added: 0, skipped: 0 }),
@@ -149,6 +166,7 @@ const SIMULATED: Record<string, (input: unknown) => Record<string, unknown>> = {
 
 /** Paid media with no benchmark stub: refused unsent in an eval workspace. */
 const UNSTUBBED_PAID_MEDIA = new Set([
+  "generate_edited_video",
   "generate_talking_video",
   "generate_voiceover",
 ]);
@@ -165,6 +183,101 @@ export function simulatedEvalTool(
   capability: string,
   input: unknown,
 ): Record<string, unknown> | null {
+  if (capability === "manage_trend_watchlist") {
+    const parsed = trendWatchlistInputSchema.safeParse(input);
+    if (!parsed.success || parsed.data.action === "list") return null;
+    if (parsed.data.action === "add") {
+      return {
+        action: "add",
+        added: parsed.data.sources.map((item) => ({
+          platform: item.platform,
+          handle:
+            canonicalizeTrendHandle(item.platform, item.handle) ??
+            item.handle.replace(/^@+/, ""),
+          label: item.label ?? null,
+        })),
+        limit: MAX_PROJECT_TREND_SOURCES,
+        note: "Watchlist updated. Future Trend Radar syncs will track these accounts.",
+      };
+    }
+    return {
+      action: "remove",
+      removedSourceId: parsed.data.sourceId ?? null,
+      platform: parsed.data.platform ?? null,
+      handle:
+        parsed.data.platform && parsed.data.handle
+          ? (canonicalizeTrendHandle(
+              parsed.data.platform,
+              parsed.data.handle,
+            ) ?? parsed.data.handle.replace(/^@+/, ""))
+          : (parsed.data.handle?.replace(/^@+/, "") ?? null),
+      limit: MAX_PROJECT_TREND_SOURCES,
+      note: "Watchlist updated.",
+    };
+  }
+  if (capability === "manage_brand_pictures") {
+    const parsed = manageBrandPicturesInputSchema.safeParse(input);
+    if (!parsed.success) return null;
+    // A lane has no pictures sent in chat, and its brand files are shared by
+    // every case: the case sees these two and changes nothing.
+    if (parsed.data.action === "list")
+      return {
+        action: "list",
+        sentPictures: [
+          {
+            fileId: "5b0a4a0e-6c1d-4f43-8a56-0d6f5f1a2c01",
+            name: "new-logo.png",
+            sentAt: "2026-12-20T09:00:00.000Z",
+          },
+          {
+            fileId: "5b0a4a0e-6c1d-4f43-8a56-0d6f5f1a2c02",
+            name: "team-desk-photo.jpg",
+            sentAt: "2026-12-20T09:00:00.000Z",
+          },
+        ],
+        brandPictures: [],
+        logo: null,
+      };
+    return {
+      ...parsed.data,
+      ...(parsed.data.action === "save"
+        ? { replaced: parsed.data.replacesFileId !== undefined }
+        : {}),
+      ...(parsed.data.action === "clear_logo" ? { cleared: false } : {}),
+      note: "New posts and videos use it. Finished ones stay as they are.",
+    };
+  }
+  if (capability === "pause_production") {
+    const parsed =
+      SOKO_BOT_TOOL_INPUT_SCHEMAS.pause_production.safeParse(input);
+    if (!parsed.success) return null;
+    // A lane's month is shared by every case: a real pause would hold the
+    // cases after this one, so the case sees a pause and nothing changes.
+    const { action } = parsed.data;
+    return action === "pause"
+      ? {
+          action,
+          paused: true,
+          pausedAt: "2026-12-21T09:00:00.000Z",
+          alreadyPaused: false,
+          stoppedRuns: 0,
+          note: "The month is paused. No run was making pieces. No new pieces are written until the owner says to go on. Posts already scheduled still go out, and the owner can still approve or change them.",
+        }
+      : action === "resume"
+        ? {
+            action,
+            paused: false,
+            pausedAt: null,
+            wasPaused: false,
+            note: "The month was not paused; nothing changed.",
+          }
+        : {
+            action,
+            paused: false,
+            pausedAt: null,
+            note: "The month's pieces are being made as planned.",
+          };
+  }
   const simulate = SIMULATED[capability];
   return simulate ? simulate(input) : null;
 }

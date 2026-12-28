@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 
 /**
  * The plan Core keeps for an owner request (planLoop), against PostgreSQL
@@ -8,6 +9,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  * plan and held to it, and a new chat starting a plan of its own. Only the
  * version is stubbed, to one with planLoop on.
  */
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -102,10 +105,10 @@ describe.skipIf(!enabled)("planLoop against PostgreSQL", () => {
       },
     });
     // Event turns are billed: the owner has a balance to start them on.
-    const grant = await prisma.transaction.create({
+    const grant = await mainnetDb.transaction.create({
       data: { userId: ownerId, amount: 100_000n * 10_000_000_000n },
     });
-    await prisma.creditBucket.create({
+    await mainnetDb.creditBucket.create({
       data: {
         userId: ownerId,
         amount: grant.amount,

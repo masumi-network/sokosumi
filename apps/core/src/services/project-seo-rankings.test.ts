@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
-import { parsePublicSeoArtifact } from "@/helpers/project-seo-report";
+import {
+  parsePublicSeoArtifact,
+  seoRowReport,
+} from "@/helpers/project-seo-report";
 import {
   SEO_RANK_HISTORY_POINTS,
   SEO_SERP_SERIES_MAX,
@@ -289,6 +292,27 @@ describe("keyword position history", () => {
     ).reverse();
     expect(workspaceOf(full).keywords[0].positionHistoryCut).toBe(false);
   });
+
+  it("takes the Report the workspace load parsed, and leaves out one it could not read", () => {
+    const base = input();
+    const results = [
+      result(2, [{ position: 3 }]),
+      result(1, [{ position: 5 }]),
+    ];
+    const rows = results.map((payload) => observation(base, payload));
+    const workspace = projectSeoProjection({ ...base, observations: rows });
+    const history = (sources: Parameters<typeof withSeoRankings>[1]) =>
+      withSeoRankings(workspace, sources).keywords[0]?.positionHistory;
+    const expected = history(rows);
+    expect(expected).toHaveLength(2);
+    // A payload no reader can parse proves the history read the parsed Report.
+    expect(
+      history(
+        rows.map((row) => ({ ...row, payload: {}, report: seoRowReport(row) })),
+      ),
+    ).toEqual(expected);
+    expect(history([rows[0], { ...rows[1], report: null }])).toHaveLength(1);
+  });
 });
 
 describe("SERP feature history", () => {
@@ -424,6 +448,64 @@ describe("share of voice in the workspace", () => {
     expect(week?.site).toBeGreaterThan(0);
     expect(week?.competitors.map((row) => row.domain)).toEqual(["rival.test"]);
     expect(week?.others).toBeGreaterThan(0);
+  });
+
+  it("includes verified and tracked productCompetitors in shareOfVoice without requiring manual SEO tracking", () => {
+    const base = input();
+    const serpPayload = result(1, [{ position: 2 }], {
+      serps: [
+        serpRead({
+          observedAt: at(1),
+          top: [
+            { rank: 1, domain: "getjuicy.app" },
+            { rank: 2, domain: "www.example.test" },
+            { rank: 3, domain: "ignored-blog.test" },
+          ],
+        }),
+      ],
+    });
+    const projected = workspaceOf([serpPayload], { ...base, competitors: [] });
+    const { shareOfVoice } = withSeoRankings(
+      {
+        ...projected,
+        productCompetitors: [
+          {
+            id: "audit:getjuicy.app",
+            name: "Juicy",
+            host: "getjuicy.app",
+            websiteUrl: "https://getjuicy.app/",
+            pricingUrl: null,
+            source: "audit",
+            priceModel: "freemium",
+            priceQuote: null,
+            estimatedMonthlyVisits: 500,
+            keywordCount: 40,
+            trackedCompetitorId: null,
+            auditStatus: "product",
+          },
+          {
+            id: "audit:ignored-blog.test",
+            name: "Blog",
+            host: "ignored-blog.test",
+            websiteUrl: "https://ignored-blog.test/",
+            pricingUrl: null,
+            source: "both",
+            priceModel: "free",
+            priceQuote: null,
+            estimatedMonthlyVisits: null,
+            keywordCount: null,
+            trackedCompetitorId: "tracked-blog",
+            auditStatus: "not_product",
+          },
+        ],
+      },
+      [observation(base, serpPayload)],
+    );
+    const week = shareOfVoice?.weeks[0];
+    expect(week?.competitors.map((row) => row.domain)).toEqual([
+      "getjuicy.app",
+    ]);
+    expect(week?.competitors[0]?.share).toBeGreaterThan(0);
   });
 
   it("is null without SERP reads", () => {

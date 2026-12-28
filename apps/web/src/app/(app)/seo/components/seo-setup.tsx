@@ -1,7 +1,15 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { ChevronDown, CircleAlert, Play, Plus, RotateCw } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  CircleAlert,
+  Loader2,
+  Play,
+  Plus,
+  RotateCw,
+} from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { taskHref } from "@/app/tasks/utils/task-href";
@@ -16,6 +24,7 @@ import { Progress } from "@/components/ui/progress";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { cn } from "@/lib/utils";
 import { SeoGoogleConnection } from "./seo-google-connection";
+import { SeoMarketPreview } from "./seo-market-preview";
 import { SeoSetupGoal } from "./seo-setup-goal";
 import {
   SEO_DISPATCH_PAUSED_ID,
@@ -29,6 +38,8 @@ import {
 } from "./seo-setup-model";
 import { SEO_GHOST_EDGE_CLASS, SeoPageLink } from "./seo-shared";
 import { SeoStep, SeoStepList, type SeoStepMark } from "./seo-steps";
+import { useSeoSetupCheck } from "./use-seo-setup-detection";
+import { useSeoSetupGoal } from "./use-seo-setup-goal";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const TITLE_ID = "seo-setup-title";
@@ -41,8 +52,8 @@ const MARK: Record<SeoSetupState, SeoStepMark> = {
 };
 
 /**
- * A check in flight: its badge, when it started, and how far it is. Core reports no progress and no end time
- * for a check, so the share and the time left are an estimate from earlier runs, and the words say so.
+ * Use the worker's current stage and estimated finish when available. Queued and
+ * paused Tasks have no countdown.
  */
 export function SeoCheckRunning({
   workspace,
@@ -89,31 +100,60 @@ export function SeoCheckRunning({
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {/* The agent panel announces a running check; this badge is its picture. */}
       <span aria-hidden>
-        {/* A queued check has not started: a still grey dot, not the pulse of work. */}
-        <StatusBadge
-          tone={progress.queued ? "neutral" : "working"}
-          live={!progress.queued}
-        >
-          {progress.queued ? t("runs.queued") : t("setup.checkRunningBadge")}
-        </StatusBadge>
+        {"starting" in progress && progress.starting ? (
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium">
+            <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+            {t("analysis.starting")}
+          </span>
+        ) : (
+          <StatusBadge
+            tone={progress.queued ? "neutral" : "working"}
+            live={!progress.queued}
+          >
+            {progress.queued ? t("runs.queued") : t("setup.checkRunningBadge")}
+          </StatusBadge>
+        )}
       </span>
       <span className="text-muted-foreground text-sm">
-        {/* Under a minute, and with a clock that runs behind Core's, the words say "just now". */}
-        {now.getTime() - started.getTime() < MINUTE_MS
-          ? t(
-              progress.queued
-                ? "setup.checkRequestedNow"
-                : "setup.checkStartedNow",
-            )
-          : t(progress.queued ? "setup.checkRequested" : "setup.checkStarted", {
-              when: format.relativeTime(started, now),
-            })}
-        {progress.minutesLeft
-          ? ` ${t("setup.checkLeft", { minutes: progress.minutesLeft })}`
-          : progress.late
-            ? ` ${t("setup.checkLate")}`
-            : null}
+        {progress.stage && progress.share !== null ? (
+          <span className="text-foreground font-medium tabular-nums">
+            {Math.round(progress.share * 100)}% ·{" "}
+            {t(`setup.stage.${progress.stage}`)}
+          </span>
+        ) : now.getTime() - started.getTime() < MINUTE_MS ? (
+          t(
+            progress.queued
+              ? "setup.checkRequestedNow"
+              : "setup.checkStartedNow",
+          )
+        ) : (
+          t(progress.queued ? "setup.checkRequested" : "setup.checkStarted", {
+            when: format.relativeTime(started, now),
+          })
+        )}
+        {progress.stage ? (
+          <span className="whitespace-nowrap">
+            {progress.minutesLeft
+              ? ` · ${t("runs.left", { minutes: progress.minutesLeft })}`
+              : progress.late
+                ? ` · ${t("runs.late")}`
+                : null}
+          </span>
+        ) : progress.minutesLeft ? (
+          ` ${t("setup.checkLeft", { minutes: progress.minutesLeft })}`
+        ) : progress.late ? (
+          ` ${t("setup.checkLate")}`
+        ) : null}
       </span>
+      {/* A long wait needs a place to look: the Task shows what the agent does now. */}
+      {check.taskId && (progress.late || progress.stage === "checkingCost") ? (
+        <Link
+          href={taskHref({ id: check.taskId, identifier: null, name: "" })}
+          className="focus-visible:ring-ring hit-area rounded-sm text-sm underline underline-offset-4 outline-none focus-visible:ring-2"
+        >
+          {t("openTask")}
+        </Link>
+      ) : null}
       {progress.share === null ? null : (
         // A line of its own under the words, as wide as a short sentence.
         <Progress
@@ -136,6 +176,7 @@ export function SeoSetupCard({
 }) {
   const t = useTranslations("App.Seo");
   const pages = seoSetupPages(model.data);
+  const checking = useSeoSetupCheck(model);
   // The widest check this workspace can run on these pages: the first result is the full one where it can be.
   const run = seoRunAction(model.data);
   const full = run?.kind === "audit_full";
@@ -151,6 +192,18 @@ export function SeoSetupCard({
       : null;
   const goalPage = model.data.pages.find(
     (page) => page.id === model.setupGoalPageId,
+  );
+  const goal = useSeoSetupGoal(model, goalPage?.id ?? "", full);
+  const addPage = (
+    <Button
+      size="sm"
+      variant={setup.page === "done" ? "ghost" : "default"}
+      className={setup.page === "done" ? SEO_GHOST_EDGE_CLASS : undefined}
+      onClick={() => model.setDialog("page")}
+    >
+      <Plus />
+      {t("addPage")}
+    </Button>
   );
   return (
     <section
@@ -180,7 +233,7 @@ export function SeoSetupCard({
                   size="sm"
                   className={cn(
                     SEO_GHOST_EDGE_CLASS,
-                    "group -my-1 text-base font-medium",
+                    "group -my-1 h-auto min-h-10 max-w-full text-start text-base font-medium whitespace-normal wrap-anywhere",
                   )}
                 >
                   {t("setup.pageCount", { count: pages.length })}
@@ -204,23 +257,14 @@ export function SeoSetupCard({
                     </li>
                   ))}
                 </ul>
+                {addPage}
               </CollapsibleContent>
             ) : (
               t("setup.pageBody")
             )
           }
         >
-          {/* The page is a means to the first check, which holds the card's one Iris fill: a bordered button is the
-              guide's secondary. */}
-          <Button
-            size="sm"
-            variant={setup.page === "done" ? "ghost" : "default"}
-            className={setup.page === "done" ? SEO_GHOST_EDGE_CLASS : undefined}
-            onClick={() => model.setDialog("page")}
-          >
-            <Plus />
-            {t("addPage")}
-          </Button>
+          {setup.page !== "done" && addPage}
         </SeoStep>
         {setup.page === "done" ? (
           <SeoStep
@@ -229,7 +273,8 @@ export function SeoSetupCard({
             last={setup.check === "waiting"}
             // One current step: a check that waits for its owner is it, and the optional Google step waits beside it.
             mark={
-              run?.needsAttention && setup.connection === "next"
+              (setup.connection === "done" && !model.googleConnected) ||
+              (run?.needsAttention && setup.connection === "next")
                 ? "todo"
                 : MARK[setup.connection]
             }
@@ -244,22 +289,65 @@ export function SeoSetupCard({
             }
           >
             {setup.connection === "waiting" ? null : (
-              <div className="space-y-2">
-                {/* Google is optional, so its button is outlined: the first check keeps the one Iris fill. */}
-                <SeoGoogleConnection
-                  onSettings={() => model.openStatistics("search_console")}
-                />
+              <div className="@container flex min-w-0 flex-col gap-3 max-sm:-ms-12">
+                <div
+                  className="flex min-w-0 flex-col items-start gap-1"
+                  hidden={checking === "connections.checking"}
+                >
+                  <SeoGoogleConnection
+                    onSettings={() => model.openStatistics("search_console")}
+                  />
+                  {setup.check === "waiting" && goalPage && !checking ? (
+                    <SeoMarketPreview
+                      model={model}
+                      connecting
+                      editable={full}
+                      goal={goal}
+                    />
+                  ) : null}
+                </div>
+                {checking && (
+                  <div className="grid w-full max-w-sm gap-2">
+                    <p role="status" className="text-muted-foreground text-sm">
+                      {t(checking)}
+                    </p>
+                    <Progress
+                      aria-label={t(checking)}
+                      value={null}
+                      className="bg-muted h-1"
+                      indicatorClassName="animate-button-loading-sweep w-2/5 rounded-full motion-reduce:animate-none motion-reduce:transform-none!"
+                    />
+                  </div>
+                )}
                 {setup.connection === "next" ? (
-                  // The way past this step is a quiet action, and a link says it is one; a ghost button of the
-                  // same weight as the outlined one read as a second choice of equal weight.
-                  <Button
-                    size="sm"
-                    variant="link"
-                    className="-ml-3"
-                    onClick={model.skipGoogleSetup}
-                  >
-                    {t("setup.skipGoogle")}
-                  </Button>
+                  <div className="flex flex-col gap-2 @min-[26rem]:flex-row @min-[26rem]:flex-wrap">
+                    {!checking &&
+                    setup.check === "waiting" &&
+                    goalPage &&
+                    model.retryPageRead ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-auto min-h-10 max-w-full py-1.5 whitespace-normal @min-[26rem]:min-h-8"
+                        onClick={model.retryPageRead}
+                      >
+                        <RotateCw aria-hidden />
+                        {t("analysis.retryDetection")}
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-auto min-h-10 max-w-full py-1.5 whitespace-normal @min-[26rem]:min-h-8"
+                      disabled={Boolean(checking)}
+                      onClick={model.skipGoogleSetup}
+                    >
+                      {t("setup.skipGoogle")}
+                      <ArrowRight aria-hidden className="rtl:rotate-180" />
+                    </Button>
+                  </div>
                 ) : null}
               </div>
             )}
@@ -270,12 +358,10 @@ export function SeoSetupCard({
             index={3}
             heading="h4"
             last
-            // A queued check has not started: no spinner, and the step with an action stays the current one. A check
-            // that waits for its owner is the current step again: the owner moves it on.
             mark={
               run?.needsAttention
                 ? "active"
-                : run?.queued
+                : run?.queued && !full
                   ? "todo"
                   : MARK[setup.check]
             }
@@ -293,7 +379,9 @@ export function SeoSetupCard({
                 // Waiting steps are now hidden until the preceding step completes.
                 t(
                   run?.queued
-                    ? "setup.checkQueued"
+                    ? full
+                      ? "analysis.confirmed"
+                      : "setup.checkQueued"
                     : setup.check === "running"
                       ? "setup.checkRunning"
                       : full
@@ -304,10 +392,11 @@ export function SeoSetupCard({
             }
           >
             {/* Core saves a page goal for a full audit or a page check only: the Light audit runs from the button. */}
-            {goalPage && run?.kind !== "audit_light" ? (
+            {goalPage && !run?.running && run?.kind !== "audit_light" ? (
               <SeoSetupGoal
                 key={`${model.setupScopeKey}:${run?.kind ?? "paused"}`}
                 model={model}
+                goal={goal}
                 page={goalPage}
                 full={full}
               />
@@ -324,7 +413,7 @@ export function SeoSetupCard({
                   aria-describedby={
                     pausedReason ? SEO_DISPATCH_PAUSED_ID : undefined
                   }
-                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  className="h-auto min-h-8 max-w-full py-1.5 whitespace-normal wrap-anywhere aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   onClick={() => {
                     if (run.ready) model.openAnalysis(run.kind);
                   }}

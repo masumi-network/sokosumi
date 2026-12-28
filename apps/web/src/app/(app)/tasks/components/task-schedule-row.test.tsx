@@ -1,11 +1,11 @@
 import type { TaskSchedule } from "@sokosumi/core-client";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { changeTaskScheduleState } from "@/lib/actions/task-schedule/action";
 import type { CoworkerOption } from "@/lib/types/coworker";
 
-import { TaskScheduleRow } from "./task-schedule-row";
+import { type TaskScheduleColumn, TaskScheduleRow } from "./task-schedule-row";
 
 const { scheduleDialogMock } = vi.hoisted(() => ({
   scheduleDialogMock: vi.fn(),
@@ -252,6 +252,75 @@ describe("TaskScheduleRow", () => {
       () => new Promise((resolve) => (answer = resolve)) as never,
     );
     renderRow({ state: "PAUSED", nextRunAt: null });
+
+    await user.click(screen.getByRole("button", { name: "resume" }));
+
+    expect(screen.getByText("state.ACTIVE")).toBeInTheDocument();
+    expect(screen.queryByText("noNextRun")).toBeNull();
+
+    await act(async () => answer({ ok: false, error: { kind: "stale" } }));
+
+    expect(screen.getByText("noNextRun")).toBeInTheDocument();
+  });
+});
+
+describe("TaskScheduleRow in the list", () => {
+  const COLUMNS: TaskScheduleColumn[] = [
+    { id: "state", label: "State" },
+    { id: "project", label: "Project" },
+    { id: "assignee", label: "Assignee" },
+    { id: "nextRun", label: "Next run" },
+  ];
+
+  function renderListRow(overrides: Partial<TaskSchedule> = {}) {
+    render(
+      <table>
+        <tbody>
+          <TaskScheduleRow
+            assigneeDisplayOptions={[ELENA, OWNER]}
+            canCreatePrivate={false}
+            columns={COLUMNS}
+            coworkerOptions={[ELENA]}
+            onChanged={vi.fn()}
+            projectOptions={[PROJECT]}
+            schedule={schedule(overrides)}
+          />
+        </tbody>
+      </table>,
+    );
+    return screen.getByRole("row");
+  }
+
+  it("puts each value under its own head, and the actions above the row's link", () => {
+    const row = renderListRow({ projectId: PROJECT.id });
+
+    const cells = within(row).getAllByRole("cell");
+    expect(cells).toHaveLength(COLUMNS.length + 2);
+    expect(cells[1]).toHaveTextContent("state.ACTIVE");
+    expect(cells[2]).toHaveTextContent(PROJECT.name);
+    expect(cells[3]).toHaveTextContent("Elena");
+    expect(cells[4]).toHaveTextContent("Mon, 9:00");
+    expect(within(row).getAllByRole("link")).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "more" }).closest(".z-10"),
+    ).not.toBeNull();
+  });
+
+  it("offers no actions when Core says the viewer may not change it", () => {
+    const row = renderListRow({ canWrite: false });
+
+    expect(within(row).queryAllByRole("button")).toHaveLength(0);
+    // The actions cell stays, so the row keeps every column of its table.
+    expect(within(row).getAllByRole("cell")).toHaveLength(COLUMNS.length + 2);
+  });
+
+  it("does not claim there is no next run while a resume is open", async () => {
+    const user = userEvent.setup();
+    let answer: (result: unknown) => void = () => {};
+    vi.mocked(changeTaskScheduleState).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)) as never,
+    );
+    renderListRow({ state: "PAUSED", nextRunAt: null });
 
     await user.click(screen.getByRole("button", { name: "resume" }));
 

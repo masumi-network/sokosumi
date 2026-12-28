@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -35,14 +35,10 @@ export function ComposerAddLinkDialog({
   const urlId = useId();
   const [text, setText] = useState(initialText);
   const [url, setUrl] = useState(initialUrl);
-  const [prevSync, setPrevSync] = useState({ initialText, initialUrl, open });
+  const [prevOpen, setPrevOpen] = useState(open);
 
-  if (
-    prevSync.initialText !== initialText ||
-    prevSync.initialUrl !== initialUrl ||
-    prevSync.open !== open
-  ) {
-    setPrevSync({ initialText, initialUrl, open });
+  if (prevOpen !== open) {
+    setPrevOpen(open);
     if (open) {
       setText(initialText);
       setUrl(initialUrl);
@@ -52,9 +48,10 @@ export function ComposerAddLinkDialog({
   const normalizedUrl = normalizeUrl(url);
   const canSave = normalizedUrl !== null;
 
-  function handleSave() {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!normalizedUrl) return;
-    onSave(text.trim() || initialText.trim(), normalizedUrl);
+    onSave(text.trim(), normalizedUrl);
     onOpenChange(false);
   }
 
@@ -64,42 +61,44 @@ export function ComposerAddLinkDialog({
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
         </DialogHeader>
-        <div className="grid gap-4 py-1">
-          <div className="grid gap-2">
-            <Label htmlFor={textId}>{t("text")}</Label>
-            <Input
-              id={textId}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              placeholder={t("textPlaceholder")}
-              autoComplete="off"
-            />
+        <form onSubmit={handleSubmit} className="grid gap-4">
+          <div className="grid gap-4 py-1">
+            <div className="grid gap-2">
+              <Label htmlFor={textId}>{t("text")}</Label>
+              <Input
+                id={textId}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                placeholder={t("textPlaceholder")}
+                autoComplete="off"
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor={urlId}>{t("link")}</Label>
+              <Input
+                id={urlId}
+                type="url"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder={t("linkPlaceholder")}
+                autoComplete="off"
+                autoFocus
+              />
+            </div>
           </div>
-          <div className="grid gap-2">
-            <Label htmlFor={urlId}>{t("link")}</Label>
-            <Input
-              id={urlId}
-              type="url"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder={t("linkPlaceholder")}
-              autoComplete="off"
-              autoFocus
-            />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-          >
-            {t("cancel")}
-          </Button>
-          <Button type="button" disabled={!canSave} onClick={handleSave}>
-            {t("save")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+            >
+              {t("cancel")}
+            </Button>
+            <Button type="submit" disabled={!canSave}>
+              {t("save")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

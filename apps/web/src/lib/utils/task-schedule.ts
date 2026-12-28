@@ -345,48 +345,6 @@ export function parseTaskScheduleSelection(
   };
 }
 
-const RUN_AT_LEAD_MS = 5 * 60 * 1000;
-const RUN_AT_RETRY_MS = 60_000;
-const RUN_AT_MAX_ATTEMPTS = 5;
-
-function isFutureLocalIso(localIso: string, timezone: string): boolean {
-  const runAt = zonedDateTimeLocalToUtc(localIso, timezone);
-  return runAt !== null && runAt > new Date();
-}
-
-/**
- * A Run at the Task form accepts for a Calendar slot: the slot itself while it
- * is ahead, else a few minutes from now, so the prefill is still in the future
- * when the form is submitted. Malformed input is returned unchanged.
- */
-export function schedulableRunAtLocalIso(
-  localIso: string,
-  timezone: string,
-): string {
-  if (
-    !isValidTimezone(timezone) ||
-    !isValidCalendarDateTime(localIso) ||
-    !zonedDateTimeLocalToUtc(localIso, timezone)
-  ) {
-    return localIso;
-  }
-  if (isFutureLocalIso(localIso, timezone)) return localIso;
-
-  let leadMs = RUN_AT_LEAD_MS;
-  for (let attempt = 0; attempt < RUN_AT_MAX_ATTEMPTS; attempt++) {
-    const candidate = utcToDateTimeLocalInTimezone(
-      new Date(Date.now() + leadMs),
-      timezone,
-    );
-    if (isFutureLocalIso(candidate, timezone)) {
-      return candidate;
-    }
-    leadMs += RUN_AT_RETRY_MS;
-  }
-
-  return utcToDateTimeLocalInTimezone(new Date(Date.now() + leadMs), timezone);
-}
-
 export function isValidCronExpression(expr: string, timezone: string): boolean {
   if (!isTaskScheduleCronShape(expr)) return false;
   try {

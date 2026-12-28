@@ -8,7 +8,7 @@ import type {
 import { Eye } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { ChannelMessageText } from "@/app/chat/components/room-message-row";
@@ -60,6 +60,7 @@ export function AdminSokoBotChatView({
   const [messages, setMessages] = useState(initialMessages);
   const [cursor, setCursor] = useState(initialCursor);
   const [loading, startLoading] = useTransition();
+  const busyRef = useRef(false);
 
   if (!selectedRoomId) {
     return <p className="text-muted-foreground text-sm">{t("empty")}</p>;
@@ -67,19 +68,26 @@ export function AdminSokoBotChatView({
   const selectedRoom = rooms.find((room) => room.id === selectedRoomId);
 
   function loadOlder() {
-    if (!cursor || !selectedRoomId) return;
+    if (!cursor || !selectedRoomId || busyRef.current || loading) return;
+    busyRef.current = true;
     startLoading(async () => {
-      const result = await loadAdminSokoBotChatPageAction({
-        sokoBotId,
-        roomId: selectedRoomId,
-        cursor,
-      });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("loadError"));
-        return;
+      try {
+        const result = await loadAdminSokoBotChatPageAction({
+          sokoBotId,
+          roomId: selectedRoomId,
+          cursor,
+        });
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("loadError"));
+          return;
+        }
+        setMessages((current) => [...result.value.messages, ...current]);
+        setCursor(result.value.nextCursor);
+      } catch {
+        toast.error(t("loadError"));
+      } finally {
+        busyRef.current = false;
       }
-      setMessages((current) => [...result.value.messages, ...current]);
-      setCursor(result.value.nextCursor);
     });
   }
 

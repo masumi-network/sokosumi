@@ -41,7 +41,9 @@ import {
   OAUTH_LOOPBACK_HOST,
 } from "../auth/oauth.js";
 import { type AuthLoginOptions, runAuthLogin } from "../cli/auth-login.js";
+import { REVOKE_FAILED_MESSAGE, signOut } from "../cli/auth-logout.js";
 import { CLI_VERSION } from "../cli/metadata.js";
+import { redactErrorMessage } from "../error-redaction.js";
 import { SelectInput, type SelectItem } from "./select-input.js";
 import {
   canToggleSignInNetwork,
@@ -396,13 +398,11 @@ function StatusApp({
             clientSecret: selectedConfig.clientSecret,
           }),
       }),
-    // `env` deliberately omitted: callers pass a session-stable object
-    // (process.env or once-built AuthEnvironment). Listing it recreates the
-    // client whenever identity changes without content change.
     [
       activeManager,
       config.apiUrl,
       coreClientOverride,
+      env,
       selectedConfig.apiUrl,
       selectedConfig.authBaseUrl,
       selectedConfig.clientId,
@@ -846,13 +846,29 @@ function StatusApp({
     { value: "sign-out", label: "Sign out" },
   ];
 
+  const startSignOut = async () => {
+    setBusy(true);
+    setPhase("idle");
+    setMessage("Signing out…");
+    try {
+      const revoked = await signOut({
+        authManager: activeManager,
+        config: selectedConfig,
+      });
+      setAuthState({ authenticated: false, authMethod: null, expiresAt: null });
+      setScreen("auth-method");
+      setMessage(revoked ? "Signed out." : REVOKE_FAILED_MESSAGE);
+    } catch (error) {
+      setPhase("error");
+      setMessage(redactErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const selectHomeAction = (action: HomeAction) => {
     if (action === "sign-out") {
-      activeManager.logout();
-      setAuthState({ authenticated: false, authMethod: null, expiresAt: null });
-      setPhase("idle");
-      setScreen("auth-method");
-      setMessage("Signed out.");
+      void startSignOut();
       return;
     }
     setScreen(action);

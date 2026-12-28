@@ -42,13 +42,13 @@ public final class ConversationSidebar: ObservableObject {
   /// cannot come back by itself the next time a second room is pinned.
   @Published public private(set) var pinnedReorderMode = false
   @Published public var selectedRoomId: String?
-  /// The chat-level Threads view stands in the detail column in place of the selected room (row 24f1, web
+  /// The chat-level Threads view stands in the detail column in place of the selected room (web
   /// `/chat/threads`). The selected room stays selected behind it, off screen, and is read again on return.
   @Published public var showsThreadsView = false
   @Published public var isLoading = false
   @Published public private(set) var errorMessage: String?
   @Published public private(set) var collapsedSections = Section.initiallyCollapsed
-  /// The Unreads filter (row 24f2, web's `useChatUnreadsFilter`): remembered per install, never flipped by itself.
+  /// The Unreads filter (web's `useChatUnreadsFilter`): remembered per install, never flipped by itself.
   @Published public private(set) var unreadsFilterOn: Bool
   /// The filter's pass so far; empty while it is off and after a workspace change (web remounts its list).
   @Published public private(set) var unreadsFilterPass = UnreadsFilterPass()
