@@ -21,15 +21,15 @@ const FIRST_BRIEF = "Write the launch newsletter for our new pricing plans";
 
 test.use(touchBelowDesktop);
 
-// The first Task comes from the empty page's button, the next from the sidebar
-// header (on a tablet the sidebar opens first).
+// The first Task comes from the empty board, the next from the sidebar header
+// (on a tablet the sidebar opens first). A phone uses its round button for both.
 async function openNewTask(
   page: Page,
   brief: string,
   size: string,
   taskName?: string,
 ) {
-  if (taskName) {
+  if (taskName || size === "phone") {
     await emptyBoardNewTask(page).click();
   } else {
     if (size === "tablet") {
