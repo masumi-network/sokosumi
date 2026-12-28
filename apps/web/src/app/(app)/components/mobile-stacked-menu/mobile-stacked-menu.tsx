@@ -29,7 +29,8 @@ export function MobileStackedMenuLink({
 }: {
   href: string;
   icon: ReactElement;
-  label: string;
+  /** Text, or a label that brings its own badges. */
+  label: ReactNode;
   testId: string;
 }): ReactElement {
   return (
@@ -41,9 +42,13 @@ export function MobileStackedMenuLink({
       className="text-muted-foreground hover:text-foreground h-11 w-full justify-between gap-2 rounded-none font-normal md:h-10"
     >
       <Link href={href} data-testid={testId}>
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 flex-1 items-center gap-2">
           {icon}
-          <span className="truncate">{label}</span>
+          {typeof label === "string" ? (
+            <span className="truncate">{label}</span>
+          ) : (
+            label
+          )}
         </span>
         <ChevronRight className="size-4 shrink-0 opacity-60" aria-hidden />
       </Link>

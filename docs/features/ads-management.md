@@ -4,7 +4,7 @@ Last updated: 2026-10-14
 
 ## Goal
 
-Let a Project manage its Google Ads and Meta Ads campaigns and see trending ads and keywords in its market, all through Composio. New "Ads" entry in the desktop sidebar; on mobile it is a row on the You page. Open to everyone.
+Let a Project manage its Google Ads and Meta Ads campaigns and see trending ads and keywords in its market, all through Composio. New "Ads" entry in the desktop sidebar; on mobile it is a row in Menu. Open to everyone.
 
 ## Decisions (Francis, 2026-09-30)
 
@@ -244,7 +244,7 @@ Images uploaded for an edit stay unused in the account when the update then fail
 ## Web (`apps/web/src/app/(app)/ads`)
 
 - Sidebar item "Ads" (lucide `Megaphone`) in `menu-items.tsx`, gated like Social, project-scoped via `project-scope-href.ts`.
-- You page: "Ads" row in `you-page.client.tsx`, same gate passed from `you-page-content.tsx`.
+- Phone Menu: `you-page.client.tsx` lists every `NAV_DESTINATIONS` row, so Ads needs no entry of its own.
 - `/ads?projectId=…&tab=campaigns|market|accounts`. Template: `(app)/social/`.
 - Accounts: connect via `useComposioOAuthPopup`, pick accounts, disconnect.
 - Campaigns: Schedules-style row cards. When the project has two or more accounts, the account switch sits on the tab row with the range and New campaign. Pause, resume, and budget still confirm from the row menu. New campaign opens a modal in the same shell as New task and New schedule.

@@ -11436,11 +11436,11 @@
         "chats": "Chats",
         "projects": "Proyectos",
         "chatsUnread": "Chats no leídos",
-        "you": "Tú",
+        "you": "Menú",
         "ariaLabel": "Navegación principal",
         "backToChats": "Volver a chats",
         "back": "Volver",
-        "backToYou": "Volver a «Tú»",
+        "backToYou": "Volver al menú",
         "goHome": "Ir al inicio",
         "home": "Inicio"
       },
@@ -13899,8 +13899,8 @@
     },
     "You": {
       "Metadata": {
-        "title": "Tú",
-        "description": "Tu cuenta, workspace, créditos y ajustes"
+        "title": "Menú",
+        "description": "Todas las páginas, tu workspace, cuenta, créditos y ajustes"
       }
     },
     "Tables": {
@@ -17370,7 +17370,7 @@
       "unavailableBody": "Esta auditoría o selección no está disponible en este espacio de trabajo. Comprueba qué espacio tienes abierto o vuelve a la lista de auditorías.",
       "auditNotHereTitle": "Esta auditoría no está disponible en este espacio de trabajo",
       "projectNotHereTitle": "Este proyecto no está disponible en este espacio de trabajo",
-      "notHereBody": "Puede pertenecer a otro espacio de trabajo. Cambia de espacio de trabajo en la barra lateral o abre las auditorías de este espacio de trabajo.",
+      "notHereBody": "Puede pertenecer a otro espacio de trabajo. Cambia de espacio de trabajo o abre las auditorías de este espacio de trabajo.",
       "workspaceSwitchPrompt": {
         "title": "Esta auditoría está en otro espacio de trabajo",
         "description": "“{auditName}” está en el espacio de trabajo <accountName>{account}</accountName>. Cambia de espacio de trabajo para abrirla, o añade una página nueva en este espacio de trabajo.",

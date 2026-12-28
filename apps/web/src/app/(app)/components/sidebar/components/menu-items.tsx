@@ -24,16 +24,11 @@ import {
 import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
+import { DestinationLabel } from "./destination-label";
 import { useMarkFeatureSeen } from "./feature-badges";
-import {
-  MailboxUnreadCount,
-  useMailboxesWithUnread,
-} from "./mailbox-unread.client";
+import { useMailboxesWithUnread } from "./mailbox-unread.client";
 import { useSidebarPanel } from "./sidebar-context-panel";
-import {
-  SIDEBAR_FEATURE_LABEL_CLASS,
-  SidebarFeatureLabel,
-} from "./sidebar-feature-label";
+import { SIDEBAR_FEATURE_LABEL_CLASS } from "./sidebar-feature-label";
 import {
   destinationIsActive,
   destinationTarget,
@@ -143,10 +138,7 @@ function ScopedMenuItems({
   if (group === "chats") return null;
 
   function renderItem(destination: NavDestination) {
-    const { key, href, labelKey, Icon, feature, betaBadge, prefetchContent } =
-      destination;
-    const { detail } = destination;
-    const label = destination.label ?? t(labelKey);
+    const { key, href, Icon, feature, detail, prefetchContent } = destination;
     const isActive =
       destinationIsActive(destination, navPathname, searchParams) ||
       (href === "/drive" && documentOpenFromFiles(navPathname));
@@ -178,40 +170,7 @@ function ScopedMenuItems({
                   SIDEBAR_FEATURE_LABEL_CLASS,
                 )}
               >
-                {feature ? (
-                  <SidebarFeatureLabel label={label} feature={feature} />
-                ) : betaBadge ? (
-                  <>
-                    <span className="min-w-0 truncate">{label}</span>
-                    <span
-                      aria-hidden
-                      className="bg-muted text-foreground shrink-0 rounded-sm px-1 py-0.5 text-2xs leading-none font-semibold tracking-wide uppercase"
-                    >
-                      {t("beta")}
-                    </span>
-                    <span className="sr-only">, {t("beta")}</span>
-                  </>
-                ) : detail ? (
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate leading-tight" title={label}>
-                      {label}
-                    </span>
-                    <span className="sr-only">, </span>
-                    <span
-                      className="text-muted-foreground truncate text-xs"
-                      title={detail}
-                    >
-                      {detail}
-                    </span>
-                  </span>
-                ) : (
-                  <span className="min-w-0 truncate" title={destination.label}>
-                    {label}
-                  </span>
-                )}
-                <MailboxUnreadCount
-                  count={destination.unreadThreadCount ?? 0}
-                />
+                <DestinationLabel destination={destination} />
               </span>
             </RestingIntentLink>
           </SheetClose>

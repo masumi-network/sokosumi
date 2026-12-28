@@ -1152,6 +1152,7 @@ src/hooks/effects/use-push-recovery.ts#readRecoveryStamp|storage|getItem|1
 src/hooks/effects/use-push-recovery.ts#writeRecoveryStamp|storage|removeItem|1
 src/hooks/effects/use-push-recovery.ts#writeRecoveryStamp|storage|setItem|1
 src/hooks/effects/use-refresh-prefetched-page.ts#<module>|map|Map|1
+src/hooks/effects/use-remembered-project-scope.ts#forgetProjectScopes|storage|removeItem|1
 src/hooks/effects/use-remembered-project-scope.ts#readRememberedScope|storage|getItem|1
 src/hooks/effects/use-remembered-project-scope.ts#writeRememberedScope|storage|removeItem|1
 src/hooks/effects/use-remembered-project-scope.ts#writeRememberedScope|storage|setItem|1

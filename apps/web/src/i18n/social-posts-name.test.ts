@@ -19,7 +19,7 @@ interface SocialNames {
 
 /**
  * The Social destination is named as the sidebar names it (GLOSSARY.md,
- * "Announced feature"): one key for the sidebar row, the You page and the
+ * "Announced feature"): one key for the sidebar row, the Menu page and the
  * badge admin, and the Social page's own title saying the same.
  */
 describe("Social posts destination name", () => {

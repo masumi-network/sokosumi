@@ -2,6 +2,9 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 
+/** First item of every storage key, before network, user and workspace. */
+export const PROJECT_SCOPE_STORAGE_PREFIX = "sokosumi.project-scope.v2";
+
 const scopeListeners = new Set<() => void>();
 let activeStorageKey: string | null = null;
 let workspaceTransition: {
@@ -32,6 +35,21 @@ function writeRememberedScope(key: string | null, projectId: string | null) {
     else sessionStorage.removeItem(key);
   } catch {
     // Blocked storage must not prevent navigation or explicit selection.
+    return;
+  }
+  for (const listener of scopeListeners) listener();
+}
+
+/** Every workspace starts again without a project filter. */
+export function forgetProjectScopes() {
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.includes(PROJECT_SCOPE_STORAGE_PREFIX)) {
+        sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Blocked storage has nothing to forget.
     return;
   }
   for (const listener of scopeListeners) listener();

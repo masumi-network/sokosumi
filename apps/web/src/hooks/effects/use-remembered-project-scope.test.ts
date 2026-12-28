@@ -1,7 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { useRememberedProjectScope } from "./use-remembered-project-scope";
+import {
+  forgetProjectScopes,
+  PROJECT_SCOPE_STORAGE_PREFIX,
+  useRememberedProjectScope,
+} from "./use-remembered-project-scope";
 
 describe("useRememberedProjectScope", () => {
   beforeEach(() => {
@@ -133,5 +137,31 @@ describe("useRememberedProjectScope", () => {
 
     expect(sessionStorage.getItem(storageKey)).toBe("proj-explicit");
     expect(result.current.rememberedProjectId).toBe("proj-explicit");
+  });
+
+  it("forgets the project of every workspace, and nothing else", () => {
+    const keys = ["org-1", "org-2"].map((organizationId) =>
+      JSON.stringify([PROJECT_SCOPE_STORAGE_PREFIX, "user-1", organizationId]),
+    );
+    for (const key of keys) sessionStorage.setItem(key, "proj-1");
+    sessionStorage.setItem("other", "kept");
+    const { result } = renderHook(() =>
+      useRememberedProjectScope({
+        storageKey: keys[0],
+        hasRouteScope: false,
+        pathname: "/you",
+        routeProjectId: null,
+      }),
+    );
+    expect(result.current.rememberedProjectId).toBe("proj-1");
+
+    act(() => forgetProjectScopes());
+
+    expect(result.current.rememberedProjectId).toBeNull();
+    expect(keys.map((key) => sessionStorage.getItem(key))).toEqual([
+      null,
+      null,
+    ]);
+    expect(sessionStorage.getItem("other")).toBe("kept");
   });
 });

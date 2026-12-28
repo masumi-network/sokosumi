@@ -20,6 +20,7 @@ export type WorkspaceSwitcherPlacement =
   | "sidebar"
   | "drawer"
   | "topBar"
+  | "menu"
   | "rail";
 
 /** The rail's trigger: the avatar alone, as large as the 64px cell comfortably holds. */

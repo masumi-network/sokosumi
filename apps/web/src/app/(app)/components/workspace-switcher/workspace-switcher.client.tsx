@@ -34,6 +34,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useCoreNetwork } from "@/contexts/core-network-context";
+import { forgetProjectScopes } from "@/hooks/effects/use-remembered-project-scope";
 import useModal from "@/hooks/use-modal";
 import { WorkspaceGateErrorCode } from "@/lib/actions/errors/error-codes/workspace-gate";
 import { createPersonalWorkspaceAction } from "@/lib/actions/workspace-gate/action";
@@ -241,10 +242,12 @@ export function WorkspaceSwitcherProvider({
     if (workspaceId === null && !personalWorkspace) {
       return;
     }
+    const onPhone = openPlacement === "menu";
     setOpenPlacement(null);
     void sweepWorkspace(async () => {
       const settled = whenSettled();
       await handleSelectWorkspace(workspaceId);
+      if (onPhone) forgetProjectScopes();
       await settled;
     });
   }

@@ -48,7 +48,7 @@ export interface SidebarAccountChipProps
 }
 
 /**
- * Desktop sidebar account/credits control. Mobile uses the You tab/page
+ * Desktop sidebar account/credits control. Mobile uses the Menu tab/page
  * for account actions, so this returns null on mobile.
  *
  * Open state lives in the desktop-only child so mobile unmount drops it and

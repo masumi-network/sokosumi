@@ -23,6 +23,8 @@ vi.mock("@/hooks/effects/use-self-presence", () => ({
 }));
 
 let scopeProjectId: string | null = null;
+let announcements: { id: string; bodyMarkdown: string }[] = [];
+let badgeState = "none";
 
 vi.mock("@/app/components/project-scope/use-project-scope", async () => {
   const { scopedHref } = await import(
@@ -35,11 +37,36 @@ vi.mock("@/app/components/project-scope/use-project-scope", async () => {
   };
 });
 
+// Each has its own tests; here only that Menu shows it matters.
+vi.mock(
+  "@/app/components/workspace-switcher/workspace-switcher-menu.client",
+  () => ({
+    default: ({ placement }: { placement: string }) => (
+      <button type="button" data-testid="workspace-switcher">
+        {placement}
+      </button>
+    ),
+  }),
+);
+
+vi.mock("@/app/components/notice-dialog-context", () => ({
+  useNoticeDialog: () => ({
+    announcementNotices: announcements,
+    openNotice: vi.fn(),
+    dismissNotice: vi.fn(),
+  }),
+}));
+
+vi.mock("@/app/components/sidebar/components/feature-badges", () => ({
+  useNewBadgeState: () => badgeState,
+}));
+
 vi.mock("@/components/analytics/cookie-banner", () => ({
   openConsentPreferences: vi.fn(),
 }));
 
 import type { MemberWithOrganization } from "@sokosumi/core-client";
+import { NAV_DESTINATIONS } from "@/app/components/sidebar/components/sidebar-sections";
 import { YouPageClient } from "@/app/you/components/you-page.client";
 import { CoreNetworkProvider } from "@/contexts/core-network-context";
 
@@ -88,6 +115,8 @@ function renderYouPage(
 describe("YouPageClient", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    announcements = [];
+    badgeState = "none";
   });
 
   it("renders identity with status and plan under the email", () => {
@@ -151,191 +180,95 @@ describe("YouPageClient", () => {
     ).toBeTruthy();
   });
 
-  it("links public Social next to Content Studio", () => {
-    renderYouPage();
-
-    const social = screen.getByTestId("you-social");
-    expect(social).toHaveAttribute("href", "/social?from=you");
-    expect(
-      screen.getByTestId("you-studio").compareDocumentPosition(social) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it("shows Social by default", () => {
-    renderYouPage();
-
-    expect(screen.getByTestId("you-social")).toBeInTheDocument();
-  });
-
-  it("links Ads after Social", () => {
-    renderYouPage();
-
-    const ads = screen.getByTestId("you-ads");
-    expect(ads).toHaveAttribute("href", "/ads");
-    expect(
-      screen.getByTestId("you-social").compareDocumentPosition(ads) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      ads.compareDocumentPosition(screen.getByTestId("you-files")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it("links SEO between Social and Ads, as the sidebar does", () => {
-    renderYouPage();
-
-    const seo = screen.getByTestId("you-seo");
-    expect(seo).toHaveAttribute("href", "/seo");
-    expect(
-      screen.getByTestId("you-social").compareDocumentPosition(seo) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      seo.compareDocumentPosition(screen.getByTestId("you-ads")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it("links Competitors after Ads, as the sidebar does", () => {
-    renderYouPage();
-
-    const competitors = screen.getByTestId("you-competitors");
-    expect(competitors).toHaveAttribute("href", "/competitors");
-    expect(competitors).toHaveTextContent("competitors");
-    expect(
-      screen.getByTestId("you-ads").compareDocumentPosition(competitors) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      competitors.compareDocumentPosition(screen.getByTestId("you-files")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it("shows Ads by default", () => {
-    renderYouPage();
-
-    expect(screen.getByTestId("you-ads")).toBeInTheDocument();
-  });
-
-  it("links Newsletter between Ads and Files when available", () => {
-    renderYouPage({ newsletterEnabled: true });
-
-    const newsletter = screen.getByTestId("you-newsletter");
-    expect(newsletter).toHaveAttribute("href", "/newsletter");
-    expect(
-      screen.getByTestId("you-ads").compareDocumentPosition(newsletter) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      newsletter.compareDocumentPosition(screen.getByTestId("you-files")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it("leaves Newsletter out until workspace availability is resolved", () => {
-    renderYouPage();
-
-    expect(screen.queryByTestId("you-newsletter")).not.toBeInTheDocument();
-  });
-
-  it("shows Newsletter alongside Ads when available", () => {
-    renderYouPage({ newsletterEnabled: true });
-
-    expect(screen.getByTestId("you-newsletter")).toHaveAttribute(
-      "href",
-      "/newsletter",
+  // Phones have no sidebar: a page missing here cannot be reached.
+  describe("destinations", () => {
+    const inOrganization = {
+      ...defaultAdminSettingsChrome,
+      activeOrganizationId: "org-1",
+    };
+    const mailboxes = {
+      manages: true,
+      openable: [
+        {
+          id: "mailbox-1",
+          address: "support@example.com",
+          displayName: "Support",
+          unreadThreadCount: 3,
+        },
+      ],
+    };
+    // Its rows are the reader's Mailboxes.
+    const keys = NAV_DESTINATIONS.map(({ key }) => key).filter(
+      (key) => key !== "mailboxes",
     );
-    expect(screen.getByTestId("you-ads")).toBeInTheDocument();
+    const companyKeys = keys.filter((key) => key.startsWith("company"));
+    const managerKeys = ["company-profile", "company-fundraising"];
+    const everything = { newsletterEnabled: true, omiBetaEnabled: true };
+
+    it.each([
+      {
+        who: "an admin",
+        props: {
+          ...everything,
+          companyManage: true,
+          adminSettingsChrome: inOrganization,
+        },
+        hidden: [] as string[],
+      },
+      {
+        who: "a member",
+        props: { ...everything, adminSettingsChrome: inOrganization },
+        hidden: managerKeys,
+      },
+      {
+        who: "a personal workspace",
+        props: everything,
+        hidden: companyKeys as string[],
+      },
+      {
+        who: "a reader without beta access",
+        props: { companyManage: true, adminSettingsChrome: inOrganization },
+        hidden: ["newsletter", "omi"],
+      },
+    ])("lists every page $who can open", ({ props, hidden }) => {
+      renderYouPage(props);
+
+      const shown = keys.filter((key) => screen.queryByTestId(`you-${key}`));
+      expect(shown).toEqual(keys.filter((key) => !hidden.includes(key)));
+      for (const key of shown) {
+        // getByTestId fails on a second row for the same page.
+        expect(screen.getByTestId(`you-${key}`)).toHaveAttribute("href");
+      }
+    });
+
+    it("lists the reader's Mailboxes with their unread threads", () => {
+      renderYouPage({ mailboxes });
+
+      expect(screen.getByTestId("you-allMailboxes")).toHaveAttribute(
+        "href",
+        "/mailboxes",
+      );
+      const mailbox = screen.getByTestId("you-mailbox-1");
+      expect(mailbox).toHaveAttribute("href", "/mailboxes/mailbox-1");
+      expect(mailbox).toHaveTextContent("Support");
+      expect(mailbox).toHaveTextContent("unreadMailThreads 3");
+    });
+
+    it("marks a page with a running Badge campaign as New", () => {
+      badgeState = "visible";
+      renderYouPage();
+      expect(screen.getByTestId("you-soko-bot")).toHaveTextContent("new");
+    });
   });
 
-  it("groups Schedules, Studio and Files in the destinations section", () => {
+  it("holds the workspace switcher and the announcement on phones only", () => {
+    announcements = [{ id: "n-1", bodyMarkdown: "# Meet Tables" }];
     renderYouPage();
 
-    const schedules = screen.getByTestId("you-schedules");
-    const studio = screen.getByTestId("you-studio");
-    const files = screen.getByTestId("you-files");
-
-    expect(schedules).toHaveAttribute("href", "/schedules?from=you");
-    expect(studio).toHaveAttribute("href", "/studio?from=you");
-    expect(files).toHaveAttribute("href", "/drive?from=you");
-    expect(
-      schedules.compareDocumentPosition(studio) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      studio.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it("puts Content Studio after Schedules and before Files", () => {
-    renderYouPage();
-
-    const schedules = screen.getByTestId("you-schedules");
-    const studio = screen.getByTestId("you-studio");
-    const files = screen.getByTestId("you-files");
-
-    expect(studio).toHaveAttribute("href", "/studio?from=you");
-    expect(studio).toHaveTextContent("contentStudio");
-    expect(
-      schedules.compareDocumentPosition(studio) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      studio.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it("lists Schedules", () => {
-    renderYouPage();
-
-    expect(screen.getByTestId("you-schedules")).toHaveAttribute(
-      "href",
-      "/schedules?from=you",
-    );
-  });
-
-  it("lists Calendar after Schedules", () => {
-    renderYouPage();
-
-    const schedules = screen.getByTestId("you-schedules");
-    const calendar = screen.getByTestId("you-calendar");
-
-    expect(calendar).toHaveAttribute("href", "/calendar?from=you");
-    expect(
-      schedules.compareDocumentPosition(calendar) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  // Phones have no sidebar: every sidebar destination needs a row here.
-  it("lists the sidebar's Agents, TikTok Studio and Contacts in sidebar order", () => {
-    renderYouPage();
-
-    const agents = screen.getByTestId("you-agents");
-    const schedules = screen.getByTestId("you-schedules");
-    const studio = screen.getByTestId("you-studio");
-    const tiktok = screen.getByTestId("you-tiktok-studio");
-    const social = screen.getByTestId("you-social");
-    const contacts = screen.getByTestId("you-contacts");
-    const files = screen.getByTestId("you-files");
-
-    expect(agents).toHaveAttribute("href", "/agents?from=you");
-    expect(tiktok).toHaveAttribute("href", "/tiktok-studio?from=you");
-    expect(contacts).toHaveAttribute("href", "/contacts?from=you");
-    for (const [before, after] of [
-      [agents, schedules],
-      [studio, tiktok],
-      [tiktok, social],
-      [contacts, files],
-    ]) {
-      expect(
-        before.compareDocumentPosition(after) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    }
+    const switcher = screen.getByTestId("workspace-switcher");
+    expect(switcher).toHaveTextContent("menu");
+    expect(switcher.closest(".md\\:hidden")).not.toBeNull();
+    expect(screen.getByRole("article").className).toContain("md:hidden");
   });
 
   it("keeps the selected project on the TikTok Studio row, like the sidebar", () => {
@@ -445,7 +378,7 @@ describe("YouPageClient", () => {
     expect(screen.queryByTestId("you-drill-back")).toBeNull();
     expect(screen.getByTestId("you-buy-credits")).toBeInTheDocument();
     expect(screen.getByTestId("you-logout")).toBeInTheDocument();
-    expect(screen.getByTestId("you-files")).toBeInTheDocument();
+    expect(screen.getByTestId("you-drive")).toBeInTheDocument();
   });
 
   it("hides Admin when adminMenuEnabled is false", () => {

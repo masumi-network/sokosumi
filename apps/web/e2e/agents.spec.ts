@@ -32,11 +32,11 @@ test("a user opens an agent's profile from the gallery", async ({
   if (size === "phone") {
     await page
       .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: "You" })
+      .getByRole("link", { name: "Menu" })
       .click();
     await page
-      .getByRole("navigation", { name: "You" })
-      .getByRole("link", { name: "Marketplace", exact: true })
+      .getByRole("navigation", { name: "Menu" })
+      .getByRole("link", { name: "Agents", exact: true })
       .click();
   } else {
     if (size === "tablet") {
@@ -75,7 +75,7 @@ test("a user opens an agent's profile from the gallery", async ({
     await expect(
       page
         .getByRole("navigation", { name: "Agents sections" })
-        .getByRole("link", { name: "Marketplace" }),
+        .getByRole("link", { name: "Agents" }),
     ).toHaveAttribute("aria-current", "location");
     await expect(page).toHaveURL(/#agents-marketplace$/);
   }

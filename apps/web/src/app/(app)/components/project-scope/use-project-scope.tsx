@@ -2,7 +2,10 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCoreNetwork } from "@/contexts/core-network-context";
-import { useRememberedProjectScope } from "@/hooks/effects/use-remembered-project-scope";
+import {
+  PROJECT_SCOPE_STORAGE_PREFIX,
+  useRememberedProjectScope,
+} from "@/hooks/effects/use-remembered-project-scope";
 import { useSession } from "@/lib/auth/auth.client";
 
 import {
@@ -34,7 +37,7 @@ export function useProjectScope() {
   const storageKey =
     session && !isPending && !error
       ? JSON.stringify([
-          "sokosumi.project-scope.v2",
+          PROJECT_SCOPE_STORAGE_PREFIX,
           network,
           session.user.id,
           session.session.activeOrganizationId ?? null,

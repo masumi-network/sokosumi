@@ -50,6 +50,10 @@ const SIDEBAR_TRIGGER_CLASS = cn(
 const TRIGGER_CLASS: Record<WorkspaceSwitcherPlacement, string> = {
   sidebar: SIDEBAR_TRIGGER_CLASS,
   drawer: cn(SIDEBAR_TRIGGER_CLASS, "w-full"),
+  menu: cn(
+    WORKSPACE_SWITCHER_ROW_CLASS,
+    "text-foreground press hover:bg-accent h-11 w-full gap-2 rounded-none px-3 transition-[opacity,background-color]",
+  ),
   topBar: cn(
     WORKSPACE_SWITCHER_ROW_CLASS,
     "text-foreground press w-full justify-start transition-opacity hover:opacity-80",
@@ -64,6 +68,7 @@ const TRIGGER_CLASS: Record<WorkspaceSwitcherPlacement, string> = {
 const MENU_ALIGN: Record<WorkspaceSwitcherPlacement, "start" | "end"> = {
   sidebar: "start",
   drawer: "start",
+  menu: "start",
   topBar: "end",
   rail: "start",
 };

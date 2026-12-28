@@ -10,7 +10,7 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
  * A signed-in user creates an API key and sees it, with its actions, at every
- * size. On a phone they reach Developer from the You tab, and the header Back
+ * size. On a phone they reach Developer from the Menu tab, and the header Back
  * returns to the Developer menu, not to Chats. Wider screens switch section
  * from the Developer row. Then they create an OAuth client and read its card.
  */
@@ -45,7 +45,7 @@ test("a user creates an API key and an OAuth client", async ({
   if (size === "phone") {
     await page
       .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: "You" })
+      .getByRole("link", { name: "Menu" })
       .click();
     await page.getByRole("link", { name: "Developer" }).click();
     await page

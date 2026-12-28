@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let isMobile = false;
@@ -75,13 +82,18 @@ describe("SidebarToggle", () => {
     expect(within(tooltip).getByText("Ctrl+B").tagName).toBe("KBD");
   });
 
-  it("opens the contextual drawer on mobile", () => {
+  // Menu in the bottom bar is the phone's navigation.
+  it("is left out below md, where ⌘B / Ctrl+B does nothing", () => {
     isMobile = true;
     renderToggle();
 
-    const toggle = screen.getByRole("button", { name: "Show sidebar" });
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(toggle).toHaveAccessibleName("Hide sidebar");
+    expect(screen.getByRole("button").className).toMatch(
+      /(^| )hidden .*md:inline-flex/,
+    );
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
+      const event = createEvent.keyDown(window, { key: "b", ...modifier });
+      fireEvent(window, event);
+      expect(event.defaultPrevented).toBe(false);
+    }
   });
 });

@@ -1,11 +1,12 @@
 import { MemberRole, type UserWorkspace } from "@sokosumi/core-client";
 import type { SessionUser } from "@sokosumi/utils";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceSwitcherProvider } from "@/app/components/workspace-switcher/workspace-switcher.client";
 import WorkspaceSwitcherMenu from "@/app/components/workspace-switcher/workspace-switcher-menu.client";
 import { useContactLinkWorkspaces } from "@/app/contacts/components/contact-link-workspace";
+import { PROJECT_SCOPE_STORAGE_PREFIX } from "@/hooks/effects/use-remembered-project-scope";
 
 const mocks = vi.hoisted(() => ({
   useSession: vi.fn(),
@@ -91,11 +92,14 @@ function renderChrome(activeOrganizationId: string | null = "org-a") {
       <header data-testid="top-bar">
         <WorkspaceSwitcherMenu placement="topBar" />
       </header>
+      <main data-testid="menu">
+        <WorkspaceSwitcherMenu placement="menu" />
+      </main>
     </WorkspaceSwitcherProvider>,
   );
 }
 
-function trigger(placement: "sidebar" | "drawer" | "top-bar") {
+function trigger(placement: "sidebar" | "drawer" | "top-bar" | "menu") {
   return within(screen.getByTestId(placement)).getByRole("button");
 }
 
@@ -172,6 +176,33 @@ describe("WorkspaceSwitcherProvider", () => {
 
     expect(screen.getByRole("menu")).toHaveAttribute("data-align", align);
   });
+
+  it.each([
+    ["menu", null],
+    ["sidebar", "proj-1"],
+  ] as const)(
+    "leaves the project filter after a switch from the %s at %s",
+    async (placement, expected) => {
+      const key = JSON.stringify([PROJECT_SCOPE_STORAGE_PREFIX, "org-b"]);
+      sessionStorage.setItem(key, "proj-1");
+      const handleSelectWorkspace = vi.fn();
+      mocks.useWorkspaceSwitcher.mockReturnValue({
+        isPending: false,
+        handleSelectWorkspace,
+        whenSettled: async () => {},
+      });
+      const user = userEvent.setup();
+      renderChrome();
+
+      await user.click(trigger(placement));
+      await user.click(screen.getByRole("menuitem", { name: "Org B" }));
+
+      await waitFor(() =>
+        expect(handleSelectWorkspace).toHaveBeenCalledWith("org-b"),
+      );
+      await waitFor(() => expect(sessionStorage.getItem(key)).toBe(expected));
+    },
+  );
 
   it("opens only the drawer workspace menu", async () => {
     const user = userEvent.setup();

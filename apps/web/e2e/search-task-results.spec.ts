@@ -174,7 +174,6 @@ test("finds a Task by words only in its result", async ({
 
   // List view, beside an open sidebar where there is one: the row's
   // excerpt still shows the words.
-  // Phone opens a modal drawer from Show sidebar that hides View options, so only tablet opens it beside the board.
   const showSidebar = page.getByRole("button", { name: "Show sidebar" });
   if (
     test.info().project.name === "tablet" &&
@@ -194,7 +193,6 @@ test("finds a Task by words only in its result", async ({
     page.getByRole("heading", { level: 1, name: "Get your Soko Bot" }),
   ).toBeVisible();
   if (test.info().project.name === "phone") {
-    // Legacy clicked Show sidebar on every size, which now opens a modal drawer on phone hiding Search.
     const mobileSearch = page
       .getByTestId("header-mobile-search-trigger")
       .filter({ visible: true });

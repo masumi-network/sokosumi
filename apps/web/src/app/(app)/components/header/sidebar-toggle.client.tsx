@@ -13,14 +13,16 @@ import {
 } from "@/components/ui/tooltip";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
 
-/** Toggle the contextual panel; the global rail stays available on desktop. */
+/**
+ * Toggle the contextual panel; the global rail stays available on desktop.
+ * Phones have no toggle: Menu in the bottom bar lists every page.
+ */
 export function SidebarToggle() {
   const t = useTranslations("App.Sidebar");
-  const { isMobile, open, openMobile, toggleSidebar } = useSidebar();
+  const { open, toggleSidebar } = useSidebar();
   const isApple = useIsApplePlatform();
   const shortcut = isApple ? "⌘B" : "Ctrl+B";
-  const expanded = isMobile ? openMobile : open;
-  const label = expanded ? t("hide") : t("show");
+  const label = open ? t("hide") : t("show");
 
   return (
     <Tooltip>
@@ -30,11 +32,11 @@ export function SidebarToggle() {
           variant="ghost"
           size="icon"
           aria-label={label}
-          aria-expanded={expanded}
+          aria-expanded={open}
           aria-keyshortcuts="Meta+B Control+B"
           id="app-sidebar-toggle"
           onClick={toggleSidebar}
-          className="size-10 shrink-0 md:-ml-2 md:size-8"
+          className="hidden size-10 shrink-0 md:-ml-2 md:inline-flex md:size-8"
         >
           <PanelLeft aria-hidden />
         </Button>

@@ -52,7 +52,7 @@ const MAIN_APP_MOBILE_LIST_PATHS = [
   ...MOBILE_NON_TAB_HUB_LIST_PATHS,
 ] as const;
 
-/** You page rows that live outside `/you/`; back returns to You. */
+/** Menu page (`/you`) rows that live outside `/you/`; back returns to Menu. */
 const YOU_HUB_CHILD_PATHS = [
   "/account",
   "/billing",
@@ -63,8 +63,8 @@ const YOU_HUB_CHILD_PATHS = [
 ] as const;
 
 /**
- * You page rows that are tab list roots. Opened from You (`withYouEntry`
- * marks the link), they light the You tab and go back to You; opened from
+ * Menu page rows that are tab list roots. Opened from Menu (`withYouEntry`
+ * marks the link), they light the Menu tab and go back to Menu; opened from
  * anywhere else they keep their own chrome.
  */
 export const YOU_ROW_LIST_PATHS = new Set<string>([
@@ -81,7 +81,7 @@ export const YOU_ROW_LIST_PATHS = new Set<string>([
 ]);
 
 /**
- * Marks a You row link with `from=you`, keeping its other params. The marker
+ * Marks a Menu row link with `from=you`, keeping its other params. The marker
  * lives on that history entry, so reload, Back and Forward keep it, a new tab
  * from a modified click gets it, and the same page reached any other way
  * does not.
@@ -99,7 +99,7 @@ export function withYouEntry(href: string): string {
   return `${path}?${params.toString()}`;
 }
 
-/** A You row list root the reader opened from the You page. */
+/** A Menu row list root the reader opened from the Menu page. */
 export function isOpenedYouRow(
   pathname: string,
   searchParams: SearchParamsLike,
@@ -179,7 +179,7 @@ function adsListHref(searchParams: SearchParamsLike): string {
  * Back target for main list routes and their nested pages.
  * Tab list roots → null; Agents root → home; non-tab hub roots → Chats
  * (Soko Bot setup opened from Home → home); nested → list root.
- * You page rows outside `/you/` (Account, Billing, Connections, SEO, Ads) and
+ * Menu page rows outside `/you/` (Account, Billing, Connections, SEO, Ads) and
  * You submenus → You, named. You row list roots opened from You → You, named.
  * Ads pages (campaigns) → the Ads list for their project, account and range.
  * Developer sections → the You → Developer menu; their detail pages → the

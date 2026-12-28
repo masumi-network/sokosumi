@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
  * - other nested list pages → back to list root
  * - Developer sections → back to the You → Developer menu; their detail
  *   pages → back to the section list
- * - You rows (lists opened from You) and submenus → back to You, with "You"
+ * - Menu rows (lists opened from Menu) and submenus → back to Menu, with "Menu"
  *   shown beside the chevron
  * - non-tab hub roots → back to chats
  * - otherwise → back to chats
@@ -103,7 +103,7 @@ export function HeaderLeadingControl(): React.ReactElement {
   );
 }
 
-/** Chevron back; back to You also shows "You" beside it. */
+/** Chevron back; back to Menu also shows "Menu" beside it. */
 function AppBackLink({
   labelKey,
   ...props
