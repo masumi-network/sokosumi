@@ -75,6 +75,18 @@ describe("v1 router", () => {
     );
   });
 
+  it("builds openapi.json once and serves repeats from memory", async () => {
+    const first = await app.request("http://localhost/openapi.json");
+    const build = vi.spyOn(app, "getOpenAPI31Document");
+
+    const second = await app.request("http://localhost/openapi.json");
+
+    expect(build).not.toHaveBeenCalled();
+    expect(second.headers.get("content-type")).toBe("application/json");
+    expect(await second.text()).toBe(await first.text());
+    build.mockRestore();
+  });
+
   it("serves openapi.json with cors headers and a relative v1 server url", async () => {
     const response = await app.request("http://localhost/openapi.json", {
       headers: {
