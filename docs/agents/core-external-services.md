@@ -18,6 +18,10 @@ Paths are relative to `apps/core/` unless stated otherwise.
 - Composio's tool search returns a tool only when it has every word of the query. `listIntegrationTools` searches word by word after a miss; do not answer an empty search with "no such tool".
 - A `run_integration_tool` result never proves the owner's request happened (`externalActionReceipt`), so the answer says "I couldn't confirm". An owner request that is common and needs many calls (marking all of Slack read) gets a native path that does the whole job in one call and returns counts, like `update_emails` with provider `slack`, not a loop of generic tool calls or a background run.
 
+## Stripe
+
+- Stripe throws `resource_missing` for an id it does not have, including one that exists only in the other mode (test or live). A read that takes a Stripe id from the caller answers it with `notFound` (`isStripeResourceMissing` in `src/helpers/stripe-error.ts`); uncaught it is a 500 any caller can trigger (SOKOSUMI-CORE-7V).
+
 ## Untrusted HTTP replies
 
 - Node's HTTP parser accepts any three-digit status and reason phrases that `new Response` refuses, and a throw inside a request or stream listener ends the process (SOKOSUMI-CORE-7J). Build the `Response` inside `try`/`catch` and reject the promise, as `responseFrom` callers in `packages/net/src/ssrf-fetch.ts` do.

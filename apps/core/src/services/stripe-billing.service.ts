@@ -9,6 +9,7 @@ import type Stripe from "stripe";
 
 import { stripeClient } from "@/clients/stripe.client";
 import { badRequest, forbidden, notFound } from "@/helpers/error";
+import { isStripeResourceMissing } from "@/helpers/stripe-error";
 import prisma from "@/lib/db/prisma";
 import { recordCoreError, recordCoreWarning } from "@/lib/evlog";
 import { resolveZeroMarginTopUpLookupKey } from "@/lib/zero-margin-top-up";
@@ -632,7 +633,15 @@ export const stripeBillingService = {
   },
 
   async getCheckoutSessionAnalytics(sessionId: string, userId: string) {
-    const session = await stripeClient.getCheckoutSession(sessionId);
+    const session = await stripeClient
+      .getCheckoutSession(sessionId)
+      .catch((error: unknown) => {
+        // An unknown id, or one from Stripe's other (test or live) mode.
+        if (isStripeResourceMissing(error)) {
+          throw notFound("Checkout session not found");
+        }
+        throw error;
+      });
     const isOwnedByUser = await isCheckoutSessionOwnedByUser(session, userId);
     if (!isOwnedByUser) {
       throw notFound("Checkout session not found");
