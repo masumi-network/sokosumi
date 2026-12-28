@@ -1,11 +1,11 @@
 import {
+  adsSearchParams,
+  campaignDetailsHref,
   campaignsHref,
-  RANGE_PARAMS,
-  type RangeParam,
 } from "@/app/ads/ads-query";
 import {
   CHAT_CHATS_LIST_PATH,
-  classifyChatChromeSurface,
+  CHAT_WELCOME_PATH,
   isChatRoomPathname,
   isChatShellPathname,
 } from "@/app/chat/utils/chat-route-base";
@@ -13,119 +13,75 @@ import {
   PROJECT_SCOPE_PARAM,
   scopedHref,
 } from "@/app/components/project-scope/project-scope-href";
+import { NAV_DESTINATIONS } from "@/app/components/sidebar/components/sidebar-sections";
 
-/** Exact paths that show the mobile tab bar. */
-const MOBILE_TAB_LIST_PATHS = [
+/**
+ * One rule for the phone's bottom bar and Back: every page sits one step under
+ * another (`parentPath`), up to one of the bar's tabs.
+ *
+ * - Back goes to that parent, however the reader came.
+ * - The lit tab is the one the steps end at.
+ * - The bar shows on tabs, Menu pages and section pages, not on one record or
+ *   an editor.
+ *
+ * `mobile-app-chrome.test.ts` lists every page and fails for a new one.
+ */
+
+const MENU_PATH = "/you";
+
+const TAB_PATHS = [
+  "/",
+  CHAT_WELCOME_PATH,
   "/tasks",
-  "/agents",
-  "/drive",
-  "/calendar",
-  "/schedules",
-  "/contacts",
-  "/tables",
-  "/social",
-  "/newsletter",
-  "/newsletter/issues",
-  "/newsletter/subscribers",
-  "/newsletter/signup-form",
-  "/newsletter/analytics",
-  "/newsletter/settings",
-  "/studio",
-  "/tiktok-studio",
+  CHAT_CHATS_LIST_PATH,
   "/projects",
-  "/you",
-  "/history",
+  MENU_PATH,
 ] as const;
 
-/**
- * Non-tab hub list roots (PA / admin / notifications): tab bar at root;
- * root back → Chats; nested → list root.
- */
-const MOBILE_NON_TAB_HUB_LIST_PATHS = [
-  "/personal-assistant",
+export type MobileTabPath = Exclude<(typeof TAB_PATHS)[number], "/">;
+
+function isTabPath(pathname: string): pathname is (typeof TAB_PATHS)[number] {
+  return (TAB_PATHS as readonly string[]).includes(pathname);
+}
+
+/** Rows of the Menu page: the nav's destinations, then its account rows. */
+const MENU_PAGES = new Set<string>([
+  ...NAV_DESTINATIONS.map(({ href }) => href),
+  "/history",
   "/admin",
-  "/notifications",
-] as const;
-
-const MAIN_APP_MOBILE_LIST_PATHS = [
-  ...MOBILE_TAB_LIST_PATHS,
-  ...MOBILE_NON_TAB_HUB_LIST_PATHS,
-] as const;
-
-/** Menu page (`/you`) rows that live outside `/you/`; back returns to Menu. */
-const YOU_HUB_CHILD_PATHS = [
   "/account",
+  "/account/notifications",
+  "/organization",
   "/billing",
-  "/connections",
-  "/seo",
-  "/ads",
-  "/competitors",
-] as const;
-
-/**
- * Menu page rows that are tab list roots. Opened from Menu (`withYouEntry`
- * marks the link), they light the Menu tab and go back to Menu; opened from
- * anywhere else they keep their own chrome.
- */
-export const YOU_ROW_LIST_PATHS = new Set<string>([
-  "/history",
-  "/agents",
-  "/schedules",
-  "/calendar",
-  "/studio",
-  "/tiktok-studio",
-  "/social",
-  "/contacts",
-  "/tables",
-  "/drive",
 ]);
 
-/**
- * Marks a Menu row link with `from=you`, keeping its other params. The marker
- * lives on that history entry, so reload, Back and Forward keep it, a new tab
- * from a modified click gets it, and the same page reached any other way
- * does not.
- */
-const YOU_ENTRY_PARAM = "from";
-const YOU_ENTRY_VALUE = "you";
+/** A Mailbox has its own Menu row; an organization's own address shows `/organization`. */
+const MENU_RECORD_PAGE = /^\/(?:mailboxes|organizations)\/[^/]+$/;
 
-export function withYouEntry(href: string): string {
-  const [path = href, query = ""] = href.split("?");
-  if (!YOU_ROW_LIST_PATHS.has(path)) {
-    return href;
-  }
-  const params = new URLSearchParams(query);
-  params.set(YOU_ENTRY_PARAM, YOU_ENTRY_VALUE);
-  return `${path}?${params.toString()}`;
-}
+/** Sections whose pages are lists or settings, one step below the section. */
+const SECTION_PAGE =
+  /^\/(?:(?:admin|developer|newsletter|you)\/[^/]+|admin\/soko-bots\/(?:evaluations|lab|versions)|tasks\/archived|fundraising)$/;
 
-/** A Menu row list root the reader opened from the Menu page. */
-export function isOpenedYouRow(
-  pathname: string,
-  searchParams: SearchParamsLike,
-): boolean {
-  return (
-    YOU_ROW_LIST_PATHS.has(pathname) &&
-    searchParams?.get?.(YOU_ENTRY_PARAM) === YOU_ENTRY_VALUE
-  );
-}
-
-const BACK_TO_YOU: MobileAppBackTarget = {
-  href: "/you",
-  labelKey: "backToYou",
+/** Pages whose parent is not the address one step up. */
+const PARENTS: Readonly<Record<string, string>> = {
+  "/chat/catch-up": CHAT_CHATS_LIST_PATH,
+  "/chat/invites": CHAT_CHATS_LIST_PATH,
+  "/chat/join": CHAT_CHATS_LIST_PATH,
+  "/developer": "/you/developer",
+  "/documents": "/drive",
+  "/fundraising": "/contacts",
+  "/soko-bots": "/agents",
 };
 
-const DEVELOPER_PATH = /^\/developer(?:\/([^/]+)(?:\/([^/]+))?)?\/?$/;
+/**
+ * Address steps Back passes over: they have no page, or their pages are tabs
+ * of one page (Catch up, Newsletter). An agent's job opens on that agent's
+ * jobs page, so both go back to the agent.
+ */
+const PASSED_OVER =
+  /^\/(?:account\/design-md|admin\/evals\/runs(?:\/[^/]+\/cases)?|ads\/campaigns|agents\/(?:coworkers|soko-bots|[^/]+\/jobs)|chat\/(?:catch-up|invites|join)|developer|documents|drive\/files|mailboxes\/[^/]+\/threads|newsletter|organizations\/[^/]+\/design-md|soko-bots)$/;
 
 const AGENT_JOBS_PATH = /^\/agents\/([^/]+)\/jobs(?:\/|$)/;
-
-type MainAppMobileListPath = (typeof MAIN_APP_MOBILE_LIST_PATHS)[number];
-
-const MOBILE_TAB_LIST_PATH_SET = new Set<string>(MOBILE_TAB_LIST_PATHS);
-
-const MOBILE_NON_TAB_HUB_LIST_PATH_SET = new Set<string>(
-  MOBILE_NON_TAB_HUB_LIST_PATHS,
-);
 
 type SearchParamsLike =
   | URLSearchParams
@@ -144,13 +100,28 @@ export interface MobileAppBackTarget {
   labelKey: MobileAppBackLabelKey;
 }
 
-function findMainAppListRoot(pathname: string): MainAppMobileListPath | null {
-  for (const root of MAIN_APP_MOBILE_LIST_PATHS) {
-    if (pathname === root || pathname.startsWith(`${root}/`)) {
-      return root;
-    }
+/** The page one level up, or null on a tab. */
+function parentPath(pathname: string): string | null {
+  if (isTabPath(pathname)) {
+    return null;
   }
-  return null;
+  const listedParent = PARENTS[pathname];
+  if (listedParent) {
+    return listedParent;
+  }
+  if (MENU_PAGES.has(pathname) || MENU_RECORD_PAGE.test(pathname)) {
+    return MENU_PATH;
+  }
+  const up = pathname.slice(0, pathname.lastIndexOf("/")) || CHAT_WELCOME_PATH;
+  return PASSED_OVER.test(up) ? parentPath(up) : up;
+}
+
+/** The tab a page belongs to: where the steps up from it end. */
+export function mobileTabPath(pathname: string): MobileTabPath {
+  if (isTabPath(pathname)) {
+    return pathname === "/" ? CHAT_WELCOME_PATH : pathname;
+  }
+  return mobileTabPath(parentPath(pathname) ?? CHAT_WELCOME_PATH);
 }
 
 /** Agent id when the path is one of that agent's jobs pages, else null. */
@@ -160,176 +131,66 @@ export function getAgentJobsPathAgentId(
   return (pathname && AGENT_JOBS_PATH.exec(pathname)?.[1]) || null;
 }
 
-/** The campaign list a campaign page came from, like its own Back link. */
-function adsListHref(searchParams: SearchParamsLike): string {
-  const projectId = searchParams?.get?.("projectId");
-  const accountId = searchParams?.get?.("accountId");
-  if (!projectId || !accountId) {
-    return "/ads";
+/** The parent as the reader left it: an Ads or Newsletter page's project. */
+function parentHref(
+  pathname: string,
+  parent: string,
+  searchParams: SearchParamsLike,
+): string {
+  const projectId = searchParams?.get?.(PROJECT_SCOPE_PARAM) ?? null;
+  if (parent === "/newsletter/issues") {
+    return scopedHref(parent, projectId);
   }
-  const range = searchParams?.get?.("range");
-  return campaignsHref(
-    projectId,
-    accountId,
-    RANGE_PARAMS.find((param): param is RangeParam => param === range),
-  );
+  const accountId = searchParams?.get?.("accountId");
+  if (!pathname.startsWith("/ads/") || !projectId || !accountId) {
+    return parent;
+  }
+  const range = adsSearchParams.range.parse(searchParams?.get?.("range") ?? "");
+  const campaignId = /^\/ads\/campaigns\/([^/]+)$/.exec(parent)?.[1];
+  return campaignId
+    ? campaignDetailsHref(
+        projectId,
+        accountId,
+        decodeURIComponent(campaignId),
+        range ?? adsSearchParams.range.defaultValue,
+      )
+    : campaignsHref(projectId, accountId, range ?? undefined);
 }
 
-/**
- * Back target for main list routes and their nested pages.
- * Tab list roots → null; Agents root → home; non-tab hub roots → Chats
- * (Soko Bot setup opened from Home → home); nested → list root.
- * Menu page rows outside `/you/` (Account, Billing, Connections, SEO, Ads) and
- * You submenus → You, named. You row list roots opened from You → You, named.
- * Ads pages (campaigns) → the Ads list for their project, account and range.
- * Developer sections → the You → Developer menu; their detail pages → the
- * section list.
- */
+const BACK_LABELS: Readonly<Record<string, MobileAppBackLabelKey>> = {
+  [CHAT_WELCOME_PATH]: "goHome",
+  [CHAT_CHATS_LIST_PATH]: "backToChats",
+  [MENU_PATH]: "backToYou",
+};
+
+/** Where the top bar's Back leads: one level up, or null on a tab. */
 export function resolveMobileAppBackTarget(
   pathname: string | null | undefined,
   searchParams?: SearchParamsLike,
 ): MobileAppBackTarget | null {
-  if (!pathname) {
+  const parent = pathname ? parentPath(pathname) : null;
+  if (!pathname || !parent) {
     return null;
   }
-  if (isOpenedYouRow(pathname, searchParams)) {
-    return BACK_TO_YOU;
-  }
-  if (pathname.startsWith("/ads/")) {
-    return { href: adsListHref(searchParams), labelKey: "back" };
-  }
-  // A shared bot's console is listed on Agents, like its own back link says.
-  if (pathname.startsWith("/soko-bots/")) {
-    return { href: "/agents", labelKey: "back" };
-  }
-  if (
-    YOU_HUB_CHILD_PATHS.some(
-      (path) => pathname === path || pathname.startsWith(`${path}/`),
-    )
-  ) {
-    return BACK_TO_YOU;
-  }
-  // Developer sections open from the You → Developer menu; a detail page
-  // (coworker, task, vendor) goes back to its list.
-  const developerPath = DEVELOPER_PATH.exec(pathname);
-  if (developerPath) {
-    const [, section, detail] = developerPath;
-    return {
-      href: detail ? `/developer/${section}` : "/you/developer",
-      labelKey: "back",
-    };
-  }
-  const root = findMainAppListRoot(pathname);
-  if (!root) {
-    return null;
-  }
-  if (root === "/newsletter") {
-    if (MOBILE_TAB_LIST_PATH_SET.has(pathname)) {
-      return { href: "/", labelKey: "back" };
-    }
-    return {
-      href: scopedHref(
-        pathname.startsWith("/newsletter/issues/")
-          ? "/newsletter/issues"
-          : "/newsletter",
-        searchParams?.get?.(PROJECT_SCOPE_PARAM) ?? null,
-      ),
-      labelKey: "back",
-    };
-  }
-  if (pathname === root) {
-    if (
-      root === "/agents" ||
-      root === "/drive" ||
-      root === "/calendar" ||
-      root === "/schedules" ||
-      root === "/contacts" ||
-      root === "/tables" ||
-      root === "/social" ||
-      root === "/studio" ||
-      root === "/tiktok-studio"
-    ) {
-      return { href: "/", labelKey: "back" };
-    }
-    if (MOBILE_TAB_LIST_PATH_SET.has(root)) {
-      return null;
-    }
-    // Soko Bot setup opened from Home goes back to Home.
-    if (
-      root === "/personal-assistant" &&
-      searchParams?.get?.("from") === "home"
-    ) {
-      return { href: "/", labelKey: "goHome" };
-    }
-    return { href: CHAT_CHATS_LIST_PATH, labelKey: "backToChats" };
-  }
-  // An agent's jobs go back to that agent, not the catalog. The top bar swaps
-  // in the catalog when the agent is unavailable (`useIsAgentUnavailable`).
-  const agentId = getAgentJobsPathAgentId(pathname);
-  if (agentId) {
-    return { href: `/agents/${agentId}`, labelKey: "back" };
-  }
-  return root === "/you" ? BACK_TO_YOU : { href: root, labelKey: "back" };
+  return {
+    href: parentHref(pathname, parent, searchParams),
+    labelKey: BACK_LABELS[parent] ?? "back",
+  };
 }
 
-/**
- * Fixed tab bar: Welcome home / chats list / other chat shell (except
- * rooms) + tab list roots and non-tab hubs. `/` is home chrome, not a
- * chat shell path.
- */
+/** The bar shows on tabs, Menu pages and sections, not on a record or editor. */
 export function shouldShowMobileBottomNav(
   pathname: string | null | undefined,
-  searchParams?: SearchParamsLike,
 ): boolean {
-  if (!pathname) {
+  if (!pathname || isChatRoomPathname(pathname)) {
     return false;
-  }
-  if (isChatRoomPathname(pathname)) {
-    return false;
-  }
-  const surface = classifyChatChromeSurface(pathname, searchParams);
-  if (surface === "home" || surface === "chats") {
-    return true;
-  }
-  if (isChatShellPathname(pathname)) {
-    return true;
   }
   return (
-    MOBILE_TAB_LIST_PATH_SET.has(pathname) ||
-    MOBILE_NON_TAB_HUB_LIST_PATH_SET.has(pathname)
+    isTabPath(pathname) ||
+    MENU_PAGES.has(pathname) ||
+    MENU_RECORD_PAGE.test(pathname) ||
+    SECTION_PAGE.test(pathname) ||
+    isChatShellPathname(pathname) ||
+    pathname === "/notifications"
   );
-}
-
-/**
- * Leading slot shows Sokosumi brand on Chats list and every bottom-nav tab
- * root (Tasks / Projects / You). Agents, Social and Studio keep back to home.
- * Nested pages keep back.
- * `/history` keeps brand chrome after Search left the tab bar.
- * You row list roots opened from You show back to You instead.
- */
-export function shouldShowMobileBrandLeading(
-  pathname: string | null | undefined,
-  searchParams?: SearchParamsLike,
-): boolean {
-  const surface = classifyChatChromeSurface(pathname, searchParams);
-  if (surface === "home" || surface === "chats") {
-    return true;
-  }
-  if (!pathname) {
-    return false;
-  }
-  if (isOpenedYouRow(pathname, searchParams)) {
-    return false;
-  }
-  if (
-    pathname === "/agents" ||
-    pathname === "/social" ||
-    pathname === "/studio" ||
-    pathname === "/tiktok-studio" ||
-    pathname === "/newsletter" ||
-    pathname.startsWith("/newsletter/")
-  ) {
-    return false;
-  }
-  return MOBILE_TAB_LIST_PATH_SET.has(pathname);
 }

@@ -196,99 +196,23 @@ describe("HeaderLeadingControl", () => {
     }
   });
 
+  // Opened from anywhere, with any query: Back is one level up.
   it.each([
-    "/history",
-    "/agents",
-    "/schedules",
-    "/calendar",
-    "/studio",
-    "/tiktok-studio",
-    "/social",
-    "/contacts",
-    "/drive",
-  ])("shows a named back to You on %s opened from You", (pathname) => {
+    ["/contacts", "contact=c1"],
+    ["/history", ""],
+    ["/agents", ""],
+    ["/social", "projectId=p1&tab=accounts"],
+    ["/company/team", ""],
+    ["/personal-assistant", ""],
+    ["/mailboxes/m1", ""],
+  ])("shows a named back to Menu on %s?%s", (pathname, search) => {
     mockPathname = pathname;
-    mockSearchParams = new URLSearchParams("from=you");
+    mockSearchParams = new URLSearchParams(search);
     render(<HeaderLeadingControl />);
     const back = screen.getByRole("link", { name: "backToYou" });
     expect(back).toHaveAttribute("href", "/you");
     expect(back).toHaveTextContent("you");
     expect(screen.queryByTestId("sokosumi-icon")).toBeNull();
-  });
-
-  it("keeps a project-scoped TikTok Studio opened from You going back to You", () => {
-    mockPathname = "/tiktok-studio";
-    mockSearchParams = new URLSearchParams("project=p1&from=you");
-    render(<HeaderLeadingControl />);
-    expect(screen.getByRole("link", { name: "backToYou" })).toHaveAttribute(
-      "href",
-      "/you",
-    );
-  });
-
-  it("keeps a nested page of a You row going back to its list", () => {
-    mockPathname = "/agents/a1";
-    mockSearchParams = new URLSearchParams("from=you");
-    render(<HeaderLeadingControl />);
-    expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
-      "href",
-      "/agents",
-    );
-  });
-
-  // A project's post preview opens its Social accounts: not from You.
-  it("keeps Social opened from a project going back to Home", () => {
-    mockPathname = "/social";
-    mockSearchParams = new URLSearchParams("projectId=p1&tab=accounts");
-    render(<HeaderLeadingControl />);
-    expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
-      "href",
-      "/",
-    );
-  });
-
-  // Each history entry carries its own marker, so Back and Forward restore
-  // the chrome of the visit they land on.
-  it("restores each Contacts visit's own chrome on Back and Forward", () => {
-    const visits = [
-      ["", "goHome"], // Contacts opened from a task
-      ["from=you", "backToYou"], // then from You
-      ["", "goHome"], // Back to the earlier visit
-      ["from=you", "backToYou"], // Forward again
-    ] as const;
-    for (const [search, name] of visits) {
-      mockPathname = "/contacts";
-      mockSearchParams = new URLSearchParams(search);
-      const { unmount } = render(<HeaderLeadingControl />);
-      expect(screen.getByRole("link", { name })).toBeInTheDocument();
-      unmount();
-    }
-  });
-
-  it("keeps Contacts opened fresh from Newsletter on its own chrome", () => {
-    mockPathname = "/contacts";
-    mockSearchParams = new URLSearchParams("contact=c1");
-    render(<HeaderLeadingControl />);
-    expect(screen.getByTestId("sokosumi-icon")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "backToYou" })).toBeNull();
-  });
-
-  it("keeps brand link on /history opened from a task", () => {
-    mockPathname = "/history";
-    render(<HeaderLeadingControl />);
-    expect(screen.getByRole("link", { name: "goHome" })).toHaveAttribute(
-      "href",
-      "/",
-    );
-  });
-
-  it("keeps back to home on Agents opened from elsewhere", () => {
-    mockPathname = "/agents";
-    render(<HeaderLeadingControl />);
-    expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
-      "href",
-      "/",
-    );
   });
 
   it("keeps an icon-only back on other pages", () => {
@@ -325,13 +249,6 @@ describe("HeaderLeadingControl", () => {
       "href",
       "/agents/a1",
     );
-  });
-
-  it("shows back to chats on personal-assistant root", () => {
-    mockPathname = "/personal-assistant";
-    render(<HeaderLeadingControl />);
-    const back = screen.getByRole("link", { name: "backToChats" });
-    expect(back).toHaveAttribute("href", "/chat/rooms");
   });
 
   it("shows back to list root on nested tasks", () => {

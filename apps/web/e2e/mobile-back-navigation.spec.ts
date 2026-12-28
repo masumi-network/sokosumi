@@ -9,15 +9,23 @@ import {
   webkit,
 } from "@playwright/test";
 
-import { collectPageErrors, signIn, test } from "./fixtures.ts";
+import {
+  collectPageErrors,
+  coreUrl,
+  seedCoworker,
+  signIn,
+  test,
+} from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
- * Phone back navigation in a chat room, as the installed app uses it:
+ * Phone back navigation, as the installed app uses it. In a chat room:
  * - the top bar's Back pops to the chat list instead of pushing a new one,
  *   so a swipe back afterwards never reopens the room just left;
  * - a swipe back (history back) shows the list with its tab bar;
  * - the tab bar never shows over an open room, not for a single frame.
+ * On other pages Back goes one level up, however the page was opened, except
+ * that a task opened from the Calendar goes back to it.
  */
 const ROOM_URL = /\/chat\/rooms\/[^/?]+/;
 const LIST_URL = /\/chat\/rooms$/;
@@ -242,6 +250,77 @@ for (const { name, browserType, device } of PHONES) {
         ).toEqual([]);
       } finally {
         await browser?.close();
+      }
+    });
+
+    test("phone Back goes one level up, and to the Calendar from its task", async ({
+      baseURL,
+      seeded,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== "phone",
+        "phone-only back navigation runs in device contexts",
+      );
+      test.setTimeout(120_000);
+      const { id: assigneeId } = await seedCoworker();
+      const browser = await browserType.launch();
+      try {
+        const context = await browser.newContext({ ...device, baseURL });
+        const page = await context.newPage();
+        await signIn(page, baseURL!, seeded.owner, seeded.organizationId);
+        const created = await page.request.post(
+          new URL("/v1/tasks", coreUrl(baseURL)).href,
+          {
+            data: {
+              name: "Book the venue",
+              assigneeId,
+              runAt: new Date(Date.now() + 86_400_000).toISOString(),
+            },
+            headers: { Origin: baseURL! },
+          },
+        );
+        expect(created.status(), await created.text()).toBe(201);
+        const taskId: string = (await created.json()).data.id;
+        const back = page.getByRole("link", { name: "Back", exact: true });
+
+        // A task opened from the Calendar goes back to that view, by history.
+        await page.goto(`/calendar?view=agenda&entry=${taskId}`);
+        await rejectNonEssentialCookies(page);
+        await page.getByRole("link", { name: "Open task" }).click();
+        await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+        await expect(tabBar(page), "tab bar shows on a task").toBeHidden();
+        const lengthOnTask = await historyLength(page);
+        await back.click();
+        await expect(page).toHaveURL(/\/calendar\?.*view=agenda/);
+        await expect(tabBar(page)).toBeVisible();
+        expect(await historyLength(page), "Back pushed history").toBe(
+          lengthOnTask,
+        );
+
+        // The same task opened by a link in a new tab goes up to Tasks, and a
+        // swipe back does not reopen it.
+        const linked = await context.newPage();
+        await linked.goto(`/tasks/${taskId}`);
+        await linked.getByRole("link", { name: "Back", exact: true }).click();
+        await expect(linked).toHaveURL(/\/tasks(\?.*)?$/);
+        await expect(tabBar(linked)).toBeVisible();
+        await linked.goBack().catch(() => null);
+        await expect(linked, "swipe back reopened the task").not.toHaveURL(
+          new RegExp(`/tasks/${taskId}`),
+        );
+        await linked.close();
+
+        // A Menu page opened by a link goes up to Menu, not to where it was
+        // opened from.
+        await page.goto("/tables");
+        await page.getByRole("link", { name: "Back to Menu" }).click();
+        await expect(page).toHaveURL(/\/you$/);
+        await page.goBack();
+        await expect(page, "swipe back reopened Tables").not.toHaveURL(
+          /\/tables/,
+        );
+      } finally {
+        await browser.close();
       }
     });
   });

@@ -1,6 +1,5 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { ChatMobileBottomNav } from "@/app/chat/components/chat-mobile-bottom-nav";
@@ -18,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * App-wide mobile chrome: Home/Chats/Menu tab bar + content clearance.
- * Visible on chat shell (except rooms/drafts) and main Home-hub list routes.
+ * `shouldShowMobileBottomNav` says which pages show it.
  *
  * Clearance is an in-flow spacer under `{children}` so main's overflow scroll
  * can reach past the last content item (padding on a height-locked flex child
@@ -46,8 +45,7 @@ export function AppMobileChrome({
 
 function AppMobileBottomChrome(): React.ReactElement | null {
   const pathname = useChromePathname();
-  const searchParams = useSearchParams();
-  const showBottomNav = shouldShowMobileBottomNav(pathname, searchParams);
+  const showBottomNav = shouldShowMobileBottomNav(pathname);
   const isApple = useIsApplePlatform();
 
   const { showUnreadDot, unreadRoomCount } = useChatTabUnreadPresence();
