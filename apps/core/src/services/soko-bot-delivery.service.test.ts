@@ -1123,6 +1123,8 @@ describe("durable delivery", () => {
     );
     mocks.failUndelivered.mockResolvedValue("placeholder");
     mocks.publish.mockResolvedValue(undefined);
+    mocks.invalidate.mockResolvedValue(undefined);
+    mocks.mentionFind.mockResolvedValue({ messageId: "source" });
 
     expect(await deliverSokoBotDelivery("delivery")).toBe(false);
 
@@ -1130,7 +1132,45 @@ describe("durable delivery", () => {
       status: "DEAD_LETTER",
     });
     expect(mocks.failUndelivered).toHaveBeenCalledWith("turn", prisma);
-    expect(mocks.publish).toHaveBeenCalledWith("placeholder", "update");
+    expect(mocks.publish).toHaveBeenCalledWith("placeholder", "update", {
+      throwOnError: true,
+    });
+    expect(mocks.mentionFind).toHaveBeenCalledWith({
+      where: { id: "mention" },
+      select: { messageId: true },
+    });
+    expect(mocks.publish).toHaveBeenCalledWith("source", "mention_status", {
+      throwOnError: true,
+    });
+    expect(mocks.invalidate).toHaveBeenCalledWith({
+      roomId: "room",
+      throwOnError: true,
+    });
+  });
+
+  it("still gives up when announcing the failed card throws", async () => {
+    const chatTurn = turn({
+      source: "CHAT",
+      parentTurnId: null,
+      status: "FAILED",
+      chatResponseMessageId: "placeholder",
+      chatMentionId: "mention",
+    });
+    mocks.persistChat.mockRejectedValue(new Error("write failed"));
+    mocks.messageFind.mockResolvedValue({ id: "placeholder" });
+    mocks.find.mockResolvedValue(delivery({ turn: chatTurn }));
+    mocks.findOwned.mockResolvedValue(
+      delivery({
+        turn: chatTurn,
+        createdAt: new Date(Date.now() - 25 * 60 * 60_000),
+      }),
+    );
+    mocks.failUndelivered.mockResolvedValue("placeholder");
+    mocks.publish.mockRejectedValue(new Error("offline"));
+    expectCoreLog("warn", "Could not announce a failed Soko Bot reply");
+
+    expect(await deliverSokoBotDelivery("delivery")).toBe(false);
+    expect(mocks.invalidate).not.toHaveBeenCalled();
   });
 
   it("leaves a chat reply alone while its delivery still retries", async () => {

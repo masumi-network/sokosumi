@@ -826,7 +826,12 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
       where: { id, leaseToken },
       include: {
         turn: {
-          select: { destinationRoomId: true, source: true, parentTurnId: true },
+          select: {
+            destinationRoomId: true,
+            source: true,
+            parentTurnId: true,
+            chatMentionId: true,
+          },
         },
       },
     });
@@ -878,18 +883,40 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
       }
     }, "Delivery failure collided with reminder staging");
     if (abandoned.replyId) {
+      const replyId = abandoned.replyId;
       const { publishChatRoomMessageRealtimeById } = await import(
         "@/helpers/chat-room-message-realtime"
       );
-      await publishChatRoomMessageRealtimeById(
-        abandoned.replyId,
-        "update",
-      ).catch((publishError: unknown) =>
+      // As a persisted reply is announced: the card, its mention's status on
+      // the asker's message, and the room's cached readers.
+      const announce = async () => {
+        await publishChatRoomMessageRealtimeById(replyId, "update", {
+          throwOnError: true,
+        });
+        const mention = delivery.turn.chatMentionId
+          ? await prisma.chatRoomMention.findUnique({
+              where: { id: delivery.turn.chatMentionId },
+              select: { messageId: true },
+            })
+          : null;
+        if (mention)
+          await publishChatRoomMessageRealtimeById(
+            mention.messageId,
+            "mention_status",
+            { throwOnError: true },
+          );
+        if (delivery.roomId)
+          await invalidateChatRoomMessageReaders({
+            roomId: delivery.roomId,
+            throwOnError: true,
+          });
+      };
+      await announce().catch((publishError: unknown) =>
         emitCoreWarning(
           { operation: "soko_bot_delivery", deliveryId: id },
           {
             message: "Could not announce a failed Soko Bot reply",
-            why: "Publishing the failed card over realtime threw",
+            why: "Publishing the failed card or its mention status, or invalidating the room's readers, threw",
             fix: "The card is saved; readers see it when they next load the room.",
           },
           { failure: messageSafeErrorFields(publishError) },
