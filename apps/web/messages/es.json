@@ -11446,6 +11446,8 @@
         "chatsUnread": "Chats no leídos",
         "you": "Tú",
         "ariaLabel": "Navegación principal",
+        "collapseRail": "Contraer navegación",
+        "expandRail": "Expandir navegación",
         "backToChats": "Volver a chats",
         "back": "Volver",
         "backToYou": "Volver a «Tú»",

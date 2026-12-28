@@ -341,7 +341,7 @@ it("gives every group a 16px glyph, Work the ListTodo icon", () => {
   for (const button of [
     ...rail.getAllByRole("button"),
     ...rail.getAllByRole("link"),
-  ]) {
+  ].filter((el) => !el.hasAttribute("aria-expanded"))) {
     expect(button).toHaveClass("h-12", "w-16");
     const icon = button.querySelector("svg");
     expect(icon).toHaveAttribute("stroke-width", "2");

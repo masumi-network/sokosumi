@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageCircle, X } from "lucide-react";
+import { MessageCircle, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -25,8 +25,14 @@ import { RestingIntentLink } from "@/components/resting-intent-link";
 import { Button } from "@/components/ui/button";
 import { SheetClose } from "@/components/ui/sheet";
 import { useSidebar } from "@/components/ui/sidebar";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useCloseCompactSidebarOnNavigation } from "@/hooks/effects/use-close-compact-sidebar-on-navigation";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useRailCollapsed } from "@/hooks/effects/use-rail-collapsed";
 import {
   lastCalendarPath,
   useRememberCalendarView,
@@ -141,6 +147,8 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
       setOpen(false);
     },
   );
+  const [railCollapsed, toggleRail] = useRailCollapsed();
+  const mini = railCollapsed && !mobile;
   const { showUnreadDot } = useChatTabUnreadPresence();
   const hasUnreadMail = useMailboxesWithUnread(access.mailboxes)?.openable.some(
     ({ unreadThreadCount }) => unreadThreadCount > 0,
@@ -230,9 +238,11 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
           const content = (
             <>
               <Icon aria-hidden className="size-4 shrink-0 md:size-3.5" />
-              <span aria-hidden className="max-w-full truncate">
-                {label}
-              </span>
+              {mini ? null : (
+                <span aria-hidden className="max-w-full truncate">
+                  {label}
+                </span>
+              )}
               {unread ? (
                 <span
                   aria-hidden
@@ -242,7 +252,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
             </>
           );
 
-          return (
+          const button = (
             <Button
               key={id}
               asChild={isLink}
@@ -251,7 +261,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
               size="icon"
               className={cn(
                 "relative h-12 min-w-0 flex-col gap-0.5 px-0.5 text-2xs",
-                mobile ? "w-auto min-w-11 flex-auto" : "w-16",
+                mobile ? "w-auto min-w-11 flex-auto" : mini ? "w-10" : "w-16",
                 isCurrent &&
                   "after:bg-current after:absolute after:rounded-full md:after:inset-s-0 md:after:h-4 md:after:w-0.5 max-md:after:bottom-0 max-md:after:h-0.5 max-md:after:w-4",
                 isActive
@@ -282,7 +292,32 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
               )}
             </Button>
           );
+          return mini ? (
+            <Tooltip key={id}>
+              <TooltipTrigger asChild>{button}</TooltipTrigger>
+              <TooltipContent side="right">{label}</TooltipContent>
+            </Tooltip>
+          ) : (
+            button
+          );
         })}
+      {mobile ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="hover:bg-sidebar-hover hover:text-sidebar-accent-foreground mt-auto mb-14 size-10 shrink-0 md:size-8"
+          aria-label={railCollapsed ? nav("expandRail") : nav("collapseRail")}
+          aria-expanded={!railCollapsed}
+          onClick={toggleRail}
+        >
+          {railCollapsed ? (
+            <PanelLeftOpen aria-hidden className="size-4" />
+          ) : (
+            <PanelLeftClose aria-hidden className="size-4" />
+          )}
+        </Button>
+      )}
     </nav>
   );
 }
