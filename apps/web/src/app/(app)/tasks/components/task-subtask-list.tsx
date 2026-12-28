@@ -72,7 +72,10 @@ export function TaskSubtaskList({
     initialRows,
     renderedAt,
     personalAssistantFallback: tTasks("personalAssistant"),
-    onError: () => toast.error(t("changeError")),
+    onError: (_change, statusChanged) =>
+      toast.error(
+        statusChanged ? tTasks("Errors.statusChanged") : t("changeError"),
+      ),
   });
   const handleCreate = useCreateSubtask(parentTaskId);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -119,21 +122,21 @@ export function TaskSubtaskList({
 
   function toggle(row: SubtaskRow) {
     if (row.status !== TaskStatus.COMPLETED) {
-      setStatus(row.id, TaskStatus.COMPLETED);
+      setStatus(row, TaskStatus.COMPLETED);
     } else if (isAgentSubtask(row)) {
       // Its Coworker or Soko Bot would run again: ask what to fix first.
       setReopenComment("");
       setReopening(row);
       setReopenOpen(true);
     } else {
-      setStatus(row.id, TaskStatus.READY);
+      setStatus(row, TaskStatus.READY);
     }
   }
 
   function closeReopen(target?: typeof TaskStatus.READY | "DRAFT") {
     if (reopening && target) {
       setStatus(
-        reopening.id,
+        reopening,
         target === "DRAFT" ? TaskStatus.DRAFT : TaskStatus.READY,
         target === "DRAFT" ? undefined : reopenComment.trim(),
       );

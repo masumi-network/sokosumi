@@ -1,6 +1,7 @@
 "use client";
 
 import type { TaskStatus } from "@sokosumi/core-client";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import {
   type QueryClient,
   useMutation,
@@ -128,7 +129,14 @@ export function useCreateSubtask(parentTaskId: string) {
 }
 
 export type SubtaskChange =
-  | { kind: "status"; id: string; status: TaskStatus; comment?: string }
+  | {
+      kind: "status";
+      id: string;
+      status: TaskStatus;
+      /** The status the row showed when the viewer chose. */
+      expectedStatus: TaskStatus;
+      comment?: string;
+    }
   | { kind: "move"; id: string; ids: string[] };
 
 /** The checklist as it looks once `change` lands. */
@@ -154,6 +162,7 @@ function sendSubtaskChange(change: SubtaskChange) {
       return setTaskStatusFromDrag({
         taskId: change.id,
         desiredStatus: change.status,
+        expectedStatus: change.expectedStatus,
         ...(change.comment ? { comment: change.comment } : {}),
       });
     case "move":
@@ -170,8 +179,11 @@ interface UseTaskSubtasksOptions {
   /** When the server read `initialRows`, in epoch milliseconds. */
   renderedAt: number;
   personalAssistantFallback: string;
-  /** Core refused `change` or the request failed; the checklist is rolled back. */
-  onError: (change: SubtaskChange) => void;
+  /**
+   * Core refused `change` or the request failed; the checklist is rolled back.
+   * `statusChanged`: the row's status had moved on.
+   */
+  onError: (change: SubtaskChange, statusChanged: boolean) => void;
 }
 
 /**
@@ -213,7 +225,8 @@ export function useTaskSubtasks({
     mutationKey: queryKey,
     mutationFn: async (change: SubtaskChange) => {
       const result = await sendSubtaskChange(change);
-      if (!result.ok) throw new Error("Sub-task change refused");
+      if (!result.ok)
+        throw new Error("Sub-task change refused", { cause: result.error });
     },
     onMutate: async (change) => {
       await queryClient.cancelQueries({ queryKey });
@@ -221,12 +234,16 @@ export function useTaskSubtasks({
       queryClient.setQueryData(queryKey, applySubtaskChange(previous, change));
       return { previous };
     },
-    onError: (_error, change, context) => {
+    onError: (error, change, context) => {
       // The snapshot predates later changes still in flight; the reload after
       // the last one shows what Core holds instead.
       if (context && lastInFlight())
         queryClient.setQueryData(queryKey, context.previous);
-      onError(change);
+      onError(
+        change,
+        (error.cause as { kind?: string } | undefined)?.kind ===
+          CORE_API_ERROR_KINDS.TASK_STATUS_CONFLICT,
+      );
     },
     onSettled: () => {
       if (lastInFlight()) return queryClient.invalidateQueries({ queryKey });
@@ -235,8 +252,14 @@ export function useTaskSubtasks({
 
   return {
     rows,
-    setStatus: (id: string, status: TaskStatus, comment?: string) =>
-      mutation.mutate({ kind: "status", id, status, comment }),
+    setStatus: (row: SubtaskRow, status: TaskStatus, comment?: string) =>
+      mutation.mutate({
+        kind: "status",
+        id: row.id,
+        status,
+        expectedStatus: row.status,
+        comment,
+      }),
     move: (id: string, ids: string[]) =>
       mutation.mutate({ kind: "move", id, ids }),
   };
