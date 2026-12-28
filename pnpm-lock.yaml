@@ -482,8 +482,8 @@ importers:
         specifier: 3.10.2
         version: 3.10.2
       mailauth:
-        specifier: 8.2.4
-        version: 8.2.4
+        specifier: 8.2.5
+        version: 8.2.5
       mdast-util-from-markdown:
         specifier: 2.1.0
         version: 2.1.0(supports-color@8.1.1)
@@ -8157,8 +8157,8 @@ packages:
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
 
-  mailauth@8.2.4:
-    resolution: {integrity: sha512-kvo1vdfLaFtkAayKXgXxgnEFxs/e45UkC4ESFfCraqS/djx8m9sesVNuPpGU25G70riV5GSNrUeuhlVLBF+Ruw==}
+  mailauth@8.2.5:
+    resolution: {integrity: sha512-OOkcDXOIn7cxGpE6NPOl0NfbyFwaUmlVcNf6DiP75zzHn0U8eGUA141CJ7WVYAUA93au8AemEG665P4bU1nQMQ==}
     engines: {node: '>=20.18.1'}
     hasBin: true
 
@@ -8630,8 +8630,8 @@ packages:
     resolution: {integrity: sha512-6li2QanLsAXpIH2R6j77MzRyvOyrvdTqlKtO4CgBdHGNvN99ZZfyxszHc5o5+IZBWD5u6Hzwg83JoGXmqZNG9Q==}
     engines: {node: '>=18'}
 
-  nodemailer@11.3.0:
-    resolution: {integrity: sha512-00pNn/8K3BI7rff7NzXkxNfzZ5c9mjqgsgQ0nzRzTE9IvrZgTwxWwrB8SRTdKnsH+vtmcQIRo2e9f+xlx088jA==}
+  nodemailer@11.4.1:
+    resolution: {integrity: sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg==}
     engines: {node: '>=20.0.0'}
 
   normalize-url@6.1.0:
@@ -17111,7 +17111,7 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  mailauth@8.2.4:
+  mailauth@8.2.5:
     dependencies:
       '@postalsys/vmc': 1.2.1
       commander: 14.0.3
@@ -17119,7 +17119,7 @@ snapshots:
       ipaddr.js: 2.5.0
       joi: 18.3.2
       libmime: 5.6.5
-      nodemailer: 11.3.0
+      nodemailer: 11.4.1
       punycode.js: 2.3.1
       tldts: 7.6.10
       undici: 7.30.5
@@ -17909,7 +17909,7 @@ snapshots:
   node-releases@2.0.63:
     optional: true
 
-  nodemailer@11.3.0: {}
+  nodemailer@11.4.1: {}
 
   normalize-url@6.1.0: {}
 
