@@ -6559,7 +6559,7 @@
     },
     "HistorySearchDialog": {
       "title": "Search",
-      "description": "Search for tasks, tags, people, events, projects, channels, schedules, coworkers, jobs, job results, images or files",
+      "description": "Search for tasks, tags, people, teammates, events, projects, channels, schedules, coworkers, jobs, job results, images or files",
       "searchPlaceholder": "Search...",
       "empty": "No results found",
       "loading": "Loading...",
@@ -6584,7 +6584,11 @@
       "channelsGroup": "Channels",
       "schedulesGroup": "Schedules",
       "coworkersGroup": "Coworkers",
-      "newTask": "New task"
+      "newTask": "New task",
+      "teammatesGroup": "Teammates",
+      "message": "Message",
+      "messageFailed": "Couldn't open a chat with {name}",
+      "messageOpening": "Opening a chat with {name}…"
     },
     "NoticeDialog": {
       "defaultTitle": "Notice",

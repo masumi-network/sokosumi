@@ -546,6 +546,7 @@ src/app/(app)/competitors/components/competitors-watch-list.tsx#CompetitorsWatch
 src/app/(app)/components/go-to-search-groups.tsx#GoToSearchList|query-wrapper|useScopeProjects|1
 src/app/(app)/components/go-to-search-groups.tsx#useScheduleAndCoworkerSearch|query|useQuery|1
 src/app/(app)/components/go-to-search-groups.tsx#useScheduleAndCoworkerSearch|query|useQuery|2
+src/app/(app)/components/go-to-search-groups.tsx#useTeammateSearch|query|useQuery|1
 src/app/(app)/components/notification-browser-permission-primer.tsx#NotificationBrowserPermissionPrimer|query-wrapper|getMyPreferencesQueryOptions|1
 src/app/(app)/components/notification-browser-permission-primer.tsx#NotificationBrowserPermissionPrimer|query|useQuery|1
 src/app/(app)/components/project-scope/project-scope-menu.tsx#ProjectScopeMenu|query-wrapper|useScopeProjects|1
