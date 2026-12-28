@@ -1,4 +1,9 @@
-import type { Company, CompanyProfile } from "@sokosumi/core-client";
+import type {
+  Company,
+  CompanyProfile,
+  MeetingCalendarItem,
+  WorkspaceCalendarEntry,
+} from "@sokosumi/core-client";
 
 /** A whole number from what someone typed, with "$", "," and spaces allowed; null when empty, undefined when it is not a number. */
 export function parseWholeNumber(text: string): number | null | undefined {
@@ -86,4 +91,24 @@ export function isFreshCompany(company: Company): boolean {
     company.rooms.length === 0 &&
     company.rounds.length === 0
   );
+}
+
+/** Your own meetings that touch the days from `from` to `to`, both included. */
+export function meetingsOnDays(
+  entries: readonly WorkspaceCalendarEntry[],
+  from: string,
+  to: string,
+): MeetingCalendarItem[] {
+  return entries.filter((entry): entry is MeetingCalendarItem => {
+    if (entry.kind !== "meeting" || !entry.own || entry.eventType !== "meeting")
+      return false;
+    if (!entry.allDay) return true;
+    // An all-day event is a date at UTC midnight, so a read that starts at
+    // local midnight also returns the day before or after.
+    const first = entry.scheduledAt.toISOString().slice(0, 10);
+    const last = entry.endsAt
+      ? new Date(entry.endsAt.getTime() - 1).toISOString().slice(0, 10)
+      : first;
+    return first <= to && last >= from;
+  });
 }

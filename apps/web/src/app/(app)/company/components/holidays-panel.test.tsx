@@ -21,24 +21,44 @@ vi.mock("./leave-meetings", () => ({
   LeaveMeetings: () => <p>Your meetings</p>,
 }));
 
-const person = (userId: string) => ({
-  id: null,
-  userId,
-  name: userId,
-  allowanceDays: null,
-  holidayDaysTaken: 0,
-});
+function person(userId: string): Company["people"][number] {
+  return {
+    id: null,
+    name: userId,
+    roleTitle: null,
+    startDate: null,
+    employmentType: null,
+    location: null,
+    userId,
+    managerId: null,
+    notes: null,
+    allowanceDays: null,
+    image: null,
+    remainingDays: null,
+    holidayDaysTaken: 0,
+  };
+}
+
+function company(overrides: Partial<Company>): Company {
+  return {
+    access: { role: "member", manage: false, compensation: false },
+    profile: { profile: null, source: "none" },
+    people: [],
+    leave: [],
+    rounds: [],
+    committedUsd: null,
+    fundraisingEnabled: false,
+    rooms: [],
+    generatedAt: new Date("2026-12-07T09:00:00.000Z"),
+    ...overrides,
+  };
+}
 
 function openDialog(...people: string[]) {
   render(
     <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
       <HolidaysPanel
-        company={
-          {
-            people: people.map(person),
-            leave: [],
-          } as unknown as Company
-        }
+        company={company({ people: people.map(person) })}
         viewerUserId="me"
       />
     </NextIntlClientProvider>,

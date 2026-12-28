@@ -5,19 +5,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import { leaveEntry, meetingEntry } from "@/test/calendar-entries";
 import messages from "../../../../../messages/en.json";
-import { LeaveMeetings, meetingsOnDays } from "./leave-meetings";
+import { meetingsOnDays } from "../company-view";
+import { LeaveMeetings } from "./leave-meetings";
 
-const { getWorkspaceCalendar } = vi.hoisted(() => ({
-  getWorkspaceCalendar: vi.fn(),
-}));
+const { getWorkspaceCalendar, getWorkspaceCalendarConnections } = vi.hoisted(
+  () => ({
+    getWorkspaceCalendar: vi.fn(),
+    getWorkspaceCalendarConnections: vi.fn(),
+  }),
+);
 vi.mock("@/lib/clients/core.browser.client", () => ({
-  coreClient: { getWorkspaceCalendar },
+  coreClient: { getWorkspaceCalendar, getWorkspaceCalendarConnections },
 }));
 vi.mock("../use-company", () => ({ useCompanyOrganization: () => "org-1" }));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-07T09:15:00.000Z"));
+  getWorkspaceCalendarConnections.mockResolvedValue({
+    data: [{ status: "CONNECTED" }],
+  });
 });
 
 afterEach(() => {
@@ -125,7 +132,7 @@ describe("LeaveMeetings", () => {
       "Checking your meetings…",
     );
     expect(
-      await screen.findByText("You have 7 meetings on these days:"),
+      await screen.findByText("You have 7 meetings on these days."),
     ).toBeInTheDocument();
     expect(getWorkspaceCalendar).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -171,6 +178,54 @@ describe("LeaveMeetings", () => {
     getWorkspaceCalendar.mockResolvedValue({ data: [], meta: {} });
     fireEvent.click(retry);
     expect(await screen.findByText(NONE)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["no other meetings", []],
+    ["other meetings", [mine("2026-12-09", "Customer call")]],
+  ])(
+    "asks to reconnect a calendar that lost access, with %s",
+    async (_, data) => {
+      getWorkspaceCalendar.mockResolvedValue({ data, meta: {} });
+      getWorkspaceCalendarConnections.mockResolvedValue({
+        data: [{ status: "CONNECTED" }, { status: "NEEDS_RECONNECT" }],
+      });
+      renderMeetings("2026-12-08", "2026-12-10");
+      expect(
+        await screen.findByRole("link", { name: /Open connected calendars/ }),
+      ).toHaveAttribute("href", "/calendar/connections");
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "A connected calendar needs reconnecting",
+      );
+      expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+      expect(screen.queryByText("Customer call")).not.toBeInTheDocument();
+      // Reconnected in the other tab: the same form can check again.
+      getWorkspaceCalendarConnections.mockResolvedValue({
+        data: [{ status: "CONNECTED" }],
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect(
+        await screen.findByText(data.length ? "Customer call" : NONE),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("says the check failed when the connections cannot be read", async () => {
+    getWorkspaceCalendar.mockResolvedValue({ data: [], meta: {} });
+    getWorkspaceCalendarConnections.mockRejectedValue(new Error("offline"));
+    renderMeetings("2026-12-08", "2026-12-10");
+    await screen.findByRole("button", { name: "Check again" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Your meetings couldn't be checked.",
+    );
+  });
+
+  it("reads nothing while a date is cleared", () => {
+    renderMeetings("", "2026-12-20");
+    renderMeetings("2026-12-08", "");
+    expect(getWorkspaceCalendar).not.toHaveBeenCalled();
+    expect(getWorkspaceCalendarConnections).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("ignores a teammate's calendar that cannot be read", async () => {
