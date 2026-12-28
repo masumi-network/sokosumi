@@ -15,6 +15,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { publishMembershipVisibleRooms } from "@/components/chat/membership-visible-rooms-store";
 import { Sidebar, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { SIDEBAR_ROW_LINK_CLASS } from "@/components/ui/sidebar-classes";
+import {
+  RAIL_COLLAPSED_ATTRIBUTE,
+  RAIL_COLLAPSED_BOOT_SCRIPT,
+} from "@/lib/ui-preferences/rail-collapsed";
 import { SIDEBAR_COMPACT_MEDIA_QUERY } from "@/lib/ui-preferences/sidebar-state";
 import { GlobalRail } from "./global-rail.client";
 import {
@@ -350,6 +354,22 @@ it("gives every group a 16px glyph, Work the ListTodo icon", () => {
       expect(icon).toHaveClass("lucide-list-todo");
     }
   }
+});
+
+it("collapses the rail, keeps the state for the next load and expands again", () => {
+  const html = document.documentElement;
+  render(<Fixture />);
+  fireEvent.click(screen.getByRole("button", { name: "collapseRail" }));
+  expect(html).toHaveAttribute(RAIL_COLLAPSED_ATTRIBUTE);
+
+  html.removeAttribute(RAIL_COLLAPSED_ATTRIBUTE);
+  new Function(RAIL_COLLAPSED_BOOT_SCRIPT)();
+  expect(html).toHaveAttribute(RAIL_COLLAPSED_ATTRIBUTE);
+
+  fireEvent.click(screen.getByRole("button", { name: "expandRail" }));
+  expect(html).not.toHaveAttribute(RAIL_COLLAPSED_ATTRIBUTE);
+  new Function(RAIL_COLLAPSED_BOOT_SCRIPT)();
+  expect(html).not.toHaveAttribute(RAIL_COLLAPSED_ATTRIBUTE);
 });
 
 it("opens the Calendar at once, on the view last used, when its rail icon is clicked", () => {

@@ -58,7 +58,7 @@ export default async function AppLayout({ children }: AppLayoutProps) {
             // call on Mainnet.
             defaultOpen
             data-app-shell
-            className="flex max-w-svw overflow-clip [--app-rail-width:calc(var(--spacing)*18)]"
+            className="flex max-w-svw overflow-clip [--app-rail-width:calc(var(--spacing)*18)] in-data-rail-collapsed:[--app-rail-width:calc(var(--spacing)*12)]"
           >
             {/* AuthenticatedAppFrame owns the session + workspace gate; the
               shell skeleton is the only fallback, so no blank frame. */}

@@ -571,6 +571,8 @@ src/app/(app)/account/components/authorized-clients.tsx#OAuthAuthorizedClients|q
 src/app/(app)/connections/components/connections-list.client.tsx#ConnectionsList|map|Map|1
 src/hooks/effects/use-remember-calendar-view.ts#lastCalendarPath|storage|getItem|1
 src/hooks/effects/use-remember-calendar-view.ts#useRememberCalendarView/<callback>|storage|setItem|1
+src/hooks/effects/use-rail-collapsed.ts#read|storage|getItem|1
+src/hooks/effects/use-rail-collapsed.ts#useRailCollapsed/<callback>|storage|setItem|1
 src/app/(app)/contacts/components/use-companies-state.ts#useCompaniesState/refresh|query-client|invalidateQueries|1
 src/app/(app)/contacts/components/use-companies-state.ts#useCompaniesState/refresh|query-client|invalidateQueries|2
 src/app/(app)/contacts/components/use-companies-state.ts#useCompaniesState|map|Map|1

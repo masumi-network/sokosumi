@@ -149,6 +149,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
   );
   const [railCollapsed, toggleRail] = useRailCollapsed();
   const mini = railCollapsed && !mobile;
+  const toggleLabel = nav(railCollapsed ? "expandRail" : "collapseRail");
   const { showUnreadDot } = useChatTabUnreadPresence();
   const hasUnreadMail = useMailboxesWithUnread(access.mailboxes)?.openable.some(
     ({ unreadThreadCount }) => unreadThreadCount > 0,
@@ -238,11 +239,15 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
           const content = (
             <>
               <Icon aria-hidden className="size-4 shrink-0 md:size-3.5" />
-              {mini ? null : (
-                <span aria-hidden className="max-w-full truncate">
-                  {label}
-                </span>
-              )}
+              <span
+                aria-hidden
+                className={cn(
+                  "max-w-full truncate",
+                  !mobile && "in-data-rail-collapsed:hidden",
+                )}
+              >
+                {label}
+              </span>
               {unread ? (
                 <span
                   aria-hidden
@@ -261,7 +266,9 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
               size="icon"
               className={cn(
                 "relative h-12 min-w-0 flex-col gap-0.5 px-0.5 text-2xs",
-                mobile ? "w-auto min-w-11 flex-auto" : mini ? "w-10" : "w-16",
+                mobile
+                  ? "w-auto min-w-11 flex-auto"
+                  : "w-16 in-data-rail-collapsed:w-10",
                 isCurrent &&
                   "after:bg-current after:absolute after:rounded-full md:after:inset-s-0 md:after:h-4 md:after:w-0.5 max-md:after:bottom-0 max-md:after:h-0.5 max-md:after:w-4",
                 isActive
@@ -302,21 +309,26 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
           );
         })}
       {mobile ? null : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="hover:bg-sidebar-hover hover:text-sidebar-accent-foreground mt-auto mb-14 size-10 shrink-0 md:size-8"
-          aria-label={railCollapsed ? nav("expandRail") : nav("collapseRail")}
-          aria-expanded={!railCollapsed}
-          onClick={toggleRail}
-        >
-          {railCollapsed ? (
-            <PanelLeftOpen aria-hidden className="size-4" />
-          ) : (
-            <PanelLeftClose aria-hidden className="size-4" />
-          )}
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="hover:bg-sidebar-hover hover:text-sidebar-accent-foreground mt-auto mb-14 size-10 shrink-0 md:size-8"
+              aria-label={toggleLabel}
+              aria-expanded={!railCollapsed}
+              onClick={toggleRail}
+            >
+              {railCollapsed ? (
+                <PanelLeftOpen aria-hidden className="size-4" />
+              ) : (
+                <PanelLeftClose aria-hidden className="size-4" />
+              )}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="right">{toggleLabel}</TooltipContent>
+        </Tooltip>
       )}
     </nav>
   );

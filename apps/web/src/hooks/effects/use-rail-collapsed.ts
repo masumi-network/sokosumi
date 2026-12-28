@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useSyncExternalStore } from "react";
+import {
+  RAIL_COLLAPSED_ATTRIBUTE,
+  RAIL_COLLAPSED_STORAGE_KEY,
+} from "@/lib/ui-preferences/rail-collapsed";
 
-const KEY = "sokosumi:rail-collapsed";
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -12,7 +15,7 @@ function subscribe(listener: () => void) {
 
 function read() {
   try {
-    return localStorage.getItem(KEY) === "1";
+    return localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY) === "1";
   } catch {
     return false;
   }
@@ -22,18 +25,16 @@ function read() {
 export function useRailCollapsed(): readonly [boolean, () => void] {
   const collapsed = useSyncExternalStore(subscribe, read, () => false);
 
+  // Reads storage, not `collapsed`: the hydration pass is always `false` and
+  // would drop the mark the boot script set before paint.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `collapsed` is the trigger.
   useLayoutEffect(() => {
-    document
-      .querySelector<HTMLElement>("[data-app-shell]")
-      ?.style.setProperty(
-        "--app-rail-width",
-        collapsed ? "calc(var(--spacing) * 12)" : "",
-      );
+    document.documentElement.toggleAttribute(RAIL_COLLAPSED_ATTRIBUTE, read());
   }, [collapsed]);
 
   const toggle = useCallback(() => {
     try {
-      localStorage.setItem(KEY, read() ? "0" : "1");
+      localStorage.setItem(RAIL_COLLAPSED_STORAGE_KEY, read() ? "0" : "1");
     } catch {}
     for (const listener of listeners) listener();
   }, []);
